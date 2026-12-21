@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
+import SwiftUI
+import UIKit
+
+/// The map's hands-free voice session: while it is on, "point" drops a point of the chosen layer at the GPS fix and
+/// opens its form, where the values are spoken; "done" saves it, and saying "point" again saves it and drops the next.
+/// The microphone belongs to the session, so listening carries on from one form to the next.
+@MainActor
+final class HandsFreeState: ObservableObject {
+    /// How long an average of fixes may go on in a session before it is taken as it stands.
+    static let averagePatience: TimeInterval = 20
+    /// A "point" over a form is dropped within this long of the form closing, or not at all.
+    static let nextPointMaxAge: TimeInterval = 5
+
+    let mic = VoiceMic()
+    @Published private(set) var on = false
+    /// The point layer (or class) each "point" adds to.
+    @Published private(set) var template: CaptureTemplate?
+    /// The session was asked for on a collection with several layers: the next layer picked is the session's.
+    @Published var awaitingPick = false
+    /// A point the session itself dropped is on its way to its form; the weak-fix and confirm steps are answered for it only.
+    @Published private(set) var dropping = false
+
+    /// Set by a form that was told "point": the next point is dropped once that form has closed.
+    private var wantPoint = false
+    private var wantPointAt: TimeInterval = 0
+    private var nextScheduled = false
+
+    private weak var capture: CaptureModel?
+    private var watch: AnyCancellable?
+    private var statusWatch: AnyCancellable?
+    private let parser = VoiceParser(vocab: .empty)
+    /// What the capture model showed last, so a change is acted on once.
+    private var seen = (warning: false, confirming: false, averaging: false, problems: false)
+
+    /// A form is on screen: it listens then, and the session only waits for it to close.
+    var formOpen = false {
+        didSet {
+            if formOpen {
+                dropping = false
+                mic.clearMapHandler()
+            } else {
+                installMapHandler()
+            }
+            checkNext()
+        }
+    }
+
+    /// Whether the app is on screen. Points are only dropped then.
+    var visible: Bool { mic.appVisible }
+
+    /// False in tests: nothing then asks for the microphone.
+    private let listens: Bool
+
+    init(listens: Bool = true) {
+        self.listens = listens
+        // No microphone permission: the session ends, as the person said no to it.
+        statusWatch = mic.$status.receive(on: DispatchQueue.main).sink { [weak self] status in
+            if status == .noPermission { self?.end() }
+        }
+    }
+
+    /// Wire the session to the map's capture flow.
+    func bind(_ capture: CaptureModel) {
+        self.capture = capture
+        watch = capture.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reconcile() }
+    }
+
+    // MARK: session
+
+    func begin(_ chosen: CaptureTemplate) {
+        template = chosen
+        awaitingPick = false
+        mic.paused = false
+        mic.carry = nil
+        on = true
+        if listens { UIApplication.shared.isIdleTimerDisabled = true }
+        installMapHandler()
+        if listens { mic.start() }
+    }
+
+    func end() {
+        guard on || awaitingPick else { return }
+        on = false
+        awaitingPick = false
+        wantPoint = false
+        dropping = false
+        mic.carry = nil
+        template = nil
+        mic.clearMapHandler()
+        mic.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    /// The session was asked for: one point layer starts it, several ask which first.
+    func request(points: [CaptureTemplate], capture: CaptureModel) {
+        switch points.count {
+        case 0: break
+        case 1: begin(points[0])
+        default:
+            awaitingPick = true
+            capture.cancel()
+            capture.start()
+        }
+    }
+
+    // MARK: "point" over a form
+
+    /// A form was told "point" and has saved. With the app on screen the next point is dropped once the form closes.
+    /// Off screen it is refused, not postponed: a point dropped later, when the screen comes back, would be at a spot
+    /// the person has walked on from, carrying values from the one before.
+    func requestNext() {
+        guard on else { return }
+        if !visible {
+            refuseNext("saved, open the app for the next point")
+            return
+        }
+        wantPoint = true
+        wantPointAt = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// The request is spent; true when it is still fresh enough to act on.
+    private func takeNext() -> Bool {
+        let fresh = wantPoint && ProcessInfo.processInfo.systemUptime - wantPointAt <= Self.nextPointMaxAge
+        wantPoint = false
+        // An old request is dropped with the words that came with it, so they cannot land on a later point.
+        if !fresh { mic.carry = nil }
+        return fresh
+    }
+
+    private func refuseNext(_ spoken: String) {
+        wantPoint = false
+        mic.carry = nil
+        say(.rejected, spoken, spoken)
+    }
+
+    private func checkNext() {
+        guard on, wantPoint, !formOpen, !nextScheduled else { return }
+        nextScheduled = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            nextScheduled = false
+            guard on, !formOpen else { return }
+            if !takeNext() { return }
+            if visible { dropPoint() } else { refuseNext("saved, open the app for the next point") }
+        }
+    }
+
+    // MARK: the map listens
+
+    private func say(_ cue: VoiceCue, _ spoken: String?, _ line: String) {
+        mic.feedback.play(VoiceResult(writes: [], cue: cue, speak: spoken, line: line))
+        mic.addLine(line)
+    }
+
+    /// No form is open: the only thing that matters is "point".
+    private func installMapHandler() {
+        guard on, !formOpen else { return }
+        mic.setHints(["point", "new point", "pause", "resume"])
+        mic.setMapHandler { [weak self] heard in self?.mapHeard(heard) }
+    }
+
+    func mapHeard(_ heard: Heard) {
+        let split = heard.alternatives.map { parser.parseSplit($0, stopAtPoint: true) }
+            .first { sp in sp.commands.contains { if case .unrecognized = $0 { return false } else { return true } } }
+        for c in split?.commands ?? [] {
+            if c == .resume {
+                mic.paused = false
+                mic.feedback.play(VoiceResult(writes: [], cue: .resumed, speak: nil, line: "Listening"))
+            } else if mic.paused {
+                continue
+            } else if c == .pause {
+                mic.paused = true
+                mic.feedback.play(VoiceResult(writes: [], cue: .paused, speak: nil, line: "Paused. Say resume."))
+            } else if c == .newPoint {
+                // What was said after "point" ("point, cover forty") is for the new form, which takes it once it is up.
+                mic.carry = split?.tail
+                dropPoint()
+            }
+        }
+    }
+
+    private func dropPoint() {
+        guard let t = template, let capture else { return }
+        if !visible {
+            mic.carry = nil
+            mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "the screen is off, open the app, then say it again", line: "Screen is off"))
+            return
+        }
+        if capture.busy {
+            mic.carry = nil
+            mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "one moment, then say it again", line: "Busy, say it again"))
+            return
+        }
+        dropping = true
+        capture.choose(t)
+        capture.placeAtFix()
+        // Judged here, from the outcome of this very call, so every "point" with no fix is answered and not only the first.
+        if capture.notice == .noFix {
+            dropping = false
+            mic.carry = nil
+            say(.rejected, "no GPS fix yet, say it again", "No GPS fix yet")
+        }
+    }
+
+    // MARK: the capture flow answers for the person
+
+    /// Called after every change of the capture model, on the next turn, so it reads the settled state.
+    private func reconcile() {
+        guard let capture else { return }
+        // The layer was picked from the list the session asked for.
+        if awaitingPick, let picked = capture.template {
+            awaitingPick = false
+            capture.cancel()
+            // Voice drops points only; a line or area picked here ends the ask.
+            if picked.kind == .point { begin(picked) }
+        }
+        // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
+        if awaitingPick && capture.phase == .idle { awaitingPick = false }
+
+        let warning = capture.accuracyWarning != nil
+        let confirming = capture.confirming
+        let averaging = capture.averaging != nil
+        let problems = !capture.problems.isEmpty
+        defer { seen = (warning, confirming, averaging, problems) }
+        guard on, dropping else { return }
+
+        // A fix looser than the collection asks for is kept and flagged, as the form's own "capture anyway" does.
+        if warning && !seen.warning {
+            say(.answerCheck, "weak GPS fix, kept and flagged", "Weak fix, flagged")
+            capture.captureAnyway()
+        }
+        // A collection that asks to confirm a point at the fix is confirmed: there is no hand free to tap Save. It is said.
+        if confirming && !seen.confirming {
+            say(.none, "kept at your location", "Kept at your location")
+            capture.confirmSave()
+        }
+        // Averaging collects fixes before it places the point. Say so, and take what there is after a while, so a
+        // run of loose fixes does not leave the session silent.
+        if averaging && !seen.averaging {
+            say(.none, "averaging your position", "Averaging")
+            Task { @MainActor [weak capture] in
+                try? await Task.sleep(nanoseconds: UInt64(Self.averagePatience * 1_000_000_000))
+                guard let capture, capture.averaging != nil, self.on else { return }
+                self.say(.none, "taking the average so far", "Taking the average so far")
+                capture.acceptAverage()
+            }
+        }
+        // The engine refused the spot: the point was not placed, so nothing is on its way to a form.
+        if problems && !seen.problems {
+            dropping = false
+            mic.carry = nil
+            say(.rejected, "that spot was refused, say it again", "Spot refused")
+        }
+    }
+}
+
+/// The strip on the map while a session is on: what to say, whether it is listening, and the way out.
+struct HandsFreeBar: View {
+    @ObservedObject var state: HandsFreeState
+    @ObservedObject var mic: VoiceMic
+
+    init(state: HandsFreeState) {
+        self.state = state
+        _mic = ObservedObject(wrappedValue: state.mic)
+    }
+
+    var body: some View {
+        if state.on {
+            HStack(spacing: Spacing.s8) {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("voice_points_on").font(FieldFont.body).foregroundStyle(Contour.ink)
+                    if let status = mic.status {
+                        Text(VoiceBar.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
+                            .accessibilityIdentifier("voice.points.status")
+                    }
+                    if let line = mic.lines.first {
+                        Text(verbatim: line).font(FieldFont.caption).foregroundStyle(Contour.ink)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { state.end() } label: {
+                    Text("voice_points_stop").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                        .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s12)
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
+                }
+                .accessibilityIdentifier("voice.points.stop")
+            }
+            .padding(.horizontal, Spacing.s12).padding(.vertical, Spacing.s8)
+            .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1))
+            .accessibilityIdentifier("voice.points.bar")
+        }
+    }
+}
+
+/// What the map screen tells the session: whether the app is on screen, whether a form is open, and when the map is left.
+struct HandsFreeHooks: ViewModifier {
+    @ObservedObject var state: HandsFreeState
+    let formOpen: Bool
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: scenePhase) { phase in state.mic.appVisible = phase == .active }
+            .onChange(of: formOpen) { open in state.formOpen = open }
+            .onDisappear { state.end() }
+    }
+}

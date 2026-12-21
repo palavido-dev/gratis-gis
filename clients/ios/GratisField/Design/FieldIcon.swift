@@ -32,6 +32,7 @@ enum FieldIcons {
     static let check = "lucide_check"
     static let account = "lucide_circle_user_round"
     static let cloudUpload = "lucide_cloud_upload"
+    static let mic = "lucide_mic"
     static let pencil = "lucide_pencil"
     static let alertTriangle = "lucide_triangle_alert"
     static let checkCircle = "lucide_circle_check"
