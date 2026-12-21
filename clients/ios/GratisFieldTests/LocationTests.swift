@@ -71,6 +71,7 @@ final class LocationTests: XCTestCase {
         XCTAssertNil(CollectionNetwork.id(dataJson: #"{"networkId":5}"#))
         XCTAssertNil(CollectionNetwork.id(dataJson: "{}"))
         XCTAssertNil(CollectionNetwork.id(dataJson: nil))
+        XCTAssertEqual(CollectionNetwork.linkedIds([#"{"networkId":"a"}"#, #"{"networkId":"b"}"#, "{}", nil]), ["a", "b"])
     }
 
     func testTheCollectionRequirementIsReadFromItsData() {
