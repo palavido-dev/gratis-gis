@@ -1082,6 +1082,23 @@ final class AppModel: ObservableObject {
         _ = try? await SharedPackages.releaseIfUnused(db: database, supportDir: supportDir, filePath: path)
     }
 
+    /// What taking a collection off this phone would lose, for the confirmation.
+    func removalPreview(collectionId: String) async -> RemovalPreview? {
+        guard let scope = await accountScope(), let supportDir = try? FieldDatabase.supportDirectory() else { return nil }
+        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
+    }
+
+    /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
+    func removeCollection(collectionId: String) async throws -> Bool {
+        guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
+        let supportDir = try FieldDatabase.supportDirectory()
+        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
+        // Under the collection's lock, so a download of it is not mid-way through writing.
+        return try await collectionLocks.withLock(collectionId) {
+            try await removal.remove(scope: scope, collectionId: collectionId)
+        }
+    }
+
     /// What the account holds on this device, for the Account screen's storage block.
     func storageReport() async -> StorageReport? {
         guard let scope = await accountScope() else { return nil }

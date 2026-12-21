@@ -815,6 +815,14 @@ final class FieldDatabase {
         }
     }
 
+    /// Forget what this phone saved, for records that never left it.
+    func deleteSubmissions(ids: [String]) async throws {
+        guard !ids.isEmpty else { return }
+        try await queue.write { db in
+            for id in ids { try db.execute(sql: "DELETE FROM submission WHERE id = ?", arguments: [id]) }
+        }
+    }
+
     func deleteBlobRow(id: String) async throws {
         try await queue.write { db in try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [id]) }
     }

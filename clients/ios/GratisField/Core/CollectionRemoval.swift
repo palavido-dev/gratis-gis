@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// What taking a collection off the device would throw away, for the confirmation (Android `RemovalPreview`).
+struct RemovalPreview: Equatable {
+    /// Queued edits and photo deletes that have not reached the server. Lost with the collection.
+    var unsentEdits = 0
+    /// Drafts started on the collection.
+    var drafts = 0
+    /// Photos and files captured for it that are still on this device.
+    var photos = 0
+    /// Offline basemap packages and captured files, in bytes. The cached features are not counted.
+    var bytes: Int64 = 0
+
+    /// True when removing would lose work that exists nowhere else.
+    var losesWork: Bool { unsentEdits > 0 || drafts > 0 || photos > 0 }
+}
+
+/// "Remove from device": take one collection's copy off the phone and free its space. The collection stays on the
+/// server and can be downloaded again. Only this account's rows are touched. Mirrors Android `CollectionRemoval`.
+struct CollectionRemoval {
+    let db: FieldDatabase
+    let blobs: BlobStore?
+    let supportDir: URL
+
+    func preview(scope: AccountScope, collectionId: String) async -> RemovalPreview {
+        var out = RemovalPreview()
+        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
+        let deletes = ((try? await db.attachmentDeletes(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
+        out.unsentEdits = queued.count + deletes.count
+        out.drafts = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }.count
+        let files = ((try? await db.blobs(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
+        out.photos = files.count
+        // A map another collection still uses stays on the phone, so it is not part of what removing would free.
+        var seen = Set<String>()
+        var packageBytes: Int64 = 0
+        for pkg in (try? await db.packages(collectionId: collectionId)) ?? [] {
+            let others = (try? await SharedPackages.otherUsers(db: db, of: pkg)) ?? []
+            guard others.allSatisfy({ $0.collectionId == collectionId }), seen.insert(pkg.filePath).inserted else { continue }
+            let size = (try? FileManager.default.attributesOfItem(atPath: pkg.fileURL(in: supportDir).path)[.size]) as? Int64
+            packageBytes += size ?? 0
+        }
+        out.bytes = packageBytes + files.reduce(0) { $0 + $1.sizeBytes }
+        return out
+    }
+
+    /// Returns false, and changes nothing, when a send is using one of the collection's rows or photos right now.
+    func remove(scope: AccountScope, collectionId: String) async throws -> Bool {
+        if let stored = try await db.collection(id: collectionId), !scope.ownsCollection(stored) { return true }
+        let queued = try await db.queuedRows(collectionId: collectionId)
+        if queued.contains(where: { $0.syncStatus == "syncing" && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
+        let files = try await db.blobs(collectionId: collectionId)
+        if files.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
+        let deletes = try await db.attachmentDeletes(collectionId: collectionId)
+        if deletes.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
+
+        // Files first: if this stops half way the collection still shows as on the device, and a retry finishes.
+        for file in files where Self.owns(file.ownerUserId, file.portal, scope) {
+            if let blobs { await blobs.delete(file.id) } else { try await db.deleteBlobRow(id: file.id) }
+        }
+        for pkg in try await db.packages(collectionId: collectionId) {
+            try await db.deletePackage(collectionId: collectionId, areaId: pkg.areaId)
+            try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)
+        }
+        let mine = queued.filter { Self.owns($0.ownerUserId, $0.portal, scope) }
+        if !(try await db.discardUnsentRows(collectionId: collectionId, ids: mine.map(\.id))) { return false }
+        // What never left the phone must not be listed as sent if the collection comes back today.
+        try await db.deleteSubmissions(ids: mine.map { SubmissionRecord.idOf($0.collectionId, $0.dataLayerId, $0.layerKey, $0.globalId) })
+        for d in try await db.drafts(collectionId: collectionId) where scope.ownsDraft(d) { try await db.deleteDraft(id: d.id) }
+        for d in deletes where Self.owns(d.ownerUserId, d.portal, scope) { try await db.removeAttachmentDelete(id: d.id) }
+        try await db.deleteCollection(id: collectionId)
+        return true
+    }
+
+    private static func owns(_ owner: String?, _ portal: String?, _ scope: AccountScope) -> Bool {
+        owner == scope.userId && portal == scope.portal
+    }
+}
