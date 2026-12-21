@@ -134,8 +134,9 @@ class FieldUITestCase: XCTestCase {
     private func signInStalled() -> Bool {
         let timedOut = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'timed out'")).firstMatch
         if timedOut.exists { return true }
-        // The first connection to the fixture portal sometimes fails on a busy runner ("No connection to the portal.");
-        // pressing again connects. Any other message is still a fault.
+        // The first connection to the fixture portal sometimes fails on a busy runner. The app shows its own
+        // "error_no_connection" string ("No connection to the portal.") from AppModel.friendly(_:)
+        // when the sign-in request fails with a URLError (cannot connect, connection lost); pressing again connects. Any other message is still a fault.
         let noConnection = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'No connection to the portal'")).firstMatch
         if noConnection.exists { return true }
         // Any other message on the sign-in screen is the portal's or the app's own answer, a fault to report.
