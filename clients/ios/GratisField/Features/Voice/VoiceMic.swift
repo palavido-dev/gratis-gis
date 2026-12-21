@@ -35,6 +35,7 @@ final class VoiceMic: ObservableObject {
     private var loop: SpeechLoop?
     private var hints: [String] = []
     private var released = false
+    private var speakingNow = false
     private var starting = false
 
     /// The tones and spoken sentences. The microphone is closed while the phone speaks, so it never hears itself.
@@ -42,6 +43,7 @@ final class VoiceMic: ObservableObject {
     var feedback: VoiceFeedback {
         if let spoken { return spoken }
         let f = VoiceFeedback { [weak self] speaking in
+            self?.speakingNow = speaking
             if speaking { self?.loop?.suspend() } else { self?.loop?.resume() }
         }
         spoken = f
@@ -62,7 +64,7 @@ final class VoiceMic: ObservableObject {
 
     private func begin() {
         guard loop == nil else { return }
-        guard let l = SpeechLoop(hints: hints, locale: VoiceSupport.locale,
+        guard let l = SpeechLoop(hints: { [weak self] in self?.hints ?? [] }, locale: VoiceSupport.locale,
                                  onHeard: { [weak self] heard in self?.handler?(heard) },
                                  onStatus: { [weak self] s in self?.statusChanged(s) }) else {
             status = .unavailable
@@ -84,20 +86,28 @@ final class VoiceMic: ObservableObject {
     }
 
     func stop() {
+        let had = loop != nil
         loop?.stop()
         loop = nil
         active = false
         status = nil
+        if had { releaseAudioSoon() }
     }
 
-    /// The words to bias the recognizer toward. A change while listening restarts the loop with them.
-    func setHints(_ next: [String]) {
-        if next == hints { return }
-        hints = next
-        if loop != nil {
-            stop()
-            start()
+    /// Give the audio session back a few seconds after the loop ends, so a spoken "saved" is not cut off, and
+    /// only if nothing has started listening or speaking again by then.
+    private func releaseAudioSoon() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, self.loop == nil, !self.speakingNow else { return }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
+    }
+
+    /// The words to bias the recognizer toward. The loop reads them for each new phrase, so a change never
+    /// restarts the microphone (which would cut it off while the app is in the background).
+    func setHints(_ next: [String]) {
+        hints = next
     }
 
     func addLine(_ text: String) {

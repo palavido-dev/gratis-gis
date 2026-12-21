@@ -154,7 +154,7 @@ final class VoiceFormController {
         case (.yesNo, .string(let s)): return s == "true" ? "yes" : (s == "false" ? "no" : s)
         case (_, .string(let s)): return s
         case (_, .bool(let b)): return b ? "true" : "false"
-        case (_, .number(let n)): return n == n.rounded(.down) ? String(Int64(n)) : String(n)
+        case (_, .number(let n)): return SpokenNumbers.shown(n)
         default: return nil
         }
     }
