@@ -135,7 +135,10 @@ fun CollectionsScreen(
       modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
     )
     // Utility networks no collection is linked to, listed under the collections. A linked one is traced from its collection's map.
-    val networks by produceState<List<org.gratisgis.field.ui.network.NetworkHost.Entry>?>(null) { value = app.networks.list().entries }
+    var networkPulls by rememberSaveable { mutableStateOf(0) }
+    val networks by produceState<List<org.gratisgis.field.ui.network.NetworkHost.Entry>?>(null, networkPulls) {
+      value = app.networks.list(fresh = networkPulls > 0).entries
+    }
     if (state.offlineCatalogue) {
       Banner(
         stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
@@ -192,7 +195,7 @@ fun CollectionsScreen(
     val online by app.connectivity.online.collectAsStateWithLifecycle()
     PullToRefreshBox(
       isRefreshing = state.busy,
-      onRefresh = viewModel::loadCollections,
+      onRefresh = { viewModel.loadCollections(); networkPulls += 1 },
       modifier = Modifier.weight(1f).fillMaxWidth(),
     ) {
       if (state.collections.isEmpty() && !state.busy) {
@@ -239,7 +242,10 @@ fun CollectionsScreen(
         }
         val linked = linkedNetworkIds(state.collections)
         val loose = networks.orEmpty().filter { it.id !in linked }
-        if (loose.isNotEmpty() && query.isEmpty()) {
+        // A search keeps the networks whose name matches, the same way it filters the collections.
+        val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
+        val found = loose.filter { n -> words.all { it in n.title.lowercase() } }
+        if (found.isNotEmpty()) {
           item(key = "networks-header") {
             Text(
               stringResource(R.string.networks_title),
@@ -248,7 +254,7 @@ fun CollectionsScreen(
               modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s12).testTag("collections.networks"),
             )
           }
-          items(loose, key = { "network-" + it.id }) { entry ->
+          items(found, key = { "network-" + it.id }) { entry ->
             ListRow(
               title = entry.title,
               onClick = { onOpenNetwork(entry.id, entry.title) },

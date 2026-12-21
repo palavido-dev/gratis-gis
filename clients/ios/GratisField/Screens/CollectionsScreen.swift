@@ -59,7 +59,10 @@ struct CollectionsScreen: View {
                     networkSection
                 }
             }
-            .refreshable { await list.reload() }
+            .refreshable {
+                await list.reload()
+                networks = await app.networks.list(fresh: true).entries
+            }
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
@@ -74,8 +77,10 @@ struct CollectionsScreen: View {
     /// Utility networks no collection is linked to, under the collections. A linked one is traced from its collection's map.
     @ViewBuilder private var networkSection: some View {
         let linked = CollectionNetwork.linkedIds(list.catalogue.collections.map(\.dataJson))
-        let loose = networks.filter { !linked.contains($0.id) }
-        if !loose.isEmpty && query.isEmpty {
+        // A search keeps the networks whose name matches, the same way it filters the collections.
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        let loose = networks.filter { n in !linked.contains(n.id) && words.allSatisfy { n.title.lowercased().contains($0) } }
+        if !loose.isEmpty {
             Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.muted)
                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
                 .accessibilityAddTraits(.isHeader)
