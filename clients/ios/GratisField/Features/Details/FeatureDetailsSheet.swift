@@ -265,7 +265,7 @@ private struct ActionTile: View {
         Button(action: action) {
             VStack(spacing: Spacing.s4) {
                 FieldIcon(icon)
-                Text(label).font(FieldFont.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                Text(label).font(FieldFont.secondary).lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(primary ? Contour.accentInk : Contour.ink)
             .frame(maxWidth: .infinity, minHeight: 72)

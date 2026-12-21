@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -418,7 +419,8 @@ private fun rememberHere(): LatLon? {
   }
 }
 
-/** A big action: icon over a label, at least 72dp tall. [primary] fills it. */
+/** A big action: icon over a label, at least 72dp tall. [primary] fills it. The label stays on one line and shrinks to fit. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ActionTile(
   icon: Int,
@@ -444,7 +446,14 @@ private fun ActionTile(
       verticalArrangement = Arrangement.spacedBy(Spacing.s4, Alignment.CenterVertically),
     ) {
       FieldIcon(icon, null)
-      Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      // One line that shrinks, never two: a long word (Navigate, Aproximar, Verschieben) would break mid-word beside three others.
+      androidx.compose.foundation.text.BasicText(
+        text = label,
+        style = MaterialTheme.typography.labelLarge.copy(color = fg),
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 17.sp),
+      )
     }
   }
 }
