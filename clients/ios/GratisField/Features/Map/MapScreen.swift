@@ -229,6 +229,8 @@ struct MapScreen: View {
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
+    /// The map is the screen in front, not covered by one pushed on it (the trace screen).
+    @State private var onScreen = false
     /// Walking to a feature: its name and shape.
     @State private var navigating: NavigateSession?
     @State private var detailsTap = 0
@@ -545,9 +547,19 @@ struct MapScreen: View {
             Task { await model.connectionChanged(online: online) }
         }
         // The receiver is read only while the map is on screen and the app is in front.
-        .onAppear { takeLocation(); consumePendingRecord() }
+        .onAppear {
+            takeLocation()
+            onScreen = true
+            // The trace screen may still be sliding away: a sheet presented now can be dropped, so wait for it.
+            if app.pendingRecord != nil {
+                Task {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    consumePendingRecord()
+                }
+            }
+        }
         .onChange(of: app.pendingRecord) { _ in consumePendingRecord() }
-        .onDisappear { dropLocation() }
+        .onDisappear { dropLocation(); onScreen = false }
         .onChange(of: scenePhase) { phase in
             if phase == .active { takeLocation() } else { dropLocation() }
         }
@@ -624,7 +636,9 @@ struct MapScreen: View {
     /// A valve the trace screen asked to open: centred above the sheet and its details shown. A request left from another
     /// collection is dropped.
     private func consumePendingRecord() {
-        guard let want = app.pendingRecord, case .ready(let content) = model.state else { return }
+        // It stays pending while the map is off screen or busy (placing, moving), and goes only once it can open.
+        guard onScreen, let want = app.pendingRecord, case .ready(let content) = model.state,
+              moving == nil, capture == nil || capture?.phase == .idle else { return }
         app.pendingRecord = nil
         guard want.collectionId == content.collectionId else { return }
         model.send(.centerAboveSheet(LatLon(lat: want.lat, lon: want.lon)))
