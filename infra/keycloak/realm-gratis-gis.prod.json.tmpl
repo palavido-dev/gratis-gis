@@ -268,6 +268,34 @@
             "claim.name": "org_role",
             "jsonType.label": "String"
           }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
         }
       ]
     }
