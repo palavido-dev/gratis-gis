@@ -73,10 +73,13 @@ struct CollectionsScreen: View {
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await list.reload() }
         .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
         // The link shows only when the portal has a network this person can open (or one is saved on the phone).
-        .task { hasNetworks = !(await app.networks.list()).entries.isEmpty }
+        // It is asked after the collections have loaded, so the list never waits on or competes with it.
+        .task {
+            await list.reload()
+            hasNetworks = !(await app.networks.list()).entries.isEmpty
+        }
     }
 
     /// Search by name, tag or description. It works on the list as it stands, so it works offline too.
