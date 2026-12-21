@@ -76,7 +76,6 @@ fun NetworkTraceScreen(
   var focus by remember { mutableStateOf<MapFocus?>(null) }
   var focusSerial by remember { mutableIntStateOf(0) }
 
-  LaunchedEffect(spot, mode, geometry) { numbers = emptyMap() }
   // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
   LaunchedEffect(spot, mode, geometry, broken) {
     val at = spot ?: return@LaunchedEffect
@@ -105,7 +104,7 @@ fun NetworkTraceScreen(
       for (m in modes) {
         FilterChip(
           selected = mode == m,
-          onClick = { mode = m },
+          onClick = { mode = m; numbers = emptyMap() },
           label = { Text(stringResource(modeLabel(m))) },
           modifier = Modifier.testTag("network.mode.${m.wire}"),
         )
@@ -127,6 +126,7 @@ fun NetworkTraceScreen(
           onTap = { lat, lon, metres ->
             reach = metres
             broken = emptyList()
+            numbers = emptyMap()
             spot = lat to lon
           },
           modifier = Modifier.testTag("network.map"),
