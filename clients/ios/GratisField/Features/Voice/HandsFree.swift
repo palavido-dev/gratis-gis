@@ -295,6 +295,7 @@ struct HandsFreeBar: View {
             .padding(.horizontal, Spacing.s12).padding(.vertical, Spacing.s8)
             .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.md))
             .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1))
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("voice.points.bar")
         }
     }
