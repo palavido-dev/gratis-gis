@@ -10,6 +10,7 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
+    @State private var unsentBy: [String: UnsentCounts] = [:]
     @State private var query = ""
     @State private var groupId: String?
 
@@ -49,9 +50,11 @@ struct CollectionsScreen: View {
                             .accessibilityIdentifier("collections.search.none")
                     }
                     ForEach(shown) { item in
-                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil,
+                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil, unsent: unsentBy[item.id],
                                        open: { router.push(item.opensTap ? .tap(collectionId: item.id) : item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
-                                       manage: { router.push(.collection(id: item.id)) })
+                                       manage: { router.push(.collection(id: item.id)) },
+                                       openSubmissions: { router.push(.submissions(collectionId: item.id)) },
+                                       openOutbox: { router.push(.outbox) })
                         Rectangle().fill(Contour.border).frame(height: 1)
                     }
                 }
@@ -60,7 +63,10 @@ struct CollectionsScreen: View {
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
+        .task(id: app.syncGeneration) {
+            unsent = await app.outboxBadgeCount()
+            unsentBy = await app.unsentByCollection()
+        }
         .task { await list.reload() }
     }
 
@@ -153,10 +159,14 @@ private struct CollectionCard: View {
     let previews: CollectionPreviews
     /// The portal client while it can be reached (a fresh picture is fetched); nil offline (the one on the phone shows).
     let client: PortalClient?
+    /// What of this collection's work is still on the phone, if anything.
+    let unsent: UnsentCounts?
     /// The collection's map: what is on the phone at once, then a fresh one when there is a connection.
     @State private var thumb: CollectionPicture?
     let open: () -> Void
     let manage: () -> Void
+    let openSubmissions: () -> Void
+    let openOutbox: () -> Void
 
     var body: some View {
         HStack(spacing: Spacing.s16) {
@@ -204,6 +214,27 @@ private struct CollectionCard: View {
                     if CollectionNetwork.id(dataJson: item.dataJson) != nil {
                         StatusChip(text: "collections_network_chip", tone: .neutral, icon: FieldIcons.navigation)
                             .accessibilityIdentifier("collections.network")
+                    }
+                    // A form-first collection lists what this phone saved.
+                    if item.entry == .form {
+                        Button(action: openSubmissions) {
+                            StatusChip(text: "submissions_chip", tone: .neutral, icon: FieldIcons.clipboardList)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("submissions_title"))
+                        .accessibilityIdentifier("collections.submissions")
+                    }
+                    // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
+                    if let unsent, unsent.total > 0 {
+                        let count = String.localizedStringWithFormat(NSLocalizedString("collections_unsent", comment: ""), unsent.total)
+                        Button(action: openOutbox) {
+                            StatusChip(text: "", tone: unsent.refused > 0 ? .warn : .info, icon: FieldIcons.cloudUpload, verbatim: count)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: unsent.refused > 0
+                            ? String(format: String(localized: "collections_unsent_open_needs_you"), count, unsent.refused)
+                            : String(format: String(localized: "collections_unsent_open"), count)))
+                        .accessibilityIdentifier("collections.unsent")
                     }
                 }
             }

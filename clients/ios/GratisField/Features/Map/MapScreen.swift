@@ -214,6 +214,8 @@ struct MapScreen: View {
     @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
     @State private var locateDialog: LocateDialog?
+    /// What waits to send and what was refused, for the header chips.
+    @State private var unsentCounts = UnsentCounts()
     @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
     @State private var formModel: FormCaptureModel?
@@ -365,6 +367,7 @@ struct MapScreen: View {
             }
         }
         .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
+        .task(id: app.syncGeneration) { unsentCounts = UnsentCounts.sum(await app.unsentByCollection()) }
         .onPreferenceChange(TraceHeightKey.self) { traceHeight = $0 }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
         .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
@@ -377,10 +380,7 @@ struct MapScreen: View {
         } message: { Text("capture_settings_body") }
         .fieldScreen(title: title, onBack: { dismiss() }) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
-            if !connectivity.online {
-                // Spelled out while it stands alone, as on Android: the one status to read at a glance in sun.
-                StatusChip(text: "map_offline", tone: .warn, icon: FieldIcons.wifiOff, iconOnly: false)
-            }
+            headerQueueChips
             if picker == nil, case .ready = model.state, !drafts.isEmpty {
                 Button { showDrafts = true } label: {
                     StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: String(drafts.count))

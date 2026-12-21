@@ -157,6 +157,12 @@ extension AppModel {
         guard let scope = await accountScope() else { return 0 }
         return ((try? await database.queuedRows(scope: scope)) ?? []).count
     }
+
+    /// What this account has waiting or refused, for each collection.
+    func unsentByCollection() async -> [String: UnsentCounts] {
+        guard let scope = await accountScope() else { return [:] }
+        return UnsentCounts.byCollection((try? await database.queuedRows(scope: scope)) ?? [])
+    }
 }
 
 /// The record saved last, and when: the Undo bar offers to drop it for a short while.
