@@ -29,6 +29,13 @@ enum SpokenNumbers {
         t.range(of: "^[0-9]+$", options: .regularExpression) != nil
     }
 
+    /// A number as it reads back: whole numbers without ".0". A value too large for a 64 bit integer is written
+    /// as the double it is, never converted (that would trap).
+    static func shown(_ n: Double) -> String {
+        if n == n.rounded(.down), let whole = Int64(exactly: n) { return String(whole) }
+        return String(n)
+    }
+
     /// True for a word that can be part of a number, for deciding whether "point" is a decimal point.
     static func isNumberWord(_ t: String) -> Bool {
         digits[t] != nil || teens[t] != nil || tens[t] != nil || t == "hundred" || t == "half" || isPlain(t)
