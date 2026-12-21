@@ -151,6 +151,7 @@ final class VoiceFormController {
         switch (f.kind, v) {
         case (.pick, .string(let s)): return f.choices.first { $0.value == s }?.label ?? s
         case (.yesNo, .bool(let b)): return b ? "yes" : "no"
+        case (.yesNo, .string(let s)): return s == "true" ? "yes" : (s == "false" ? "no" : s)
         case (_, .string(let s)): return s
         case (_, .bool(let b)): return b ? "true" : "false"
         case (_, .number(let n)): return n == n.rounded(.down) ? String(Int64(n)) : String(n)
