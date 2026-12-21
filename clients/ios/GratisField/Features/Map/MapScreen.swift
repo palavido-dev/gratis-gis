@@ -1866,7 +1866,13 @@ struct MapMoreSheet: View {
         .background(Contour.surface1.ignoresSafeArea())
     }
 
+    /// An id is only set where one is given: an empty one would hide the row's label from the UI tests.
+    @ViewBuilder
     private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice, id: String? = nil) -> some View {
+        if let id { rowButton(title, icon, choice).accessibilityIdentifier(id) } else { rowButton(title, icon, choice) }
+    }
+
+    private func rowButton(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
         Button { choose(choice) } label: {
             HStack(spacing: Spacing.s16) {
                 FieldIcon(icon).foregroundStyle(Contour.accent)
@@ -1876,7 +1882,6 @@ struct MapMoreSheet: View {
             .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier(id ?? "")
     }
 }
 
