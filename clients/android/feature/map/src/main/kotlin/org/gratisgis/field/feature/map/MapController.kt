@@ -274,7 +274,9 @@ class MapController {
           val worldPx = 512.0 * Math.pow(2.0, zoomTo)
           val rad = Math.toRadians(lat)
           val y = Math.log(Math.tan(Math.PI / 4 + rad / 2))
-          val shifted = y - (bottomInsetPx / 2.0) * (2 * Math.PI / worldPx)
+          // The map's world size is in dp, the inset in pixels.
+          val insetDp = bottomInsetPx / (view?.resources?.displayMetrics?.density ?: 1f).toDouble()
+          val shifted = y - (insetDp / 2.0) * (2 * Math.PI / worldPx)
           centreLat = Math.toDegrees(2 * Math.atan(Math.exp(shifted)) - Math.PI / 2)
         }
         m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(centreLat, lon), zoomTo))
