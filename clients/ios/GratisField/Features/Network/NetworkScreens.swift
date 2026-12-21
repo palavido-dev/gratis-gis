@@ -76,6 +76,8 @@ struct NetworkScreen: View {
 
     @State private var ui: LoadUi = .loading
     @State private var timings: LoadTimings?
+    /// The developer's load-timings line, switched by a long press on the trace hint; crews never see it.
+    @AppStorage("developer.loadTimings") private var showTimings = false
     @State private var attempt = 0
 
     var body: some View {
@@ -100,9 +102,10 @@ struct NetworkScreen: View {
             .padding(Spacing.gutter).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .ready(let info, let reloadKey):
             VStack(spacing: 0) {
-                NetworkTraceView(networkId: networkId, info: info, reloadKey: reloadKey, collectionId: collectionId, layers: layers)
+                NetworkTraceView(networkId: networkId, info: info, reloadKey: reloadKey, collectionId: collectionId, layers: layers,
+                                 onHintLongPress: { showTimings.toggle() })
                 // Where the load's time went, until it is clear which step to speed up.
-                if let t = timings {
+                if showTimings, let t = timings {
                     Text(verbatim: String(format: String(localized: "network_timings"), Self.secs(t.downloadMs), Self.secs(t.readMs), Self.secs(t.addMs), Self.secs(t.buildMs)))
                         .font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +134,7 @@ struct NetworkScreen: View {
             .accessibilityIdentifier(id)
     }
 
-    private static func secs(_ ms: Int) -> String { String(format: "%.1f", Double(ms) / 1000) }
+    private static func secs(_ ms: Int) -> String { String(format: "%.1f", locale: Locale.current, Double(ms) / 1000) }
 
     private func load() async {
         ui = .loading
@@ -181,8 +184,11 @@ struct NetworkTraceView: View {
 
     let collectionId: String?
     let layers: Set<String>
+    /// A long press on the hint: the developer's load-timings line on or off.
+    var onHintLongPress: () -> Void = {}
 
-    init(networkId: String, info: NetworkInfo, reloadKey: Bool, collectionId: String? = nil, layers: Set<String> = []) {
+    init(networkId: String, info: NetworkInfo, reloadKey: Bool, collectionId: String? = nil, layers: Set<String> = [], onHintLongPress: @escaping () -> Void = {}) {
+        self.onHintLongPress = onHintLongPress
         self.networkId = networkId
         self.info = info
         self.reloadKey = reloadKey
@@ -277,6 +283,7 @@ struct NetworkTraceView: View {
             VStack(alignment: .leading, spacing: Spacing.s8) {
                 if tap == nil {
                     Text("network_click_hint").font(FieldFont.body).accessibilityIdentifier("network.hint")
+                        .onLongPressGesture { onHintLongPress() }
                 } else if outcome == nil {
                     Text("network_tracing").font(FieldFont.body)
                 } else if outcome == .noPipe {

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -121,9 +122,18 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
   val ready = ui as? LoadUi.Ready
   if (ready != null) {
     Column(modifier.fillMaxSize()) {
-      NetworkTraceScreen(app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = Modifier.weight(1f), record = record)
-      // Where the load's time went, until it is clear which step to speed up.
-      ready.timings?.let { t ->
+      val context = androidx.compose.ui.platform.LocalContext.current
+      val prefs = remember { context.getSharedPreferences("developer", android.content.Context.MODE_PRIVATE) }
+      var showTimings by remember { mutableStateOf(prefs.getBoolean("loadTimings", false)) }
+      NetworkTraceScreen(
+        app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = Modifier.weight(1f), record = record,
+        onHintLongPress = {
+          showTimings = !showTimings
+          prefs.edit().putBoolean("loadTimings", showTimings).apply()
+        },
+      )
+      // Where the load's time went, for the developer only: a long press on the hint turns it on or off.
+      ready.timings?.takeIf { showTimings }?.let { t ->
         fun secs(ms: Long) = String.format(java.util.Locale.getDefault(), "%.1f", ms / 1000.0)
         Text(
           stringResource(R.string.network_timings, secs(t.downloadMs), secs(t.readMs), secs(t.addMs), secs(t.buildMs)),
