@@ -38,6 +38,8 @@ final class MapViewModel: ObservableObject {
     struct CameraCommand: Equatable {
         enum Kind: Equatable {
             case center(LatLon), resetNorth
+            /// One zoom level in or out (the + and - buttons).
+            case zoomIn, zoomOut
             /// Centre in the part of the map the details sheet leaves visible (above its half-height detent).
             case centerAboveSheet(LatLon)
             /// Put the camera back at a view taken earlier (the list's "Back to the previous view").
@@ -216,6 +218,8 @@ struct MapScreen: View {
     @State private var locateDialog: LocateDialog?
     /// What waits to send and what was refused, for the header chips.
     @State private var unsentCounts = UnsentCounts()
+    /// VoiceOver or Switch Control is on: the zoom buttons show.
+    @State private var assistiveTechOn = Self.assistiveTechIsOn
     @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
     @State private var formModel: FormCaptureModel?
@@ -332,6 +336,9 @@ struct MapScreen: View {
                                  onTraceTap: traceTapHandler) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
+                    // Zoom is by pinch; the + and - buttons are for people using VoiceOver or Switch Control (Android shows
+                    // them for TalkBack and the like). They would run into the Navigate card, so they step aside for it.
+                    if assistiveTechOn && navigating == nil { zoomStack }
                     captureLayer
                     tracePanel
                     if let picker { pickerLayer(picker) }
@@ -369,6 +376,12 @@ struct MapScreen: View {
         .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
         .task(id: app.syncGeneration) { unsentCounts = UnsentCounts.sum(await app.unsentByCollection()) }
         .onPreferenceChange(TraceHeightKey.self) { traceHeight = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+            assistiveTechOn = Self.assistiveTechIsOn
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.switchControlStatusDidChangeNotification)) { _ in
+            assistiveTechOn = Self.assistiveTechIsOn
+        }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
         .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
             if locateDialog == .settings {
@@ -1056,6 +1069,20 @@ struct MapScreen: View {
         }
     }
 
+    private static var assistiveTechIsOn: Bool { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
+
+    /// + and - at the top trailing edge, under the header.
+    private var zoomStack: some View {
+        VStack(spacing: Spacing.s8) {
+            MapControl(icon: FieldIcons.plus, label: "map_zoom_in") { model.send(.zoomIn) }
+                .accessibilityIdentifier("map.zoom_in")
+            MapControl(icon: FieldIcons.minus, label: "map_zoom_out") { model.send(.zoomOut) }
+                .accessibilityIdentifier("map.zoom_out")
+        }
+        .padding(Spacing.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .topLeading : .topTrailing)
+    }
+
     /// Compass, Layers and Locate, just above the Add button on the hand's side (Android's thumb stack). While a feature
     /// is being placed they lift above the placing bar, so Locate is there when placing at the crosshair.
     private var thumbStack: some View {
@@ -1428,6 +1455,10 @@ struct MapLibreView: UIViewRepresentable {
                 view.setCenter(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), zoomLevel: zoom, direction: heading, animated: true)
             case .resetNorth:
                 view.resetNorth()
+            case .zoomIn:
+                view.setZoomLevel(view.zoomLevel + 1, animated: true)
+            case .zoomOut:
+                view.setZoomLevel(view.zoomLevel - 1, animated: true)
             }
         }
         if let request = zoomRequest, request.id != c.handledZoomId, request.bounds.count == 4 {
