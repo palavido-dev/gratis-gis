@@ -155,13 +155,24 @@ describe('customers on a trace', () => {
     expect(out.result.customers?.list.find((c) => c.id === 'c2')?.label).toBe('Oak Ave');
     expect(out.result.customers?.sums).toEqual({ use: 10 });
     expect(out.result.customers?.truncated).toBe(false);
+    expect(out.result.customers?.uncounted).toBe(1);
   });
 
   it('leaves a customer with no pipe nearby out of every trace and reports it', () => {
-    expect(prepared.customers?.unattached).toEqual(['far']);
+    expect(prepared.customers?.unattached.map((c) => c.id)).toEqual(['far']);
     const [lon, lat] = at(150, 0);
     const all = runTrace(prepared, { kind: 'connected', at: { point: { lon, lat } } });
     expect(all.ok && all.result.customers?.count).toBe(4);
+  });
+
+  it('lists a customer with no pipe nearby as a finding that can be dismissed', () => {
+    const found = runCheck(prepared).findings.filter((f) => f.kind === 'customerNoPipe');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ customerId: 'far', key: 'customerNoPipe:far' });
+    expect(found[0]?.lon).toBeCloseTo(at(150, 400)[0], 9);
+    expect(runCheck(prepared).summary.counts.customerNoPipe).toBe(1);
+    const hidden = runCheck(prepared, { dismissed: ['customerNoPipe:far'] });
+    expect(hidden.findings.some((f) => f.kind === 'customerNoPipe')).toBe(false);
   });
 
   it('widens to the customers beyond a valve that will not turn', () => {

@@ -623,6 +623,7 @@ export const en = {
       staleMoved: 'A join you added at {pipe} no longer lines up because the pipe has moved.',
       touching: '{pipe} touches {other} but is not joined.',
       ignoredPipe: '{pipe} has no usable line and was left out.',
+      customerNoPipe: 'A customer has no pipe within 50 m, so no trace counts them.',
     },
     export: {
       title: "Export to EPANET",

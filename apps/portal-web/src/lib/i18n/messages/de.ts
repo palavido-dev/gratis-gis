@@ -474,6 +474,7 @@ export const de: Partial<CatalogShape> = {
       staleMoved: "Eine von Ihnen hinzugefügte Verbindung bei {pipe} passt nicht mehr, weil sich die Leitung verschoben hat.",
       touching: "{pipe} berührt {other}, ist aber nicht verbunden.",
       ignoredPipe: "{pipe} hat keine verwendbare Linie und wurde weggelassen.",
+      customerNoPipe: "Ein Kunde hat keine Leitung innerhalb von 50 m, daher zählt ihn keine Verfolgung.",
     },
     export: {
       title: "Nach EPANET exportieren",

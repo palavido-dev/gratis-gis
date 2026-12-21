@@ -63,6 +63,8 @@ export interface CustomersAffected {
   count: number;
   list: { id: string; pipeId: string; label?: string; lon: number; lat: number }[];
   truncated: boolean;
+  /** Customers in the layer that no trace can count because no pipe is near them. */
+  uncounted: number;
   /** Each requested numeric field added up over the affected customers. */
   sums: Record<string, number>;
 }
@@ -70,7 +72,7 @@ export interface CustomersAffected {
 export interface CustomerIndex {
   total: number;
   /** Customers with no pipe within reach. The checker reports them; no trace counts them. */
-  unattached: string[];
+  unattached: { id: string; lon: number; lat: number }[];
   /** Customers on the given stretches of pipe. */
   affected(ranges: readonly { pipeId: string; from: number; to: number }[], listCap?: number): CustomersAffected;
 }
@@ -261,12 +263,12 @@ function indexCustomers(
   const reach = config.customerReach ?? DEFAULT_CUSTOMER_REACH;
   const sumFields = config.customerSumFields ?? [];
   const byPipe = new Map<string, AttachedCustomer[]>();
-  const unattached: string[] = [];
+  const unattached: { id: string; lon: number; lat: number }[] = [];
   for (const c of pts) {
     const p = projection.forward(c.ll[0], c.ll[1]);
     const hit = locator(p.x, p.y, reach);
     if (!hit) {
-      unattached.push(c.id);
+      unattached.push({ id: c.id, lon: c.ll[0], lat: c.ll[1] });
       continue;
     }
     const values: Record<string, number> = {};
@@ -300,7 +302,7 @@ function indexCustomers(
           if (list.length < listCap) list.push({ id: c.id, pipeId: c.pipeId, lon: c.lon, lat: c.lat, ...(c.label !== undefined ? { label: c.label } : {}) });
         }
       }
-      return { count, list, truncated: count > list.length, sums };
+      return { count, list, truncated: count > list.length, uncounted: unattached.length, sums };
     },
   };
 }

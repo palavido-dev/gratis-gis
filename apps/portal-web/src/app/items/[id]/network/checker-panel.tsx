@@ -169,6 +169,8 @@ function describe(f: Finding, t: T, labels: Labels): string {
       return t('network.finding.touching', { pipe: pipe(f.pipeId), other: otherPipe(f.otherPipeId) });
     case 'ignoredPipe':
       return t('network.finding.ignoredPipe', { pipe: pipe(f.pipeId) });
+    case 'customerNoPipe':
+      return t('network.finding.customerNoPipe');
   }
 }
 

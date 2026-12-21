@@ -161,9 +161,17 @@ export interface CheckOut {
 /** The connectivity checker, with a map position on every finding that has one. */
 export function runCheck(p: Prepared, options: CheckOptions = {}): CheckOut {
   const r = checkNetwork(p.net, p.input, options);
+  // Customers with no pipe nearby are not on the network, so the connectivity rules never see them.
+  const dismissed = new Set(options.dismissed ?? []);
+  const allLost: FindingOut[] = (p.customers?.unattached ?? [])
+    .map((c): FindingOut => ({ kind: 'customerNoPipe', key: `customerNoPipe:${c.id}`, customerId: c.id, impact: 0, lon: c.lon, lat: c.lat }))
+    .filter((f) => !dismissed.has(f.key));
+  // The list stays short on a layer with thousands of strays; the count says how many there are.
+  const lost = allLost.slice(0, 200);
+  const counts = { ...r.summary.counts, customerNoPipe: allLost.length };
   return {
-    summary: r.summary,
-    findings: r.findings.map((f): FindingOut => {
+    summary: { ...r.summary, counts },
+    findings: [...r.findings.map((f): FindingOut => {
       if ('x' in f && 'y' in f) {
         const { x, y, ...rest } = f;
         return { ...rest, ...p.toLonLat({ x, y }) } as FindingOut;
@@ -177,6 +185,6 @@ export function runCheck(p: Prepared, options: CheckOptions = {}): CheckOut {
         return pts && pts[0] ? { ...f, ...p.toLonLat(pts[0]) } : f;
       }
       return f;
-    }),
+    }), ...lost],
   };
 }
