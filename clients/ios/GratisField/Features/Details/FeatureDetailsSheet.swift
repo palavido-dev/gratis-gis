@@ -15,6 +15,8 @@ struct FeatureDetailsSheet: View {
     var onMove: (() -> Void)?
     /// Start walking to it; nil where the sheet cannot.
     var onNavigate: (() -> Void)?
+    /// Frame it on the map above the sheet; nil where the sheet cannot. The sheet stays open.
+    var onZoom: (() -> Void)?
     /// Add a record to one of its related tables; nil where the sheet cannot.
     var onAddRelated: ((RelatedLink) -> Void)?
     @State private var fieldsOpen = true
@@ -46,26 +48,7 @@ struct FeatureDetailsSheet: View {
                                 .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                         }
                     }
-                    if details.canEdit, let onEdit {
-                        Button(action: onEdit) {
-                            HStack(spacing: Spacing.s8) {
-                                FieldIcon(FieldIcons.pencil)
-                                Text("details_edit")
-                            }
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
-                    }
-                    if details.canMove, let onMove {
-                        Button(action: onMove) { Text("details_move") }
-                            .buttonStyle(SecondaryButtonStyle())
-                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
-                    }
-                    if details.canNavigate, let onNavigate {
-                        Button(action: onNavigate) { Text("details_navigate") }
-                            .buttonStyle(SecondaryButtonStyle())
-                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
-                    }
+                    actionRow
                     if let context = details.photoContext { DetailsPhotosView(context: context, given: details.photoService?.service) }
                     section
                     ForEach(details.related) { card in
@@ -94,6 +77,24 @@ struct FeatureDetailsSheet: View {
             Button("dialog_cancel", role: .cancel) {}
         } message: {
             if !details.isDraft { Text(verbatim: deleteMessage) }
+        }
+    }
+
+    /// One row of equal tiles, icon over label, Edit filled: the same row Android has, so the sheet stays one action tall
+    /// however many actions a feature allows.
+    @ViewBuilder private var actionRow: some View {
+        let edit = details.canEdit ? onEdit : nil
+        let move = details.canMove ? onMove : nil
+        let navigate = details.canNavigate ? onNavigate : nil
+        let zoom = details.canNavigate ? onZoom : nil
+        if edit != nil || move != nil || navigate != nil || zoom != nil {
+            HStack(spacing: Spacing.s8) {
+                if let edit { ActionTile(icon: FieldIcons.pencil, label: "details_edit", primary: true, id: "feature.edit", action: edit) }
+                if let move { ActionTile(icon: FieldIcons.move, label: "details_move", id: "feature.move", action: move) }
+                if let navigate { ActionTile(icon: FieldIcons.navigation, label: "details_navigate", id: "feature.navigate", action: navigate) }
+                if let zoom { ActionTile(icon: FieldIcons.crosshair, label: "inview_zoom", id: "feature.zoom", action: zoom) }
+            }
+            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
         }
     }
 
@@ -249,5 +250,28 @@ struct RelatedCardView: View {
                 }
             }
         }
+    }
+}
+
+/// A big action: icon over a label, at least 72 pt tall. [primary] fills it. Android's `ActionTile`.
+private struct ActionTile: View {
+    let icon: String
+    let label: LocalizedStringKey
+    var primary = false
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: Spacing.s4) {
+                FieldIcon(icon)
+                Text(label).font(FieldFont.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(primary ? Contour.accentInk : Contour.ink)
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .padding(.horizontal, Spacing.s4)
+            .background(primary ? Contour.accent : Contour.surface2, in: RoundedRectangle(cornerRadius: Radius.md))
+        }
+        .accessibilityIdentifier(id)
     }
 }

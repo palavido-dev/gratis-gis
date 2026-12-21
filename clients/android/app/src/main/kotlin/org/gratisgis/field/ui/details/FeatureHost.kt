@@ -85,9 +85,20 @@ fun FeatureHost(
           if (shape != null) controller.setSketch(org.gratisgis.field.feature.map.MapSketch.editing(shape.kind, shape.vertices, null))
         }
         DisposableEffect(ref.openId) { onDispose { controller.clearSketch() } }
+        var covered by remember { mutableStateOf(0.dp) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
         FeatureDetailsSheet(
           viewModel = vm,
           swatch = ref.swatch,
+          onZoom = {
+            // The same framing as Zoom in the "What is here" list: a point centred, a line or area fitted, above the sheet.
+            val geometry = vm.geometry
+            if (geometry != null) {
+              val feature = kotlinx.serialization.json.JsonObject(mapOf("geometry" to geometry))
+              org.gratisgis.field.feature.map.GeoBounds.ofGeoJsonFeatures(listOf(feature))
+                ?.let { controller.fitBounds(it, with(density) { covered.roundToPx() }) }
+            }
+          },
           onEdit = { onChange(ref.inMode(FeatureMode.Edit)) },
           onMove = { onChange(ref.inMode(FeatureMode.Move)) },
           onNavigate = { onChange(ref.inMode(FeatureMode.Navigate)) },
@@ -97,7 +108,7 @@ fun FeatureHost(
             onChange(parent)
           },
           onBackToParent = parent?.let { p -> { onChange(p) } },
-          onCoveredHeightChange = onPanelHeightChange,
+          onCoveredHeightChange = { covered = it; onPanelHeightChange(it) },
           onOpenRelated = { link, row ->
             onChange(
               FeatureRef(

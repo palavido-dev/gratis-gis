@@ -845,6 +845,17 @@ struct MapScreen: View {
         }
     }
 
+    /// Zoom on the details sheet: the same framing as the lists, with the sheet left open.
+    private func zoomToShown(_ details: FeatureDetails) {
+        guard let geometry = details.geometry,
+              let box = GeoBounds.ofFeatures([.object(["geometry": geometry])]) else { return }
+        if box[0] == box[2], box[1] == box[3] {
+            model.send(.centerAboveSheet(LatLon(lat: box[1], lon: box[0])))
+        } else {
+            model.zoom(toBounds: box, aboveSheet: true)
+        }
+    }
+
     /// Back to the view the map had before the last Zoom from the "What is here" list.
     private func goBackFromTapped() {
         guard let before = tapBack else { return }
@@ -931,6 +942,7 @@ struct MapScreen: View {
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
                                     onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
                                     onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
+                                    onZoom: { zoomToShown(details) },
                                     onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
                     .presentationDetents([.medium, .large])
             case .unreachable(let layerId, let globalId):
