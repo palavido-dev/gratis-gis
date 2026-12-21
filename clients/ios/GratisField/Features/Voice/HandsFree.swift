@@ -187,12 +187,12 @@ final class HandsFreeState: ObservableObject {
         guard let t = template, let capture else { return }
         if !visible {
             mic.carry = nil
-            mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "the screen is off, open the app, then say it again", line: "Screen is off"))
+            say(.rejected, "the screen is off, open the app, then say it again", "Screen is off")
             return
         }
         if capture.busy {
             mic.carry = nil
-            mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "one moment, then say it again", line: "Busy, say it again"))
+            say(.rejected, "one moment, then say it again", "Busy, say it again")
             return
         }
         dropping = true
