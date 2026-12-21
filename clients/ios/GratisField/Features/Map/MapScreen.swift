@@ -264,6 +264,9 @@ struct MapScreen: View {
     @State private var previewDraft: DraftSummary?
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
+    /// The utility network the owner linked to this collection, and the data layers ("item/layerKey") its copy holds.
+    @State private var collectionNetworkId: String?
+    @State private var collectionLayerKeys: [String] = []
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: AppSettings
@@ -393,10 +396,11 @@ struct MapScreen: View {
             case .scan?: showScan = true
             case .downloadArea?: showDownload = true
             case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
+            case .trace?: openTrace()
             case nil: break
             }
         }) {
-            MapMoreSheet { choice in
+            MapMoreSheet(showTrace: collectionNetworkId != nil) { choice in
                 moreChoice = choice
                 showMore = false
             }
@@ -541,7 +545,8 @@ struct MapScreen: View {
             Task { await model.connectionChanged(online: online) }
         }
         // The receiver is read only while the map is on screen and the app is in front.
-        .onAppear { takeLocation() }
+        .onAppear { takeLocation(); consumePendingRecord() }
+        .onChange(of: app.pendingRecord) { _ in consumePendingRecord() }
         .onDisappear { dropLocation() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { takeLocation() } else { dropLocation() }
@@ -610,6 +615,22 @@ struct MapScreen: View {
     }
 
     /// The collection's own page, or its Offline areas screen (saved maps, imagery), from the map.
+    /// The collection's linked network, traced on its own screen. Its valves open their records back on this map.
+    private func openTrace() {
+        guard case .ready(let content) = model.state, let nid = collectionNetworkId else { return }
+        router.push(.network(id: nid, title: String(localized: "more_trace"), collectionId: content.collectionId, layers: collectionLayerKeys))
+    }
+
+    /// A valve the trace screen asked to open: centred above the sheet and its details shown. A request left from another
+    /// collection is dropped.
+    private func consumePendingRecord() {
+        guard let want = app.pendingRecord, case .ready(let content) = model.state else { return }
+        app.pendingRecord = nil
+        guard want.collectionId == content.collectionId else { return }
+        model.send(.centerAboveSheet(LatLon(lat: want.lat, lon: want.lon)))
+        openDetails(layerId: want.layerId, globalId: want.globalId)
+    }
+
     private func openCollectionScreen(_ choice: MoreChoice?) {
         guard case .ready(let content) = model.state else { return }
         router.push(choice == .offlineAreas ? .offlineAreas(collectionId: content.collectionId) : .collection(id: content.collectionId))
@@ -1119,6 +1140,8 @@ struct MapScreen: View {
         m.onCancelled = { scanForNew = nil }
         m.setTemplates(setup.templates)
         m.confirmLocation = setup.confirmLocation
+        collectionNetworkId = setup.networkId
+        collectionLayerKeys = setup.layerKeys
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
@@ -1170,7 +1193,7 @@ struct RowSummary {
 /// and what the collection says about which layers take a feature and how accurate a point must be.
 struct CaptureSupport {
     let location: LocationService
-    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?, confirmLocation: Bool)
+    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?, confirmLocation: Bool, networkId: String?, layerKeys: [String])
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
     /// The form for a placed feature on this collection.
     /// The third argument is a code scanned for an asset that was not found: a new record's first empty barcode question starts with it.
@@ -1726,10 +1749,12 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas }
+enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas, trace }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
+    /// The owner linked a utility network to this collection.
+    var showTrace = false
     let choose: (MoreChoice) -> Void
 
     var body: some View {
@@ -1748,6 +1773,7 @@ struct MapMoreSheet: View {
             row("screen_outbox", FieldIcons.cloudUpload, .outbox)
             row("collection_offline_areas", FieldIcons.map, .offlineAreas)
             row("more_collection_page", FieldIcons.clipboardList, .collectionPage)
+            if showTrace { row("more_trace", FieldIcons.layers, .trace) }
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s8)

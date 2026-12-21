@@ -54,6 +54,8 @@ final class AppModel: ObservableObject {
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
+    /// A valve a trace asked to open: the collection's map shows its record, where an inspection or exercising note can be added.
+    @Published var pendingRecord: PendingRecord?
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
@@ -577,7 +579,8 @@ final class AppModel: ObservableObject {
                 let readStart = Date()
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
                 MapOpenLog.note("capture setup: related links read (\(links.count), \(MapOpenLog.ms(since: readStart)) ms)")
-                let layers = CollectionEntryRules.withoutChildren(await Self.titledLayers(db, titles, collectionId), links: links)
+                let allLayers = await Self.titledLayers(db, titles, collectionId)
+                let layers = CollectionEntryRules.withoutChildren(allLayers, links: links)
                 MapOpenLog.note("capture setup: layers read (\(layers.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 // How the map draws each layer, so a layer drawn by unique values offers a row per class.
                 let specs = await titles.layerSpecs(collectionId: collectionId)
@@ -588,7 +591,8 @@ final class AppModel: ObservableObject {
                     return CaptureTemplate.rows(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind, paint: paint)
                 }
                 let collection = try? await db.collection(id: collectionId)
-                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson), ConfirmLocation.enabled(dataJson: collection?.dataJson))
+                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson), ConfirmLocation.enabled(dataJson: collection?.dataJson),
+                        CollectionNetwork.id(dataJson: collection?.dataJson), allLayers.map { "\($0.dataLayerId)/\($0.layerKey)" })
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
@@ -1310,4 +1314,14 @@ struct StartInfo: Equatable {
     /// False when the device holds no layers of the collection yet (nothing downloaded or prepared).
     var hasLayers = false
     var waiting: [Waiting] = []
+}
+
+/// A record a trace asked the collection's map to open, with where it sits so the map can centre on it.
+struct PendingRecord: Equatable {
+    let collectionId: String
+    /// "dataLayerId/layerKey"
+    let layerId: String
+    let globalId: String
+    let lat: Double
+    let lon: Double
 }

@@ -22,6 +22,15 @@ enum ConfirmLocation {
     }
 }
 
+/// The utility network the owner linked to a collection (`networkId` in the collection's `data`).
+enum CollectionNetwork {
+    /// The linked network's id, or nil when none is set or the value is not a non-empty string.
+    static func id(dataJson: String?) -> String? {
+        guard let dataJson, let value = JSONValue.parse(dataJson), case .string(let id)? = value["networkId"], !id.isEmpty else { return nil }
+        return id
+    }
+}
+
 /// The GPS accuracy rule's answer, computed by the shared engine (so no rule lives in Swift).
 struct FixVerdict: Equatable {
     /// The requirement in force: the stricter of the collection's and the device's, nil when there is none.
