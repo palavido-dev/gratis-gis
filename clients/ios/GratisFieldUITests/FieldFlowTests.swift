@@ -95,8 +95,13 @@ final class FieldFlowTests: FieldUITestCase {
         if waitFor(pick, 3) { pick.tap() }
         XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
         startPointForm()
+        // Name is required: a Submit with it empty is refused and the form stays open.
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
         app.buttons["Submit"].tap()
-        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
+        let formGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Submit"])
+        XCTAssertEqual(XCTWaiter().wait(for: [formGone], timeout: 30), .completed, "the form did not close after Submit")
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the map did not come back after Submit")
         XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
         // While the session is on, the menu does not offer it again.
         let outbox = app.buttons["Outbox"]
