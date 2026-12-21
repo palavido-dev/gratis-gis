@@ -230,6 +230,14 @@ final class VoiceParserTests: XCTestCase {
         XCTAssertFalse(vocab.fields.map { $0.id }.contains("area"))
     }
 
+    func testAVeryLongNumberDoesNotCrash() {
+        // A recognizer can read out a serial number; Int64 would trap on it.
+        XCTAssertEqual(answers("count 12345678901234567890").count, 1)
+        XCTAssertFalse(SpokenNumbers.shown(12345678901234567890).isEmpty)
+        XCTAssertEqual(SpokenNumbers.shown(40), "40")
+        XCTAssertEqual(SpokenNumbers.shown(2.5), "2.5")
+    }
+
     func testADecimalCommaIsRejectedAndThousandsCommasAreNot() {
         XCTAssertTrue(rejected("count 2,5"))
         XCTAssertEqual(answers("count 1,200"), ["count=1200"])
