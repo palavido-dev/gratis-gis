@@ -365,6 +365,8 @@
     <string name="network_warn_gap">%1$s is at the end of a line, but another pipe is %2$s m beyond it. The line may continue.</string>
     <string name="network_not_included">Customers and sources are not part of this trace yet.</string>
     <string name="network_show_on_map">Show on map</string>
+    <string name="network_wont_turn">Will not turn</string>
+    <string name="network_turns_after_all">Turns after all</string>
     <string name="map_continue_record">Continue this record</string>
     <string name="msg_draft_gone">This draft is no longer on the device.</string>
     <string name="msg_feature_gone">This feature is no longer on the device.</string>

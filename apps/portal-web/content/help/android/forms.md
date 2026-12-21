@@ -16,6 +16,7 @@ related:
   - items-form
   - forms-question-types
   - android-outbox
+  - android-voice-capture
 ---
 
 The form is the one designed in the portal. The app runs the same form
