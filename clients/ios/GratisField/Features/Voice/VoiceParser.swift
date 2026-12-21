@@ -287,9 +287,7 @@ struct VoiceParser {
             }
             if let lo = field.min, n < lo { return .unrecognized(text: "\(field.spoken) \(heard)", reason: "out of range") }
             if let hi = field.max, n > hi { return .unrecognized(text: "\(field.spoken) \(heard)", reason: "out of range") }
-            let whole = n == n.rounded(.down)
-            let shown = whole ? String(Int64(n)) : String(n)
-            return make(.number(n), shown, heard, .exact)
+            return make(.number(n), SpokenNumbers.shown(n), heard, .exact)
         case .yesNo:
             if Self.yes.contains(heard) { return make(.bool(true), "yes", heard, .exact) }
             if Self.no.contains(heard) { return make(.bool(false), "no", heard, .exact) }

@@ -8,6 +8,8 @@ struct Heard: Equatable {
     var confidences: [Float]
 }
 
+enum SpeechLoopError: Error { case noInput }
+
 enum SpeechStatus: Equatable { case listening, hearing, working, unavailable, noPermission, noLanguagePack }
 
 /// Where the microphone's buffers go: whichever recognition request is open, or nowhere. Touched from the audio
@@ -41,11 +43,12 @@ private final class BufferSink: @unchecked Sendable {
 @MainActor
 final class SpeechLoop {
     private let recognizer: SFSpeechRecognizer
-    private let hints: [String]
+    /// Read for every request, so a change of hints reaches the next phrase without restarting anything.
+    private let hints: () -> [String]
     private let onHeard: (Heard) -> Void
     private let onStatus: (SpeechStatus) -> Void
 
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let sink = BufferSink()
     private var task: SFSpeechRecognitionTask?
     private var running = false
@@ -65,7 +68,7 @@ final class SpeechLoop {
     /// A request is renewed at least this often (the system ends a long one).
     private static let maxRequest: TimeInterval = 50
 
-    init?(hints: [String], locale: Locale, onHeard: @escaping (Heard) -> Void, onStatus: @escaping (SpeechStatus) -> Void) {
+    init?(hints: @escaping () -> [String], locale: Locale, onHeard: @escaping (Heard) -> Void, onStatus: @escaping (SpeechStatus) -> Void) {
         guard let r = SFSpeechRecognizer(locale: locale) else { return nil }
         recognizer = r
         self.hints = hints
@@ -117,7 +120,7 @@ final class SpeechLoop {
         observers = []
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // The audio session is released by the owner, a moment later: a spoken "saved" may still be playing.
     }
 
     // MARK: audio
@@ -132,6 +135,8 @@ final class SpeechLoop {
     private func startEngine() throws {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        // A route change or a call can leave the input with no format; installing a tap on it traps.
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechLoopError.noInput }
         input.removeTap(onBus: 0)
         let sink = self.sink
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { @Sendable buffer, _ in sink.append(buffer) }
@@ -163,7 +168,10 @@ final class SpeechLoop {
     private func restartEngine() {
         guard running else { return }
         end(cancelTask: true)
+        engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        // After a media services reset the old engine is dead: build a new one.
+        engine = AVAudioEngine()
         do {
             try configureSession()
             try startEngine()
@@ -185,7 +193,7 @@ final class SpeechLoop {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
-        request.contextualStrings = hints
+        request.contextualStrings = hints()
         sink.set(request)
         task = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
             // Copy what is needed here: the result object is not handed across threads.
@@ -231,8 +239,9 @@ final class SpeechLoop {
             return
         }
         if isFinal || failed {
-            // Nothing was said (or the request ended on its own): start the next one.
-            failures += 1
+            // Nothing was said (or the request ended on its own): start the next one. Only real errors count
+            // as failures; a quiet stretch ends in an empty final result and is normal.
+            if failed { failures += 1 }
             if failures >= 6 {
                 running = false
                 end(cancelTask: true)
@@ -259,6 +268,7 @@ final class SpeechLoop {
 
     private func renew(_ gen: Int) {
         guard running, !suspended, gen == generation else { return }
+        failures = 0
         // Mid-phrase: let the phrase finish first.
         if lastPartial != nil { return }
         finish(deliver: nil, delay: 0.05)

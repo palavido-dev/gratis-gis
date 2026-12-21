@@ -82,6 +82,26 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertFalse(tiles.isEmpty, "the live map never asked the portal for a tile")
     }
 
+    /// A hands-free session started from More stays on while a point's form opens over the map and closes again.
+    func testTheHandsFreeSessionSurvivesAPointForm() {
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        // One point layer starts the session; several ask which first.
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        startPointForm()
+        app.buttons["Submit"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
+        XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
+        element("voice.points.stop").tap()
+        XCTAssertFalse(element("voice.points.bar").exists, "Stop did not end the session")
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)

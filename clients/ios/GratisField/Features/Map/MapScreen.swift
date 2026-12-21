@@ -218,7 +218,7 @@ struct MapScreen: View {
     @State private var capture: CaptureModel?
     @State private var formModel: FormCaptureModel?
     /// The hands-free voice session: "point" drops a point at the GPS fix, and the values are spoken into its form.
-    @StateObject private var handsFree = HandsFreeState()
+    @StateObject private var handsFree = HandsFreeState(listens: !UITestSeam.isActive)
     @State private var captureError: String?
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
@@ -378,7 +378,7 @@ struct MapScreen: View {
             }
             Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
         } message: { Text("capture_settings_body") }
-        .fieldScreen(title: title, onBack: { dismiss() }) {
+        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             if !connectivity.online {
                 // Spelled out while it stands alone, as on Android: the one status to read at a glance in sun.
@@ -405,7 +405,7 @@ struct MapScreen: View {
             moreChoice = nil
             switch choice {
             case .recent?: showRecent = true
-            case .outbox?: router.push(.outbox)
+            case .outbox?: handsFree.end(); router.push(.outbox)
             case .scan?: showScan = true
             case .downloadArea?: showDownload = true
             case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
@@ -665,6 +665,7 @@ struct MapScreen: View {
 
     private func openCollectionScreen(_ choice: MoreChoice?) {
         guard case .ready(let content) = model.state else { return }
+        handsFree.end()
         router.push(choice == .offlineAreas ? .offlineAreas(collectionId: content.collectionId) : .collection(id: content.collectionId))
     }
 
@@ -733,7 +734,7 @@ struct MapScreen: View {
 
     private func pillTapped(_ pill: MapPill, _ content: MapContent) {
         switch pill.tap {
-        case .openCollection: router.push(.collection(id: content.collectionId))
+        case .openCollection: handsFree.end(); router.push(.collection(id: content.collectionId))
         case .showCopy: Task { await model.setViewLive(false) }
         case .showLive: Task { await model.setViewLive(true) }
         case .none: break
@@ -1203,7 +1204,8 @@ struct MapScreen: View {
     /// The More menu offers hands-free voice points on a collection that takes points, on a phone that can listen.
     private var canStartVoicePoints: Bool {
         guard picker == nil, !handsFree.on, let capture else { return false }
-        return VoiceSupport.available && capture.templates.contains { $0.kind == .point }
+        // The UI tests have no on-device recognizer: the session runs without a microphone there.
+        return (VoiceSupport.available || UITestSeam.isActive) && capture.templates.contains { $0.kind == .point }
     }
 
     private func startVoicePoints() {
@@ -1857,14 +1859,14 @@ struct MapMoreSheet: View {
             row("collection_offline_areas", FieldIcons.map, .offlineAreas)
             row("more_collection_page", FieldIcons.clipboardList, .collectionPage)
             if showTrace { row("more_trace", FieldIcons.layers, .trace) }
-            if showVoicePoints { row("more_voice_points", FieldIcons.mic, .voicePoints) }
+            if showVoicePoints { row("more_voice_points", FieldIcons.mic, .voicePoints, id: "more.voice_points") }
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s8)
         .background(Contour.surface1.ignoresSafeArea())
     }
 
-    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
+    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice, id: String? = nil) -> some View {
         Button { choose(choice) } label: {
             HStack(spacing: Spacing.s16) {
                 FieldIcon(icon).foregroundStyle(Contour.accent)
@@ -1874,6 +1876,7 @@ struct MapMoreSheet: View {
             .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(id ?? "")
     }
 }
 

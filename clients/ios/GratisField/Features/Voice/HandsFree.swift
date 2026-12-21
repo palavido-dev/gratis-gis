@@ -26,6 +26,8 @@ final class HandsFreeState: ObservableObject {
     private var wantPoint = false
     private var wantPointAt: TimeInterval = 0
     private var nextScheduled = false
+    /// Counts the points whose average is waited on, so an old wait cannot cut a newer average short.
+    private var drops = 0
 
     private weak var capture: CaptureModel?
     private var watch: AnyCancellable?
@@ -240,9 +242,12 @@ final class HandsFreeState: ObservableObject {
         // run of loose fixes does not leave the session silent.
         if averaging && !seen.averaging {
             say(.none, "averaging your position", "Averaging")
+            drops += 1
+            let mine = drops
             Task { @MainActor [weak capture] in
                 try? await Task.sleep(nanoseconds: UInt64(Self.averagePatience * 1_000_000_000))
-                guard let capture, capture.averaging != nil, self.on else { return }
+                // Only the average this task was started for: a later point's average has its own wait.
+                guard let capture, capture.averaging != nil, self.on, self.drops == mine else { return }
                 self.say(.none, "taking the average so far", "Taking the average so far")
                 capture.acceptAverage()
             }
@@ -305,6 +310,7 @@ struct HandsFreeHooks: ViewModifier {
         content
             .onChange(of: scenePhase) { phase in state.mic.appVisible = phase == .active }
             .onChange(of: formOpen) { open in state.formOpen = open }
-            .onDisappear { state.end() }
+            // No onDisappear here: the point's form opens over the map and would end the session. It ends
+            // from the Stop button, the back button and the pages the map pushes (see MapScreen).
     }
 }
