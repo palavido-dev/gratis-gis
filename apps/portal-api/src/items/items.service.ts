@@ -858,6 +858,14 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
     ) {
       throw new BadRequestException('confirmLocation must be true or false.');
     }
+    const networkId = (data as { networkId?: unknown }).networkId;
+    if (
+      networkId !== undefined &&
+      networkId !== null &&
+      (typeof networkId !== 'string' || !isUuidShape(networkId))
+    ) {
+      throw new BadRequestException('networkId must be the id of a network item.');
+    }
     const tap = (data as { tapButtons?: unknown }).tapButtons;
     if (tap !== undefined && tap !== null) {
       const problems = tapBoardProblems(tap);

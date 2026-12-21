@@ -1196,6 +1196,15 @@ export const ptBR: Partial<CatalogShape> = {
     retry: 'Tentar novamente',
     cancel: 'Cancelar',
   },
+  collectionNetwork: {
+    title: 'Rede de utilidade',
+    label: 'Rede para traçar no mapa',
+    hint: 'Nos apps de campo para Android e iOS, o mapa desta coleção ganha um botão Traçar. Depois de um traçado, toque em uma válvula para abrir seu registro e adicionar uma nota de inspeção ou de manobra. Para isso, o mapa da coleção precisa ter a camada de válvulas.',
+    none: 'Nenhuma',
+    saveFailed: 'Não foi possível salvar a configuração (status {status}).',
+    loadFailed: 'Não foi possível carregar suas redes (status {status}).',
+    empty: 'Ainda não há redes. Crie primeiro um item de rede.',
+  },
   confirmLocation: {
     title: 'Confirmar o local após a captura',
     label: 'Mostrar o mapa depois de capturar um ponto',
