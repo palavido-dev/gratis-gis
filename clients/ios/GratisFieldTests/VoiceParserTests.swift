@@ -42,7 +42,7 @@ final class VoiceParserTests: XCTestCase {
     private static func text(_ v: JSONValue) -> String {
         switch v {
         case .bool(let b): return b ? "true" : "false"
-        case .number(let n): return n == n.rounded(.down) ? String(Int64(n)) : String(n)
+        case .number(let n): return SpokenNumbers.shown(n)
         case .string(let s): return s
         default: return "?"
         }
