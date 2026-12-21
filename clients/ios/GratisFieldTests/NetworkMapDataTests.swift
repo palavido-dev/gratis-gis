@@ -69,7 +69,22 @@ final class NetworkMapDataTests: XCTestCase {
         XCTAssertEqual(f.warnings[1], .endOfLineGap(valveId: "v4", distance: 3.5, lon: nil, lat: nil))
         XCTAssertEqual(f.valve("v1"), TraceValve(id: "v1", lon: -80.5, lat: 43.4))
         XCTAssertTrue(f.highlight.contains("FeatureCollection"))
-        XCTAssertEqual(f.valveName("v1", labels: ["v1": "V-12"]), "V-12")
+        XCTAssertEqual(f.valveName("v1", labels: ["v1": "V-12"], numbers: [:]), "V-12")
+    }
+
+    private func found(close: [String], widened: [String] = [], end: [String] = [], closed: [String] = []) -> TraceFound {
+        func v(_ ids: [String]) -> [TraceValve] { ids.map { TraceValve(id: $0, lon: 0, lat: 0) } }
+        return TraceFound(mode: .shutOff, pipeCount: 0, lengthMetres: 0, toClose: v(close), widenedAcross: v(widened),
+                          alreadyClosed: v(closed), endOfLine: v(end), warnings: [], highlight: "{}")
+    }
+
+    func testValveNumbersKeepTheirNumberWhenOneIsMarkedStuck() {
+        let first = nextValveNumbers([:], found(close: ["a", "b", "c"]))
+        XCTAssertEqual(first, ["a": 1, "b": 2, "c": 3])
+        // b will not turn: it moves to the widened list and two valves further out take its place.
+        let second = nextValveNumbers(first, found(close: ["a", "c", "x", "y"], widened: ["b"]))
+        XCTAssertEqual(second, ["a": 1, "b": 2, "c": 3, "x": 4, "y": 5])
+        XCTAssertEqual(nextValveNumbers([:], found(close: ["q"])), ["q": 1])
     }
 
     func testNoPipeNearbyIsItsOwnOutcome() throws {
