@@ -3838,6 +3838,13 @@ export class ItemsService {
     // Metadata-only updates (title / tags / sharing) bypass this so
     // they stay cheap.
     let nextData: Prisma.InputJsonValue | undefined = input.data;
+    // A map saved with the empty basemap sentinel gets the org's default
+    // here too, as it does on create, so a map that lost or never had a
+    // basemap draws the same one (Admin > Branding's choice first) on the
+    // web and in the field apps.
+    if (item.type === 'map' && nextData !== undefined) {
+      nextData = (await this.resolveDefaultBasemap(item.orgId, nextData)) as Prisma.InputJsonValue;
+    }
     // For file / tile_layer / point_cloud, `data.storageKey` names a
     // MinIO object that @Public serve proxies later read with
     // portal-api's own credentials, and that purge later deletes. The
