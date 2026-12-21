@@ -43,6 +43,15 @@ struct ValvesLayer: Equatable {
     var layerId: String { "\(itemId)/\(layerKey)" }
 }
 
+/// Where a load's time went, in milliseconds: the download, reading and parsing the saved copy, the engine taking in
+/// the features, and the engine building the network (its last step). A load from the copy has no download.
+struct LoadTimings: Equatable {
+    var downloadMs = 0
+    var readMs = 0
+    var addMs = 0
+    var buildMs = 0
+}
+
 enum NetworkLoad: Equatable {
     /// The network is in the engine. `fromCache` is true when it came from the copy on the phone, with no connection used.
     case ready(NetworkInfo, fromCache: Bool)
@@ -82,6 +91,15 @@ actor NetworkPackageLoader {
     /// What the engine holds right now: this id, this version of its copy, so the same copy is never replayed twice.
     private struct Held { let id: String; let stamp: String; let info: NetworkInfo }
     private var held: Held?
+
+    /// The timings of the latest load that fed the engine; nil before one.
+    private(set) var timings: LoadTimings?
+    private var downloadMs = 0
+
+    private static func ms(since start: ContinuousClock.Instant) -> Int {
+        let d = start.duration(to: .now)
+        return Int(d.components.seconds * 1000 + d.components.attoseconds / 1_000_000_000_000_000)
+    }
 
     /// An actor runs other calls whenever one waits, so two loads could interleave on the engine's one network and
     /// share the temporary file. This hands the turn on one at a time, in the order they asked.
@@ -135,8 +153,11 @@ actor NetworkPackageLoader {
         if let h = held, h.id == id, h.stamp == now { return .ready(h.info, fromCache: true) }
         // The engine's network is undefined from the first begin until the last finish.
         held = nil
-        guard let info = try? await feed(id, from: url) else { return nil }
+        var t = LoadTimings(downloadMs: downloadMs)
+        downloadMs = 0
+        guard let info = try? await feed(id, from: url, timings: &t) else { return nil }
         held = Held(id: id, stamp: now, info: info)
+        timings = t
         return .ready(info, fromCache: true)
     }
 
@@ -178,6 +199,8 @@ actor NetworkPackageLoader {
         FileManager.default.createFile(atPath: temp.path, contents: nil)
         var result: NetworkPackageResult?
         var sawHeader = false
+        downloadMs = 0
+        let downloadStart = ContinuousClock.now
         do {
             let handle = try FileHandle(forWritingTo: temp)
             defer { try? handle.close() }
@@ -185,6 +208,7 @@ actor NetworkPackageLoader {
                 if !sawHeader { sawHeader = Self.parseHeader(line) != nil }
                 try handle.write(contentsOf: Data((line + "\n").utf8))
             }
+            downloadMs = Self.ms(since: downloadStart)
         } catch is CancellationError {
             try? FileManager.default.removeItem(at: temp)
             throw CancellationError()
@@ -260,10 +284,11 @@ actor NetworkPackageLoader {
     }
 
     /// Replay a stored package into the engine, a line at a time. Throws when the package is not whole.
-    private func feed(_ id: String, from url: URL) async throws -> NetworkInfo {
+    private func feed(_ id: String, from url: URL, timings: inout LoadTimings) async throws -> NetworkInfo {
         var info: NetworkInfo?
         var first = true
         var finished = false
+        var readMs = 0, addMs = 0, buildMs = 0
         do {
             try await NDJSONFile.forEachLine(in: url) { line in
                 if first {
@@ -274,18 +299,27 @@ actor NetworkPackageLoader {
                     return
                 }
                 // A line that does not parse is a broken copy, never silently skipped.
+                let readStart = ContinuousClock.now
                 guard let doc = JSONValue.parse(line) else { throw PackageError.notWhole }
+                readMs += Self.ms(since: readStart)
                 if case .array(let features)? = doc["features"], let layer = doc["layer"]?.stringValue {
+                    let start = ContinuousClock.now
                     try await sink.add(key: id, layer: layer, features: features)
+                    addMs += Self.ms(since: start)
                 } else if doc["end"] != nil {
                     finished = true
+                    let start = ContinuousClock.now
                     try await sink.finish(key: id)
+                    buildMs += Self.ms(since: start)
                 }
             }
         } catch NDJSONFile.LineError.tooLong {
             throw PackageError.notWhole
         }
         guard finished, let info else { throw PackageError.notWhole }
+        timings.readMs = readMs
+        timings.addMs = addMs
+        timings.buildMs = buildMs
         return info
     }
 

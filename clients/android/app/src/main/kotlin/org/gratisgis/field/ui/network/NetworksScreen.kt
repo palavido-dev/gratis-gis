@@ -86,7 +86,7 @@ fun NetworksScreen(
 /** What loading one network onto the phone looks like. */
 private sealed interface LoadUi {
   data object Loading : LoadUi
-  data class Ready(val info: NetworkInfo, val fromCopy: Boolean) : LoadUi
+  data class Ready(val info: NetworkInfo, val fromCopy: Boolean, val timings: LoadTimings? = null) : LoadUi
   data class TooLarge(val limit: Int) : LoadUi
   data object Unavailable : LoadUi
   data object NoAccess : LoadUi
@@ -106,7 +106,7 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
       val loader = app.networks.loader()
       loader.loadFromCopy(networkId)?.let { value = LoadUi.Ready(it.info, fromCopy = true) }
       value = when (val r = loader.refresh(networkId)) {
-        is NetworkLoad.Ready -> LoadUi.Ready(r.info, r.fromCache)
+        is NetworkLoad.Ready -> LoadUi.Ready(r.info, r.fromCache, loader.timings)
         is NetworkLoad.TooLarge -> LoadUi.TooLarge(r.limit)
         NetworkLoad.Unavailable -> LoadUi.Unavailable
         NetworkLoad.NoAccess -> LoadUi.NoAccess
@@ -120,7 +120,19 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
   }
   val ready = ui as? LoadUi.Ready
   if (ready != null) {
-    NetworkTraceScreen(app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = modifier, record = record)
+    Column(modifier.fillMaxSize()) {
+      NetworkTraceScreen(app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = Modifier.weight(1f), record = record)
+      // Where the load's time went, until it is clear which step to speed up.
+      ready.timings?.let { t ->
+        fun secs(ms: Long) = String.format(java.util.Locale.getDefault(), "%.1f", ms / 1000.0)
+        Text(
+          stringResource(R.string.network_timings, secs(t.downloadMs), secs(t.readMs), secs(t.addMs), secs(t.buildMs)),
+          style = MaterialTheme.typography.bodySmall,
+          color = Contour.colors.muted,
+          modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4).testTag("network.timings"),
+        )
+      }
+    }
     return
   }
   Column(modifier.fillMaxSize().padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s12)) {
