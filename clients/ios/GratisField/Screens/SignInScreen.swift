@@ -61,7 +61,10 @@ struct SignInScreen: View {
             Spacer()
             Spacer()
         }
-        .alert("signin_confirm_title", isPresented: Binding(get: { model.confirmIssuer != nil }, set: { if !$0 { model.cancelSignInConfirm() } })) {
+        .alert("signin_confirm_title", isPresented: Binding(get: { model.confirmIssuer != nil }, set: { _ in })) {
+            // The system also sets the binding to false when any button is tapped. It must not cancel here: that ran before
+            // Continue's task and cleared the held sign-in, so Continue did nothing and the person was back at sign-in.
+            // Cancel clears it itself, and the model clears it when Continue is used.
             Button("signin_confirm_continue") { Task { await model.confirmSignIn() } }
             Button("dialog_cancel", role: .cancel) { model.cancelSignInConfirm() }
         } message: {
