@@ -25,6 +25,8 @@ data class NetworkInfo(
   val pipeLabelField: String?,
   val valveLabelField: String?,
   val dismissed: List<String>,
+  /** Where the valves live (data layer item id, layer key), so a trace can open a valve's record. Null when the copy predates it. */
+  val valvesLayer: Pair<String, String>? = null,
 )
 
 sealed interface NetworkLoad {
@@ -200,6 +202,11 @@ class NetworkPackageLoader(
       pipeLabelField = (labels?.get("pipes") as? kotlinx.serialization.json.JsonPrimitive)?.content,
       valveLabelField = (labels?.get("valves") as? kotlinx.serialization.json.JsonPrimitive)?.content,
       dismissed = (h["dismissed"] as? JsonArray).orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content },
+      valvesLayer = (h["valvesLayer"] as? JsonObject)?.let { v ->
+        val item = (v["itemId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val key = (v["layerKey"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        if (item != null && key != null) item to key else null
+      },
     )
   }
 

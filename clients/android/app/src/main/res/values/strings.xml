@@ -153,6 +153,7 @@
     <string name="more_location">Location and instruments</string>
     <string name="more_recent">Saved today</string>
     <string name="more_scan">Scan to find</string>
+    <string name="more_trace">Trace a network</string>
     <string name="scan_several">Several features carry %1$s</string>
     <string name="scan_none_title">Nothing found</string>
     <string name="scan_none_body">No feature on this phone has the code %1$s. You can add one with the code already filled in.</string>
@@ -366,6 +367,8 @@
     <string name="network_warn_gap">%1$s is at the end of a line, but another pipe is %2$s m beyond it. The line may continue.</string>
     <string name="network_not_included">Customers and sources are not part of this trace yet.</string>
     <string name="network_show_on_map">Show on map</string>
+    <string name="network_open_record">Open record</string>
+    <string name="network_records_not_here">The valve records are not part of this collection on this phone.</string>
     <string name="network_wont_turn">Will not turn</string>
     <string name="network_turns_after_all">Turns after all</string>
     <string name="map_continue_record">Continue this record</string>
