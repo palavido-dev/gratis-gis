@@ -19,6 +19,7 @@ enum FieldIcons {
     static let minus = "lucide_minus"
     static let moreVertical = "lucide_ellipsis_vertical"
     static let navigation = "lucide_navigation"
+    static let route = "lucide_route"
     static let move = "lucide_move"
     static let plus = "lucide_plus"
     static let search = "lucide_search"

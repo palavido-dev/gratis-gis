@@ -9,6 +9,8 @@ struct CaptureOverlay: View {
     /// Where the map is looking, for the crosshair commit.
     let center: LatLon?
     /// Brings the map to a point, so a captured one can be judged against what is around it.
+    /// How far a panel across the bottom of the map (the utility network trace) lifts the add button above it.
+    var bottomLift: CGFloat = 0
     var onShow: (LatLon) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
@@ -72,6 +74,7 @@ struct CaptureOverlay: View {
             if settings.leftHanded { addFab; Spacer() } else { Spacer(); addFab }
         }
         .padding(Spacing.s16)
+        .padding(.bottom, bottomLift)
     }
 
     private var addFab: some View {

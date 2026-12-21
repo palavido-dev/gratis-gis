@@ -54,8 +54,6 @@ final class AppModel: ObservableObject {
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
-    /// A valve a trace asked to open: the collection's map shows its record, where an inspection or exercising note can be added.
-    @Published var pendingRecord: PendingRecord?
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
@@ -247,7 +245,11 @@ final class AppModel: ObservableObject {
     @discardableResult
     func provision(collectionId: String) async -> Bool {
         guard let client, let scope = await accountScope() else { return false }
-        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) { return true }
+        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) {
+            // In the background: a weak signal must not hold the map back. The link shows from the next open.
+            if stored.downloadedAt == nil { Task { await self.refreshNetworkLink(stored, client: client) } }
+            return true
+        }
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
         do {
@@ -272,6 +274,20 @@ final class AppModel: ObservableObject {
             MapOpenLog.note("provision: failed: \(error)")
             return false
         }
+    }
+
+    /// A live collection kept from before an owner linked a network (or unlinked it) learns the change here, so Trace shows
+    /// on the map without a download. One small read; a failure leaves the stored link as it was.
+    private func refreshNetworkLink(_ stored: CollectionRecord, client: PortalClient) async {
+        guard let item = try? await client.getItem(id: stored.id),
+              case .object(let fresh)? = item.data,
+              case .object(var data)? = JSONValue.parse(stored.dataJson) else { return }
+        let now = fresh["networkId"] ?? .null
+        if data["networkId"] == now || (data["networkId"] == nil && now == .null) { return }
+        data["networkId"] = now
+        var record = stored
+        record.dataJson = JSONValue.object(data).jsonString
+        try? await database.upsert(record)
     }
 
     /// What a form-first collection's start screen shows: the tables a new record can go on, and this account's records
@@ -1322,12 +1338,3 @@ struct StartInfo: Equatable {
     var waiting: [Waiting] = []
 }
 
-/// A record a trace asked the collection's map to open, with where it sits so the map can centre on it.
-struct PendingRecord: Equatable {
-    let collectionId: String
-    /// "dataLayerId/layerKey"
-    let layerId: String
-    let globalId: String
-    let lat: Double
-    let lon: Double
-}
