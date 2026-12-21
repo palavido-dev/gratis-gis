@@ -75,10 +75,10 @@ final class NetworkHost {
     }
 
     /// The networks this person can open. Kept for a minute so going back to the list does not ask again.
-    func list() async -> Listing {
+    func list(fresh: Bool = false) async -> Listing {
         guard let s = await scope() else { return Listing(entries: [], fromPhone: true) }
         let key = Self.key(userId: s.userId, portal: s.portal)
-        if let c = cached, c.key == key, Date().timeIntervalSince(c.at) < Self.listTTL { return c.listing }
+        if !fresh, let c = cached, c.key == key, Date().timeIntervalSince(c.at) < Self.listTTL { return c.listing }
         let listing = await listUncached(key: key)
         // Only a real answer from the portal is kept; the phone's own record is asked for again next time.
         if !listing.fromPhone { cached = (Date(), key, listing) }

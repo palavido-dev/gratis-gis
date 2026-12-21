@@ -45,7 +45,7 @@ struct CollectionsScreen: View {
                     if list.catalogue.collections.isEmpty && !list.busy {
                         Text("collections_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
                             .padding(Spacing.gutter)
-                    } else if shown.isEmpty && !list.busy {
+                    } else if shown.isEmpty && matchingNetworks.isEmpty && !list.busy {
                         Text("collections_search_none").font(FieldFont.body).foregroundStyle(Contour.muted)
                             .padding(Spacing.gutter)
                             .accessibilityIdentifier("collections.search.none")
@@ -59,7 +59,10 @@ struct CollectionsScreen: View {
                     networkSection
                 }
             }
-            .refreshable { await list.reload() }
+            .refreshable {
+                await list.reload()
+                networks = await app.networks.list(fresh: true).entries
+            }
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
@@ -72,10 +75,16 @@ struct CollectionsScreen: View {
     }
 
     /// Utility networks no collection is linked to, under the collections. A linked one is traced from its collection's map.
-    @ViewBuilder private var networkSection: some View {
+    /// The networks no collection is linked to; a search keeps the ones whose name matches, as it does the collections.
+    private var matchingNetworks: [NetworkHost.Entry] {
         let linked = CollectionNetwork.linkedIds(list.catalogue.collections.map(\.dataJson))
-        let loose = networks.filter { !linked.contains($0.id) }
-        if !loose.isEmpty && query.isEmpty {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        return networks.filter { n in !linked.contains(n.id) && words.allSatisfy { n.title.lowercased().contains($0) } }
+    }
+
+    @ViewBuilder private var networkSection: some View {
+        let loose = matchingNetworks
+        if !loose.isEmpty {
             Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.muted)
                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
                 .accessibilityAddTraits(.isHeader)

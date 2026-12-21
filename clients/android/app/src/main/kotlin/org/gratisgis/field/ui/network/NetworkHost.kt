@@ -89,9 +89,9 @@ class NetworkHost(private val app: FieldApplication) {
    * The networks this person can open. The portal's answer is kept on the phone so the list still shows with no
    * connection, limited to networks whose copy is on the phone (the others could not be opened anyway).
    */
-  suspend fun list(): Listing {
+  suspend fun list(fresh: Boolean = false): Listing {
     val scopeKey = app.accountScope()?.let { keyFor(it.userId, it.portal) }
-    lastListing?.let { (key, at, listing) -> if (key == scopeKey && System.currentTimeMillis() - at < LIST_TTL_MS) return listing }
+    if (!fresh) lastListing?.let { (key, at, listing) -> if (key == scopeKey && System.currentTimeMillis() - at < LIST_TTL_MS) return listing }
     return listUncached().also { if (scopeKey != null && !it.fromPhone) lastListing = Triple(scopeKey, System.currentTimeMillis(), it) }
   }
 

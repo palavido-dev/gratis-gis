@@ -135,7 +135,10 @@ fun CollectionsScreen(
       modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
     )
     // Utility networks no collection is linked to, listed under the collections. A linked one is traced from its collection's map.
-    val networks by produceState<List<org.gratisgis.field.ui.network.NetworkHost.Entry>?>(null) { value = app.networks.list().entries }
+    var networkPulls by rememberSaveable { mutableStateOf(0) }
+    val networks by produceState<List<org.gratisgis.field.ui.network.NetworkHost.Entry>?>(null, networkPulls) {
+      value = app.networks.list(fresh = networkPulls > 0).entries
+    }
     if (state.offlineCatalogue) {
       Banner(
         stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
@@ -189,32 +192,40 @@ fun CollectionsScreen(
       val inGroup = group?.itemIds?.toSet()
       CollectionSearch.filter(CollectionSearch.inGroup(state.collections, inGroup), query)
     }
+    // Networks no collection is linked to; a search keeps the ones whose name matches, as it does the collections.
+    val found = run {
+      val linked = linkedNetworkIds(state.collections)
+      val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
+      networks.orEmpty().filter { n -> n.id !in linked && words.all { it in n.title.lowercase() } }
+    }
     val online by app.connectivity.online.collectAsStateWithLifecycle()
     PullToRefreshBox(
       isRefreshing = state.busy,
-      onRefresh = viewModel::loadCollections,
+      onRefresh = { viewModel.loadCollections(); networkPulls += 1 },
       modifier = Modifier.weight(1f).fillMaxWidth(),
     ) {
-      if (state.collections.isEmpty() && !state.busy) {
-        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
-          Text(
-            stringResource(R.string.collections_empty),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-      if (state.collections.isNotEmpty() && shown.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
-          Text(
-            stringResource(R.string.collections_search_none),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("collections.search.none"),
-          )
-        }
-      }
       LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
+        // The messages are rows of the list, so networks listed below them are never covered.
+        if (state.collections.isEmpty() && !state.busy) {
+          item(key = "collections-empty") {
+            Text(
+              stringResource(R.string.collections_empty),
+              style = MaterialTheme.typography.bodyLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(Spacing.gutter),
+            )
+          }
+        }
+        if (state.collections.isNotEmpty() && shown.isEmpty() && found.isEmpty()) {
+          item(key = "collections-none") {
+            Text(
+              stringResource(R.string.collections_search_none),
+              style = MaterialTheme.typography.bodyLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(Spacing.gutter).testTag("collections.search.none"),
+            )
+          }
+        }
         items(shown, key = { it.id }) { item ->
           // The map picture: what is on the phone at once, then a fresh one when there is a connection.
           val thumb by produceState<CollectionPicture?>(null, item.id, item.updatedAt, online) {
@@ -237,9 +248,7 @@ fun CollectionsScreen(
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
-        val linked = linkedNetworkIds(state.collections)
-        val loose = networks.orEmpty().filter { it.id !in linked }
-        if (loose.isNotEmpty() && query.isEmpty()) {
+        if (found.isNotEmpty()) {
           item(key = "networks-header") {
             Text(
               stringResource(R.string.networks_title),
@@ -248,7 +257,7 @@ fun CollectionsScreen(
               modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s12).testTag("collections.networks"),
             )
           }
-          items(loose, key = { "network-" + it.id }) { entry ->
+          items(found, key = { "network-" + it.id }) { entry ->
             ListRow(
               title = entry.title,
               onClick = { onOpenNetwork(entry.id, entry.title) },
