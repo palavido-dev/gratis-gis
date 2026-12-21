@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
+import { nextValveNumbers } from '@/lib/network-valve-numbers';
 import { previewExtent } from '@/lib/preview-extent';
 import { NetworkSetup } from './editor';
 import { useSubLayers } from './layer-picker';
@@ -36,6 +37,8 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
   const [kind, setKind] = useState<TraceKind>('isolate');
   const [at, setAt] = useState<{ point: Spot } | { pipeId: string; position: number } | null>(null);
   const [broken, setBroken] = useState<string[]>([]);
+  // Each valve's number for the crew, steady for as long as the same spot and kind are worked.
+  const [numbers, setNumbers] = useState<Record<string, number>>({});
   const [result, setResult] = useState<TraceResponse | null>(null);
   const [tracing, setTracing] = useState(false);
   const [traceError, setTraceError] = useState<string | null>(null);
@@ -87,6 +90,7 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
           const out = (await res.json()) as TraceResponse;
           if (seq !== traceSeq.current) return;
           setResult(out);
+          setNumbers((prev) => nextValveNumbers(prev, out));
           // Re-running from the same spot after this uses the pipe and place the click found.
           setAt({ pipeId: out.start.pipeId, position: out.start.position });
           return;
@@ -143,11 +147,12 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
     () => ({
       highlight: (result?.highlight as GeoJSON.FeatureCollection | undefined) ?? null,
       toClose: result?.valvesToClose ?? [],
+      numbers,
       alreadyClosed: result?.alreadyClosed ?? [],
       start: result?.start ?? null,
       focus,
     }),
-    [result, focus],
+    [result, focus, numbers],
   );
 
   function changed(next: Partial<NetworkSettings>) {
@@ -156,6 +161,7 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
     setResult(null);
     setAt(null);
     setBroken([]);
+    setNumbers({});
   }
 
   return (
@@ -196,6 +202,7 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
                 const nextAt = { point: spot };
                 setAt(nextAt);
                 setBroken([]);
+                setNumbers({});
                 void runTrace(kind, nextAt, []);
               }}
             />
@@ -212,12 +219,14 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
               kind={kind}
               onKind={(k) => {
                 setKind(k);
+                setNumbers({});
                 if (at) void runTrace(k, at, broken);
               }}
               result={result}
               error={traceError}
               hasSpot={Boolean(at)}
               broken={broken}
+              numbers={numbers}
               onToggleBroken={(id) => {
                 const next = broken.includes(id) ? broken.filter((b) => b !== id) : [...broken, id];
                 setBroken(next);

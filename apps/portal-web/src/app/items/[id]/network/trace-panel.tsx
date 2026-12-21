@@ -14,13 +14,15 @@ interface Props {
   error: string | null;
   hasSpot: boolean;
   broken: string[];
+  /** The number each valve has for the crew; steady across "will not turn" re-traces. */
+  numbers: Readonly<Record<string, number>>;
   onToggleBroken: (valveId: string) => void;
   onShow: (spot: Spot) => void;
   /** All the affected customers (not the short list on screen), for a download. */
   onFetchAllCustomers: () => Promise<CustomersAffected | null | undefined>;
 }
 
-export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken, onToggleBroken, onShow, onFetchAllCustomers }: Props) {
+export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken, numbers, onToggleBroken, onShow, onFetchAllCustomers }: Props) {
   const t = useT();
   const kinds: { value: TraceKind; label: string }[] = [
     { value: 'isolate', label: t('network.trace.shutOff') },
@@ -63,22 +65,23 @@ export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken
                 title={t('network.trace.toClose', { count: result.valvesToClose.length })}
                 valves={result.valvesToClose}
                 labels={result.labels.valves}
+                numbers={numbers}
                 numbered
                 broken={broken}
                 onToggleBroken={onToggleBroken}
                 onShow={onShow}
               />
               {result.widenedAcross.length ? (
-                <ValveList title={t('network.trace.widened')} valves={result.widenedAcross} labels={result.labels.valves} broken={broken} onToggleBroken={onToggleBroken} onShow={onShow} />
+                <ValveList title={t('network.trace.widened')} valves={result.widenedAcross} labels={result.labels.valves} numbers={numbers} broken={broken} onToggleBroken={onToggleBroken} onShow={onShow} />
               ) : null}
               {result.alreadyClosed.length ? (
-                <ValveList title={t('network.trace.alreadyClosed')} valves={result.alreadyClosed} labels={result.labels.valves} onShow={onShow} />
+                <ValveList title={t('network.trace.alreadyClosed')} valves={result.alreadyClosed} labels={result.labels.valves} numbers={numbers} onShow={onShow} />
               ) : null}
               {result.endOfLine.length ? (
-                <ValveList title={t('network.trace.endOfLine')} valves={result.endOfLine} labels={result.labels.valves} endLine onShow={onShow} />
+                <ValveList title={t('network.trace.endOfLine')} valves={result.endOfLine} labels={result.labels.valves} numbers={numbers} endLine onShow={onShow} />
               ) : null}
               {result.warnings.map((w) => {
-                const name = warningValveName(result, w.valveId, t);
+                const name = warningValveName(result, w.valveId, numbers, t);
                 const spot = [...result.valvesToClose, ...result.endOfLine, ...result.widenedAcross, ...result.alreadyClosed].find((v) => v.id === w.valveId);
                 return (
                   <p key={`${w.kind}:${w.valveId}`} className="rounded bg-surface-2 p-2 text-xs text-ink-1">
@@ -109,20 +112,19 @@ type T = (k: string, p?: Record<string, string | number>) => string;
  * What a warning calls a valve: its own name, else the number it has in the lists and on the map, so a crew
  * with several valves to close can tell which one is meant. Never a record id.
  */
-function warningValveName(result: TraceResponse, id: string, t: T): string {
+function warningValveName(result: TraceResponse, id: string, numbers: Readonly<Record<string, number>>, t: T): string {
   const label = result.labels.valves[id];
   if (label) return t('network.name.valve', { label });
-  const close = result.valvesToClose.findIndex((v) => v.id === id);
-  if (close >= 0) return t('network.trace.valveNumber', { n: close + 1 });
-  const end = result.endOfLine.findIndex((v) => v.id === id);
-  if (end >= 0) return t('network.trace.endValveNumber', { n: end + 1 });
-  return t('network.name.valveSome');
+  const n = numbers[id];
+  if (n === undefined) return t('network.name.valveSome');
+  return result.endOfLine.some((v) => v.id === id) ? t('network.trace.endValveNumber', { n }) : t('network.trace.valveNumber', { n });
 }
 
 function ValveList(props: {
   title: string;
   valves: ValveOut[];
   labels: Record<string, string>;
+  numbers: Readonly<Record<string, number>>;
   numbered?: boolean;
   endLine?: boolean;
   broken?: string[];
@@ -134,11 +136,16 @@ function ValveList(props: {
     <div>
       <h3 className="font-medium text-ink-1">{props.title}</h3>
       <ul className="mt-1 space-y-1">
-        {props.valves.map((v, i) => (
+        {props.valves.map((v) => (
           <li key={v.id} className="flex items-center justify-between gap-2">
             <button type="button" className="truncate text-left text-accent underline" onClick={() => props.onShow(v)}>
-              {props.numbered ? `${i + 1}. ` : ''}
-              {props.labels[v.id] ?? (props.numbered ? t('network.trace.valveNumber', { n: i + 1 }) : props.endLine ? t('network.trace.endValveNumber', { n: i + 1 }) : t('network.name.valveSome'))}
+              {props.numbered && props.numbers[v.id] !== undefined ? `${props.numbers[v.id]}. ` : ''}
+              {props.labels[v.id] ??
+                (props.numbers[v.id] === undefined
+                  ? t('network.name.valveSome')
+                  : props.endLine
+                    ? t('network.trace.endValveNumber', { n: props.numbers[v.id] ?? 0 })
+                    : t('network.trace.valveNumber', { n: props.numbers[v.id] ?? 0 }))}
             </button>
             {props.onToggleBroken ? (
               <button type="button" className="shrink-0 text-xs text-muted underline" onClick={() => props.onToggleBroken?.(v.id)}>

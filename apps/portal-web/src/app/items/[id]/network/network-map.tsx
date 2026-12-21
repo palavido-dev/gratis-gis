@@ -46,6 +46,8 @@ function points(list: readonly ValveOut[], kind: string): GeoJSON.FeatureCollect
 export interface MapState {
   highlight: GeoJSON.FeatureCollection | null;
   toClose: readonly ValveOut[];
+  /** The number each valve has for the crew. */
+  numbers: Readonly<Record<string, number>>;
   alreadyClosed: readonly ValveOut[];
   start: Spot | null;
   /** A spot to show and fly to, such as a checker finding. */
@@ -136,7 +138,7 @@ function apply(map: maplibregl.Map, s: MapState, markers?: maplibregl.Marker[]) 
     for (const m of markers.splice(0)) m.remove();
     s.toClose.forEach((v, i) => {
       const el = document.createElement('div');
-      el.textContent = String(i + 1);
+      el.textContent = String(s.numbers[v.id] ?? i + 1);
       el.style.cssText =
         'width:22px;height:22px;border-radius:9999px;background:#dc2626;color:#fff;border:2px solid #fff;font:600 12px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.4);pointer-events:none';
       markers.push(new maplibregl.Marker({ element: el }).setLngLat([v.lon, v.lat]).addTo(map));
