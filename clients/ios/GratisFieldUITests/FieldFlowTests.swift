@@ -114,7 +114,9 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(outbox.exists, "the More menu did not open")
         XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
         outbox.swipeDown()
-        XCTAssertTrue(waitFor(element("capture.add"), 10), "the menu did not close")
+        // The menu must be gone before Stop is pressed: while it is up a press lands on its backdrop, not on Stop.
+        let menuGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: outbox)
+        XCTAssertEqual(XCTWaiter().wait(for: [menuGone], timeout: 10), .completed, "the menu did not close")
         element("voice.points.stop").tap()
         // The Stop button goes with the bar.
         let stopGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("voice.points.stop"))
