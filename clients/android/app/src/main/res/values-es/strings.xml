@@ -226,6 +226,7 @@
     <string name="inview_none_on_phone">No hay registros de estas capas en este teléfono. Descargue la colección para verlos.</string>
     <string name="inview_loading">Revisando el mapa</string>
     <string name="inview_zoom">Acercar</string>
+    <string name="inview_back">Volver a la vista anterior</string>
     <string name="inview_details">Detalles</string>
     <string name="inview_handle">Cambiar el tamaño de la lista</string>
     <string name="inview_close">Cerrar la lista</string>

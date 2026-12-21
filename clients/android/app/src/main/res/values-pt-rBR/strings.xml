@@ -226,6 +226,7 @@
     <string name="inview_none_on_phone">Nenhum registro destas camadas neste telefone. Baixe a coleção para listá-los.</string>
     <string name="inview_loading">Verificando o mapa</string>
     <string name="inview_zoom">Aproximar</string>
+    <string name="inview_back">Voltar à visualização anterior</string>
     <string name="inview_details">Detalhes</string>
     <string name="inview_handle">Redimensionar a lista</string>
     <string name="inview_close">Fechar a lista</string>

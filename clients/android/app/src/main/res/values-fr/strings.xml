@@ -226,6 +226,7 @@
     <string name="inview_none_on_phone">Aucun enregistrement de ces couches sur ce téléphone. Téléchargez la collection pour les lister.</string>
     <string name="inview_loading">Lecture de la carte</string>
     <string name="inview_zoom">Zoomer</string>
+    <string name="inview_back">Retour à la vue précédente</string>
     <string name="inview_details">Détails</string>
     <string name="inview_handle">Redimensionner la liste</string>
     <string name="inview_close">Fermer la liste</string>
