@@ -58,8 +58,9 @@ function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number }
       yield layers[itemId] ?? [];
     }),
   };
+  const tables = { countLiveEntities: jest.fn(async (itemId: string) => (layers[itemId] ?? []).length) };
   access.mockResolvedValue({ geoLimit: null, rowScope: 'all' });
-  const svc = new NetworkService(items as never, sharing as never, features as never);
+  const svc = new NetworkService(items as never, sharing as never, features as never, tables as never);
   return { svc, items, sharing, features, state, reads: () => reads };
 }
 
@@ -244,6 +245,15 @@ describe('NetworkService', () => {
       const { lines } = await readAll(t, 4);
       expect(lines[lines.length - 1]).toEqual({ tooLarge: { limit: 4 } });
       expect(lines.some((l) => l.end)).toBe(false);
+    });
+
+    it('tells the phone the counts first and refuses a too-big network before reading any feature', async () => {
+      const t = setup();
+      const { lines } = await readAll(t, 4);
+      expect(lines[0]?.header.counts).toEqual({ pipes: 3, valves: 2 });
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toEqual({ tooLarge: { limit: 4 } });
+      expect(t.reads()).toBe(0);
     });
 
     it('answers not modified for the same version and frees the slot', async () => {

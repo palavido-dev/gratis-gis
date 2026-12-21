@@ -132,6 +132,10 @@ class SpeechLoop(
           running = false
           onStatus(SpeechStatus.NoLanguagePack)
         }
+        // 3 and 5: the microphone was taken away (the app went to the background, or a call came in). Not a
+        // network problem, so it never ends in "needs a signal"; listening is tried again until the phone gives it back.
+        SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_CLIENT ->
+          main.postDelayed({ if (running && !suspended) { create(); listen() } }, 1500)
         else -> {
           // Network and service errors: with no signal and no offline pack this would go on forever, saying "listening".
           failures++

@@ -5,7 +5,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.test.runTest
+import org.gratisgis.field.feature.forms.FormEngine
+import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
+import org.gratisgis.field.feature.forms.QuestionState
+import org.gratisgis.field.feature.forms.ValidationIssue
 import org.gratisgis.field.feature.forms.model.FormModelParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,5 +174,54 @@ class VoiceFormControllerTest {
     for (t in listOf(first, "not saved, location is required", "not saved, check the form")) {
       assertTrue(t, VoiceFormController(vocab).handle(t, snap(), ParseContext()).all { it.writes.isEmpty() })
     }
+  }
+
+  @Test
+  fun pointOnAFormIsForTheMapUnlessASessionIsOn() {
+    val alone = controller().handle("point", snap(), ParseContext()).single()
+    assertEquals(Cue.REJECTED, alone.cue)
+    assertFalse(alone.next)
+
+    val session = VoiceFormController(vocab, pointStartsNext = true)
+    val r = session.handle("cover forty point height three", snap(), ParseContext())
+    // The answer before "point" is kept, "point" closes this record, and what follows belongs to the next one.
+    assertEquals(listOf("cover"), r.flatMap { it.writes }.map { it.path })
+    val last = r.last()
+    assertTrue(last.done)
+    assertTrue(last.next)
+    assertEquals(2, r.size)
+    // What follows "point" is handed on, to be said to the next record.
+    assertEquals("height three", last.carry)
+
+    // Said to the next record's own controller, it lands there.
+    val carried = VoiceFormController(vocab, pointStartsNext = true).handle(last.carry!!, snap(), ParseContext())
+    assertEquals(listOf("height"), carried.flatMap { it.writes }.map { it.path })
+
+    // "Point" alone carries nothing.
+    assertNull(session.handle("point", snap(), ParseContext()).single().carry)
+  }
+
+  /** The form's own defaults, as the engine fills them when a new record opens: a value only where none is set. */
+  private class DefaultingEngine : FormEngine {
+    override suspend fun state(form: JsonObject, response: JsonObject) =
+      listOf("species", "cover", "height", "flowering").map { QuestionState(it, it, visible = true, required = false, readOnly = false) }
+    override suspend fun applyCalculations(form: JsonObject, response: JsonObject): JsonObject =
+      if (response["height"] == null) JsonObject(response + ("height" to JsonPrimitive(2L))) else response
+    override suspend fun validate(form: JsonObject, response: JsonObject): List<ValidationIssue> = emptyList()
+    override suspend fun pruneHidden(form: JsonObject, response: JsonObject) = response
+  }
+
+  @Test
+  fun wordsCarriedFromTheLastPointSurviveTheNewFormsDefaults() = runTest {
+    val model = Json.parseToJsonElement(schema).jsonObject
+    val session = FormSession(model, DefaultingEngine())
+    // The new record opens with its defaults (height is 2) ...
+    var snap = session.open(JsonObject(emptyMap()))
+    assertEquals(JsonPrimitive(2L), snap.response["height"])
+    // ... and then what was said after "point" is replayed into it, as the form's handler does.
+    val results = VoiceFormController(vocab, pointStartsNext = true).handle("height three cover forty", snap, ParseContext())
+    for (w in results.flatMap { it.writes }) snap = session.set(snap, w.path, w.value, null)
+    assertEquals(JsonPrimitive(3L), snap.response["height"])
+    assertEquals(JsonPrimitive(40L), snap.response["cover"])
   }
 }

@@ -801,6 +801,7 @@ export class PublicController {
 
     const opts: {
       groupBy?: string[];
+      groupLoose?: boolean;
       aggs: typeof parsed.aggs;
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
@@ -819,6 +820,7 @@ export class PublicController {
     if (via) opts.via = via;
     if (parsed.bin) opts.bin = parsed.bin;
     if (parsed.limit !== undefined) opts.limit = parsed.limit;
+    if (parsed.groupLoose) opts.groupLoose = true;
     if (parsed.asOf !== undefined) opts.asOf = parsed.asOf;
     if (areaOfInterestId) opts.areaOfInterestId = areaOfInterestId;
     if (area?.geometry !== undefined) opts.areaOfInterestGeometry = area.geometry;

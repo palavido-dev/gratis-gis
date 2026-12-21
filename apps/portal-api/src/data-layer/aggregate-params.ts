@@ -89,6 +89,8 @@ export interface AggSpec {
 
 export interface ParsedAggregateQuery {
   groupBy: string[];
+  /** `?groupLoose=1`: merge categories that differ only in case or accents. */
+  groupLoose?: boolean;
   aggs: AggSpec[];
   bbox?: [number, number, number, number];
   limit?: number;
@@ -331,6 +333,7 @@ const FILTER_OPS = new Set<MapFilterOp>([
   '<=',
   'contains',
   'not-contains',
+  'equals-loose',
   'is-null',
   'is-not-null',
   'in',
@@ -539,6 +542,7 @@ function toList(value: unknown): string[] {
 export function parseAggregateQuery(query: {
   agg?: unknown;
   groupBy?: unknown;
+  groupLoose?: unknown;
   bbox?: unknown;
   limit?: unknown;
   at?: unknown;
@@ -617,6 +621,7 @@ export function parseAggregateQuery(query: {
   const groupBy = toList(query.groupBy);
 
   const out: ParsedAggregateQuery = { groupBy, aggs };
+  if (query.groupLoose === '1' || query.groupLoose === 'true') out.groupLoose = true;
 
   const areaId = parseAreaId(query.area);
   if (areaId) out.areaId = areaId;
@@ -692,6 +697,7 @@ export function rejectUnknownAggregateParams(keys: Iterable<string>): void {
   const allowed = new Set([
     'agg',
     'groupBy',
+    'groupLoose',
     'bbox',
     'limit',
     'clip',

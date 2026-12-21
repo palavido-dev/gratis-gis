@@ -27,6 +27,7 @@ import type { GeoFeature, Prepared, TraceRequest } from '@gratis-gis/network-tra
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { currentTenant, tenantOrgId } from '../common/tenant-context.js';
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
+import { DataLayerTablesService } from '../data-layer/tables.service.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
@@ -123,6 +124,7 @@ export class NetworkService {
     private readonly items: ItemsService,
     private readonly sharing: SharingService,
     private readonly features: DataLayerFeaturesService,
+    private readonly tables: DataLayerTablesService,
   ) {}
 
   /** The network item, readable by the caller, and its settings. */
@@ -333,9 +335,21 @@ export class NetworkService {
     release: () => void,
   ): AsyncGenerator<string> {
     try {
+      // Counts first, so a network that is too big for the phone is refused before any feature is read.
+      // A count that fails reads as 0 and only means this early refusal is skipped; the stream still stops at `max`.
+      const counts: Record<string, number> = {};
+      for (const [layer, ref] of [
+        ['pipes', data.pipes],
+        ['valves', data.valves],
+        ['structures', data.structures],
+      ] as const) {
+        if (ref) counts[layer] = await this.tables.countLiveEntities(ref.itemId, ref.layerKey);
+      }
+      const expected = Object.values(counts).reduce((a, b) => a + b, 0);
       yield packageLine({
         header: {
           stamp,
+          counts,
           config: {
             kind: data.kind,
             ...(data.tolerance !== undefined ? { tolerance: data.tolerance } : {}),
@@ -350,6 +364,10 @@ export class NetworkService {
           dismissed: data.dismissed,
         },
       });
+      if (expected > max) {
+        yield packageLine({ tooLarge: { limit: max } });
+        return;
+      }
       let total = 0;
       const layers: {
         layer: string;

@@ -64,6 +64,8 @@ export interface AggregateRequest {
   layerId: string;
   aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
   groupBy?: string[];
+  /** Merge categories that differ only in case or accents (#1735). */
+  groupLoose?: boolean;
   bbox?: [number, number, number, number];
   /**
    * Attribute predicate, sent as JSON in one parameter.
@@ -201,6 +203,7 @@ export async function fetchAggregate(
   if (req.groupBy && req.groupBy.length > 0) {
     params.set('groupBy', req.groupBy.join(','));
   }
+  if (req.groupLoose) params.set('groupLoose', '1');
   if (req.bbox) params.set('bbox', req.bbox.join(','));
   if (req.where) params.set('where', JSON.stringify(req.where));
   if (req.via) params.set('via', JSON.stringify(req.via));
