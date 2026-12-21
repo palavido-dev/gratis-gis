@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AVFoundation
+import Speech
+
+/// Where voice works: an English phone that can recognise English speech with no signal. The number words
+/// the parser knows are English only for now.
+enum VoiceSupport {
+    static var locale: Locale { Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US") }
+
+    @MainActor static var available: Bool {
+        Locale.current.language.languageCode?.identifier == "en" && SpeechLoop.canRunOnDevice(locale: Locale.current)
+    }
+}
+
+/// The microphone of one voice session: the recognizer loop, the phone's spoken and tone feedback, and what the
+/// strip on screen shows. A form that is opened on its own makes its own; the map's hands-free session makes one
+/// and hands it to each form it opens, so listening carries on from one point to the next. Whoever is in front
+/// sets `handler`: the open form, else the map, which only listens for "point".
+@MainActor
+final class VoiceMic: ObservableObject {
+    @Published private(set) var active = false
+    @Published private(set) var status: SpeechStatus?
+    /// The last few things heard and what was done with them, newest first.
+    @Published private(set) var lines: [String] = []
+
+    /// Who gets what is heard. Nil: nobody is in front, so it is dropped.
+    var handler: ((Heard) -> Void)?
+    /// "Pause" was said: shared by the map and the forms, so a paused session stays paused from one record to the next.
+    var paused = false
+    /// False while the app is not on screen (the phone locked, or another app in front). Set by the session.
+    var appVisible = true
+    /// Words said after "point", waiting for the new record's form to open and take them.
+    var carry: String?
+
+    private var loop: SpeechLoop?
+    private var hints: [String] = []
+    private var released = false
+    private var speakingNow = false
+    private var starting = false
+
+    /// The tones and spoken sentences. The microphone is closed while the phone speaks, so it never hears itself.
+    private var spoken: VoiceFeedback?
+    var feedback: VoiceFeedback {
+        if let spoken { return spoken }
+        let f = VoiceFeedback { [weak self] speaking in
+            self?.speakingNow = speaking
+            if speaking { self?.loop?.suspend() } else { self?.loop?.resume() }
+        }
+        spoken = f
+        return f
+    }
+
+    /// Ask for the microphone and speech recognition if they have not been asked yet, then listen.
+    func start() {
+        if released || loop != nil || starting { return }
+        starting = true
+        Task {
+            let allowed = await VoicePermissions.request()
+            starting = false
+            if released { return }
+            if allowed { begin() } else { status = .noPermission }
+        }
+    }
+
+    private func begin() {
+        guard loop == nil else { return }
+        guard let l = SpeechLoop(hints: { [weak self] in self?.hints ?? [] }, locale: VoiceSupport.locale,
+                                 onHeard: { [weak self] heard in self?.handler?(heard) },
+                                 onStatus: { [weak self] s in self?.statusChanged(s) }) else {
+            status = .unavailable
+            return
+        }
+        if l.start() {
+            loop = l
+            active = true
+        }
+    }
+
+    private func statusChanged(_ s: SpeechStatus) {
+        status = s
+        if s == .unavailable || s == .noPermission || s == .noLanguagePack {
+            loop?.stop()
+            loop = nil
+            active = false
+        }
+    }
+
+    func stop() {
+        let had = loop != nil
+        loop?.stop()
+        loop = nil
+        active = false
+        status = nil
+        if had { releaseAudioSoon() }
+    }
+
+    /// Give the audio session back a few seconds after the loop ends, so a spoken "saved" is not cut off, and
+    /// only if nothing has started listening or speaking again by then.
+    private func releaseAudioSoon() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, self.loop == nil, !self.speakingNow else { return }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    /// The words to bias the recognizer toward. The loop reads them for each new phrase, so a change never
+    /// restarts the microphone (which would cut it off while the app is in the background).
+    func setHints(_ next: [String]) {
+        hints = next
+    }
+
+    func addLine(_ text: String) {
+        lines.insert(text, at: 0)
+        if lines.count > 3 { lines.removeLast(lines.count - 3) }
+    }
+
+    func release() {
+        released = true
+        stop()
+        spoken?.release()
+        spoken = nil
+    }
+}
+
+enum VoicePermissions {
+    /// True when both the microphone and speech recognition are allowed (asking the person the first time).
+    static func request() async -> Bool {
+        let speech: Bool = await withCheckedContinuation { cont in
+            SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0 == .authorized) }
+        }
+        if !speech { return false }
+        return await withCheckedContinuation { cont in
+            AVAudioSession.sharedInstance().requestRecordPermission { cont.resume(returning: $0) }
+        }
+    }
+}
