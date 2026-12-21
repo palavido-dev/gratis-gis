@@ -3,30 +3,27 @@ package org.gratisgis.field.ui.network
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +39,8 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapController
 import java.text.NumberFormat
 
 /**
@@ -50,26 +49,31 @@ import java.text.NumberFormat
  */
 class RecordLink(val layers: Set<String>, val open: (dataLayerId: String, layerKey: String, globalId: String) -> Unit)
 
-/** The map of one loaded network, with the trace modes above it and the answer below. */
+/**
+ * The trace of one loaded network, drawn on the collection's own map so search, edit and capture stay at hand:
+ * the modes above, the answer below. While it is shown a tap on the map picks the spot to trace; what the trace
+ * found is drawn over the map and goes when this leaves.
+ */
 @Composable
-fun NetworkTraceScreen(
+fun NetworkTraceBody(
   app: FieldApplication,
   networkId: String,
   info: NetworkInfo,
   reloadKey: Boolean,
+  controller: MapController,
   modifier: Modifier = Modifier,
   record: RecordLink? = null,
   /** A long press on the hint: switches the developer's load-timings line on or off (not shown to crews). */
   onHintLongPress: () -> Unit = {},
 ) {
-  val geometry by produceState<NetworkGeometry?>(null, networkId, reloadKey) {
+  val labels by produceState<Map<String, String>?>(null, networkId, reloadKey) {
     value = try {
       val loader = app.networks.loader()
-      withContext(Dispatchers.Default) { loader.readCopy(networkId) { NetworkGeometry.read(it, info.valveLabelField) } }
+      withContext(Dispatchers.Default) { loader.readCopy(networkId) { NetworkLabels.read(it, info.valveLabelField) } } ?: emptyMap()
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      null
+      emptyMap()
     }
   }
   val modes = remember(info.kind) {
@@ -84,11 +88,23 @@ fun NetworkTraceScreen(
   var numbers by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
   var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
   var busy by remember { mutableStateOf(false) }
-  var focus by remember { mutableStateOf<MapFocus?>(null) }
-  var focusSerial by remember { mutableIntStateOf(0) }
+
+  // While this is up a tap on the map picks the spot; leaving puts the map back as it was.
+  DisposableEffect(controller) {
+    controller.onTraceTap = { lat, lon, metres ->
+      reach = metres
+      broken = emptyList()
+      numbers = emptyMap()
+      spot = lat to lon
+    }
+    onDispose {
+      controller.onTraceTap = null
+      controller.setTrace(null, null, null)
+    }
+  }
 
   // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
-  LaunchedEffect(spot, mode, geometry, broken) {
+  LaunchedEffect(spot, mode, labels, broken) {
     val at = spot ?: return@LaunchedEffect
     // The old answer goes at once: a crew must never read it as the answer for the new spot.
     outcome = null
@@ -106,8 +122,15 @@ fun NetworkTraceScreen(
   }
 
   val found = outcome as? TraceOutcome.Found
-  val geo = geometry
-  Column(modifier.fillMaxSize()) {
+  // What the trace found, over the map: the pipes in orange, the valves to close in red, the tapped spot ringed.
+  LaunchedEffect(found, spot) {
+    controller.setTrace(
+      found?.highlight,
+      found?.takeIf { it.mode == TraceMode.ShutOff }?.let { closeJson(it.toClose) },
+      spot?.let { LatLon(it.first, it.second) },
+    )
+  }
+  Column(modifier.fillMaxWidth()) {
     Row(
       Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
       horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
@@ -121,41 +144,15 @@ fun NetworkTraceScreen(
         )
       }
     }
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-      if (geo == null) {
-        Row(Modifier.padding(Spacing.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
-          CircularProgressIndicator()
-          Text(stringResource(R.string.network_loading), style = MaterialTheme.typography.bodyLarge)
-        }
-      } else {
-        NetworkMap(
-          geometry = geo,
-          highlightJson = found?.highlight,
-          closeJson = found?.takeIf { it.mode == TraceMode.ShutOff }?.let { closeJson(it.toClose) },
-          focus = focus,
-          tap = spot,
-          onTap = { lat, lon, metres ->
-            reach = metres
-            broken = emptyList()
-            numbers = emptyMap()
-            spot = lat to lon
-          },
-          modifier = Modifier.testTag("network.map"),
-        )
-      }
-    }
     Panel(
       outcome = outcome,
       hasSpot = spot != null,
       busy = busy,
-      labels = geo?.valveLabels.orEmpty(),
+      labels = labels.orEmpty(),
       broken = broken,
       numbers = numbers,
       onToggleBroken = { id -> broken = if (id in broken) broken - id else broken + id },
-      onShow = { v ->
-        focusSerial += 1
-        focus = MapFocus(v.lat, v.lon, focusSerial)
-      },
+      onShow = { v -> controller.centerOn(LatLon(v.lat, v.lon), controller.focusZoom(18.0)) },
       // Only a copy that says where the valves live can open one's record.
       onOpenRecord = info.valvesLayer?.let { (layerItem, layerKey) ->
         // Only when the collection holds the valves layer on this phone; otherwise its record cannot open here.

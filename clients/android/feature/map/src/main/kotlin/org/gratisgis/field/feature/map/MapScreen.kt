@@ -150,6 +150,12 @@ fun MapScreen(
   listOpen: Boolean = false,
   /** False for the form's Location picker, so a spot picked in a form is not where the map opens next time. */
   rememberCamera: Boolean = true,
+  /** Turns the utility network trace on and off. The thumb stack shows its button only when this is set. */
+  onTrace: (() -> Unit)? = null,
+  /** True while the trace is on, so its button reads as on. */
+  traceOn: Boolean = false,
+  /** How far a panel at the bottom (the trace) lifts the Add button, so the two never overlap. */
+  addLift: Dp = 0.dp,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -257,6 +263,9 @@ fun MapScreen(
         onList = onList,
         listOpen = listOpen,
         rememberCamera = rememberCamera,
+        onTrace = onTrace,
+        traceOn = traceOn,
+        addLift = addLift,
       )
     }
   }
@@ -289,6 +298,9 @@ private fun MapContentView(
   onList: (() -> Unit)?,
   listOpen: Boolean,
   rememberCamera: Boolean,
+  onTrace: (() -> Unit)?,
+  traceOn: Boolean,
+  addLift: Dp,
 ) {
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -393,6 +405,12 @@ private fun MapContentView(
         // Placing with the crosshair: a tap brings that spot under it. Pans and pinches never reach here.
         if (controller.tapToPlace) {
           controller.panTo(latLng)
+          return@addOnMapClickListener true
+        }
+        // A utility network trace is on: the tap picks the spot to trace, not a feature to open.
+        controller.onTraceTap?.let { trace ->
+          val perPx = m.projection.getMetersPerPixelAtLatitude(latLng.latitude)
+          trace(latLng.latitude, latLng.longitude, (perPx * with(density) { 40.dp.toPx() }).coerceIn(15.0, 250.0))
           return@addOnMapClickListener true
         }
         val point: PointF = m.projection.toScreenLocation(latLng)
@@ -510,6 +528,7 @@ private fun MapContentView(
       visible = controller.visible.toSet(),
       sketchJson = controller.sketchJsonNow(),
       deviceJson = controller.deviceJsonNow(),
+      traceJson = controller.traceJsonNow(),
       glyphsUrl = content.glyphsUrl,
     )
     m.setStyle(builder) { style ->
@@ -646,9 +665,18 @@ private fun MapContentView(
         .align(hand.stackCorner)
         .padding(horizontal = Spacing.s16 + (Spacing.fab - Spacing.mapControl) / 2)
         // Above the Add button; above a placement or Move panel when one is up, as the web app keeps Locate above its sheet.
-        .padding(bottom = maxOf(ThumbStackBottom + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
+        .padding(bottom = maxOf(ThumbStackBottom + addLift + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
+      if (onTrace != null) {
+        MapControl(
+          FieldIcons.route,
+          stringResource(R.string.map_trace),
+          onClick = onTrace,
+          modifier = Modifier.testTag("map.trace"),
+          active = traceOn,
+        )
+      }
       MapControl(
         FieldIcons.compass,
         stringResource(R.string.map_compass),

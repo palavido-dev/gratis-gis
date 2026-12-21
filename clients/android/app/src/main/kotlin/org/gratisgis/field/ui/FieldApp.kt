@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -383,24 +384,6 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
       }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
-      entry<NetworkDestination> { key ->
-        // Opened from a collection's map it arrives without the network's name; the cached list has it.
-        val shownTitle by produceState(key.title, key.networkId) {
-          if (key.collectionId != null) app.networks.list().entries.firstOrNull { it.id == key.networkId }?.let { value = it.title }
-        }
-        PushedScreen(shownTitle, pop) {
-          org.gratisgis.field.ui.network.NetworkScreen(
-            app,
-            key.networkId,
-            record = key.collectionId?.let { cid ->
-              org.gratisgis.field.ui.network.RecordLink(key.layers.toSet()) { dataLayerId, layerKey, globalId ->
-                app.pendingRecord.value = FeatureRef(cid, dataLayerId, layerKey, globalId).toJson()
-                pop()
-              }
-            },
-          )
-        }
-      }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
@@ -643,18 +626,9 @@ private fun MapTab(
   }
 
   val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
-  // A valve a trace asked to open: its record shows over this map, where an inspection or exercising note can be added.
-  val requestedRecord by app.pendingRecord.collectAsStateWithLifecycle()
-  LaunchedEffect(requestedRecord, shownCollection) {
-    requestedRecord?.let {
-      val want = FeatureRef.fromJson(it)?.collectionId
-      when {
-        // Only the map of the collection the trace came from shows it; a request left over is dropped on another map.
-        want != null && want == shownCollection -> { onFeature(it); app.pendingRecord.value = null }
-        shownCollection != null -> app.pendingRecord.value = null
-      }
-    }
-  }
+  // The utility network trace on the map: open or not, and the height of its panel so the Add button stays above it.
+  var traceOn by rememberSaveable(shownCollection) { mutableStateOf(false) }
+  var traceHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   var moreOpen by remember { mutableStateOf(false) }
   var recentOpen by remember { mutableStateOf(false) }
   var scanOpen by rememberSaveable { mutableStateOf(false) }
@@ -678,9 +652,7 @@ private fun MapTab(
       onLocation = { open(LocationInstrumentsDestination) },
       onRecent = { recentOpen = true },
       onScan = { scanOpen = true },
-      onTrace = collectionNetworkId?.let { nid ->
-        { open(NetworkDestination(nid, context.getString(R.string.more_trace), shownCollection ?: state.selected?.id, collectionLayerKeys)) }
-      },
+      onTrace = if (collectionNetworkId != null) ({ traceOn = true }) else null,
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
       onOfflineAreas = (shownCollection ?: state.selected?.id)?.let { id -> { open(OfflineAreasDestination(id)) } },
       onVoicePoints = if (shownCollection != null && !handsFree.on && org.gratisgis.field.feature.forms.voice.VoiceSupport.available(context)) {
@@ -800,6 +772,9 @@ private fun MapTab(
       hideZoomButtons = featureRef?.mode == FeatureMode.Navigate,
       onList = { listOpen = !listOpen },
       listOpen = listVisible,
+      onTrace = if (collectionNetworkId != null) ({ traceOn = !traceOn }) else null,
+      traceOn = traceOn && collectionNetworkId != null,
+      addLift = if (traceOn && collectionNetworkId != null) traceHeight else androidx.compose.ui.unit.Dp(0f),
       bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered),
       modifier = Modifier.fillMaxSize(),
     )
@@ -814,8 +789,31 @@ private fun MapTab(
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
       showAdd = featureRef == null && !listVisible && !downloadOpen,
+      addLift = if (traceOn && collectionNetworkId != null) traceHeight else androidx.compose.ui.unit.Dp(0f),
       onPanelHeightChange = { panelHeight = it },
     )
+
+    // The utility network trace, across the bottom of this map: search, edit and capture stay on the map above it.
+    val traceNetwork = collectionNetworkId
+    val traceCollection = shownCollection
+    if (traceOn && traceNetwork != null) {
+      val traceDensity = androidx.compose.ui.platform.LocalDensity.current
+      org.gratisgis.field.ui.network.MapTracePanel(
+        app = app,
+        networkId = traceNetwork,
+        controller = controller,
+        onClose = { traceOn = false },
+        // Out of the way (but not closed, so the answer stays) while something else owns the bottom of the map.
+        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen,
+        // A valve's record opens over this same map, so an inspection or exercising note can be added there.
+        record = traceCollection?.let { cid ->
+          org.gratisgis.field.ui.network.RecordLink(collectionLayerKeys.toSet()) { dataLayerId, layerKey, globalId ->
+            onFeature(FeatureRef(cid, dataLayerId, layerKey, globalId).toJson())
+          }
+        },
+        modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { traceHeight = with(traceDensity) { it.height.toDp() } },
+      )
+    }
 
     HandsFreeSession(handsFree, captureVm, formOpen = pending != null)
     HandsFreeBar(
