@@ -147,6 +147,8 @@ struct NetworkTraceView: View {
     @State private var tap: NetworkTap?
     /// Valves the crew found stuck at this spot. A new tap starts clean.
     @State private var broken: [String] = []
+    /// Each valve's number for the crew: steady while the same spot and mode are worked, so marking one stuck never renumbers.
+    @State private var numbers: [String: Int] = [:]
     @State private var outcome: TraceOutcome?
     @State private var busy = false
     @State private var focus: MapFocus?
@@ -183,7 +185,7 @@ struct NetworkTraceView: View {
                 if let geometry {
                     NetworkMapView(geometry: geometry, highlightJson: found?.highlight,
                                    closeJson: found.flatMap { $0.mode == .shutOff ? Self.closeJson($0.toClose) : nil },
-                                   tap: tap, focus: focus, onTap: { broken = []; tap = $0 })
+                                   tap: tap, focus: focus, onTap: { broken = []; numbers = [:]; tap = $0 })
                         .accessibilityIdentifier("network.map")
                 } else {
                     HStack(spacing: Spacing.s12) {
@@ -197,6 +199,7 @@ struct NetworkTraceView: View {
             panel
         }
         .task(id: GeometryKey(id: networkId, reload: reloadKey)) { await loadGeometry() }
+        .onChange(of: mode) { _ in numbers = [:] }
         .task(id: TraceKey(tap: tap, mode: mode, reload: reloadKey, broken: broken)) { await runTrace() }
     }
 
@@ -232,6 +235,7 @@ struct NetworkTraceView: View {
             let answer = try await engine.trace(key: networkId, request: traceRequest(mode: mode, lat: at.lat, lon: at.lon, reachMetres: at.reachMetres, brokenValves: broken))
             if Task.isCancelled { return }
             outcome = parseTrace(mode: mode, answer: answer)
+            if case .found(let f)? = outcome { numbers = nextValveNumbers(numbers, f) }
         } catch {
             if Task.isCancelled { return }
             outcome = .failed
@@ -275,7 +279,7 @@ struct NetworkTraceView: View {
             valveSection("network_already_closed", f.alreadyClosed, f)
             valveSection("network_end_of_line", f.endOfLine, f)
             ForEach(Array(f.warnings.enumerated()), id: \.offset) { _, w in
-                let who = f.valveName(w.valveId, labels: geometry?.valveLabels ?? [:])
+                let who = f.valveName(w.valveId, labels: geometry?.valveLabels ?? [:], numbers: numbers)
                 HStack {
                     Text(verbatim: warningText(w, who)).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     Spacer()
@@ -305,7 +309,7 @@ struct NetworkTraceView: View {
             }
             ForEach(valves, id: \.id) { v in
                 HStack {
-                    Text(verbatim: f.valveName(v.id, labels: geometry?.valveLabels ?? [:])).font(FieldFont.body)
+                    Text(verbatim: f.valveName(v.id, labels: geometry?.valveLabels ?? [:], numbers: numbers)).font(FieldFont.body)
                     Spacer()
                     Button("network_show_on_map") { show(v) }.font(FieldFont.secondary)
                     if canMarkStuck || (onlyUndo && broken.contains(v.id)) {

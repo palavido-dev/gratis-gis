@@ -50,17 +50,19 @@ struct TraceFound: Equatable {
     /// GeoJSON text of the stretches of pipe in the answer.
     let highlight: String
 
-    /// What a valve is called to the crew: its own name when the data has one, else its number in the list it appears in.
-    /// A valve in no list (a warning about one just off the answer) is plain "A valve".
-    func valveName(_ id: String, labels: [String: String]) -> String {
+    /// What a valve is called to the crew: its own name when the data has one, else its number, which stays the same
+    /// for as long as the same spot is worked (see `nextValveNumbers`), with the kind of valve in front.
+    /// A valve with no number (a warning about one just off the answer) is plain "A valve".
+    func valveName(_ id: String, labels: [String: String], numbers: [String: Int]) -> String {
         if let label = labels[id] { return label }
-        func number(_ key: String, _ list: [TraceValve]) -> String? {
-            guard let i = list.firstIndex(where: { $0.id == id }) else { return nil }
-            return String(format: String(localized: String.LocalizationValue(key)), i + 1)
-        }
-        return number("network_valve_number", toClose) ?? number("network_end_valve_number", endOfLine)
-            ?? number("network_stuck_valve_number", widenedAcross) ?? number("network_closed_valve_number", alreadyClosed)
-            ?? String(localized: "network_a_valve")
+        guard let n = numbers[id] else { return String(localized: "network_a_valve") }
+        let key: String
+        if toClose.contains(where: { $0.id == id }) { key = "network_valve_number" }
+        else if endOfLine.contains(where: { $0.id == id }) { key = "network_end_valve_number" }
+        else if widenedAcross.contains(where: { $0.id == id }) { key = "network_stuck_valve_number" }
+        else if alreadyClosed.contains(where: { $0.id == id }) { key = "network_closed_valve_number" }
+        else { return String(localized: "network_a_valve") }
+        return String(format: String(localized: String.LocalizationValue(key)), n)
     }
 
     /// Where a valve is, from any list or from a warning about it.
@@ -184,4 +186,20 @@ struct NetworkGeometry {
         }
         return any
     }
+}
+
+/// The number each valve has for the crew, kept steady while the same spot is worked. A valve keeps its number when
+/// another is marked "will not turn" and the answer changes (it may move to another list, but "valve 3" is still the
+/// same valve); valves seen for the first time take the next free numbers, in list order. Start again from an empty
+/// map for a new spot or a different kind of trace.
+func nextValveNumbers(_ previous: [String: Int], _ f: TraceFound) -> [String: Int] {
+    var out = previous
+    var n = out.values.max() ?? 0
+    for list in [f.toClose, f.endOfLine, f.widenedAcross, f.alreadyClosed] {
+        for v in list where out[v.id] == nil {
+            n += 1
+            out[v.id] = n
+        }
+    }
+    return out
 }
