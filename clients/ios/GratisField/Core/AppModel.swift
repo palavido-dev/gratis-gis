@@ -54,8 +54,6 @@ final class AppModel: ObservableObject {
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
-    /// A valve a trace asked to open: the collection's map shows its record, where an inspection or exercising note can be added.
-    @Published var pendingRecord: PendingRecord?
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
@@ -1322,12 +1320,3 @@ struct StartInfo: Equatable {
     var waiting: [Waiting] = []
 }
 
-/// A record a trace asked the collection's map to open, with where it sits so the map can centre on it.
-struct PendingRecord: Equatable {
-    let collectionId: String
-    /// "dataLayerId/layerKey"
-    let layerId: String
-    let globalId: String
-    let lat: Double
-    let lon: Double
-}

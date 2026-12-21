@@ -229,8 +229,12 @@ struct MapScreen: View {
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
-    /// The map is the screen in front, not covered by one pushed on it (the trace screen).
-    @State private var onScreen = false
+    /// The utility network trace on this map: open or not, where the map was tapped, what the trace draws over the map,
+    /// and the height of its panel so the Add button stays above it.
+    @State private var showTrace = false
+    @State private var traceTap: NetworkTap?
+    @State private var traceOverlay = TraceOverlay.empty
+    @State private var traceHeight: CGFloat = 0
     /// Walking to a feature: its name and shape.
     @State private var navigating: NavigateSession?
     @State private var detailsTap = 0
@@ -321,10 +325,13 @@ struct MapScreen: View {
                                  listInset: (showList || showDownload) ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
                                  onCameraChange: { model.cameraZoom = $0; model.cameraHeading = $1 },
-                                 onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
+                                 onFeaturesTap: { hits in tappedFeatures(hits) },
+                                 trace: traceOverlay,
+                                 onTraceTap: traceTapHandler) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     captureLayer
+                    tracePanel
                     if let picker { pickerLayer(picker) }
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
@@ -358,6 +365,7 @@ struct MapScreen: View {
             }
         }
         .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
+        .onPreferenceChange(TraceHeightKey.self) { traceHeight = $0 }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
         .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
             if locateDialog == .settings {
@@ -398,7 +406,7 @@ struct MapScreen: View {
             case .scan?: showScan = true
             case .downloadArea?: showDownload = true
             case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
-            case .trace?: openTrace()
+            case .trace?: showTrace = true
             case nil: break
             }
         }) {
@@ -547,19 +555,8 @@ struct MapScreen: View {
             Task { await model.connectionChanged(online: online) }
         }
         // The receiver is read only while the map is on screen and the app is in front.
-        .onAppear {
-            takeLocation()
-            onScreen = true
-            // The trace screen may still be sliding away: a sheet presented now can be dropped, so wait for it.
-            if app.pendingRecord != nil {
-                Task {
-                    try? await Task.sleep(nanoseconds: 600_000_000)
-                    consumePendingRecord()
-                }
-            }
-        }
-        .onChange(of: app.pendingRecord) { _ in consumePendingRecord() }
-        .onDisappear { dropLocation(); onScreen = false }
+        .onAppear { takeLocation() }
+        .onDisappear { dropLocation() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { takeLocation() } else { dropLocation() }
         }
@@ -626,23 +623,36 @@ struct MapScreen: View {
         }
     }
 
-    /// The collection's own page, or its Offline areas screen (saved maps, imagery), from the map.
-    /// The collection's linked network, traced on its own screen. Its valves open their records back on this map.
-    private func openTrace() {
-        guard case .ready(let content) = model.state, let nid = collectionNetworkId else { return }
-        router.push(.network(id: nid, title: String(localized: "more_trace"), collectionId: content.collectionId, layers: collectionLayerKeys))
+    /// The trace is on and the collection has a network to trace.
+    private var traceActive: Bool { showTrace && collectionNetworkId != nil }
+
+    /// While the trace is on a tap on the map picks the spot to trace; otherwise nil, and a tap opens a feature.
+    private var traceTapHandler: ((NetworkTap) -> Void)? {
+        guard traceActive else { return nil }
+        return { tap in traceTap = tap }
     }
 
-    /// A valve the trace screen asked to open: centred above the sheet and its details shown. A request left from another
-    /// collection is dropped.
-    private func consumePendingRecord() {
-        // It stays pending while the map is off screen or busy (placing, moving), and goes only once it can open.
-        guard onScreen, let want = app.pendingRecord, case .ready(let content) = model.state,
-              moving == nil, capture == nil || capture?.phase == .idle else { return }
-        app.pendingRecord = nil
-        guard want.collectionId == content.collectionId else { return }
-        model.send(.centerAboveSheet(LatLon(lat: want.lat, lon: want.lon)))
-        openDetails(layerId: want.layerId, globalId: want.globalId)
+    /// The trace panel across the bottom of the map: search, edit and capture stay on the map above it. It stays in the
+    /// view (so its answer is kept) but takes no room while a feature is being placed or moved.
+    @ViewBuilder private var tracePanel: some View {
+        if traceActive, let nid = collectionNetworkId {
+            let hidden = moving != nil || (capture != nil && capture?.phase != .idle)
+            MapTracePanel(
+                networkId: nid, tap: traceTap, overlay: $traceOverlay, layers: Set(collectionLayerKeys),
+                onClose: { showTrace = false; traceTap = nil; traceOverlay = .empty },
+                onShow: { model.send(.center(LatLon(lat: $0.lat, lon: $0.lon))) },
+                onOpenRecord: { layerId, valve in
+                    // The valve's record opens over this same map, where an inspection or exercising note can be added.
+                    model.send(.centerAboveSheet(LatLon(lat: valve.lat, lon: valve.lon)))
+                    openDetails(layerId: layerId, globalId: valve.id)
+                })
+                .background(GeometryReader { Color.clear.preference(key: TraceHeightKey.self, value: hidden ? 0 : $0.size.height) })
+                .frame(height: hidden ? 0 : nil, alignment: .top)
+                .clipped()
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
     }
 
     private func openCollectionScreen(_ choice: MoreChoice?) {
@@ -729,7 +739,7 @@ struct MapScreen: View {
             MoveOverlay(model: session.model, location: support.location, center: model.center,
                         onDone: { finishMove(session) }, onCancel: { moving = nil })
         } else if let capture, let support {
-            CaptureOverlay(model: capture, location: support.location, center: model.center, onShow: { model.send(.center($0)) })
+            CaptureOverlay(model: capture, location: support.location, center: model.center, bottomLift: traceHeight, onShow: { model.send(.center($0)) })
         }
     }
 
@@ -1049,6 +1059,13 @@ struct MapScreen: View {
     /// is being placed they lift above the placing bar, so Locate is there when placing at the crosshair.
     private var thumbStack: some View {
         VStack(spacing: Spacing.s8) {
+            if picker == nil && collectionNetworkId != nil {
+                MapControl(icon: FieldIcons.route, label: "map_trace") {
+                    if showTrace { showTrace = false; traceTap = nil; traceOverlay = .empty } else { showTrace = true }
+                }
+                .overlay(Circle().stroke(Contour.accent, lineWidth: showTrace ? 3 : 0))
+                .accessibilityIdentifier("map.trace")
+            }
             CompassControl(compass: model.compass) { model.send(.resetNorth) }
             if picker == nil {
                 MapControl(icon: FieldIcons.table, label: "map_list") { showList = true }
@@ -1060,7 +1077,7 @@ struct MapScreen: View {
             }
         }
         .padding(.horizontal, Spacing.s16 + (Spacing.fab - Spacing.touchTarget) / 2)
-        .padding(.bottom, placingBarHeight > 0 ? placingBarHeight + Spacing.s8 : Spacing.s16 + Spacing.fab + Spacing.s12)
+        .padding(.bottom, placingBarHeight > 0 ? placingBarHeight + Spacing.s8 : Spacing.s16 + traceHeight + Spacing.fab + Spacing.s12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
@@ -1340,6 +1357,10 @@ struct MapLibreView: UIViewRepresentable {
     var onCameraChange: (Double, Double) -> Void = { _, _ in }
     /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
     var onFeaturesTap: ([TapHit]) -> Void = { _ in }
+    /// What a utility network trace draws over the map.
+    var trace = TraceOverlay.empty
+    /// Set while a trace is on: a tap then picks the spot to trace instead of opening a feature.
+    var onTraceTap: ((NetworkTap) -> Void)?
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1381,6 +1402,10 @@ struct MapLibreView: UIViewRepresentable {
             if listInset > 0 { DispatchQueue.main.async { [weak view] in if let view { c.reportArea(view) } } }
         }
         if c.drawnData != content.geoJson, let style = view.style { c.refreshData(on: style) }
+        if c.drawnTrace != trace, let style = view.style {
+            c.drawnTrace = trace
+            TraceLayers.update(on: style, overlay: trace)
+        }
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
             CaptureSketchLayers.update(on: style, json: sketchJSON)
@@ -1424,6 +1449,7 @@ struct MapLibreView: UIViewRepresentable {
         private var lastBearing = 0.0
         var reportedInset: CGFloat = 0
         var drawnSketch = CaptureSketch.empty
+        var drawnTrace = TraceOverlay.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
         var drawnData: [String: String] = [:]
         private var fitted = false
@@ -1453,6 +1479,8 @@ struct MapLibreView: UIViewRepresentable {
             drawnData = parent.content.geoJson
             drawnSketch = parent.sketchJSON
             CaptureSketchLayers.install(on: style, json: parent.sketchJSON)
+            drawnTrace = parent.trace
+            TraceLayers.install(on: style, overlay: parent.trace)
             applyVisibility(on: mapView)
             frameOnce(mapView)
         }
@@ -1510,6 +1538,13 @@ struct MapLibreView: UIViewRepresentable {
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let view = gesture.view as? MLNMapView else { return }
             let at = gesture.location(in: view)
+            // A utility network trace is on: the tap picks the spot to trace, not a feature to open.
+            if let onTrace = parent.onTraceTap {
+                let coordinate = view.convert(at, toCoordinateFrom: view)
+                let reach = NetworkTap.reach(metresPerPoint: view.metersPerPoint(atLatitude: coordinate.latitude))
+                onTrace(NetworkTap(lat: coordinate.latitude, lon: coordinate.longitude, reachMetres: reach))
+                return
+            }
             let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
             // Every feature under the finger, from every visible layer, top layer first, each once (a polygon is a fill and
             // an outline: one feature, one row). A point inside a park polygon gives both, and the person picks.
@@ -1917,6 +1952,12 @@ final class CompassModel: ObservableObject {
 }
 
 /// How tall the placing bar is while a feature is being placed (0 otherwise), so the thumb stack can sit above it.
+/// The height of the trace panel across the bottom of the map, zero while there is none.
+struct TraceHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct PlacingBarHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
