@@ -111,12 +111,56 @@ export class AuthedOgcFeaturesController {
           rel: 'http://www.opengis.net/def/rel/ogc/1.0/conformance',
           type: 'application/json',
         },
+        // QGIS's OGC API Features provider fetches the service
+        // description right after the landing page and, with no link,
+        // goes on to request an empty URL (Protocol "" is unknown),
+        // which left every signed-in layer "Unavailable" on QGIS 4.
+        // The public landing page has always carried it.
+        {
+          href: `${root}/api`,
+          rel: 'service-desc',
+          type: 'application/vnd.oai.openapi+json;version=3.0',
+          title: 'OpenAPI 3.0 description',
+        },
         {
           href: `${root}/collections`,
           rel: 'data',
           type: 'application/json',
         },
       ],
+    };
+  }
+
+  /** The OpenAPI document the landing page's service-desc link names. */
+  @Get('api')
+  @Header('Content-Type', 'application/vnd.oai.openapi+json;version=3.0')
+  openApi(@Req() req: Request) {
+    const root = `${absoluteBase(req)}/api/ogc`;
+    const ok = { '200': { description: 'OK' } };
+    return {
+      openapi: '3.0.3',
+      info: {
+        title: 'GratisGIS OGC API (signed in)',
+        description:
+          'OGC API Features over every data layer the caller can read.',
+        version: '1.0.0',
+      },
+      servers: [{ url: root }],
+      paths: {
+        '/': { get: { summary: 'Landing page', responses: ok } },
+        '/conformance': { get: { summary: 'Conformance', responses: ok } },
+        '/api': { get: { summary: 'OpenAPI document', responses: ok } },
+        '/collections': { get: { summary: 'Collections', responses: ok } },
+        '/collections/{collectionId}': {
+          get: { summary: 'Collection', responses: ok },
+        },
+        '/collections/{collectionId}/items': {
+          get: { summary: 'Features (GeoJSON)', responses: ok },
+        },
+        '/collections/{collectionId}/items/{featureId}': {
+          get: { summary: 'One feature', responses: ok },
+        },
+      },
     };
   }
 
