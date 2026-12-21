@@ -140,7 +140,6 @@ struct NetworkTraceView: View {
     @EnvironmentObject private var app: AppModel
 
     private struct GeometryKey: Equatable { let id: String; let reload: Bool }
-    private struct NumbersKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool }
     private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool; let broken: [String] }
 
     @State private var geometry: NetworkGeometry?
@@ -186,7 +185,7 @@ struct NetworkTraceView: View {
                 if let geometry {
                     NetworkMapView(geometry: geometry, highlightJson: found?.highlight,
                                    closeJson: found.flatMap { $0.mode == .shutOff ? Self.closeJson($0.toClose) : nil },
-                                   tap: tap, focus: focus, onTap: { broken = []; tap = $0 })
+                                   tap: tap, focus: focus, onTap: { broken = []; numbers = [:]; tap = $0 })
                         .accessibilityIdentifier("network.map")
                 } else {
                     HStack(spacing: Spacing.s12) {
@@ -200,7 +199,7 @@ struct NetworkTraceView: View {
             panel
         }
         .task(id: GeometryKey(id: networkId, reload: reloadKey)) { await loadGeometry() }
-        .task(id: NumbersKey(tap: tap, mode: mode, reload: reloadKey)) { numbers = [:] }
+        .onChange(of: mode) { _ in numbers = [:] }
         .task(id: TraceKey(tap: tap, mode: mode, reload: reloadKey, broken: broken)) { await runTrace() }
     }
 
