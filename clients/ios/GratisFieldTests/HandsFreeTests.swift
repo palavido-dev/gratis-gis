@@ -35,8 +35,13 @@ final class HandsFreeTests: XCTestCase {
         let hands = HandsFreeState(listens: false)
         hands.bind(capture)
         hands.begin(layer)
+        alive.append(capture)
+        alive.append(source)
         return (hands, capture, source, box)
     }
+
+    /// The session holds the capture model weakly, so the test keeps it (and the fix source) alive.
+    private var alive: [AnyObject] = []
 
     final class Box { var placed: [PlacedFeature] = [] }
 
