@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import UIKit
 
 /// Sending what was captured. One pass at a time: a request made while one is running is folded into a second
 /// pass right after it, so a record submitted mid-send still goes out.
@@ -200,5 +201,28 @@ extension AppModel {
         lastCapture = nil
         undoneGlobalId = c.globalId
         return true
+    }
+}
+
+extension AppModel {
+    /// The diagnostics file's text for the signed-in account (what the app knows about itself, never what was collected).
+    func diagnosticsText(storage: StorageReport, online: Bool) async -> String {
+        let device = UIDevice.current
+        var machine = utsname()
+        uname(&machine)
+        let model = withUnsafeBytes(of: &machine.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        if engine == nil { engine = try? FieldEngine.load() }
+        let info = DiagnosticsInfo(
+            appVersion: AppVersion.current, engineVersion: engine?.info.engineVersion,
+            osRelease: "\(device.systemVersion)", device: model.isEmpty ? device.model : model,
+            locale: Locale.current.identifier, portalHost: URL(string: portalUrl)?.host, online: online)
+        guard let scope = await accountScope() else {
+            return Diagnostics.report(info: info, now: Date(), storage: storage, collectionCount: 0, queue: [], blobs: [], log: Diagnostics.recentLog(maxLines: 300))
+        }
+        let collections = ((try? await database.allCollections()) ?? []).filter { scope.ownsCollection($0) }
+        let queue = (try? await database.queuedRows(scope: scope)) ?? []
+        let blobs = (try? await database.blobs(scope: scope)) ?? []
+        return Diagnostics.report(info: info, now: Date(), storage: storage, collectionCount: collections.count, queue: queue, blobs: blobs,
+                                  log: Diagnostics.recentLog(maxLines: 300))
     }
 }

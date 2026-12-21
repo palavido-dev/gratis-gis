@@ -78,7 +78,8 @@ enum StorageModel {
     /// a row for any other collection id counts toward `otherBytes`, so the total is the device's without
     /// naming what another account has.
     static func build(owned: [CollectionRecord], packages: [CollectionBytes], features: [CollectionBytes],
-                      schema: [CollectionBytes], packageFiles: [PackageFile] = []) -> StorageReport {
+                      schema: [CollectionBytes], queued: [CollectionBytes] = [], blobs: [CollectionBytes] = [],
+                      packageFiles: [PackageFile] = []) -> StorageReport {
         func byId(_ rows: [CollectionBytes]) -> [String: Int64] {
             var out: [String: Int64] = [:]
             for r in rows { out[r.collectionId, default: 0] += r.bytes }
@@ -112,16 +113,16 @@ enum StorageModel {
                 if n > 1 { sharedFiles += f.bytes }
             }
         }
-        let data = byId(features), sch = byId(schema)
+        let data = byId(features), sch = byId(schema), unsent = byId(queued + blobs)
         var rows: [CollectionStorage] = owned.map { c in
             CollectionStorage(collectionId: c.id, title: c.title, mapsBytes: maps[c.id] ?? 0, sharedMapsBytes: sharedBy[c.id] ?? 0, dataBytes: data[c.id] ?? 0,
-                              schemaBytes: sch[c.id] ?? 0, unsentBytes: 0)
+                              schemaBytes: sch[c.id] ?? 0, unsentBytes: unsent[c.id] ?? 0)
         }
         rows.sort { a, b in
             a.totalBytes != b.totalBytes ? a.totalBytes > b.totalBytes : a.title.lowercased() < b.title.lowercased()
         }
         var other: Int64 = 0
-        for m in [data, sch] {
+        for m in [data, sch, unsent] {
             for (id, bytes) in m where !ids.contains(id) { other += bytes }
         }
         if packageFiles.isEmpty {
