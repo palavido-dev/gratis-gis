@@ -218,6 +218,7 @@ struct MapScreen: View {
     @State private var locateDialog: LocateDialog?
     /// What waits to send and what was refused, for the header chips.
     @State private var unsentCounts = UnsentCounts()
+    @StateObject private var battery = BatteryMonitor()
     /// VoiceOver or Switch Control is on: the zoom buttons show.
     @State private var assistiveTechOn = Self.assistiveTechIsOn
     @State private var placingBarHeight: CGFloat = 0
@@ -348,6 +349,10 @@ struct MapScreen: View {
                         if let session = navigating, let support {
                             NavigateOverlay(location: support.location, geometry: session.geometry, title: session.title,
                                             onClose: { navigating = nil })
+                        }
+                        // A low battery says so, with a way to send what is waiting while there is still charge.
+                        if let reading = battery.reading, reading.level != .fine {
+                            BatteryNotice(reading: reading, waiting: connectivity.online ? unsentCounts.waiting : 0, onOutbox: { router.push(.outbox) })
                         }
                         if model.liveUnreachable {
                             Banner("map_live_unreachable", tone: .warn, icon: FieldIcons.cloudOff)

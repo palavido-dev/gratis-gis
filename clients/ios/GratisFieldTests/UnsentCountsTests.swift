@@ -20,3 +20,20 @@ final class UnsentCountsTests: XCTestCase {
         XCTAssertEqual(UnsentCounts.of(rows, collectionId: "none"), UnsentCounts())
     }
 }
+
+final class BatteryReadingTests: XCTestCase {
+    func testTheNoticeShowsAtTwentyAndTenPercentAndNeverOnACharger() {
+        XCTAssertEqual(BatteryReading(percent: 50, charging: false).level, .fine)
+        XCTAssertEqual(BatteryReading(percent: 21, charging: false).level, .fine)
+        XCTAssertEqual(BatteryReading(percent: 20, charging: false).level, .low)
+        XCTAssertEqual(BatteryReading(percent: 11, charging: false).level, .low)
+        XCTAssertEqual(BatteryReading(percent: 10, charging: false).level, .critical)
+        XCTAssertEqual(BatteryReading(percent: 5, charging: true).level, .fine)
+    }
+
+    func testTheReadingComesFromTheDevicesLevelAndState() {
+        XCTAssertEqual(BatteryReading.of(level: 0.18, state: .unplugged), BatteryReading(percent: 18, charging: false))
+        XCTAssertEqual(BatteryReading.of(level: 0.5, state: .charging), BatteryReading(percent: 50, charging: true))
+        XCTAssertNil(BatteryReading.of(level: -1, state: .unknown))
+    }
+}

@@ -6,6 +6,7 @@ import UIKit
 /// tools/android_icons_to_assets.py), so the two apps look alike. Names are the asset names.
 enum FieldIcons {
     static let arrowLeft = "lucide_arrow_left"
+    static let battery = "lucide_battery"
     static let chevronDown = "lucide_chevron_down"
     static let chevronRight = "lucide_chevron_right"
     /// The needle points straight up, so the turned control shows where north is.
