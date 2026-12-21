@@ -597,6 +597,7 @@ export const en = {
       sumLine: '{field}: {total}',
       customersTruncated: 'Showing {shown} of {count}.',
       csvCapped: 'The file has the first {shown} of {count} customers.',
+      csvFailed: 'The file could not be made because the full list did not load. Try again.',
       downloadCsv: 'Download CSV',
       csvName: 'Name',
       csvLon: 'Longitude',

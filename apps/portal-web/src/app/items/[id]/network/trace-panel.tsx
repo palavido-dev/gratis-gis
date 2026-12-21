@@ -159,13 +159,25 @@ function CustomersSection({ customers, onShow, onFetchAll }: { customers: Custom
   const chosen = columns.includes(column) ? column : '';
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState<{ shown: number; count: number } | null>(null);
+  const [failed, setFailed] = useState(false);
   async function download() {
     setBusy(true);
-    // The list on screen is short; the file gets everyone the server will send.
-    const all = customers.truncated ? ((await onFetchAll()) ?? customers) : customers;
+    setFailed(false);
+    // The list on screen is short; the file gets everyone the server will send. A failed ask says so rather than hand over a short file.
+    let all = customers;
+    if (customers.truncated) {
+      const fetched = await onFetchAll();
+      if (!fetched) {
+        setBusy(false);
+        setFailed(true);
+        return;
+      }
+      all = fetched;
+    }
     setBusy(false);
-    setCapped(all.truncated ? { shown: all.list.length, count: all.count } : null);
-    const csv = customersCsv(all, { id: 'id', name: t('network.trace.csvName'), lon: t('network.trace.csvLon'), lat: t('network.trace.csvLat') });
+    const note = all.truncated ? t('network.trace.csvCapped', { shown: all.list.length.toLocaleString(), count: all.count.toLocaleString() }) : undefined;
+    setCapped(note ? { shown: all.list.length, count: all.count } : null);
+    const csv = customersCsv(all, { id: 'id', name: t('network.trace.csvName'), lon: t('network.trace.csvLon'), lat: t('network.trace.csvLat') }, note);
     const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
@@ -196,6 +208,7 @@ function CustomersSection({ customers, onShow, onFetchAll }: { customers: Custom
         </button>
       ) : null}
       {customers.count > 50 ? <p className="text-xs text-muted">{t('network.trace.customersTruncated', { shown: Math.min(50, customers.list.length).toLocaleString(), count: customers.count.toLocaleString() })}</p> : null}
+      {failed ? <p className="text-xs text-danger">{t('network.trace.csvFailed')}</p> : null}
       {capped ? <p className="text-xs text-ink-1">{t('network.trace.csvCapped', { shown: capped.shown.toLocaleString(), count: capped.count.toLocaleString() })}</p> : null}
       <ul className="max-h-40 space-y-0.5 overflow-auto text-xs">
         {customers.list.slice(0, 50).map((c) => (

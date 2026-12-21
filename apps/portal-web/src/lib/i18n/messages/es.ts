@@ -450,6 +450,7 @@ export const es: Partial<CatalogShape> = {
       sumLine: "{field}: {total}",
       customersTruncated: "Se muestran {shown} de {count}.",
       csvCapped: "El archivo tiene los primeros {shown} de {count} clientes.",
+      csvFailed: "No se pudo crear el archivo porque la lista completa no se cargó. Inténtalo de nuevo.",
       downloadCsv: "Descargar CSV",
       csvName: "Nombre",
       csvLon: "Longitud",
