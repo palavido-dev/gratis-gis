@@ -15,6 +15,18 @@ Every map layer is classified (colors by condition, status or severity) and
 labeled. Data is invented: a few streets and parks in a small downtown.
 Nothing describes a real agency's assets.
 
+## Link a utility network to a collection
+
+`link-network.mjs` makes a map of a Network item's pipes and valves and a collection on that map with the network
+linked, so the field apps show Trace in the collection's map. The network and its layers must exist already.
+
+```
+node tools/demo-seed/link-network.mjs --key-file ~/.gg-demo-key --network "Kitchener Water Network"
+```
+
+Options: `--collection <title>`, `--center lon,lat` (default Kitchener), `--zoom`, `--access org|public`, `--dry-run`.
+The key must own the network and its valves layer. Safe to rerun. It also adds a related "Valve exercising" table under the valves layer (date, turns, condition, operable, notes, photos) with its form, so a crew can open a valve and log an exercising visit.
+
 ## Run it
 
 ```
