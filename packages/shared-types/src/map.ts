@@ -503,6 +503,9 @@ export type MapFilterOp =
   | '<='
   | 'contains'
   | 'not-contains'
+  // Equal ignoring upper/lower case and accents (chart bars that merge
+  // CARREFOUR and Carrefour publish this, #1735).
+  | 'equals-loose'
   | 'is-null'
   | 'is-not-null'
   // Membership in a list of feature ids. Only on the hidden

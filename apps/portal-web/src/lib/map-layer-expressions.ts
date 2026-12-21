@@ -70,6 +70,20 @@ export function clauseToExpr(clause: MapLayerFilterClause): unknown[] | null {
         ['!=', prop, null],
         ['>=', ['index-of', String(clause.value).toLowerCase(), ['downcase', ['to-string', prop]]], 0],
       ];
+    case 'equals-loose':
+      // A collator folds case and accents on both sides, so the map
+      // agrees with the server's grouping (a bar for "São João" and
+      // "SAO JOAO" selects both).
+      return [
+        'all',
+        ['!=', prop, null],
+        [
+          '==',
+          ['to-string', prop],
+          String(clause.value),
+          ['collator', { 'case-sensitive': false, 'diacritic-sensitive': false }],
+        ],
+      ];
     case 'not-contains':
       return [
         'any',
