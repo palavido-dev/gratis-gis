@@ -56,9 +56,16 @@ sealed interface TraceOutcome {
 }
 
 /** The request the engine takes for a tap at [lat], [lon]. */
-fun traceRequest(mode: TraceMode, lat: Double, lon: Double, reachMetres: Double? = null): JsonObject = buildJsonObject {
+fun traceRequest(
+  mode: TraceMode,
+  lat: Double,
+  lon: Double,
+  reachMetres: Double? = null,
+  brokenValves: Collection<String> = emptyList(),
+): JsonObject = buildJsonObject {
   put("kind", mode.wire)
   if (reachMetres != null) put("reach", reachMetres)
+  if (brokenValves.isNotEmpty()) put("brokenValves", JsonArray(brokenValves.map { JsonPrimitive(it) }))
   put(
     "at",
     buildJsonObject {

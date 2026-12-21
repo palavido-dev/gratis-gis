@@ -368,6 +368,8 @@
     <string name="network_warn_gap">%1$s est en bout de ligne, mais une autre conduite se trouve à %2$s m au-delà. La ligne continue peut-être.</string>
     <string name="network_not_included">Les clients et les sources ne font pas encore partie de ce traçage.</string>
     <string name="network_show_on_map">Afficher sur la carte</string>
+    <string name="network_wont_turn">Ne tourne pas</string>
+    <string name="network_turns_after_all">Tourne finalement</string>
     <string name="map_continue_record">Continuer cet enregistrement</string>
     <string name="msg_draft_gone">Ce brouillon n\'est plus sur l\'appareil.</string>
     <string name="msg_feature_gone">Cet élément n\'est plus sur l\'appareil.</string>

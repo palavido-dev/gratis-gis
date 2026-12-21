@@ -364,6 +364,8 @@
     <string name="network_warn_gap">%1$s liegt am Ende einer Leitung, aber %2$s m dahinter liegt eine andere Leitung. Die Leitung könnte weiterlaufen.</string>
     <string name="network_not_included">Kunden und Quellen sind in dieser Verfolgung noch nicht enthalten.</string>
     <string name="network_show_on_map">Auf der Karte zeigen</string>
+    <string name="network_wont_turn">Lässt sich nicht drehen</string>
+    <string name="network_turns_after_all">Lässt sich doch drehen</string>
     <string name="map_continue_record">Diesen Datensatz fortsetzen</string>
     <string name="msg_draft_gone">Dieser Entwurf ist nicht mehr auf dem Gerät.</string>
     <string name="msg_feature_gone">Dieses Objekt ist nicht mehr auf dem Gerät.</string>
