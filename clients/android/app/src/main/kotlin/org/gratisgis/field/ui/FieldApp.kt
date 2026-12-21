@@ -468,7 +468,6 @@ private fun MainTabs(
       onOpenSubmissions = { item -> open(SubmissionsDestination(item.id)) },
       onOpenAccount = { open(AccountDestination) },
       onOpenOutbox = { open(OutboxDestination) },
-      onOpenNetwork = { id, title -> open(NetworkDestination(id, title)) },
       modifier = modifier,
     )
     // The map's header draws under the status bar itself; only the navigation bar is kept clear.
