@@ -63,9 +63,18 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
 
   private val numberFields = vocab.fields.filter { it.kind == VoiceKind.NUMBER || it.kind == VoiceKind.INTEGER }
 
-  fun parse(raw: String, context: ParseContext = ParseContext()): List<VoiceCommand> {
+  /** What was heard up to and including the first "point", and the words after it (null when there are none). */
+  class Split(val commands: List<VoiceCommand>, val tail: String?)
+
+  fun parse(raw: String, context: ParseContext = ParseContext()): List<VoiceCommand> = parseSplit(raw, context, false).commands
+
+  /**
+   * With [stopAtPoint] the phrase is cut at its first "point": the commands before it and the point itself are
+   * parsed, and the words after it come back as [Split.tail] to be said to the next record, which has its own words.
+   */
+  fun parseSplit(raw: String, context: ParseContext = ParseContext(), stopAtPoint: Boolean): Split {
     val tokens = tokenize(raw)
-    if (tokens.isEmpty()) return emptyList()
+    if (tokens.isEmpty()) return Split(emptyList(), null)
     val out = mutableListOf<VoiceCommand>()
     val filled = context.filled.toMutableSet()
     fun add(c: VoiceCommand) {
@@ -103,8 +112,16 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
           add(answer(f, valueTokens, context, assumed = false))
           i = j
         }
-        t in pointWords && !pointIsDecimal(tokens, i) -> { add(VoiceCommand.NewPoint); i++ }
-        t == "new" && tokens.getOrNull(i + 1) in pointWords -> { add(VoiceCommand.NewPoint); i += 2 }
+        t in pointWords && !pointIsDecimal(tokens, i) -> {
+          add(VoiceCommand.NewPoint)
+          i++
+          if (stopAtPoint) return Split(out, tokens.drop(i).joinToString(" ").ifEmpty { null })
+        }
+        t == "new" && tokens.getOrNull(i + 1) in pointWords -> {
+          add(VoiceCommand.NewPoint)
+          i += 2
+          if (stopAtPoint) return Split(out, tokens.drop(i).joinToString(" ").ifEmpty { null })
+        }
         t == "undo" -> { add(VoiceCommand.Undo); i++ }
         t == "scratch" -> { add(VoiceCommand.Undo); i += if (tokens.getOrNull(i + 1) == "that") 2 else 1 }
         t in repeatWords -> { add(VoiceCommand.Repeat); i++ }
@@ -122,7 +139,7 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
         }
       }
     }
-    return out
+    return Split(out, null)
   }
 
   /** Lowercase words. Thousands commas go ("1,200"); a decimal comma ("2,5") stays inside its token, so it is not a number. */

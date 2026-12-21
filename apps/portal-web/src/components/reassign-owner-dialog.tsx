@@ -152,6 +152,7 @@ export function ReassignOwnerDialog({
                 <span className="font-medium">{pickedLabel}</span>
               </p>
             ) : null}
+            <p className="mt-1 text-2xs text-muted">{t('reassign.collectionsNote')}</p>
           </div>
 
           <fieldset className="space-y-1">

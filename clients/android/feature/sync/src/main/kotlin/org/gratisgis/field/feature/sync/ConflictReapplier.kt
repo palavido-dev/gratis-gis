@@ -40,10 +40,12 @@ class ConflictReapplier(
   private val engine: FieldEngine? = null,
   private val blobs: BlobStore? = null,
   private val scope: AccountScope? = null,
+  /** Whether [scope] is still who is signed in, checked before each photo goes up. */
+  private val sessionMatches: (AccountScope) -> Boolean = { false },
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val blobDrain: BlobDrain? =
-    if (engine != null && blobs != null && scope != null) BlobDrain(db, engine, portal, blobs) { true } else null  // a person pressed Reapply on this screen, in this session
+    if (engine != null && blobs != null && scope != null) BlobDrain(db, engine, portal, blobs, sessionMatches) else null
 
   suspend fun plan(row: QueueEntity): ConflictReapplyPlan =
     ConflictReapply.plan(row, probeLiveHead(row))

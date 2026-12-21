@@ -5273,7 +5273,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
               ? { op: aggregate, field: valueField }
               : { op: 'count' },
           ],
-          ...(groupBy ? { groupBy: [groupBy] } : {}),
+          ...(groupBy ? { groupBy: [groupBy], groupLoose: true } : {}),
           ...(bin ? { bin } : {}),
           // Charts read a category axis; past a few dozen slices a
           // pie is unreadable anyway, and the server returns the top
@@ -5436,7 +5436,13 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         field: selectField,
         value,
         label: `${xLabel || selectField}: ${name}`,
-        ...(row?.clauses ? { clauses: row.clauses } : {}),
+        // Bars merge spellings that differ in case or accents, so the
+        // bar selects them all the same way (#1735).
+        ...(row?.clauses
+          ? { clauses: row.clauses }
+          : !binField && value !== null
+            ? { clauses: [{ field: selectField, op: 'equals-loose' as const, value }] }
+            : {}),
       });
     },
     [selectField, binField, toggle, widget.id, source, xLabel, state.rows,

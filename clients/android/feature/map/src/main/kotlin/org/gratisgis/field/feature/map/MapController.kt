@@ -300,9 +300,6 @@ class MapController {
   internal fun sketchJsonNow(): String = sketchJson
   internal fun deviceJsonNow(): String = deviceJson
 
-  /** The first feature under [screen] (within [radiusPx]), top layer first, or null. */
-  internal fun identifyAt(screen: PointF, radiusPx: Float): IdentifiedFeature? = identifyAllAt(screen, radiusPx).firstOrNull()
-
   /**
    * Every feature under [screen] (within [radiusPx]), from every visible layer, top layer first, each once. A
    * point inside a park polygon gives both, so the person can pick the one they meant.

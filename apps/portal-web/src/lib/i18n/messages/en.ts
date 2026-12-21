@@ -623,6 +623,7 @@ export const en = {
       staleMoved: 'A join you added at {pipe} no longer lines up because the pipe has moved.',
       touching: '{pipe} touches {other} but is not joined.',
       ignoredPipe: '{pipe} has no usable line and was left out.',
+      customerNoPipe: 'A customer has no pipe within 50 m, so no trace counts them.',
     },
     export: {
       title: "Export to EPANET",
@@ -2842,6 +2843,9 @@ export const en = {
     downloadPickLists: 'Pick lists',
     layersPanelAria: 'Layer visibility',
     basemapsHeading: 'Basemaps',
+    recordsInViewAria: 'Records in view',
+    recordsNearest: '{shown} nearest of {total}',
+    noRecordsInView: 'No records in view. Zoom out or move the map.',
     layersHeading: 'Layers',
     location: 'Location',
     notSet: 'Not set',
@@ -3912,8 +3916,10 @@ export const en = {
   },
   collectorAccess: {
     title: 'What collectors can do',
+    switchedOff:
+      'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro:
-      'This applies to everyone this collection is shared with who does not already have edit access to the layer itself. People who do have edit access keep it. It only works on layers the owner of the collection can edit, and only the ones this collection uses.',
+      'This applies to everyone this collection is shared with who does not already have edit access to the layer itself. People who do have edit access keep it. It only works on layers the owner of the collection can edit, and only the ones this collection uses. If someone other than the owner changes these settings, collecting also needs that person to be able to edit the layers. Collecting stops until the owner saves the settings again if they cannot.',
     actionsNone: 'Nothing extra (only people with edit access to the layers can collect)',
     actionsLabel: 'Collectors can',
     actionsAdd: 'Add records only',
@@ -4859,6 +4865,8 @@ export const en = {
     keepAdmin: 'Admin: previous owner keeps full control',
     keepNone: 'None: previous owner loses access',
     reassign: 'Reassign',
+    collectionsNote:
+      'Data collections you hand over stop accepting field records until the new owner opens and saves each one.',
   },
   theme: {
     label: 'Appearance',
@@ -5495,6 +5503,11 @@ export const en = {
     expiry90: '90 days',
     expiryYear: '1 year',
     expiryNever: 'Until revoked',
+    expiryCustom: 'Custom...',
+    customDays: 'Number of days',
+    customDaysPlaceholder: 'e.g. 14',
+    customDaysHint: 'Whole days, from {min} to {max}. For example 1 for a key that stops working tomorrow.',
+    errCustomDays: 'Enter a whole number of days from {min} to {max}.',
     readOnly: 'Read only',
     readOnlyHint:
       'The key can read data but cannot create, change, or delete anything. Pick this unless the script needs to write.',

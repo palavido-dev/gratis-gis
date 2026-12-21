@@ -499,7 +499,7 @@ final class QueueDrain {
             return (key, url)
         }
         guard let data = blobs?.data(f.id) else {
-            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is no longer on the device.")
+            throw PortalError.validation(status: 422, message: String(format: String(localized: "msg_file_gone"), f.fileName))
         }
         let presign = try await api.presignUpload(contentType: f.mimeType, sizeBytes: Int64(data.count))
         if let cap = presign.maxBytes, Int64(data.count) > cap {

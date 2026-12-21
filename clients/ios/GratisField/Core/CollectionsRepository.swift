@@ -111,7 +111,7 @@ final class CollectionsRepository {
         let local = await local()
         let remembered = await previews?.groups() ?? []
         guard let api = api() else {
-            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: "Not connected to a portal")
+            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: String(localized: "msg_not_connected"))
         }
         do {
             let network = try await api.listCollections(limit: 200)
@@ -126,7 +126,7 @@ final class CollectionsRepository {
             return Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
         } catch {
             if Self.isCancellation(error) || Task.isCancelled { return nil }
-            var failed = Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.describe(error))
+            var failed = Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.friendly(error))
             if case PortalError.auth = error { failed.authFailed = true }
             return failed
         }

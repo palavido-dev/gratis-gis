@@ -13,7 +13,7 @@ jest.mock('../data-layer/layer-access.js', () => ({
   resolveV3LayerAccess: jest.fn(),
 }));
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
-import { NetworkService } from './network.service.js';
+import { NetworkService, packageLine } from './network.service.js';
 
 const access = resolveV3LayerAccess as unknown as jest.Mock;
 const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
@@ -24,7 +24,7 @@ const at = (dx: number, dy: number): [number, number] => [LON0 + dx / (111320 * 
 const lineFeature = (id: string, ...pts: [number, number][]) => ({ id, geometry: { type: 'LineString', coordinates: pts.map(([x, y]) => at(x, y)) }, properties: { asset: `A-${id}` } });
 const pointFeature = (id: string, x: number, y: number) => ({ id, geometry: { type: 'Point', coordinates: at(x, y) }, properties: { asset: `A-${id}` } });
 
-function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number } = {}) {
+function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number; customers?: unknown[] } = {}) {
   const state = {
     data: (over.data ?? {
       version: 1,
@@ -40,6 +40,7 @@ function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number }
   const layers: Record<string, unknown[]> = {
     'pipes-item': [lineFeature('p1', [0, 0], [100, 0]), lineFeature('p2', [100, 0], [200, 0]), lineFeature('p3', [200, 0], [300, 0])],
     'valves-item': [pointFeature('v1', 100, 0), pointFeature('v2', 200, 0)],
+    'cust-item': over.customers ?? [],
   };
   let reads = 0;
   const items = {
@@ -58,13 +59,37 @@ function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number }
       yield layers[itemId] ?? [];
     }),
   };
+  const tables = { countLiveEntities: jest.fn(async (itemId: string) => (layers[itemId] ?? []).length) };
   access.mockResolvedValue({ geoLimit: null, rowScope: 'all' });
-  const svc = new NetworkService(items as never, sharing as never, features as never);
+  const svc = new NetworkService(items as never, sharing as never, features as never, tables as never);
   return { svc, items, sharing, features, state, reads: () => reads };
 }
 
 describe('NetworkService', () => {
   beforeEach(() => access.mockReset());
+
+  it('adds the customers on the shut-off and what they use', async () => {
+    const t = setup({
+      data: {
+        version: 1,
+        kind: 'water',
+        pipes: { itemId: 'pipes-item', layerKey: 'main' },
+        valves: { itemId: 'valves-item', layerKey: 'main' },
+        customers: { itemId: 'cust-item', layerKey: 'main' },
+        customerSumFields: ['use'],
+        links: [],
+        dismissed: [],
+      },
+      customers: [
+        { id: 'c1', geometry: { type: 'Point', coordinates: at(150, 5) }, properties: { use: 7 } },
+        { id: 'c2', geometry: { type: 'Point', coordinates: at(250, 5) }, properties: { use: 3 } },
+      ],
+    });
+    const a = await t.svc.trace(user, 'n1', { kind: 'isolate', at: { pipeId: 'p2', position: 50 } });
+    expect(a.customers?.count).toBe(1);
+    expect(a.customers?.sums).toEqual({ use: 7 });
+    expect(a.notes.customers).toBe('included');
+  });
 
   it('traces a shut-off and answers from the cache the second time', async () => {
     const t = setup();
@@ -209,6 +234,16 @@ describe('NetworkService', () => {
     });
   });
 
+  describe('packageLine', () => {
+    it('escapes the separators some readers treat as line breaks, and parses back to the same value', () => {
+      const value = { layer: 'pipes', features: [{ id: 'p1', properties: { n: 'a\u2028b\u2029c\u0085d' } }] };
+      const line = packageLine(value);
+      expect(line).not.toMatch(/[\u2028\u2029\u0085\n]/);
+      expect(line).toContain('\\u2028');
+      expect(JSON.parse(line)).toEqual(value);
+    });
+  });
+
   describe('phone package', () => {
     async function readAll(t: ReturnType<typeof setup>, max = 1000, inm?: string) {
       const out = await t.svc.phoneStream(user, 'n1', max, inm);
@@ -234,6 +269,15 @@ describe('NetworkService', () => {
       const { lines } = await readAll(t, 4);
       expect(lines[lines.length - 1]).toEqual({ tooLarge: { limit: 4 } });
       expect(lines.some((l) => l.end)).toBe(false);
+    });
+
+    it('tells the phone the counts first and refuses a too-big network before reading any feature', async () => {
+      const t = setup();
+      const { lines } = await readAll(t, 4);
+      expect(lines[0]?.header.counts).toEqual({ pipes: 3, valves: 2 });
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toEqual({ tooLarge: { limit: 4 } });
+      expect(t.reads()).toBe(0);
     });
 
     it('answers not modified for the same version and frees the slot', async () => {

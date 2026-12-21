@@ -67,20 +67,22 @@ fun NetworkTraceScreen(
   var mode by rememberSaveable(info.kind) { mutableStateOf(if (info.kind == "water") TraceMode.ShutOff else TraceMode.Downstream) }
   var spot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
   var reach by remember { mutableStateOf<Double?>(null) }
+  // Valves the crew found stuck at this spot. A new spot starts clean: a valve that would not turn here says nothing about there.
+  var broken by remember { mutableStateOf<List<String>>(emptyList()) }
   var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
   var busy by remember { mutableStateOf(false) }
   var focus by remember { mutableStateOf<MapFocus?>(null) }
   var focusSerial by remember { mutableIntStateOf(0) }
 
   // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
-  LaunchedEffect(spot, mode, geometry) {
+  LaunchedEffect(spot, mode, geometry, broken) {
     val at = spot ?: return@LaunchedEffect
     // The old answer goes at once: a crew must never read it as the answer for the new spot.
     outcome = null
     busy = true
     outcome = try {
       val engine = app.networks.engine()
-      if (engine == null) TraceOutcome.Failed else parseTrace(mode, engine.trace(networkId, traceRequest(mode, at.first, at.second, reach)))
+      if (engine == null) TraceOutcome.Failed else parseTrace(mode, engine.trace(networkId, traceRequest(mode, at.first, at.second, reach, broken)))
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -120,6 +122,7 @@ fun NetworkTraceScreen(
           tap = spot,
           onTap = { lat, lon, metres ->
             reach = metres
+            broken = emptyList()
             spot = lat to lon
           },
           modifier = Modifier.testTag("network.map"),
@@ -131,6 +134,8 @@ fun NetworkTraceScreen(
       hasSpot = spot != null,
       busy = busy,
       labels = geo?.valveLabels.orEmpty(),
+      broken = broken,
+      onToggleBroken = { id -> broken = if (id in broken) broken - id else broken + id },
       onShow = { v ->
         focusSerial += 1
         focus = MapFocus(v.lat, v.lon, focusSerial)
@@ -158,6 +163,8 @@ private fun Panel(
   hasSpot: Boolean,
   busy: Boolean,
   labels: Map<String, String>,
+  broken: List<String>,
+  onToggleBroken: (String) -> Unit,
   onShow: (TraceValve) -> Unit,
 ) {
   Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(horizontal = Spacing.gutter, vertical = Spacing.s8)) {
@@ -170,13 +177,19 @@ private fun Panel(
         Text(stringResource(R.string.network_no_pipe), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.noPipe"))
       outcome == TraceOutcome.Failed ->
         Text(stringResource(R.string.network_trace_failed), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.traceFailed"))
-      outcome is TraceOutcome.Found -> Answer(outcome, labels, onShow)
+      outcome is TraceOutcome.Found -> Answer(outcome, labels, broken, onToggleBroken, onShow)
     }
   }
 }
 
 @Composable
-private fun Answer(found: TraceOutcome.Found, labels: Map<String, String>, onShow: (TraceValve) -> Unit) {
+private fun Answer(
+  found: TraceOutcome.Found,
+  labels: Map<String, String>,
+  broken: List<String>,
+  onToggleBroken: (String) -> Unit,
+  onShow: (TraceValve) -> Unit,
+) {
   val km = NumberFormat.getIntegerInstance().format(Math.round(found.lengthMetres))
   val res = LocalContext.current.resources
   fun name(v: TraceValve): String = valveName(res, found, v.id, labels)
@@ -192,10 +205,12 @@ private fun Answer(found: TraceOutcome.Found, labels: Map<String, String>, onSho
       item(key = "close-title") {
         Text(stringResource(R.string.network_to_close, found.toClose.size), style = MaterialTheme.typography.titleSmall)
       }
-      items(found.toClose, key = { "c-" + it.id }) { v -> ValveRow(name(v), v, onShow) }
+      items(found.toClose, key = { "c-" + it.id }) { v -> ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = { onToggleBroken(v.id) }) }
       if (found.widenedAcross.isNotEmpty()) {
         item(key = "widened-title") { Text(stringResource(R.string.network_widened), style = MaterialTheme.typography.titleSmall) }
-        items(found.widenedAcross, key = { "w-" + it.id }) { v -> ValveRow(name(v), v, onShow) }
+        items(found.widenedAcross, key = { "w-" + it.id }) { v ->
+          ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = if (v.id in broken) ({ onToggleBroken(v.id) }) else null)
+        }
       }
       if (found.alreadyClosed.isNotEmpty()) {
         item(key = "closed-title") { Text(stringResource(R.string.network_already_closed), style = MaterialTheme.typography.titleSmall) }
@@ -235,10 +250,21 @@ private fun Answer(found: TraceOutcome.Found, labels: Map<String, String>, onSho
 }
 
 @Composable
-private fun ValveRow(title: String, valve: TraceValve, onShow: (TraceValve) -> Unit) {
+private fun ValveRow(
+  title: String,
+  valve: TraceValve,
+  onShow: (TraceValve) -> Unit,
+  stuck: Boolean = false,
+  onToggleStuck: (() -> Unit)? = null,
+) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     TextButton(onClick = { onShow(valve) }) { Text(stringResource(R.string.network_show_on_map)) }
+    if (onToggleStuck != null) {
+      TextButton(onClick = onToggleStuck, modifier = Modifier.testTag("network.stuck.${valve.id}")) {
+        Text(stringResource(if (stuck) R.string.network_turns_after_all else R.string.network_wont_turn))
+      }
+    }
   }
 }
 

@@ -8,7 +8,7 @@ import type { PipeRange } from './flow.js';
 import { slicePolyline } from './geometry.js';
 import { isolate } from './isolate.js';
 import type { IsolationWarning } from './isolate.js';
-import type { LonLat, Prepared } from './prepare.js';
+import type { CustomersAffected, LonLat, Prepared } from './prepare.js';
 
 export type TraceKind = 'isolate' | 'connected' | 'upstream' | 'downstream';
 
@@ -39,6 +39,8 @@ export interface TraceResult {
   /** Stub-out valves: nothing beyond them, so nothing to close. */
   endOfLine: ValveOut[];
   warnings: (IsolationWarning & Partial<LonLat>)[];
+  /** Who is on these stretches of pipe. Absent when the network has no customers layer. */
+  customers?: CustomersAffected;
   /** The stretches of pipe in the answer, as LineStrings. */
   highlight: { type: 'FeatureCollection'; features: HighlightFeature[] };
 }
@@ -136,6 +138,7 @@ export function runTrace(p: Prepared, req: TraceRequest): TraceOutcome {
       widenedAcross: valveOut(widened),
       endOfLine: valveOut(endOfLine),
       warnings: warnings.map((w) => ({ ...w, ...(p.valvePosition(w.valveId) ?? {}) })),
+      ...(p.customers ? { customers: p.customers.affected(ranges) } : {}),
       highlight: { type: 'FeatureCollection', features },
     },
   };
@@ -158,9 +161,17 @@ export interface CheckOut {
 /** The connectivity checker, with a map position on every finding that has one. */
 export function runCheck(p: Prepared, options: CheckOptions = {}): CheckOut {
   const r = checkNetwork(p.net, p.input, options);
+  // Customers with no pipe nearby are not on the network, so the connectivity rules never see them.
+  const dismissed = new Set(options.dismissed ?? []);
+  const allLost: FindingOut[] = (p.customers?.unattached ?? [])
+    .map((c): FindingOut => ({ kind: 'customerNoPipe', key: `customerNoPipe:${c.id}`, customerId: c.id, impact: 0, lon: c.lon, lat: c.lat }))
+    .filter((f) => !dismissed.has(f.key));
+  // The list stays short on a layer with thousands of strays; the count says how many there are.
+  const lost = allLost.slice(0, 200);
+  const counts = { ...r.summary.counts, customerNoPipe: allLost.length };
   return {
-    summary: r.summary,
-    findings: r.findings.map((f): FindingOut => {
+    summary: { ...r.summary, counts },
+    findings: [...r.findings.map((f): FindingOut => {
       if ('x' in f && 'y' in f) {
         const { x, y, ...rest } = f;
         return { ...rest, ...p.toLonLat({ x, y }) } as FindingOut;
@@ -174,6 +185,6 @@ export function runCheck(p: Prepared, options: CheckOptions = {}): CheckOut {
         return pts && pts[0] ? { ...f, ...p.toLonLat(pts[0]) } : f;
       }
       return f;
-    }),
+    }), ...lost],
   };
 }

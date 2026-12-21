@@ -16,6 +16,18 @@ describe('parseNetworkData', () => {
     });
   });
 
+  it('keeps the customers layer and the columns a trace adds up', () => {
+    const d = parseNetworkData({
+      kind: 'water',
+      pipes: layer('a'),
+      customers: layer('d'),
+      customerLabelField: 'account',
+      customerSumFields: ['use', 'use', 'units', ''],
+    });
+    expect(d).toMatchObject({ customers: layer('d'), customerLabelField: 'account', customerSumFields: ['use', 'units'] });
+    expect(networkLayerItemIds({ kind: 'water', pipes: layer('a'), customers: layer('d') })).toEqual(['a', 'd']);
+  });
+
   it('keeps valves, structures and settings', () => {
     const d = parseNetworkData({
       kind: 'gravity',

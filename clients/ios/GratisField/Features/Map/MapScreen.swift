@@ -1176,7 +1176,7 @@ struct DraftPreviewSheet: View {
                 Spacer()
                 Button(action: onClose) { FieldIcon(FieldIcons.x) }.buttonStyle(.plain)
             }
-            Button(action: onContinue) { Text("Continue this record").frame(maxWidth: .infinity) }
+            Button(action: onContinue) { Text("map_continue_record").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("draft.continue")
             Button(String(localized: "collection_draft_discard"), role: .destructive, action: onDiscard)

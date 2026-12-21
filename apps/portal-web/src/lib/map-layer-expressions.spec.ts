@@ -22,6 +22,19 @@ describe('map layer expressions', () => {
 
   // Review 64-1: a cross-filter click beside an author's "match any"
   // filter is its own operand, so the OR survives.
+  it('compares equals-loose with a collator that ignores case and accents', () => {
+    expect(clauseToExpr({ field: 'name', op: 'equals-loose', value: 'S\u00e3o Jo\u00e3o' } as never)).toEqual([
+      'all',
+      ['!=', ['get', 'name'], null],
+      [
+        '==',
+        ['to-string', ['get', 'name']],
+        'S\u00e3o Jo\u00e3o',
+        ['collator', { 'case-sensitive': false, 'diacritic-sensitive': false }],
+      ],
+    ]);
+  });
+
   it('ANDs a carried selection beside an "any" filter', () => {
     const geom = ['==', ['geometry-type'], 'Point'];
     const out = combineFilter(geom, {

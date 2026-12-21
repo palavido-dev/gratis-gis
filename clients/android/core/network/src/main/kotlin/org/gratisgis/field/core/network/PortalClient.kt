@@ -114,12 +114,15 @@ class PortalClient(
       parameter("limit", limit)
     }.body<List<ItemSummary>>().filter { it.isUsable() }
 
-  /** `GET /api/items?type=network`: the utility networks the signed-in person can open. */
+  /**
+   * `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
+   * networks does not know the type and answers with every item, so the answer is filtered here too.
+   */
   suspend fun listNetworks(limit: Int = 200): List<ItemSummary> =
     http.get("items") {
       parameter("type", "network")
       parameter("limit", limit)
-    }.body()
+    }.body<List<ItemSummary>>().filter { it.type == "network" }
 
   /** `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker. */
   suspend fun listBasemaps(limit: Int = 200): List<ItemSummary> =
@@ -576,16 +579,6 @@ class PortalClient(
       setBody(body)
     }
   }
-
-  /**
-   * `GET .../features/{globalId}/attachments`: how many attachments the
-   * feature already has on the server. Throws on refusal; callers treat
-   * the count as a nicety and carry on without it.
-   */
-  suspend fun countAttachments(dataLayerId: String, layerKey: String, globalId: String): Int =
-    (Json.parseToJsonElement(
-      http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/attachments").bodyAsText(),
-    ) as? kotlinx.serialization.json.JsonArray)?.size ?: 0
 
   /**
    * `GET .../features/{globalId}/attachments`: the attachments the

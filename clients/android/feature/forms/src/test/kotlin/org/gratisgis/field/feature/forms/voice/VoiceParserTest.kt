@@ -249,4 +249,19 @@ class VoiceParserTest {
     assertTrue(rejected("count 2,5"))
     assertEquals(listOf("count" to "1200"), answers("count 1,200"))
   }
+
+  @Test
+  fun aPhraseCanBeCutAtPointAndTheRestHandedOn() {
+    val split = parser.parseSplit("cover forty point height three species black sage", ParseContext(), stopAtPoint = true)
+    assertEquals(listOf("cover"), split.commands.filterIsInstance<VoiceCommand.Answer>().map { it.field.id })
+    assertTrue(split.commands.last() == VoiceCommand.NewPoint)
+    assertEquals("height three species black sage", split.tail)
+    // On the bare map the same words are said to a parser that knows no fields; the tail is still handed on whole.
+    val bare = VoiceParser(VoiceVocabulary(emptyList())).parseSplit("point cover forty", ParseContext(), stopAtPoint = true)
+    assertTrue(bare.commands.single() == VoiceCommand.NewPoint)
+    assertEquals("cover forty", bare.tail)
+    // "two point five" is a number, not a point, and "point" alone has no tail.
+    assertEquals(null, parser.parseSplit("height two point five", ParseContext(), stopAtPoint = true).tail)
+    assertEquals(null, parser.parseSplit("point", ParseContext(), stopAtPoint = true).tail)
+  }
 }

@@ -17,7 +17,7 @@ import {
   assertPostgisLayersOnSave,
 } from '../postgis-live/postgis-host.js';
 import { assertPrintTemplateData } from '../print/print-paper.js';
-import { COLLECTOR_ACCESS_SET_BY } from '../data-layer/collection-provenance.js';
+import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS } from '../data-layer/collection-provenance.js';
 import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
 import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
 import { ArchiveError } from './archive-format.js';
@@ -146,6 +146,7 @@ export function cleanImportedItemData(
   if (item.type === 'data_collection') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[COLLECTOR_ACCESS_SET_BY];
+    delete rec[COLLECTOR_MAP_LAYERS];
     data = rec;
   }
   return { data: data as Json, clearedKeys: swept.cleared };

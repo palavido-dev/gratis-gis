@@ -472,6 +472,7 @@ export const ptBR: Partial<CatalogShape> = {
       staleMoved: "Uma junção que você adicionou em {pipe} não coincide mais porque a tubulação se moveu.",
       touching: "{pipe} toca {other}, mas não está unida.",
       ignoredPipe: "{pipe} não tem uma linha utilizável e foi deixada de fora.",
+      customerNoPipe: "Um cliente não tem nenhuma tubulação a menos de 50 m, então nenhum rastreamento o conta.",
     },
     export: {
       title: "Exportar para o EPANET",
@@ -2659,6 +2660,9 @@ export const ptBR: Partial<CatalogShape> = {
     downloadPickLists: "Listas de opções",
     layersPanelAria: 'Visibilidade das camadas',
     basemapsHeading: 'Mapas base',
+    recordsInViewAria: 'Registros na vista',
+    recordsNearest: 'Os {shown} mais próximos de {total}',
+    noRecordsInView: 'Nenhum registro na vista. Reduza o zoom ou mova o mapa.',
     layersHeading: 'Camadas',
     location: 'Localização',
     notSet: 'Não definido',
@@ -4564,6 +4568,8 @@ export const ptBR: Partial<CatalogShape> = {
       'Administrar: o proprietário anterior mantém o controle total',
     keepNone: 'Nenhum: o proprietário anterior perde o acesso',
     reassign: 'Reatribuir',
+    collectionsNote:
+      'As coletas de dados que você transferir deixam de aceitar registros de campo até que o novo proprietário abra e salve cada uma.',
   },
   theme: {
     label: 'Aparência',
@@ -5170,6 +5176,11 @@ export const ptBR: Partial<CatalogShape> = {
     expiry90: '90 dias',
     expiryYear: '1 ano',
     expiryNever: 'Até revogar',
+    expiryCustom: 'Personalizado...',
+    customDays: 'Número de dias',
+    customDaysPlaceholder: 'ex.: 14',
+    customDaysHint: 'Dias inteiros, de {min} a {max}. Por exemplo, 1 para uma chave que deixa de funcionar amanhã.',
+    errCustomDays: 'Informe um número inteiro de dias entre {min} e {max}.',
     readOnly: 'Somente leitura',
     readOnlyHint:
       'A chave pode ler dados, mas não criar, alterar ou excluir nada. Escolha isto a menos que o script precise escrever.',

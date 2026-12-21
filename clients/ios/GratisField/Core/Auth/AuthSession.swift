@@ -54,7 +54,7 @@ actor AuthSession {
         let key = issuer.trimmingTrailingSlashes()
         if let hit = discovered[key] { return hit }
         guard let url = URL(string: key + "/.well-known/openid-configuration") else {
-            throw SignInError.failed("Not a web address: \(key)")
+            throw SignInError.failed(String(format: String(localized: "msg_not_web_address"), key))
         }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -64,13 +64,13 @@ actor AuthSession {
         let config = try JSONDecoder().decode(OidcConfig.self, from: data)
         // The document must be about the server that was asked, or a portal could point at someone else's sign-in page.
         guard config.issuer.trimmingTrailingSlashes() == key else {
-            throw SignInError.failed("The sign-in server answered for a different address")
+            throw SignInError.failed(String(localized: "msg_signin_other_address"))
         }
         // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
         // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
         for endpoint in [config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint].compactMap({ $0 }) {
             guard SignInTrust.sameOrigin(key, endpoint) else {
-                throw SignInError.failed("The sign-in server points at another address")
+                throw SignInError.failed(String(localized: "msg_signin_endpoints"))
             }
         }
         discovered[key] = config
@@ -110,7 +110,7 @@ actor AuthSession {
         store.savePending(nil)
         let params = Self.queryParameters(of: redirect)
         // The text comes from whoever fired the redirect, so it is not shown.
-        if let err = params["error"] { throw SignInError.failed("The sign-in was refused (\(err))") }
+        if let err = params["error"] { throw SignInError.failed(String(format: String(localized: "msg_signin_refused"), err)) }
         guard let state = params["state"] else { throw SignInError.failed("Redirect carried no state") }
         guard state == pending.state else { throw SignInError.failed("Redirect state did not match") }
         guard let code = params["code"] else { throw SignInError.failed("Redirect carried no code") }
@@ -126,7 +126,7 @@ actor AuthSession {
         let set = TokenSet.from(try JSONDecoder().decode(TokenResponse.self, from: data), now: clock())
         // The token must come from the server the person confirmed.
         guard let issued = set.issuer, issued.trimmingTrailingSlashes() == pending.issuer.trimmingTrailingSlashes() else {
-            throw SignInError.failed("The sign-in server did not match the one confirmed")
+            throw SignInError.failed(String(localized: "msg_signin_mismatch"))
         }
         store.save(set)
         tokens = set

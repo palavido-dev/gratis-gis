@@ -474,6 +474,7 @@ export const fr: Partial<CatalogShape> = {
       staleMoved: "Une jonction que vous avez ajoutée à {pipe} ne correspond plus : la conduite a bougé.",
       touching: "{pipe} touche {other} sans y être reliée.",
       ignoredPipe: "{pipe} n'a pas de tracé utilisable et a été ignorée.",
+      customerNoPipe: "Un client n'a aucune conduite à moins de 50 m, donc aucune trace ne le compte.",
     },
     export: {
       title: "Exporter vers EPANET",
@@ -2665,6 +2666,9 @@ export const fr: Partial<CatalogShape> = {
     downloadPickLists: "Listes de choix",
     layersPanelAria: 'Visibilité des couches',
     basemapsHeading: 'Fonds de carte',
+    recordsInViewAria: 'Enregistrements dans la vue',
+    recordsNearest: 'Les {shown} plus proches sur {total}',
+    noRecordsInView: 'Aucun enregistrement dans la vue. Dézoomez ou déplacez la carte.',
     layersHeading: 'Couches',
     location: 'Emplacement',
     notSet: 'Non défini',
@@ -4576,6 +4580,8 @@ export const fr: Partial<CatalogShape> = {
       "Administration : l'ancien propriétaire conserve le contrôle total",
     keepNone: "Aucun : l'ancien propriétaire perd l'accès",
     reassign: 'Réattribuer',
+    collectionsNote:
+      "Les collectes de données que vous transférez n'acceptent plus de saisies de terrain tant que le nouveau propriétaire n'a pas ouvert et enregistré chacune d'elles.",
   },
   theme: {
     label: 'Apparence',
@@ -5182,6 +5188,11 @@ export const fr: Partial<CatalogShape> = {
     expiry90: '90 jours',
     expiryYear: '1 an',
     expiryNever: 'Jusqu\'à révocation',
+    expiryCustom: 'Personnalisé...',
+    customDays: 'Nombre de jours',
+    customDaysPlaceholder: 'p. ex. 14',
+    customDaysHint: 'Jours entiers, de {min} à {max}. Par exemple 1 pour une clé qui cesse de fonctionner demain.',
+    errCustomDays: 'Saisissez un nombre entier de jours entre {min} et {max}.',
     readOnly: 'Lecture seule',
     readOnlyHint:
       'La clé peut lire des données mais ne peut rien créer, modifier ni supprimer. Choisissez ceci sauf si le script doit écrire.',

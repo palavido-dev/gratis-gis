@@ -94,6 +94,11 @@ class NetworkMapDataTest {
     assertEquals("60.5", traceRequest(TraceMode.Connected, 1.0, 2.0, 60.5)["reach"].toString())
   }
 
+  @Test fun stuckValvesAreSentOnlyWhenThereAreSome() {
+    assertEquals(null, traceRequest(TraceMode.ShutOff, 1.0, 2.0)["brokenValves"])
+    assertEquals("""["v1","v2"]""", traceRequest(TraceMode.ShutOff, 1.0, 2.0, null, listOf("v1", "v2"))["brokenValves"].toString())
+  }
+
   @Test fun aWarningKeepsWhereItsValveIs() {
     val answer = Json.parseToJsonElement(
       """{"ok":true,"result":{"pipeIds":[],"lengthMetres":0,"valvesToClose":[],"alreadyClosed":[],"widenedAcross":[],"endOfLine":[],

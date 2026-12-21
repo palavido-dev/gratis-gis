@@ -758,6 +758,11 @@ most likely to surprise.
   which a reviewer must be able to verify the declared feature works in
   the app. "Nice to have" justifications are rejected. Budget for at
   least one bounce.
+- **Foreground service declarations.** The track log (type location) and the
+  hands-free voice session (type microphone, `FOREGROUND_SERVICE_MICROPHONE`)
+  each need a foreground service declaration in Play Console for a target SDK
+  of 34 or later: what the service is for, and a short video of it running.
+  Prepare both videos before the production submission so they do not block it.
 - Add data safety declarations, a privacy policy URL, and target API
   level compliance.
 

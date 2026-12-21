@@ -476,6 +476,7 @@ export const es: Partial<CatalogShape> = {
       staleMoved: "Una unión que añadió en {pipe} ya no coincide porque la tubería se movió.",
       touching: "{pipe} toca a {other} pero no está unida.",
       ignoredPipe: "{pipe} no tiene una línea utilizable y se omitió.",
+      customerNoPipe: "Un cliente no tiene ninguna tubería a menos de 50 m, así que ninguna traza lo cuenta.",
     },
     export: {
       title: "Exportar a EPANET",
@@ -2658,6 +2659,9 @@ export const es: Partial<CatalogShape> = {
     downloadPickLists: "Listas de selección",
     layersPanelAria: 'Visibilidad de capas',
     basemapsHeading: 'Mapas base',
+    recordsInViewAria: 'Registros a la vista',
+    recordsNearest: 'Los {shown} más cercanos de {total}',
+    noRecordsInView: 'No hay registros a la vista. Aleje el zoom o mueva el mapa.',
     layersHeading: 'Capas',
     location: 'Ubicación',
     notSet: 'Sin definir',
@@ -4561,6 +4565,8 @@ export const es: Partial<CatalogShape> = {
       'Administrar: el propietario anterior conserva el control total',
     keepNone: 'Ninguno: el propietario anterior pierde el acceso',
     reassign: 'Reasignar',
+    collectionsNote:
+      'Las colecciones de datos que traspase dejan de aceptar registros de campo hasta que el nuevo propietario abra y guarde cada una.',
   },
   theme: {
     label: 'Apariencia',
@@ -5167,6 +5173,11 @@ export const es: Partial<CatalogShape> = {
     expiry90: '90 días',
     expiryYear: '1 año',
     expiryNever: 'Hasta revocarla',
+    expiryCustom: 'Personalizado...',
+    customDays: 'Número de días',
+    customDaysPlaceholder: 'p. ej. 14',
+    customDaysHint: 'Días enteros, de {min} a {max}. Por ejemplo 1 para una clave que deja de funcionar mañana.',
+    errCustomDays: 'Introduce un número entero de días entre {min} y {max}.',
     readOnly: 'Solo lectura',
     readOnlyHint:
       'La clave puede leer datos pero no crear, cambiar ni eliminar nada. Elige esto salvo que el script necesite escribir.',

@@ -508,7 +508,7 @@ final class OfflineDownloader {
             let data = try await api.getLayerGeoJson(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, bbox: bbox,
                                                      limit: Self.fullPageLimit, cursor: cursor, at: at, dataCollectionId: collectionId)
             guard let body = try? JSONDecoder().decode(JSONValue.self, from: data) else {
-                throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (layer features)")
+                throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "layer features"))
             }
             let rows: [FeatureRecord] = (body["features"]?.arrayValue ?? []).map { f in
                 let id = f["properties"]?["_global_id"]?.stringValue ?? f["id"]?.stringValue ?? DownloadRules.stableId(f)

@@ -76,7 +76,7 @@ the number of features in your file.
 - **Attributes** shows the table, so you can check that every field
   came through.
 - **Map** shows the features. Check that they sit where you expect. If
-  they land in the wrong place, such as off the coast of Africa, the
+  they land far from where they belong, or don't show up at all, the
   coordinate system was missing or wrong. For a shapefile, check that
   the `.prj` file was in the zip.
 

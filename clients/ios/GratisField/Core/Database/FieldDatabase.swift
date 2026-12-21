@@ -575,10 +575,6 @@ final class FieldDatabase {
         }
     }
 
-    func queuedRow(collectionId: String, id: String) async throws -> QueueRecord? {
-        try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
-    }
-
     /// A whole pass for a collection failed before or between rows: put the reason on this account's waiting rows (a row already failed keeps its own, more specific reason).
     func noteDrainFailure(collectionId: String, scope: AccountScope, reason: String) async throws {
         try await queue.write { db in
@@ -905,16 +901,6 @@ extension FieldDatabase {
             WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS \(formFiles ? "NOT " : "")NULL
               AND state = 'held' AND ownerUserId = ? AND portal = ?
             """, arguments: [collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal])
-    }
-}
-
-extension FieldDatabase {
-    /// Release the files held for an edit's photo questions, in the step that queues the update that carries them.
-    func releaseFormFiles(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws {
-        try await queue.write { db in
-            try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
-                             scope: scope, formFiles: true)
-        }
     }
 }
 

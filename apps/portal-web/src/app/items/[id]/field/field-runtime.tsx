@@ -29,11 +29,13 @@ import {
   Search,
   Tag,
   Trash2,
+  Table2,
   WifiOff,
   X,
   Undo2,
 } from 'lucide-react';
 import { LEGEND_COLLAPSED_ROWS, layerLegend } from './layer-legend';
+import { nearestRecords } from '@/lib/field-records-in-view';
 import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { templateColorFor } from '@/lib/field-template-color';
 import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
@@ -658,6 +660,9 @@ export function FieldRuntime({
   // and cast back, and what left the same hit shape written out five
   // times.
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
+  // Opens the feature list for everything on screen; set while the map
+  // is inspectable, null otherwise.
+  const recordsInViewRef = useRef<(() => void) | null>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
 
@@ -2033,7 +2038,12 @@ export function FieldRuntime({
     if (!map) return;
     const liveMap = map;
 
-    function onClick(e: maplibregl.MapMouseEvent) {
+    // The features drawn inside a screen-pixel box, one hit per
+    // (layer, feature). A tap uses a small box; Records in view uses
+    // the whole canvas.
+    function collectHits(
+      bbox: [[number, number], [number, number]],
+    ): FeatureSheetHit[] {
       // Build the list of MapLibre style-layer ids that correspond
       // to MapData.layers' overlay layers. We accept any of -fill /
       // -line / -circle suffixes (added by the canvas's symbology
@@ -2063,20 +2073,7 @@ export function FieldRuntime({
           if (styleLayerIds.has(id)) queryLayerIds.push(id);
         }
       }
-      if (queryLayerIds.length === 0) {
-        setFeatureSheet(null);
-        return;
-      }
-      // Use a small bbox around the tap so a slightly-off touch
-      // still grabs the feature. 10px on each side matches Field
-      // Maps' touch tolerance roughly.
-      const bbox: [
-        [number, number],
-        [number, number],
-      ] = [
-        [e.point.x - 10, e.point.y - 10],
-        [e.point.x + 10, e.point.y + 10],
-      ];
+      if (queryLayerIds.length === 0) return [];
       const rawHits = liveMap.queryRenderedFeatures(bbox, {
         layers: queryLayerIds,
       });
@@ -2153,6 +2150,17 @@ export function FieldRuntime({
           editable,
         });
       }
+      return hits;
+    }
+
+    function onClick(e: maplibregl.MapMouseEvent) {
+      // A small bbox around the tap so a slightly-off touch still
+      // grabs the feature. 10px on each side matches Field Maps'
+      // touch tolerance roughly.
+      const hits = collectHits([
+        [e.point.x - 10, e.point.y - 10],
+        [e.point.x + 10, e.point.y + 10],
+      ]);
       if (hits.length === 0) {
         setFeatureSheet(null);
         return;
@@ -2170,8 +2178,29 @@ export function FieldRuntime({
       setFeatureSheet({ mode: 'list', hits, expanded: false });
     }
     liveMap.on('click', onClick);
+    // Records in view: the same list a multi-feature tap opens, for
+    // everything drawn on screen.
+    recordsInViewRef.current = () => {
+      const canvas = liveMap.getCanvas();
+      const hits = collectHits([
+        [0, 0],
+        [canvas.clientWidth, canvas.clientHeight],
+      ]);
+      // A screenful of a dense layer can hold thousands; a list that
+      // long is not scannable and is slow to draw, so keep the 200
+      // nearest the centre and say how many there really are.
+      const c = liveMap.getCenter();
+      const { shown, total } = nearestRecords(hits, [c.lng, c.lat], 200);
+      setFeatureSheet({
+        mode: 'list',
+        hits: shown,
+        expanded: false,
+        total,
+      });
+    };
     return () => {
       liveMap.off('click', onClick);
+      recordsInViewRef.current = null;
     };
   }, [featureSheetGate, mapData.layers, editableLayers]);
 
@@ -2773,15 +2802,35 @@ export function FieldRuntime({
             (29px buttons). Hidden during active collect (#249) so it
             doesn't compete with the Cancel/Submit header. */}
         {showRuntimeChrome ? (
-          <FieldNavCluster
-            mapRef={mapRef}
-            handedness={handedness}
-            bottom={
-              templates.length > 0
-                ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
-                : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))'
-            }
-          />
+          <>
+            {/* Records in view: the thumb stack's list button, between
+                Layers and the compass as in the native apps. */}
+            {featureSheetGate ? (
+              <button
+                type="button"
+                onClick={() => recordsInViewRef.current?.()}
+                aria-label={t('fieldRuntime.recordsInViewAria')}
+                className={`absolute ${handedness === 'left' ? 'left-4' : 'right-4'} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+                style={{
+                  bottom:
+                    templates.length > 0
+                      ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
+                      : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))',
+                }}
+              >
+                <Table2 className="h-6 w-6 text-accent" />
+              </button>
+            ) : null}
+            <FieldNavCluster
+              mapRef={mapRef}
+              handedness={handedness}
+              bottom={
+                templates.length > 0
+                  ? 'calc(16.75rem + env(safe-area-inset-bottom, 0px))'
+                  : 'calc(19.25rem + env(safe-area-inset-bottom, 0px))'
+              }
+            />
+          </>
         ) : null}
 
         {/* Locate-me FAB. Sits in the thumb corner, directly above
@@ -6037,6 +6086,7 @@ function FieldFeaturePopupSheet({
                 onChangeState({
                   mode: 'list',
                   hits: concrete.listHits,
+                  total: concrete.listTotal,
                   expanded: concrete.expanded,
                 });
               }}
@@ -6051,9 +6101,15 @@ function FieldFeaturePopupSheet({
           <div className="min-w-0 flex-1 text-center">
             {concrete.mode === 'list' ? (
               <h2 className="truncate text-base font-semibold text-ink-0">
-                {t('fieldRuntime.sheetItemCount', {
-                  count: concrete.hits.length,
-                })}
+                {concrete.total !== undefined &&
+                concrete.total > concrete.hits.length
+                  ? t('fieldRuntime.recordsNearest', {
+                      shown: concrete.hits.length,
+                      total: concrete.total,
+                    })
+                  : t('fieldRuntime.sheetItemCount', {
+                      count: concrete.hits.length,
+                    })}
               </h2>
             ) : (
               <>
@@ -6146,6 +6202,11 @@ function FieldFeaturePopupSheet({
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {concrete.mode === 'list' ? (
+            concrete.hits.length === 0 ? (
+              <p className="px-4 py-6 text-center text-base text-muted">
+                {t('fieldRuntime.noRecordsInView')}
+              </p>
+            ) : (
             <ul className="divide-y divide-border">
               {concrete.hits.map((hit, i) => (
                 <li key={`${hit.mapLayerId}-${hit.globalId ?? i}`}>
@@ -6157,6 +6218,7 @@ function FieldFeaturePopupSheet({
                         hit,
                         from: 'list',
                         listHits: concrete.hits,
+                        listTotal: concrete.total,
                         expanded: concrete.expanded,
                       });
                     }}
@@ -6180,6 +6242,7 @@ function FieldFeaturePopupSheet({
                 </li>
               ))}
             </ul>
+            )
           ) : (
             <>
               {/* Jump chips: a long attribute list pushes the related
@@ -6679,18 +6742,33 @@ function FieldMoreMenu({
         <MoreVertical className="h-6 w-6" strokeWidth={2.25} />
       </button>
       {open ? (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-30 mt-1 w-64 overflow-hidden rounded-md border border-border bg-surface-1 shadow-overlay"
-        >
-          <div className="border-b border-border px-3 py-2">
+        <>
+          {/* A tap on the map behind the sheet closes it, as before. */}
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-20 bg-black/30"
+            onClick={() => setOpen(false)}
+          />
+          {/* A bottom sheet of 56 px rows, as in the Android and iOS
+              apps: a small dropdown is hard to hit with gloves. */}
+          <div
+            role="menu"
+            className="fixed inset-x-0 bottom-0 z-30 max-h-[85dvh] overflow-y-auto rounded-t-xl border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] shadow-overlay"
+          >
+          <div className="border-b border-border px-4 pb-3 pt-2">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 h-1 w-10 rounded-full bg-border"
+            />
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
               {t('fieldRuntime.mapHeading')}
             </p>
-            <p className="mt-0.5 truncate text-sm text-ink-0">{mapTitle}</p>
+            <p className="mt-0.5 truncate text-lg font-semibold text-ink-0">
+              {mapTitle}
+            </p>
           </div>
-          <ul className="px-1 py-1 text-sm">
-            <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+          <ul className="py-1 text-base">
+            <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
               <span className="text-muted">
                 {t('fieldRuntime.connection')}
               </span>
@@ -6699,7 +6777,7 @@ function FieldMoreMenu({
               </span>
             </li>
             {cachedAt ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">
                   {t('fieldRuntime.lastCached')}
                 </span>
@@ -6709,7 +6787,7 @@ function FieldMoreMenu({
               </li>
             ) : null}
             {persistentState !== 'unknown' ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">{t('fieldRuntime.storage')}</span>
                 <span
                   className={
@@ -6731,7 +6809,7 @@ function FieldMoreMenu({
                 active; idle = the user hasn't asked for location yet
                 and we shouldn't pretend to know anything. */}
             {gpsStatus !== 'idle' ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">{t('fieldGps.label')}</span>
                 <span
                   className={
@@ -6769,7 +6847,7 @@ function FieldMoreMenu({
               </li>
             ) : null}
           </ul>
-          <div className="border-t border-border p-1">
+          <div className="border-t border-border py-1">
             {/* Refresh + queue safety: when the queue has unsynced
                 edits, refreshing pulls server state and the locally
                 edited rows look "lost" until the queue drains in the
@@ -6798,24 +6876,24 @@ function FieldMoreMenu({
                 onDownload();
               }}
               disabled={downloadInFlight}
-              className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-50 ${
+              className={`flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base disabled:opacity-50 ${
                 confirmingRefresh && hasCache && queueCount > 0
                   ? 'bg-warn/10 text-warn hover:bg-warn/20'
                   : 'text-ink-0 hover:bg-surface-2'
               }`}
             >
               {downloadInFlight ? (
-                <Loader2 className="h-4 w-4 animate-spin text-muted" />
+                <Loader2 className="h-5 w-5 animate-spin text-muted" />
               ) : hasCache ? (
                 <RefreshCw
-                  className={`h-4 w-4 ${
+                  className={`h-5 w-5 ${
                     confirmingRefresh && queueCount > 0
                       ? 'text-warn'
                       : 'text-muted'
                   }`}
                 />
               ) : (
-                <CloudDownload className="h-4 w-4 text-muted" />
+                <CloudDownload className="h-5 w-5 text-muted" />
               )}
               <span>
                 {confirmingRefresh && hasCache && queueCount > 0
@@ -6839,9 +6917,9 @@ function FieldMoreMenu({
                 type="button"
                 disabled={receiver.status === 'connecting'}
                 onClick={onConnectReceiver}
-                className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+                className="flex w-full items-start gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2 disabled:opacity-50"
               >
-                <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                <LocateFixed className="mt-0.5 h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block">
                     {receiver.status === 'connecting'
@@ -6860,9 +6938,9 @@ function FieldMoreMenu({
               <button
                 type="button"
                 onClick={onDisconnectReceiver}
-                className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+                className="flex w-full items-start gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
               >
-                <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                <LocateFixed className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block">{t('fieldGps.receiverDisconnect')}</span>
                   <span className="block text-xs text-ink-1">
@@ -6882,7 +6960,7 @@ function FieldMoreMenu({
               onClick={() =>
                 onHandednessChange(handedness === 'left' ? 'right' : 'left')
               }
-              className="flex w-full items-start gap-3 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+              className="flex w-full items-start gap-3 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
             >
               <span className="min-w-0 flex-1">
                 <span className="block">{t('fieldRuntime.leftHandedControls')}</span>
@@ -6899,7 +6977,7 @@ function FieldMoreMenu({
               role="switch"
               aria-checked={snapping}
               onClick={onToggleSnapping}
-              className="flex w-full items-start gap-3 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+              className="flex w-full items-start gap-3 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
             >
               <span className="min-w-0 flex-1">
                 <span className="block">{t('fieldRuntime.snapToFeatures')}</span>
@@ -6923,11 +7001,11 @@ function FieldMoreMenu({
                 onSaveCopy();
               }}
               disabled={queueCount === 0}
-              className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+              className="flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2 disabled:opacity-50"
             >
               <span>{t('fieldOffline.saveUnsyncedCopy')}</span>
             </button>
-            <label className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2">
+            <label className="flex w-full cursor-pointer items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2">
               <span>{t('fieldOffline.importSavedCopy')}</span>
               <input
                 type="file"
@@ -6975,14 +7053,14 @@ function FieldMoreMenu({
                     onRemoveCache();
                   }}
                   disabled={downloadInFlight}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-50 ${
+                  className={`flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base disabled:opacity-50 ${
                     confirmingRemove
                       ? 'bg-danger/10 text-danger hover:bg-danger/15'
                       : 'text-ink-0 hover:bg-surface-2'
                   }`}
                 >
                   <Trash2
-                    className={`h-4 w-4 ${
+                    className={`h-5 w-5 ${
                       confirmingRemove ? 'text-danger' : 'text-muted'
                     }`}
                   />
@@ -6994,11 +7072,12 @@ function FieldMoreMenu({
                 </button>
               </>
             ) : null}
-            <div className="px-2 py-1">
+            <div className="px-4 py-1">
               <PwaInstallButton variant="compact" />
             </div>
           </div>
-        </div>
+          </div>
+        </>
       ) : null}
     </div>
   );

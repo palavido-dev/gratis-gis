@@ -474,6 +474,7 @@ export const de: Partial<CatalogShape> = {
       staleMoved: "Eine von Ihnen hinzugefügte Verbindung bei {pipe} passt nicht mehr, weil sich die Leitung verschoben hat.",
       touching: "{pipe} berührt {other}, ist aber nicht verbunden.",
       ignoredPipe: "{pipe} hat keine verwendbare Linie und wurde weggelassen.",
+      customerNoPipe: "Ein Kunde hat keine Leitung innerhalb von 50 m, daher zählt ihn keine Verfolgung.",
     },
     export: {
       title: "Nach EPANET exportieren",
@@ -2667,6 +2668,9 @@ export const de: Partial<CatalogShape> = {
     downloadPickLists: "Auswahllisten",
     layersPanelAria: 'Ebenensichtbarkeit',
     basemapsHeading: 'Hintergrundkarten',
+    recordsInViewAria: 'Datensätze in der Ansicht',
+    recordsNearest: 'Nächste {shown} von {total}',
+    noRecordsInView: 'Keine Datensätze in der Ansicht. Zoomen Sie heraus oder verschieben Sie die Karte.',
     layersHeading: 'Ebenen',
     location: 'Standort',
     notSet: 'Nicht gesetzt',
@@ -4587,6 +4591,8 @@ export const de: Partial<CatalogShape> = {
       'Verwalten: der bisherige Besitzer behält die volle Kontrolle',
     keepNone: 'Keiner: der bisherige Besitzer verliert den Zugriff',
     reassign: 'Neu zuweisen',
+    collectionsNote:
+      'Datenerfassungen, die Sie übergeben, nehmen keine Feldeinträge mehr an, bis die neue Besitzerin oder der neue Besitzer jede einzelne öffnet und speichert.',
   },
   theme: {
     label: 'Erscheinungsbild',
@@ -5193,6 +5199,11 @@ export const de: Partial<CatalogShape> = {
     expiry90: '90 Tage',
     expiryYear: '1 Jahr',
     expiryNever: 'Bis zum Widerruf',
+    expiryCustom: 'Benutzerdefiniert...',
+    customDays: 'Anzahl der Tage',
+    customDaysPlaceholder: 'z. B. 14',
+    customDaysHint: 'Ganze Tage, von {min} bis {max}. Zum Beispiel 1 für einen Schlüssel, der morgen ungültig wird.',
+    errCustomDays: 'Geben Sie eine ganze Zahl von Tagen zwischen {min} und {max} ein.',
     readOnly: 'Nur lesen',
     readOnlyHint:
       'Der Schlüssel kann Daten lesen, aber nichts anlegen, ändern oder löschen. Wählen Sie das, außer das Skript muss schreiben.',

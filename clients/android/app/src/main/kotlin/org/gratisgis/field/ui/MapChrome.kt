@@ -107,6 +107,7 @@ fun MapMoreSheet(
   onScan: () -> Unit = {},
   onDownloadArea: (() -> Unit)? = null,
   onOfflineAreas: (() -> Unit)? = null,
+  onVoicePoints: (() -> Unit)? = null,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.more_sheet")) {
@@ -114,6 +115,7 @@ fun MapMoreSheet(
       onDownloadArea?.let { MoreRow(R.string.more_download_area, FieldIcons.download, "more.download_area") { onDismiss(); it() } }
       MoreRow(R.string.more_recent, FieldIcons.listChecks, "more.recent") { onDismiss(); onRecent() }
       MoreRow(R.string.more_scan, FieldIcons.scanBarcode, "more.scan") { onDismiss(); onScan() }
+      onVoicePoints?.let { MoreRow(R.string.more_voice_points, FieldIcons.mic, "more.voice_points") { onDismiss(); it() } }
       MoreRow(Design.string.screen_outbox, FieldIcons.cloudUpload, "more.outbox") { onDismiss(); onOutbox() }
       onOfflineAreas?.let { MoreRow(R.string.collection_offline_areas, FieldIcons.map, "more.offline_areas") { onDismiss(); it() } }
       MoreRow(R.string.more_collection_page, FieldIcons.clipboardList, "more.collection") { onDismiss(); onCollectionPage() }

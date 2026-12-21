@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { NEW_API_KEY_DEFAULTS } from './api-key-defaults';
+import { NEW_API_KEY_DEFAULTS, parseCustomExpiryDays } from './api-key-defaults';
 
 describe('new API key defaults', () => {
   it('start read only with a bounded expiry', () => {
@@ -16,5 +16,19 @@ describe('new API key defaults', () => {
       'utf8',
     );
     expect(form).toContain('useState<boolean>(NEW_API_KEY_DEFAULTS.readOnly)');
+  });
+});
+
+describe('parseCustomExpiryDays', () => {
+  it('accepts whole days from 1 to 730', () => {
+    expect(parseCustomExpiryDays('1')).toBe(1);
+    expect(parseCustomExpiryDays(' 14 ')).toBe(14);
+    expect(parseCustomExpiryDays('730')).toBe(730);
+  });
+
+  it('rejects empty, zero, negative, fractional, out of range and non-numeric text', () => {
+    for (const bad of ['', ' ', '0', '-3', '1.5', '731', '1e2', 'abc']) {
+      expect(parseCustomExpiryDays(bad)).toBeNull();
+    }
   });
 });
