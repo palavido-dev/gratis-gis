@@ -98,7 +98,17 @@ final class FieldFlowTests: FieldUITestCase {
         app.buttons["Submit"].tap()
         XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
         XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
+        // While the session is on, the menu does not offer it again.
+        app.buttons["More"].tap()
+        let outbox = app.buttons["Outbox"]
+        XCTAssertTrue(waitFor(outbox, 10), "the More menu did not open")
+        XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
+        outbox.swipeDown()
+        XCTAssertTrue(waitFor(element("capture.add"), 10), "the menu did not close")
         element("voice.points.stop").tap()
+        // The Stop button goes with the bar.
+        let stopGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("voice.points.stop"))
+        XCTAssertEqual(XCTWaiter().wait(for: [stopGone], timeout: 5), .completed, "the Stop button stayed after Stop")
         // Stopped: the menu offers the session again, which it only does while none is on.
         app.buttons["More"].tap()
         if !waitFor(element("more.voice_points"), 10) { shot("voice-stop-failed") }
