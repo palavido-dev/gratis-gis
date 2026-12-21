@@ -39,6 +39,8 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
   const [broken, setBroken] = useState<string[]>([]);
   // Each valve's number for the crew, steady for as long as the same spot and kind are worked.
   const [numbers, setNumbers] = useState<Record<string, number>>({});
+  // Set by a new click or kind: the numbers start again when the new answer arrives, so the old list keeps its own until then.
+  const restartNumbers = useRef(false);
   const [result, setResult] = useState<TraceResponse | null>(null);
   const [tracing, setTracing] = useState(false);
   const [traceError, setTraceError] = useState<string | null>(null);
@@ -90,7 +92,9 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
           const out = (await res.json()) as TraceResponse;
           if (seq !== traceSeq.current) return;
           setResult(out);
-          setNumbers((prev) => nextValveNumbers(prev, out));
+          const fresh = restartNumbers.current;
+          restartNumbers.current = false;
+          setNumbers((prev) => nextValveNumbers(fresh ? {} : prev, out));
           // Re-running from the same spot after this uses the pipe and place the click found.
           setAt({ pipeId: out.start.pipeId, position: out.start.position });
           return;
@@ -202,7 +206,7 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
                 const nextAt = { point: spot };
                 setAt(nextAt);
                 setBroken([]);
-                setNumbers({});
+                restartNumbers.current = true;
                 void runTrace(kind, nextAt, []);
               }}
             />
@@ -219,7 +223,7 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
               kind={kind}
               onKind={(k) => {
                 setKind(k);
-                setNumbers({});
+                restartNumbers.current = true;
                 if (at) void runTrace(k, at, broken);
               }}
               result={result}
