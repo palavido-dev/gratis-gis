@@ -130,16 +130,55 @@ struct TextQuestionView: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.4)))
                     .disabled(!enabled)
                     .accessibilityIdentifier("form.q.\(path)")
+            } else if let steps = Self.stepRange(question) {
+                // A small whole-number range gets minus and plus buttons beside the box: a thumb or a glove can hit 56 pt,
+                // and no keyboard has to open. The box stays, so a value can still be typed.
+                HStack(spacing: Spacing.s8) {
+                    stepButton("−", label: "form_decrease", id: "dec") { text.wrappedValue = Self.stepped(text.wrappedValue, by: -1, in: steps) }
+                    field(text)
+                    stepButton("+", label: "form_increase", id: "inc") { text.wrappedValue = Self.stepped(text.wrappedValue, by: 1, in: steps) }
+                }
             } else {
-                TextField(question.placeholder ?? "", text: text)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(Self.keyboard(question.kind))
-                    .textInputAutocapitalization(question.kind == .text ? .sentences : .never)
-                    .autocorrectionDisabled(question.kind != .text)
-                    .disabled(!enabled)
-                    .accessibilityIdentifier("form.q.\(path)")
+                field(text)
             }
         }
+    }
+
+    private func field(_ text: Binding<String>) -> some View {
+        TextField(question.placeholder ?? "", text: text)
+            .textFieldStyle(.roundedBorder)
+            .keyboardType(Self.keyboard(question.kind))
+            .textInputAutocapitalization(question.kind == .text ? .sentences : .never)
+            .autocorrectionDisabled(question.kind != .text)
+            .disabled(!enabled)
+            .accessibilityIdentifier("form.q.\(path)")
+    }
+
+    private func stepButton(_ glyph: String, label: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: glyph).font(FieldFont.title)
+                .frame(width: Spacing.fab, height: Spacing.fab)
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.4)))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Contour.accent)
+        .disabled(!enabled)
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier("form.stepper.\(id).\(path)")
+    }
+
+    /// The whole numbers a stepper walks: an integer question with both bounds, up to 100 steps apart.
+    static func stepRange(_ q: FormQuestion) -> ClosedRange<Int>? {
+        guard q.kind == .integer, let lo = q.min, let hi = q.max, hi - lo >= 1, hi - lo <= 100 else { return nil }
+        return Int(lo)...Int(hi)
+    }
+
+    /// One step from what is typed. Nothing typed starts at an end of the range; a typed value stays inside it.
+    static func stepped(_ text: String, by delta: Int, in range: ClosedRange<Int>) -> String {
+        guard let current = Int(text.trimmingCharacters(in: .whitespaces)) else {
+            return String(delta > 0 ? range.lowerBound : range.upperBound)
+        }
+        return String(Swift.min(Swift.max(current + delta, range.lowerBound), range.upperBound))
     }
 
     static func keyboard(_ kind: QuestionKind) -> UIKeyboardType {
@@ -186,26 +225,33 @@ struct SelectOneView: View {
     let selected: String
     let enabled: Bool
     let onChange: (String?) -> Void
+    @State private var picking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
             if question.dropdown {
-                Menu {
-                    ForEach(question.choices, id: \.value) { c in
-                        Button { onChange(c.value) } label: { Text(verbatim: c.label) }
-                    }
-                    if !selected.isEmpty { Button("form_clear", role: .destructive) { onChange(nil) } }
-                } label: {
+                Button { picking = true } label: {
                     HStack {
                         Text(verbatim: shownLabel).foregroundStyle(selected.isEmpty ? Contour.muted : Contour.ink)
                         Spacer()
                         Image(systemName: "chevron.up.chevron.down").foregroundStyle(Contour.muted).accessibilityHidden(true)
                     }
                     .padding(Spacing.s12)
+                    .frame(minHeight: Spacing.fab)
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.4)))
                 }
+                .buttonStyle(.plain)
                 .disabled(!enabled)
+                .accessibilityIdentifier("form.dropdown.\(question.id)")
+                .sheet(isPresented: $picking) {
+                    ChoicePickerSheet(title: label, choices: question.choices, selected: selected, id: question.id) { value in
+                        picking = false
+                        onChange(value)
+                    }
+                    .presentationDetents([.medium, .large])
+                }
+                if !selected.isEmpty && enabled { Button("form_clear") { onChange(nil) } }
             } else {
                 ForEach(question.choices, id: \.value) { c in
                     Button { onChange(selected == c.value ? nil : c.value) } label: {
@@ -227,6 +273,60 @@ struct SelectOneView: View {
 
     private var shownLabel: String {
         question.choices.first(where: { $0.value == selected })?.label ?? String(localized: "form_choose")
+    }
+}
+
+/// The list of a dropdown question as a sheet of tall rows (a small menu is hard to hit with gloves), with a search box
+/// when the list is long (Android `ChoicePicker`).
+struct ChoicePickerSheet: View {
+    let title: String
+    let choices: [FormChoice]
+    let selected: String
+    let id: String
+    let onPick: (String) -> Void
+    @State private var query = ""
+
+    /// A search box shows above this many choices.
+    static let searchAbove = 7
+
+    static func filtered(_ choices: [FormChoice], query: String) -> [FormChoice] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? choices : choices.filter { $0.label.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: title).font(FieldFont.label).foregroundStyle(Contour.ink)
+            if choices.count > Self.searchAbove {
+                TextField(String(localized: "form_search"), text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("form.picker.search.\(id)")
+            }
+            ScrollView {
+                // Lazy, so a list of a thousand places costs only the rows on screen. Keyed by position: an author can repeat a value.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    let shown = Self.filtered(choices, query: query)
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
+                        Button { onPick(c.value) } label: {
+                            HStack {
+                                Image(systemName: c.value == selected ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(c.value == selected ? Contour.info : Contour.muted).accessibilityHidden(true)
+                                Text(verbatim: c.label).foregroundStyle(Contour.ink)
+                                Spacer()
+                            }
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(c.value == selected ? .isSelected : [])
+                        .accessibilityIdentifier("form.choice.\(id).\(c.value)")
+                    }
+                }
+            }
+        }
+        .padding(Spacing.gutter)
+        .background(Contour.surface0)
     }
 }
 
