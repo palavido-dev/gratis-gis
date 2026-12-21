@@ -825,8 +825,11 @@ private fun UnderTapSheet(
   onNavigate: (IdentifiedFeature) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var picked by remember { mutableStateOf<Int?>(null) }
+  // Keyed on the hit, not its place, and reset when a new tap brings a new list.
+  var picked by remember(hits) { mutableStateOf<String?>(null) }
   var before by remember { mutableStateOf<Triple<LatLon, Double, Double>?>(null) }
+  // The sheet opens at about half the screen: frame the feature in the part left uncovered.
+  val sheetInsetPx = with(LocalDensity.current) { (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp / 2).roundToPx() }
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.under_tap")) {
       Text(
@@ -837,16 +840,20 @@ private fun UnderTapSheet(
       before?.let { (center, zoom, bearing) ->
         TextButton(
           onClick = { controller.restoreCamera(center, zoom, bearing); before = null },
-          modifier = Modifier.padding(horizontal = Spacing.s8).heightIn(min = 48.dp).testTag("map.under_tap.back"),
-        ) { Text(stringResource(R.string.map_hit_back)) }
+          modifier = Modifier.padding(horizontal = Spacing.s8).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.back"),
+        ) {
+          FieldIcon(FieldIcons.arrowLeft, null, tint = MaterialTheme.colorScheme.primary)
+          Text(stringResource(R.string.map_hit_back), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
       }
       Column(Modifier.verticalScroll(rememberScrollState())) {
         hits.forEachIndexed { i, hit ->
-          val isPicked = picked == i
+          val key = "${hit.dataLayerId}/${hit.layerKey}/${hit.globalId}"
+          val isPicked = picked == key
           Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp)
               .background(if (isPicked) Contour.colors.surface2 else androidx.compose.ui.graphics.Color.Transparent)
-              .clickable { picked = if (isPicked) null else i }
+              .clickable { picked = if (isPicked) null else key }
               .padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("map.under_tap.$i"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
@@ -873,7 +880,7 @@ private fun UnderTapSheet(
                     if (before == null) {
                       controller.cameraCenter.value?.let { before = Triple(it, controller.zoom.value, controller.bearing.value) }
                     }
-                    controller.fitBounds(box)
+                    controller.fitBounds(box, sheetInsetPx)
                   },
                   modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.zoom"),
                 ) { Text(stringResource(R.string.map_hit_zoom), maxLines = 1) }
@@ -882,10 +889,12 @@ private fun UnderTapSheet(
                 onClick = { onDetails(hit) },
                 modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.details"),
               ) { Text(stringResource(R.string.map_hit_details), maxLines = 1) }
-              androidx.compose.material3.FilledTonalButton(
-                onClick = { onNavigate(hit) },
-                modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.navigate"),
-              ) { Text(stringResource(R.string.map_hit_navigate), maxLines = 1) }
+              if (box != null) {
+                androidx.compose.material3.FilledTonalButton(
+                  onClick = { onNavigate(hit) },
+                  modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.navigate"),
+                ) { Text(stringResource(R.string.map_hit_navigate), maxLines = 1) }
+              }
             }
           }
         }

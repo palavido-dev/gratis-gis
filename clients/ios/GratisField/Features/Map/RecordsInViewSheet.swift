@@ -144,7 +144,7 @@ struct RecordsInViewSheet: View {
                         if several { groupHeader(group.layerId, count: group.records.count, folded: folded) }
                         if !folded {
                             ForEach(group.records) { r in
-                                row(r)
+                                row(r).id(r.id)
                                 Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.gutter)
                             }
                         }

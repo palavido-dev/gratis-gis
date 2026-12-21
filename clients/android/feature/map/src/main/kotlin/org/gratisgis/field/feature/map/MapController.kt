@@ -258,7 +258,7 @@ class MapController {
    * Frame [box] (`[west, south, east, north]`) with room round it. A box with no span, one
    * point, centres on it at a working zoom instead.
    */
-  fun fitBounds(box: List<Double>) {
+  fun fitBounds(box: List<Double>, bottomInsetPx: Int = 0) {
     if (box.size != 4) return
     ifMain {
       val m = map ?: return@ifMain
@@ -270,13 +270,14 @@ class MapController {
             17.0,
           ),
         )
+        if (bottomInsetPx > 0) m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.scrollBy(0f, bottomInsetPx / 2f))
         return@ifMain
       }
       val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
         .include(LatLng(box[1], box[0]))
         .include(LatLng(box[3], box[2]))
         .build()
-      m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, 96, 160, 96, 160))
+      m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, 96, 160, 96, 160 + bottomInsetPx))
     }
   }
 
@@ -337,7 +338,7 @@ class MapController {
     return out
   }
 
-  /** The box round a drawn feature's geometry, `[west, south, east, north]`, or null when it has none. */
+  /** The box round a drawn feature's geometry (the tile's part of it: a long line or big area may be clipped), `[west, south, east, north]`, or null when it has none. */
   private fun boundsOf(json: String?): List<Double>? {
     if (json == null) return null
     val coords = (runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject }.getOrNull())?.get("coordinates") ?: return null
