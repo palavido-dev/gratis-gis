@@ -16464,6 +16464,111 @@
         }
       }
     },
+    "link_ble_connect_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect to %1$@. Is it on and in range?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de se connecter à %1$@. Est-il allumé et à portée ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con %1$@. ¿Está encendido y al alcance?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung mit %1$@ fehlgeschlagen. Ist es eingeschaltet und in Reichweite?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível conectar a %1$@. Está ligado e ao alcance?"
+          }
+        }
+      }
+    },
+    "link_ble_no_uart": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ does not send its position over Bluetooth LE."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ n'envoie pas sa position en Bluetooth LE."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ no envía su posición por Bluetooth LE."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sendet seine Position nicht über Bluetooth LE."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ não envia sua posição por Bluetooth LE."
+          }
+        }
+      }
+    },
+    "link_ble_permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Bluetooth for this app in Settings to use a receiver."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez le Bluetooth pour cette app dans les Réglages pour utiliser un récepteur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita el Bluetooth para esta app en Ajustes para usar un receptor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlauben Sie Bluetooth für diese App in den Einstellungen, um einen Empfänger zu verwenden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o Bluetooth para este app em Ajustes para usar um receptor."
+          }
+        }
+      }
+    },
     "link_bt_bad_address": {
       "extractionState": "manual",
       "localizations": {
@@ -17479,6 +17584,41 @@
         }
       }
     },
+    "loc_none_found_ble": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Bluetooth LE receivers found nearby."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun récepteur Bluetooth LE trouvé à proximité."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron receptores Bluetooth LE cerca."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Bluetooth-LE-Empfänger in der Nähe gefunden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum receptor Bluetooth LE encontrado por perto."
+          }
+        }
+      }
+    },
     "loc_pdop": {
       "extractionState": "manual",
       "localizations": {
@@ -17619,6 +17759,41 @@
         }
       }
     },
+    "loc_receivers_help_ble": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the receiver on, bring it close and search. Only receivers that connect over Bluetooth LE work on iPhone; classic Bluetooth and USB receivers do not."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allumez le récepteur, rapprochez-le et lancez la recherche. Seuls les récepteurs Bluetooth LE fonctionnent sur iPhone; les récepteurs Bluetooth classique et USB ne fonctionnent pas."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encienda el receptor, acérquelo y busque. En iPhone solo funcionan los receptores Bluetooth LE; los receptores Bluetooth clásico y USB no funcionan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalten Sie den Empfänger ein, halten Sie ihn nah und suchen Sie. Auf dem iPhone funktionieren nur Bluetooth-LE-Empfänger; klassische Bluetooth- und USB-Empfänger funktionieren nicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue o receptor, aproxime-o e procure. No iPhone só funcionam receptores Bluetooth LE; receptores Bluetooth clássico e USB não funcionam."
+          }
+        }
+      }
+    },
     "loc_receivers_title": {
       "extractionState": "manual",
       "localizations": {
@@ -17720,6 +17895,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld satélites"
+          }
+        }
+      }
+    },
+    "loc_scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search for receivers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des récepteurs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar receptores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Empfängern suchen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurar receptores"
           }
         }
       }
