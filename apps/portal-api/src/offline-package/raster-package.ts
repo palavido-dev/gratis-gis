@@ -259,13 +259,14 @@ export async function fetchRasterTiles(opts: {
         }
         const ext = FORMATS[(res.contentType ?? '').split(';')[0]!.trim().toLowerCase()];
         if (!ext) throw new Error('The tile server did not return an image.');
+        // Known as soon as the service has answered with an image, before the file is written.
+        if (t.z < shallowestZoom) shallowestZoom = t.z;
         const folder = join(opts.dir, String(t.z), String(t.x));
         await mkdir(folder, { recursive: true });
         await writeFile(join(folder, `${t.y}.${ext}`), res.body);
         formatCounts.set(ext, (formatCounts.get(ext) ?? 0) + 1);
         written++;
         if (t.z > deepestZoom) deepestZoom = t.z;
-        if (t.z < shallowestZoom) shallowestZoom = t.z;
         bytes += res.body.length;
         if (opts.maxBytes !== undefined && bytes > opts.maxBytes) {
           throw new FatalTileError(
