@@ -118,6 +118,7 @@ comment and not a failure.
 | Tap mode | yes | yes | |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |
+| Notice on a record about the own-edit window (time left, or closed) | yes | no | |
 | Delete a record with related-record warning | yes | yes | |
 | Draft forms that resume | yes | yes | |
 | Record sent before its photos | yes | yes | |
