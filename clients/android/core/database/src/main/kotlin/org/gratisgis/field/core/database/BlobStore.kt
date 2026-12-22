@@ -106,11 +106,20 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     for (row in db.attachmentDeletes().forAccount(scope.userId, scope.portal)) db.attachmentDeletes().delete(row.id)
   }
 
-  /** Remove a downloaded collection's files, when the collection is taken off the device. */
-  suspend fun deleteForCollection(scope: AccountScope, collectionId: String) {
+  /**
+   * Remove a downloaded collection's files, when the collection is taken off the device. A photo a drain has claimed
+   * for upload since the caller's checks is kept, with its file (it is going to the portal). Returns false when any
+   * photo was kept, so the caller stops and a retry finishes the rest.
+   */
+  suspend fun deleteForCollection(scope: AccountScope, collectionId: String): Boolean {
+    var allGone = true
     for (row in db.blobs().forCollection(collectionId)) {
-      if (scope.ownsBlob(row)) delete(row.id)
+      if (!scope.ownsBlob(row)) continue
+      // Gone already means a drain finished sending it first: nothing of ours is left to keep.
+      if (db.blobs().get(row.id) == null) continue
+      if (!deleteUnlessSending(row.id)) allGone = false
     }
+    return allGone
   }
 
   private fun removeFile(row: BlobEntity) {
