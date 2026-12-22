@@ -190,6 +190,10 @@ struct PhoneAreaSheet: View {
                 } else if model.mapReused {
                     Text("dl_map_reused").font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.reused")
                 }
+                if let why = model.imageryFailure {
+                    Text(verbatim: why.isEmpty ? String(localized: "dl_err_map") : String(format: String(localized: "dl_err_map_reason"), why))
+                        .font(FieldFont.body).foregroundStyle(Contour.danger).accessibilityIdentifier("dlarea.job.imagery_failed")
+                }
                 if model.skippedTiles > 0 {
                     Text(verbatim: String.localizedStringWithFormat(NSLocalizedString("dl_skipped_tiles", comment: ""), model.skippedTiles))
                         .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.skipped")

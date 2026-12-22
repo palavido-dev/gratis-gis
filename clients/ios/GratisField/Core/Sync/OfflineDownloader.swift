@@ -323,7 +323,8 @@ final class OfflineDownloader {
                               imageryName: String, refresh: Bool = false, waitSeconds: Double = 6 * 3600, pollSeconds: Double = 3,
                               onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void,
                               onMap: @escaping (_ reused: Bool) -> Void = { _ in },
-                              onPrepared: @escaping (_ percent: Int?, _ etaSeconds: Int?) -> Void = { _, _ in }) async throws -> Int {
+                              onPrepared: @escaping (_ percent: Int?, _ etaSeconds: Int?) -> Void = { _, _ in },
+                              onImageryFailed: @escaping (_ reason: String?) -> Void = { _ in }) async throws -> Int {
         onPreparing()
         let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
                                                          basemapIds: basemapIds, refresh: refresh)
@@ -333,8 +334,15 @@ final class OfflineDownloader {
         var polls = 0
         var eta = BuildEta()
         loop: while true {
-            switch PersonalAreaBuild.of(rows, rebuilding: refresh) {
-            case .ready: break loop
+            switch PersonalAreaBuild.lenient(rows, rebuilding: refresh) {
+            case .ready:
+                // An imagery map the portal could not build does not stop the streets map: leave it out and say so.
+                let failed = PersonalAreaBuild.failedImagery(rows)
+                if let first = failed.first {
+                    onImageryFailed(first.lastFailure?.error ?? "")
+                    rows = rows.filter { row in !failed.contains(where: { $0 == row }) }
+                }
+                break loop
             case .missing: throw DownloadFailure(code: .areaGone)
             case .failed(let reason): throw DownloadFailure(code: .mapFailed, detail: reason)
             case .waiting:

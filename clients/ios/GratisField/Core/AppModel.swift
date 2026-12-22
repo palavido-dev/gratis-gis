@@ -217,7 +217,8 @@ final class AppModel: ObservableObject {
                 onPreparing: { onPhase(.preparing) },
                 onBytes: { received, total in onPhase(.map); onBytes(received, total) },
                 onMap: { reused in onPhase(reused ? .reused : .fetched) },
-                onPrepared: onPrepared)
+                onPrepared: onPrepared,
+                onImageryFailed: { onPhase(.imageryFailed($0)) })
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {

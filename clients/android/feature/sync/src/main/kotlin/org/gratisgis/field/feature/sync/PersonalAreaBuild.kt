@@ -44,6 +44,30 @@ sealed interface PersonalAreaBuild {
       }
       return if (waiting) Waiting else Ready
     }
+
+    /**
+     * Like [of], but an imagery map that failed does not stop the rest: the streets map is the first
+     * row, and only its failure fails the download. A failed imagery map is left out (see [failedImagery])
+     * so the maps that are ready still arrive, and the screen can say what went wrong with the imagery.
+     */
+    fun lenient(rows: List<OfflineAreaWithPackage>, rebuilding: Boolean = false): PersonalAreaBuild {
+      if (rows.isEmpty()) return Missing
+      var waiting = false
+      rows.forEachIndexed { index, row ->
+        val ready = row.current?.takeIf { it.status == "ready" }
+        when {
+          rebuilding && row.pending != null -> waiting = true
+          ready != null -> Unit
+          row.pending == null && row.lastFailure != null -> if (index == 0) return Failed(row.lastFailure?.error)
+          else -> waiting = true
+        }
+      }
+      return if (waiting) Waiting else Ready
+    }
+
+    /** The imagery rows (not the first) whose build failed with nothing newer pending, and are not ready. */
+    fun failedImagery(rows: List<OfflineAreaWithPackage>): List<OfflineAreaWithPackage> =
+      rows.drop(1).filter { row -> row.current?.status != "ready" && row.pending == null && row.lastFailure != null }
   }
 }
 

@@ -380,6 +380,15 @@ private fun Progress(job: OfflineJob) {
           modifier = Modifier.testTag("dlarea.job.reused"),
         )
       }
+      // The streets arrived but an imagery map could not be built: say so, with the portal's words.
+      p?.imageryFailure?.let { why ->
+        Text(
+          if (why.isNotBlank()) stringResource(R.string.dl_err_map_reason, why) else stringResource(R.string.dl_err_map),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.testTag("dlarea.job.imagery_failed"),
+        )
+      }
       val skipped = p?.skippedTiles ?: 0
       if (skipped > 0) {
         Text(
