@@ -46,10 +46,11 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
       const done = await this.prisma.systemSetting.findFirst({ where: { key: COLLECTOR_ACCESS_BACKFILL_DONE } });
       if (done) return;
       const n = await this.run();
-      if (n > 0) this.log.log(`Recorded the earlier owner on ${n} reassigned data collections`);
+      // The ids are logged so an administrator can find what to look at: a collection or layer credited to an earlier owner may stop working if that person has left.
+      if (n.length > 0) this.log.log(`Recorded the earlier owner on ${n.length} reassigned data collections: ${n.join(', ')}`);
       const m = await this.runLayers();
-      if (m > 0) this.log.log(`Recorded the earlier owner on the rules of ${m} reassigned data layers`);
-      const value = { at: new Date().toISOString(), collections: n, layers: m };
+      if (m.length > 0) this.log.log(`Recorded the earlier owner on the rules of ${m.length} reassigned data layers: ${m.join(', ')}`);
+      const value = { at: new Date().toISOString(), collections: n.length, layers: m.length, collectionIds: n, layerIds: m };
       await this.prisma.systemSetting.upsert({
         where: { key: COLLECTOR_ACCESS_BACKFILL_DONE },
         create: { key: COLLECTOR_ACCESS_BACKFILL_DONE, value },
@@ -103,9 +104,9 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
         AND NOT (i.data_json ? 'collectorMapLayers')`;
   }
 
-  /** Returns how many collections were credited. */
-  async run(): Promise<number> {
-    return this.prisma.$executeRaw`
+  /** Returns the ids of the collections that were credited. */
+  async run(): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE item i
       SET data_json = jsonb_set(
         i.data_json,
@@ -128,12 +129,14 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
           WHERE a.target_type = 'item' AND a.target_id = i.id::text
             AND a.action = 'item.owner' AND a.outcome = 'succeeded'
             AND a.detail->>'previousOwnerId' IS NOT NULL
-        )`;
+        )
+      RETURNING i.id::text AS id`;
+    return rows.map((r) => r.id);
   }
 
-  /** Same for data layers that have rules: credits the first previous owner. Returns how many. */
-  async runLayers(): Promise<number> {
-    return this.prisma.$executeRaw`
+  /** Same for data layers that have rules: credits the first previous owner. Returns their ids. */
+  async runLayers(): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE item i
       SET data_json = jsonb_set(
         i.data_json,
@@ -160,6 +163,8 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
           WHERE a.target_type = 'item' AND a.target_id = i.id::text
             AND a.action = 'item.owner' AND a.outcome = 'succeeded'
             AND a.detail->>'previousOwnerId' IS NOT NULL
-        )`;
+        )
+      RETURNING i.id::text AS id`;
+    return rows.map((r) => r.id);
   }
 }
