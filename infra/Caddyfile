@@ -210,6 +210,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
     }
@@ -223,6 +225,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
     }
@@ -233,6 +237,13 @@ www.{$PORTAL_DOMAIN} {
     # refresh window without a Caddy restart. With a static
     # `reverse_proxy portal-api:4000`, Caddy resolves once at startup
     # and pins to whichever replica it saw first; this avoided that.
+    # lb_try_duration: when the DNS lookup for portal-api fails for a
+    # moment (seen during a replica restart), Caddy looks again every
+    # 250ms for up to 5s instead of answering 503 at once. A failed
+    # lookup is not cached, so the next try really asks again. Only what
+    # cannot have reached portal-api is retried (no upstream found, or a
+    # refused connection), whatever the method; after a connection is
+    # made only a GET is. A write is never sent twice.
     handle /api/* {
         reverse_proxy {
             dynamic a {
@@ -241,6 +252,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /docs {
@@ -251,6 +264,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /docs/* {
@@ -261,6 +276,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /health {
@@ -271,6 +288,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
 
