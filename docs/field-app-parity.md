@@ -45,6 +45,56 @@ on iOS. Android has no Bluetooth LE link. Whether iOS gets a Bluetooth LE
 receiver is not decided yet. If it is built, flip that row to `yes` on iOS and
 check whether Android needs the same.
 
+## The release check
+
+Android and iOS ship the same features. This table lists
+each user-facing field app feature with its status on both apps, and the
+**Field app parity** check (`.github/workflows/field-app-parity.yml`,
+`scripts/check-field-app-parity.mjs`) reads it when a pull request changes
+`android.release` or `ios.release`.
+
+From 1.4.0 on, a release PR fails when:
+
+- the table has a feature that is `yes` on one app and `no` on the other,
+  or a `limit` with no reason; or
+- the release would leave the two apps more than one minor apart. The app
+  that moves to a new minor must land on the other app's major.minor, or
+  be the first to move while the other sits on the previous minor. The
+  patch number may differ.
+
+The two files may change in one PR or in two. The first PR leads and the
+second matches, so neither waits on the other. Releases below 1.4.0 are
+never blocked.
+
+What it cannot catch:
+
+- **A feature nobody put in the table.** The check reads the table, not
+  the code. Whoever adds a user-facing feature adds its row.
+- **A `yes` that is not true.** A row is only as good as the person who
+  set it. A screen with a string but no way to reach it still gets marked
+  `yes` by mistake. The rule in the table file is that a user must be able
+  to do the thing.
+- **A feature that works differently on the two apps**, such as a behaviour
+  or wording difference. The table has one cell per app, not a spec.
+- **A change to the two release files made by something else** than a
+  pull request, such as a direct push by an admin. It still runs on main
+  and shows red, but it cannot stop a merge that already happened.
+- **A release that bypasses the files**, such as a tag pushed by hand.
+
+The same check also runs in `mobile-release-tag.yml` on the merged commit,
+before any tag is made, so a push that skipped the pull request cannot tag a
+release around it. A tag pushed by hand still bypasses it.
+
+There is no override, and patch releases are checked too. An urgent fix for
+one app cannot go out while the table has a gap, because a release is only
+tagged from main, and Android refuses a tag that is not on main. Closing the
+gap, or an honest `limit` with a reason, is the way through. If that ever
+blocks a real emergency, it is a decision for the maintainer, not a switch
+in the check.
+
+The one-app reminder on pull requests is a notice on the run page, not a
+comment and not a failure.
+
 ## Features
 
 | Feature | Android | iOS | Platform limit |
