@@ -62,9 +62,15 @@ struct CollectionRemoval {
         let mine = queued.filter { Self.owns($0.ownerUserId, $0.portal, scope) }
         if !(try await db.discardUnsentRows(collectionId: collectionId, ids: mine.map(\.id))) { return false }
         // Then the files: if this stops half way the collection still shows as on the device, and a retry finishes.
+        // A photo that a send claimed since the check stays, file and row: it is going to the portal. The removal then reports
+        // that it did not finish, and a retry takes the rest once the send is over.
+        var kept = false
         for file in files where Self.owns(file.ownerUserId, file.portal, scope) {
-            if let blobs { await blobs.delete(file.id) } else { try await db.deleteBlobRow(id: file.id) }
+            let gone: Bool
+            if let blobs { gone = await blobs.deleteUnlessSending(file.id) } else { gone = try await db.deleteBlobRowUnlessSending(id: file.id) }
+            if !gone, try await db.blobs(collectionId: collectionId).contains(where: { $0.id == file.id }) { kept = true }
         }
+        if kept { return false }
         for pkg in try await db.packages(collectionId: collectionId) {
             try await db.deletePackage(collectionId: collectionId, areaId: pkg.areaId)
             try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)

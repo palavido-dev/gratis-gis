@@ -34,6 +34,21 @@ final class CollectionRemovalTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ["q1"])
     }
 
+    /// A photo upload that claims the file after the checks keeps it: the removal says it is not finished and the file stays.
+    func testAPhotoClaimedAfterTheChecksIsKept() async throws {
+        let db = try FieldDatabase()
+        try await db.saveBlob(photo())
+        var removal = CollectionRemoval(db: db, blobs: nil, supportDir: FileManager.default.temporaryDirectory)
+        removal.afterChecks = {
+            _ = try? await db.claimBlob(id: "b1", expectedState: BlobStates.held, expectedAttemptAt: nil, attemptAt: "2026-12-21T10:01:00Z")
+        }
+        let removed = try await removal.remove(scope: scope, collectionId: "c")
+        XCTAssertFalse(removed)
+        let blobs = try await db.blobs(collectionId: "c")
+        XCTAssertEqual(blobs.map(\.id), ["b1"])
+        XCTAssertEqual(blobs.first?.state, BlobStates.uploading)
+    }
+
     func testRemovalTakesRowsAndPhotosTogether() async throws {
         let db = try FieldDatabase()
         try await db.enqueueInsert(row(), deletingDraft: "none")
