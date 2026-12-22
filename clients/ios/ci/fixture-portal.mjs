@@ -197,8 +197,8 @@ function itemsRoute(req, res, url, body, parts) {
       // The shared form has no location question; the iOS tests add one so the form can be placed on a map (pick on map).
       const form = JSON.parse(text(files[id]));
       form.data.questions.push({ id: 'where', type: 'geopoint', label: 'Where' });
-      // A document question, for the tests that take a stored file off a record.
-      form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
+      // A document question, only for the tests that take a stored file off a record (it lengthens every form).
+      if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
       return ok(res, JSON.stringify(form));
     }
     return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);

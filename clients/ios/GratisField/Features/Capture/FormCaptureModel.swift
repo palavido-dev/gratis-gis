@@ -619,9 +619,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // A question whose files were all taken off still says so ([]), or the drain would fall back to the cached copy.
             if kept[question] != nil || !stored.isEmpty { changed[question] = .array(stored) }
         }
-        // Files taken off with nothing added: the list that is left, or a clear when none is.
+        // Files taken off with nothing added: the list that is left (an empty one when none is, as Android sends).
         for (question, now) in kept where (newFiles[question] ?? []).isEmpty {
-            changed[question] = now.isEmpty ? .null : .array(now)
+            changed[question] = .array(now)
         }
         guard !changed.isEmpty || addedPhotos || addedAnswerPhotos else {
             message = String(localized: "edit_no_changes")

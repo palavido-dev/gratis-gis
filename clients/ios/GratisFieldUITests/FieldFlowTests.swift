@@ -214,6 +214,13 @@ final class FieldFlowTests: FieldUITestCase {
             return FixtureHooks.requests().contains { $0.method == "PATCH" && $0.status == 200 }
         }
         XCTAssertTrue(patched, "the edit was never sent")
+        // What was sent names exactly the file that stayed: the removed one is not in the list.
+        let sent = FixtureHooks.requests().filter { $0.method == "PATCH" && $0.status == 200 }.compactMap { $0.body }
+        let docs = sent.compactMap { body -> [[String: Any]]? in
+            guard let data = body.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return ((json["properties"] as? [String: Any]) ?? json)["doc"] as? [[String: Any]]
+        }
+        XCTAssertTrue(docs.contains { $0.map { $0["name"] as? String } == ["survey-2.pdf"] }, "the update did not carry exactly the file that stayed: \(sent)")
     }
 
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.

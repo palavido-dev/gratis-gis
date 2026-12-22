@@ -50,13 +50,13 @@ final class StoredFilesEditTests: XCTestCase {
         XCTAssertNil(props["name"], "nothing else changed")
     }
 
-    func testTakingTheLastStoredFileOffClearsTheAnswer() async throws {
+    func testTakingTheLastStoredFileOffSendsAnEmptyList() async throws {
         let (m, db) = try await opened([d("a")])
         m.controller.removeStored("pics", at: 0)
         let ok = await m.submit()
         XCTAssertTrue(ok)
         let props = try await sent(db)
-        XCTAssertEqual(props["pics"], JSONValue.null)
+        XCTAssertEqual(props["pics"], .array([]), "an empty list, as Android sends")
     }
 
     func testAnEditThatRemovesNothingNeverTouchesTheFiles() async throws {
