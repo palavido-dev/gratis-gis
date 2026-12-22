@@ -89,4 +89,33 @@ class CollectionRemovalRaceTest {
     assertTrue(db.blobs().forCollection("c1").isEmpty())
     assertFalse(file.exists())
   }
+
+  @Test
+  fun aPhotoClaimedAfterTheChecksKeepsItsFileAndStopsTheRemoval() = runBlocking {
+    val file = photoFile()
+    db.blobs().upsert(photo(file))
+
+    val removed = removal.remove(scope, "c1") {
+      // The drain claims the photo for upload just after the removal's checks.
+      assertEquals(1, db.blobs().claim("b1", BlobStates.PENDING, null, "2026-12-21T10:01:00Z"))
+    }
+
+    assertFalse(removed)
+    assertEquals(listOf("b1"), db.blobs().forCollection("c1").map { it.id })
+    assertTrue("a photo that is uploading keeps its file", file.exists())
+  }
+
+  @Test
+  fun aKeptRowLeavesTheOtherRowsInPlace() = runBlocking {
+    db.queue().upsert(row())
+    db.queue().upsert(row().copy(id = "q2", globalId = "g2"))
+
+    val removed = removal.remove(scope, "c1") {
+      // Only the second row is claimed. The first must not be deleted ahead of it.
+      assertEquals(1, db.queue().claim("c1", "q2", "pending", null, "2026-12-21T10:01:00Z"))
+    }
+
+    assertFalse(removed)
+    assertEquals(setOf("q1", "q2"), db.queue().forCollection("c1").map { it.id }.toSet())
+  }
 }
