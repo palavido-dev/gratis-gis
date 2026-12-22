@@ -1240,17 +1240,23 @@ struct MapScreen: View {
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
 
+    /// What the pin in the form's map picker would snap to, as in the capture overlay.
+    private var pickerSnap: Snapping.Hit? {
+        guard settings.snapToFeatures, let c = model.center else { return nil }
+        return snapProbe.hit(at: c, drawing: nil)
+    }
+
     /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
     private func pickerLayer(_ picker: MapPicker) -> some View {
         ZStack {
-            Reticle().frame(width: 72, height: 72).allowsHitTesting(false)
+            Reticle(snapped: pickerSnap != nil).frame(width: 72, height: 72).allowsHitTesting(false)
             VStack(spacing: Spacing.s8) {
                 Text("pick_map_hint").font(FieldFont.secondary).foregroundStyle(Contour.ink)
                 HStack(spacing: Spacing.s8) {
                     Button { picker.onCancel() } label: { Text("capture_cancel").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("form.pickmap.cancel")
-                    Button { if let at = model.center { picker.onPick(at) } } label: { Text("pick_map_use").frame(maxWidth: .infinity) }
+                    Button { if let at = snapProbe.snapped(model.center, enabled: settings.snapToFeatures, drawing: nil) { picker.onPick(at) } } label: { Text("pick_map_use").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.center == nil)
                         .accessibilityIdentifier("form.pickmap.use")
