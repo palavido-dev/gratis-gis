@@ -92,7 +92,7 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
             jsonb_array_elements(
               CASE WHEN jsonb_typeof(m.data_json->'layers') = 'array' THEN m.data_json->'layers' ELSE '[]'::jsonb END
             ) l
-          WHERE m.id::text = i.data_json->>'mapId'
+          WHERE m.id = CASE WHEN i.data_json->>'mapId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN (i.data_json->>'mapId')::uuid END
             AND m.org_id = i.org_id
             AND l->'source'->>'kind' = 'data-layer'
             AND l->'source'->>'itemId' IS NOT NULL
