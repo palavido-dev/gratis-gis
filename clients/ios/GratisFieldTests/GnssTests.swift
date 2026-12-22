@@ -105,8 +105,8 @@ private final class LogConnection: GnssConnection {
 }
 
 private struct LogTransport: GnssTransport {
-    var open: (ReceiverChoice) throws -> GnssConnection
-    func open(_ choice: ReceiverChoice) async throws -> GnssConnection { try open(choice) }
+    var make: (ReceiverChoice) throws -> GnssConnection
+    func open(_ choice: ReceiverChoice) async throws -> GnssConnection { try make(choice) }
 }
 
 private final class MemoryStore: ReceiverStore {
@@ -118,9 +118,9 @@ private final class MemoryStore: ReceiverStore {
 final class ExternalGnssSourceTests: XCTestCase {
     private let pick = ReceiverChoice(kind: .bluetooth, address: "6F1C0B2E-0000-0000-0000-000000000001", name: "Arrow Gold")
 
-    private func source(_ store: ReceiverStore? = nil, _ open: @escaping (ReceiverChoice) throws -> GnssConnection) throws -> ExternalGnssSource {
+    private func source(_ store: ReceiverStore? = nil, _ connect: @escaping (ReceiverChoice) throws -> GnssConnection) throws -> ExternalGnssSource {
         let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
-        return ExternalGnssSource(store: store ?? MemoryStore(pick), transport: { _ in LogTransport(open: open) },
+        return ExternalGnssSource(store: store ?? MemoryStore(pick), transport: { _ in LogTransport(make: connect) },
                                   decoder: { EngineNmeaDecoder(engine: engine) },
                                   elapsedMs: { 50_000 }, wallMs: { walkNowMs }, retryDelaysMs: [20])
     }

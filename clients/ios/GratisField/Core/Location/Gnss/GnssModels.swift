@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-extension ReceiverConnection: Codable {}
-
 /// A receiver the person picked. `address` is the peripheral's identifier (a UUID the phone makes up for it: iOS
 /// never shows a Bluetooth address).
 struct ReceiverChoice: Equatable, Codable {

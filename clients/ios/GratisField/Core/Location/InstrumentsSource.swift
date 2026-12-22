@@ -4,7 +4,7 @@ import Foundation
 
 /// How an external receiver reaches the phone. iOS has Bluetooth only (no USB serial); `usb` is here so the names
 /// match Android's `ReceiverInfo.connection`.
-enum ReceiverConnection: String, Equatable {
+enum ReceiverConnection: String, Equatable, Codable {
     case bluetooth
     case usb
 }
