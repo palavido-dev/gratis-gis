@@ -253,6 +253,8 @@ struct MapScreen: View {
     @State private var showScan = false
     @State private var scanPending: ScanOutcome?
     @State private var scanShown: ScanOutcome?
+    /// Reads what is under the placing pin, for snapping.
+    @State private var snapProbe = SnapProbe()
     /// Several features under one tap, waiting for the person to pick one; `tapPicked` is opened once the list has left.
     @State private var tapChoices: [TapHit] = []
     /// The layers and field lists the rows of the current "What is here" list are named from, read once per tap.
@@ -334,7 +336,7 @@ struct MapScreen: View {
                                  onCameraChange: { model.cameraZoom = $0; model.cameraHeading = $1 },
                                  onFeaturesTap: { hits in tappedFeatures(hits) },
                                  trace: traceOverlay,
-                                 onTraceTap: traceTapHandler) { model.center = $0 }
+                                 onTraceTap: traceTapHandler, snapProbe: snapProbe) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     // Zoom is by pinch; the + and - buttons are for people using VoiceOver or Switch Control (Android shows
@@ -758,7 +760,7 @@ struct MapScreen: View {
             MoveOverlay(model: session.model, location: support.location, center: model.center,
                         onDone: { finishMove(session) }, onCancel: { moving = nil })
         } else if let capture, let support {
-            CaptureOverlay(model: capture, location: support.location, center: model.center, bottomLift: traceHeight, onShow: { model.send(.center($0)) },
+            CaptureOverlay(model: capture, location: support.location, center: model.center, snapProbe: snapProbe, bottomLift: traceHeight, onShow: { model.send(.center($0)) },
                            onOpenCollection: { id in
                                // The map of that collection carries the shape on by itself when it opens.
                                app.resumeShapeFor = id
@@ -1409,12 +1411,15 @@ struct MapLibreView: UIViewRepresentable {
     /// Set while a trace is on: a tap then picks the spot to trace instead of opening a feature.
     var onTraceTap: ((NetworkTap) -> Void)?
     let onCenterChange: (LatLon) -> Void
+    /// Filled in with the map view and the layers that are on, so placing can ask what is under the pin.
+    var snapProbe: SnapProbe?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> MLNMapView {
         let view = MLNMapView(frame: .zero)
         view.delegate = context.coordinator
+        snapProbe?.view = view
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.automaticallyAdjustsContentInset = false
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
@@ -1442,6 +1447,15 @@ struct MapLibreView: UIViewRepresentable {
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         let c = context.coordinator
         c.parent = self
+        if let probe = snapProbe {
+            probe.view = view
+            var ids = Set<String>()
+            for spec in content.layers where visible.contains(spec.id) {
+                ids.formUnion(spec.styleLayerIds)
+                if content.onlineOnly { ids.formUnion(MapLayerInstaller.pendingSpec(spec).styleLayerIds) }
+            }
+            probe.layerIds = ids
+        }
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
         c.applyVisibility(on: view)
         if c.reportedInset != listInset {

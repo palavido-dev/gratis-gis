@@ -26,7 +26,9 @@
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>GratisGIS Field turns what you say into form answers. The speech is recognised on your iPhone and never leaves it.</string>
   <key>UIBackgroundModes</key>
-  <array><string>location</string></array>
+  <array><string>location</string><string>processing</string></array>
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array><string>org.gratisgis.field.queue-drain</string></array>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
