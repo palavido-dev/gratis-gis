@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import sharp, { type OverlayOptions } from 'sharp';
-import { pickDefaultBasemap } from './default-basemap.js';
+import { isSharedBasemapAccess, pickDefaultBasemap } from './default-basemap.js';
 
 /**
  * A small map picture for a collection, for the field apps' Collections
@@ -10,8 +10,10 @@ import { pickDefaultBasemap } from './default-basemap.js';
  * cannot draw and do not want beside a title of their own.
  *
  * Only raster tile basemaps can be drawn here (vector styles and WMS
- * would need a renderer); for those, and for keyed or unreachable
- * tiles, the caller answers 404 and the app keeps its icon tile.
+ * would need a renderer). A map whose own basemap is one of those is drawn
+ * from the org's default raster basemap instead; with none of those, or
+ * with keyed or unreachable tiles, the caller answers 404 and the app
+ * keeps its icon tile.
  */
 
 export const PREVIEW_WIDTH = 192;
@@ -110,10 +112,17 @@ export class PreviewCache {
   }
 }
 
+function isRasterTiles(data: unknown): boolean {
+  const d = (data ?? {}) as { kind?: unknown; tileUrl?: unknown };
+  return d.kind === 'tile-url' && typeof d.tileUrl === 'string' && !d.tileUrl.startsWith('pmtiles://');
+}
+
 /** What a collection's preview needs from its map and the org's basemaps; null when it cannot be drawn. */
 export function previewMapOf(
   mapData: unknown,
-  basemaps: ReadonlyArray<{ id: string; data: unknown }>,
+  basemaps: ReadonlyArray<{ id: string; data: unknown; access?: string }>,
+  /** The org's own default basemap (Admin > Branding), used before the seeded ones. */
+  preferredId?: string | null,
 ): PreviewMap | null {
   const m = (mapData ?? {}) as { basemap?: unknown; center?: unknown; zoom?: unknown };
   const c = m.center;
@@ -122,19 +131,22 @@ export function previewMapOf(
   const lat = Number(c[1]);
   const zoom = Number(m.zoom);
   if (![lng, lat, zoom].every(Number.isFinite)) return null;
+  // Only a raster tile basemap can be drawn. When the map's own basemap is a vector style (or a pmtiles file), the
+  // picture is drawn from the org's default raster basemap instead: it shows where the collection is, which is all a
+  // card needs, and a card with no picture reads as broken.
+  const drawable = basemaps.filter((b) => isRasterTiles(b.data));
   const named =
-    typeof m.basemap === 'string' && m.basemap
-      ? basemaps.find((b) => b.id === m.basemap)
-      : undefined;
-  const basemap = named ?? pickDefaultBasemap(basemaps);
-  const d = (basemap?.data ?? {}) as { kind?: unknown; tileUrl?: unknown; attribution?: unknown };
-  if (d.kind !== 'tile-url' || typeof d.tileUrl !== 'string' || d.tileUrl.startsWith('pmtiles://'))
-    return null;
+    typeof m.basemap === 'string' && m.basemap ? drawable.find((b) => b.id === m.basemap) : undefined;
+  // The fallback only ever lands on a basemap shared with the whole org, never a member's private one.
+  const basemap =
+    named ?? pickDefaultBasemap(drawable.filter((b) => isSharedBasemapAccess(b.access)), preferredId);
+  if (!basemap) return null;
+  const d = (basemap.data ?? {}) as { tileUrl?: unknown; attribution?: unknown };
   return {
     center: [lng, lat],
     zoom,
-    tileUrl: d.tileUrl,
-    basemapId: basemap!.id,
+    tileUrl: d.tileUrl as string,
+    basemapId: basemap.id,
     attribution: plainAttribution(d.attribution),
   };
 }

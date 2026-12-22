@@ -580,7 +580,7 @@ fi
 # uses keeps the realm in the desired shape every night.
 #
 # Today this guarantees:
-#   1. The qgis-plugin, field-app and arcgis-pro-addin OIDC clients exist (PKCE,
+#   1. The qgis-plugin and field-app OIDC clients exist (and arcgis-pro-addin when ENABLE_ARCGIS_PRO_ADDIN=1) (PKCE,
 #      redirect URIs, org / org_role protocol mappers), and
 #      field-app's redirect list is the native scheme only.
 #   2. Every restored realm user holds offline_access, so the
@@ -650,11 +650,16 @@ else
     fi
     python3 -c "
 import json, sys
-realm = json.load(open('$src_realm'))
-client = next(
-    (c for c in realm.get('clients', []) if c.get('clientId') == '$cid'),
-    None,
-)
+import os
+opt = '/opt/gratis-gis/infra/keycloak/optional/$cid.json'
+if os.path.exists(opt):
+    client = json.load(open(opt))
+else:
+    realm = json.load(open('$src_realm'))
+    client = next(
+        (c for c in realm.get('clients', []) if c.get('clientId') == '$cid'),
+        None,
+    )
 if client is None:
     sys.exit('realm template is missing the $cid client')
 json.dump(client, sys.stdout)
@@ -671,9 +676,12 @@ json.dump(client, sys.stdout)
   # --- native OIDC clients ---
   kc_ensure_client qgis-plugin
   kc_ensure_client field-app
-  # ArcGIS Pro add-in browser sign-in (PKCE, loopback redirect). Created
-  # only when missing; an existing client is never touched.
-  kc_ensure_client arcgis-pro-addin
+  # ArcGIS Pro add-in browser sign-in (PKCE, loopback redirect). Opt in with
+  # ENABLE_ARCGIS_PRO_ADDIN=1 in .env; off by default. Created only when
+  # missing; an existing client is never touched or removed.
+  case "${ENABLE_ARCGIS_PRO_ADDIN:-}" in
+    1|true|TRUE|yes) kc_ensure_client arcgis-pro-addin ;;
+  esac
   # Password check for ArcGIS Pro sign-in (generateToken).
   kc_ensure_client esri-desktop
 
