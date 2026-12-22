@@ -44,6 +44,18 @@ A Bluetooth or USB GNSS receiver can replace the phone's position.
 
 **Stop using** returns to the phone's GPS.
 
+### On an iPhone
+
+The iPhone app can use an external receiver too, but only one that connects
+over Bluetooth LE with a standard serial service (Nordic UART or HM-10
+style). It has not been tried with real hardware yet, so test yours before
+you rely on it. Receivers that need Bluetooth Classic or USB do not work on
+an iPhone, because iOS does not let an app open them. Trimble, Eos and Bad
+Elf units do not connect directly today.
+
+Open **Location and instruments**, tap **Search for receivers**, then choose
+yours. The app asks for Bluetooth access the first time.
+
 ## Track log
 
 **Track log** records your route, and keeps recording with the screen off.

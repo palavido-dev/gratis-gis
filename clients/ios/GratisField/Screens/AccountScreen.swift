@@ -230,7 +230,7 @@ struct AccountScreen: View {
                      : String(format: String(localized: "account_shared_remove_body"), m.collectionTitles.joined(separator: ", "), StorageModel.formatBytes(m.bytes)))
             }
         }
-        .task { for await rows in await model.queuedRowsStream() { unsentEdits = UnsentCounts.sum(UnsentCounts.byCollection(rows)).total } }
+        .task { for await total in await model.unsentTotalStream() { unsentEdits = total } }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
                 Task {

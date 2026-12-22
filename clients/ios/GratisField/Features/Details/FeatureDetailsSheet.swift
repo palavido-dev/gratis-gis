@@ -245,7 +245,7 @@ struct RelatedCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { open.toggle() } label: {
                 HStack {
-                    Text(verbatim: "\(card.link.label) \u{00B7} \(card.countText)").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Text(verbatim: card.unavailable ? card.link.label : "\(card.link.label) \u{00B7} \(card.countText)").font(FieldFont.title).foregroundStyle(Contour.ink)
                     Spacer()
                     FieldIcon(open ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
                 }

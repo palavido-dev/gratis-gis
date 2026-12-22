@@ -240,6 +240,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-files/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "GratisGIS Field $VERSION" \
-            --notes "Signed Android APKs for GratisGIS Field $VERSION, and the app bundle (gratisgis-field-$VERSION.aab) that is uploaded to Google Play. Most phones want the universal APK (gratisgis-field-$VERSION-universal.apk). Check the download against gratisgis-field-$VERSION-SHA256SUMS.txt. Install steps: the Field app page in the portal help. mapping.txt is for reading crash traces." \
+            --notes "Signed Android APKs for GratisGIS Field $VERSION, and the app bundle (gratisgis-field-$VERSION.aab) for Google Play. Most phones want the universal APK (gratisgis-field-$VERSION-universal.apk). Check the download against gratisgis-field-$VERSION-SHA256SUMS.txt. Install steps: the Field app page in the portal help. mapping.txt is for reading crash traces." \
             --verify-tag \
             --latest=false

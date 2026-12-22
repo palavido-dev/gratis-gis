@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import android.app.Application
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -95,6 +97,7 @@ import org.gratisgis.field.feature.map.MapController
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
 import org.gratisgis.field.feature.offline.AccountScreen
+import org.gratisgis.field.ui.about.AboutScreen
 import org.gratisgis.field.feature.offline.OfflineAreasScreen
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
@@ -206,6 +209,13 @@ fun FieldApp(viewModel: HomeViewModel) {
               onOpenOutbox = { backStack.add(OutboxDestination) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onOpenTap = { backStack.add(TapDestination(item.id)) },
+              onPreviewDraft = { draft: DraftEntity ->
+                // The map opens on the draft's place with its shape drawn and its answers, with Continue or Discard.
+                viewModel.select(item)
+                org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = draft.id
+                home = HomeSurface.Map
+                pop()
+              },
               onResumeDraft = { draft: DraftEntity ->
                 val tableKey = draft.dataLayerId?.let { dl -> draft.layerKey?.let { lk -> dl to lk } }
                 if (draft.geometryJson == null && tableKey != null) {
@@ -360,6 +370,12 @@ fun FieldApp(viewModel: HomeViewModel) {
           AccountScreen(
             app.offlineEnvironment,
             onSignOut = { confirmSignOut = true },
+            aboutRow = {
+              OutlinedButton(
+                onClick = { backStack.add(AboutDestination) },
+                modifier = Modifier.fillMaxWidth().testTag("account.about"),
+              ) { Text(stringResource(R.string.about_title)) }
+            },
             savedPortals = homeState.savedPortals.filter {
               org.gratisgis.field.feature.offline.SavedPortals.key(it.url) != org.gratisgis.field.feature.offline.SavedPortals.key(homeState.portalUrl)
             },
@@ -383,6 +399,7 @@ fun FieldApp(viewModel: HomeViewModel) {
           )
         }
       }
+      entry<AboutDestination> { PushedScreen(stringResource(R.string.about_title), pop) { AboutScreen() } }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
@@ -725,6 +742,56 @@ private fun MapTab(
     }
   }
 
+  // A draft picked on the collection page: the map shows its place (centred, shape drawn) and its answers, with
+  // Continue or Discard, as the iOS map does.
+  val previewId by org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.collectAsStateWithLifecycle()
+  val preview by produceState<org.gratisgis.field.ui.draftpreview.DraftPreviewModel?>(null, previewId) {
+    value = previewId?.let { org.gratisgis.field.ui.draftpreview.DraftPreviews.load(app, it) }
+  }
+  var previewCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  var discardAsk by remember { mutableStateOf<Pair<DraftEntity, Int>?>(null) }
+  // This collection's drafts, for the drafts button in the header: re-read when a form closes or a preview does.
+  var draftsOpen by remember { mutableStateOf(false) }
+  var mapDrafts by remember { mutableStateOf<List<org.gratisgis.field.ui.draftpreview.DraftPreviewModel>>(emptyList()) }
+  // Not a produceState: its value would reset to empty each time a key changes, which would flicker the button
+  // and close the sheet as it opens.
+  LaunchedEffect(shownCollection, pending?.id, previewId, captureState.phase, draftsOpen, discardAsk) {
+    val id = shownCollection
+    mapDrafts = if (id == null) emptyList() else withContext(Dispatchers.IO) {
+      val account = app.accountScope()
+      app.db.drafts().forCollection(id)
+        .filter { account != null && account.ownsDraft(it) }
+        .sortedByDescending { it.updatedAt }
+        .mapNotNull { org.gratisgis.field.ui.draftpreview.DraftPreviews.load(app, it.id) }
+    }
+  }
+  val previewShown = preview != null && pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
+  val closePreview = {
+    org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = null
+    discardAsk = null
+  }
+  BackHandler(enabled = previewShown) { closePreview() }
+  val framedFor by controller.framedFor.collectAsStateWithLifecycle()
+  val previewDensity = androidx.compose.ui.platform.LocalDensity.current
+  // The shape is drawn on the map and the map keeps the draft in the part the sheet leaves free.
+  LaunchedEffect(previewShown, preview?.draft?.id, framedFor) {
+    val m = preview
+    if (!previewShown || m == null || framedFor != m.draft.collectionId) return@LaunchedEffect
+    m.sketchJson?.let { controller.setSketch(it) }
+    // The sheet reports its height as it settles; the map is moved once that is known.
+    kotlinx.coroutines.delay(350)
+    m.box?.let { controller.fitBounds(it, with(previewDensity) { previewCovered.roundToPx() }) }
+  }
+  LaunchedEffect(previewCovered) { if (previewShown) controller.setBottomPadding(with(previewDensity) { previewCovered.roundToPx() }) }
+  DisposableEffect(previewShown) {
+    onDispose {
+      if (previewShown) {
+        controller.clearSketch()
+        controller.setBottomPadding(0)
+        previewCovered = androidx.compose.ui.unit.Dp(0f)
+      }
+    }
+  }
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
   var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
@@ -765,7 +832,21 @@ private fun MapTab(
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap && !listVisible) onLeave else null,
       offlineInActions = true,
-      headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
+      collectionSwitchLocked = pending != null || captureState.phase != CapturePhase.Idle || featureRef?.mode == FeatureMode.Move,
+      headerActions = { compact ->
+        MapHeaderChips(app, online, compact, open = { open(OutboxDestination) })
+        if (mapDrafts.isNotEmpty() && pending == null) {
+          val draftsLabel = stringResource(R.string.collection_drafts_title)
+          org.gratisgis.field.core.design.StatusChip(
+            label = mapDrafts.size.toString(),
+            tone = org.gratisgis.field.core.design.FieldTone.Neutral,
+            icon = org.gratisgis.field.core.design.FieldIcons.clipboardList,
+            modifier = Modifier.testTag("map.drafts"),
+            description = draftsLabel,
+            onClick = { draftsOpen = true },
+          )
+        }
+      },
       onMore = { moreOpen = true },
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
       onOfflineAreas = shownCollection?.let { id -> { open(OfflineAreasDestination(id)) } },
@@ -775,7 +856,7 @@ private fun MapTab(
       onTrace = if (collectionNetworkId != null) ({ traceOn = !traceOn }) else null,
       traceOn = traceOn && collectionNetworkId != null,
       addLift = if (traceOn && collectionNetworkId != null) traceHeight else androidx.compose.ui.unit.Dp(0f),
-      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered),
+      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered, previewCovered),
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -788,7 +869,7 @@ private fun MapTab(
         scanForNew = null
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
-      showAdd = featureRef == null && !listVisible && !downloadOpen,
+      showAdd = featureRef == null && !listVisible && !downloadOpen && !previewShown,
       addLift = if (traceOn && collectionNetworkId != null) traceHeight else androidx.compose.ui.unit.Dp(0f),
       onPanelHeightChange = { panelHeight = it },
     )
@@ -804,7 +885,7 @@ private fun MapTab(
         controller = controller,
         onClose = { traceOn = false },
         // Out of the way (but not closed, so the answer stays) while something else owns the bottom of the map.
-        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen || featureRef?.mode == FeatureMode.Move,
+        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen || previewShown || featureRef?.mode == FeatureMode.Move,
         // A valve's record opens over this same map, so an inspection or exercising note can be added there.
         record = traceCollection?.let { cid ->
           org.gratisgis.field.ui.network.RecordLink(collectionLayerKeys.toSet()) { dataLayerId, layerKey, globalId ->
@@ -897,6 +978,57 @@ private fun MapTab(
           onCoveredHeightChange = { downloadCovered = it },
         )
       }
+    }
+
+    if (previewShown) {
+      preview?.let { m ->
+        org.gratisgis.field.ui.draftpreview.DraftPreviewSheet(
+          model = m,
+          onContinue = {
+            val placement = PendingPlacement.fromDraft(m.draft)
+            closePreview()
+            if (placement != null) onPending(placement.toJson())
+          },
+          onDiscard = {
+            scope.launch { discardAsk = m.draft to org.gratisgis.field.ui.draftpreview.DraftPreviews.photoCount(app, m.draft) }
+          },
+          onClose = { closePreview() },
+          onCoveredHeightChange = { previewCovered = it },
+        )
+      }
+    }
+    // The drafts sheet has nothing left to show once the last draft is gone.
+    LaunchedEffect(mapDrafts.isEmpty(), draftsOpen) { if (draftsOpen && mapDrafts.isEmpty()) draftsOpen = false }
+    if (draftsOpen) {
+      org.gratisgis.field.ui.draftpreview.DraftsSheet(
+        drafts = mapDrafts,
+        onOpen = { m ->
+          draftsOpen = false
+          val tableKey = m.draft.dataLayerId?.let { dl -> m.draft.layerKey?.let { lk -> dl to lk } }
+          if (m.draft.geometryJson == null && tableKey != null) {
+            // A record on a table has no place: its form opens full screen, not over the map.
+            open(FormEntryDestination(m.draft.collectionId, tableKey.first, tableKey.second, m.draft.id))
+          } else {
+            org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = m.draft.id
+          }
+        },
+        onDiscard = { m ->
+          scope.launch { discardAsk = m.draft to org.gratisgis.field.ui.draftpreview.DraftPreviews.photoCount(app, m.draft) }
+        },
+        onDismiss = { draftsOpen = false },
+      )
+    }
+    discardAsk?.let { (draft, photos) ->
+      DiscardDraftDialog(
+        photoCount = photos,
+        onConfirm = {
+          scope.launch {
+            org.gratisgis.field.ui.draftpreview.DraftPreviews.discard(app, draft)
+            closePreview()
+          }
+        },
+        onCancel = { discardAsk = null },
+      )
     }
 
     if (featureRef != null && pending == null) {

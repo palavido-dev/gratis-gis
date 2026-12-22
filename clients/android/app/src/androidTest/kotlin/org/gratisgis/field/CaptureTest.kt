@@ -553,6 +553,9 @@ class CaptureTest {
     }
     tap("collections.manage")
     tap("collection.draft")
+    // The draft has a place, so the map shows it first; Continue opens its form.
+    waitForTag("draft.continue")
+    tap("draft.continue")
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").assertTextContains("Oak")
     Screenshots.captureScreen("1f-draft-resumed")

@@ -192,6 +192,8 @@ jobs:
         include:
           - device: iPhone
             suffix: ''
+          - device: iPad
+            suffix: ' (iPad)'
     permissions:
       # Only to push the screenshots to the ci-screenshots branch. A pull request from a fork gets a read-only
       # token whatever is asked here, and skips that step.
