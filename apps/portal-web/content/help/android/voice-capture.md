@@ -137,10 +137,10 @@ the same sounds. A few things are different.
   itself, so it works with no signal and your voice is not sent anywhere. If your
   iPhone cannot do that for English, the **Voice** button and the hands-free
   menu entry do not appear.
-- **Screen off.** While a hands-free session is on, the screen stays on. If you
-  lock the phone or switch apps it keeps listening, and iOS shows its orange
-  microphone dot instead of a notification. As on Android, points are only
-  dropped while the app is on screen, and the phone tells you when it needs
-  you to open the app.
+- **Screen on.** While a hands-free session is on, the screen stays on, and
+  iOS shows its orange microphone dot while the app listens. Points are only
+  dropped while the app is on screen, and the phone tells you when it needs you
+  to open the app. Do not count on it listening with the phone locked or in your
+  pocket: that has not been tested on iPhones yet.
 - **Headsets.** A Bluetooth headset's microphone is used when it is connected,
   which helps a lot against wind.

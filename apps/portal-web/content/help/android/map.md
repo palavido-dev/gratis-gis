@@ -86,6 +86,10 @@ From here you can **Edit**, **Move**, **Navigate** and **Delete**. See
   page to update the download or resume a draft.
 - **Saved today**: what this phone saved today.
 - **Outbox**: the queue of edits waiting to send.
+- **Hands-free voice points**: drop points by saying "point". See
+  [Voice capture](/help/android/voice-capture).
+- **Trace a network**: shown when the collection has a utility network. See
+  [Trace a network](/help/android/tracing).
 - **Location and instruments**: GPS details and receivers. See
   [GPS, receivers and track logs](/help/android/gps-and-receivers).
 
