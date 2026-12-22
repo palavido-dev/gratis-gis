@@ -375,8 +375,16 @@ final class FieldFlowTests: FieldUITestCase {
         let lines = app.switches["Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        // The row's middle is its label; the switch itself is at the right end of the toggle.
-        lines.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        // The row's middle is its label; the knob is at the right end of the toggle, a fixed distance from its edge (a share of the
+        // width lands beside it on a wide iPad row). The frame is read once the sheet has stopped moving, right before the tap.
+        var frame = lines.frame
+        for _ in 0..<10 {
+            Thread.sleep(forTimeInterval: 0.3)
+            let now = lines.frame
+            if now == frame { break }
+            frame = now
+        }
+        lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
         let off = NSPredicate(format: "value == '0'")
         wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
         XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")
