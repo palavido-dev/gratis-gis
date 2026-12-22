@@ -25,7 +25,8 @@ final class TrackLog: ObservableObject {
     private var permissionSub: AnyCancellable?
     private var chain: Task<Void, Never>?
     private var lastSeen = Int64.min
-    private var cleanedUp = false
+    /// The once-per-launch clean-up. Kept so a second caller waits for it instead of passing while it is still running.
+    private var cleanUp: Task<Void, Never>?
 
     init(source: InstrumentsSource, location: LocationService, database: FieldDatabase, scope: @escaping () async -> AccountScope?) {
         self.source = source
@@ -127,10 +128,17 @@ final class TrackLog: ObservableObject {
     /// Close a track the app was killed in the middle of. Once per launch, and never while a recording is running:
     /// the open track then is this one.
     func closeInterrupted() async {
-        guard !cleanedUp, session == nil else { return }
-        cleanedUp = true
-        try? await database.closeInterruptedTrack(except: session?.id)
-        await refresh()
+        if let running = cleanUp {
+            await running.value
+            return
+        }
+        guard session == nil else { return }
+        let work = Task { [self] in
+            try? await database.closeInterruptedTrack(except: session?.id)
+            await refresh()
+        }
+        cleanUp = work
+        await work.value
     }
 
     func refresh() async {

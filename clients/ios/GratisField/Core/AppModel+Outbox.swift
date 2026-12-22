@@ -180,9 +180,26 @@ extension AppModel {
     /// How many drafts of this account wait on each collection, for the chip on its card.
     func draftCounts() async -> [String: Int] {
         guard let scope = await accountScope() else { return [:] }
+        return Self.draftCounts((try? await database.allDrafts()) ?? [], scope: scope)
+    }
+
+    static func draftCounts(_ drafts: [DraftRecord], scope: AccountScope) -> [String: Int] {
         var out: [String: Int] = [:]
-        for d in (try? await database.allDrafts()) ?? [] where scope.ownsDraft(d) { out[d.collectionId, default: 0] += 1 }
+        for d in drafts where scope.ownsDraft(d) { out[d.collectionId, default: 0] += 1 }
         return out
+    }
+
+    /// The same counts, again after every change to the drafts.
+    func draftCountsStream() async -> AsyncStream<[String: Int]> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        let rows = database.observeDrafts()
+        return AsyncStream { continuation in
+            let pump = Task {
+                for await drafts in rows { continuation.yield(Self.draftCounts(drafts, scope: scope)) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in pump.cancel() }
+        }
     }
 
     /// What this account has waiting or refused, for each collection.

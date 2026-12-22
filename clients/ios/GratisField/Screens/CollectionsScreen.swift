@@ -72,8 +72,8 @@ struct CollectionsScreen: View {
             }
         }
         .task { await list.reload() }
-        // Drafts change while other screens are open, so look again each time this one shows.
-        .onAppear { Task { draftsBy = await app.draftCounts() } }
+        // Drafts change while other screens are open and while this one shows: follow them.
+        .task { for await counts in await app.draftCountsStream() { draftsBy = counts } }
     }
 
     /// Search by name, tag or description. It works on the list as it stands, so it works offline too.

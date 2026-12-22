@@ -569,6 +569,15 @@ final class FieldDatabase {
         try await queue.read { db in try DraftRecord.fetchAll(db) }
     }
 
+    /// Every draft on the phone now, and again after each change to them.
+    func observeDrafts() -> AsyncStream<[DraftRecord]> {
+        AsyncStream { continuation in
+            let watch = ValueObservation.tracking { db in try DraftRecord.fetchAll(db) }
+                .start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
+        }
+    }
+
     func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     func deleteDraft(id: String) async throws {
