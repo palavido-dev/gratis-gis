@@ -29,6 +29,7 @@ Minor release. Utility network tracing (shut-off valves, flow, customers) in the
 - Improved: offline areas offer only basemaps the person can read, and the warning in the reassign dialog says a data collection needs a save.
 - Improved: the portal now compresses the phone network package, which shrinks to about an eighth. The Caddy file in `infra/` carries the change; if you maintain your own copy, add the `compress_app` block from `infra/Caddyfile`.
 - Fixed: satellite areas for offline use now stop with a clear message where the imagery source has no detailed imagery for the area, instead of saving a nearly blank map. Imagery from sources that mix PNG and JPEG tiles is no longer dropped.
+- Fixed: a collection's picture on the Collections list is now drawn when its map uses a vector-style basemap, using the organization's default raster basemap instead of leaving a placeholder.
 - Fixed: the Network page opens on its pipes (also when the layer has no stored extent), and counts use singular and plural.
 - Fixed: a valve that will not turn keeps its number on every screen, in the portal and in both apps.
 - Security: updated mysql2 and semver to patched versions.
