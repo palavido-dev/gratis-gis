@@ -418,7 +418,8 @@ final class QueueDrain {
     private func updateConflict(_ r: QueueRecord, _ e: PortalError, geometry: JSONValue?, properties: JSONValue) async -> Replay {
         let current = await currentFeature(r)
         // A feature the portal answers for but no longer holds was deleted by somebody else: kept as `null`, so the Outbox says so.
-        let currentText = current?.jsonString ?? (await featureIsGone(r) ? "null" : nil)
+        var currentText = current?.jsonString
+        if current == nil, await featureIsGone(r) { currentText = "null" }
         if let current, (try? await engine.isOwnEditEcho(geometry: geometry, properties: properties, current: current)) == true {
             return .done(sent: properties, head: Self.headOf(current))
         }
