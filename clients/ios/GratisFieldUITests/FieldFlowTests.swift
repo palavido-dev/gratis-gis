@@ -186,6 +186,8 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
         // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
+        // A record with no pictures has no count and no strip to wait for.
+        guard photos > 0 else { return }
         XCTAssertTrue(waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'photo'")).firstMatch, 30, "the details sheet shows no picture count"))
         // The picture itself must come through the portal's download route (the fixture refuses it without the token).
         XCTAssertTrue(waitFor(element("feature.photo.loaded.0"), 30, "the picture did not load (a failed tile reads feature.photo.failed.0)"))
@@ -225,6 +227,50 @@ final class FieldFlowTests: FieldUITestCase {
         shot("edit-attachments-section")
         XCTAssertTrue(app.buttons["From gallery"].exists, "the edit form's photo question has no way to add a picture")
         XCTAssertTrue(waitFor(app.staticTexts["Other photos on this record"], 20, "the edit form does not list the photos the record has"))
+    }
+
+    /// Editing a record that already holds files: each is listed by name with Remove, Remove asks first, Keep leaves it, and
+    /// saving sends the list that is left (the portal is asked nothing before Save).
+    func testAStoredFileIsRemovedOnlyAfterTheConfirmAndTheSave() {
+        FixtureHooks.call("set", query: "storedfiles=2")
+        openPoolADetails(photos: 0)
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))
+        edit.tap()
+        let remove = element("form.stored.remove.doc.0")
+        for _ in 0..<6 where !remove.exists { app.swipeUp() }
+        XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
+        XCTAssertTrue(app.staticTexts["survey-1.pdf"].exists && app.staticTexts["survey-2.pdf"].exists, "the stored files are not listed by name")
+        shot("stored-files-listed")
+        // Keep leaves the file where it is.
+        remove.tap()
+        XCTAssertTrue(waitFor(app.alerts.staticTexts["Remove this file?"], 10, "Remove did not ask first"))
+        shot("stored-file-remove-asks")
+        app.alerts.buttons["Keep"].tap()
+        XCTAssertTrue(app.staticTexts["survey-1.pdf"].waitForExistence(timeout: 5), "Keep took the file off")
+        // Remove takes it off the list, but nothing has gone to the portal.
+        remove.tap()
+        XCTAssertTrue(waitFor(app.alerts.buttons["Remove"], 10, "the second Remove did not ask"))
+        app.alerts.buttons["Remove"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.staticTexts["survey-1.pdf"])], timeout: 10)
+        XCTAssertTrue(app.staticTexts["survey-2.pdf"].exists, "the other file went too")
+        shot("stored-file-removed")
+        XCTAssertFalse(FixtureHooks.requests().contains { $0.method == "PATCH" }, "the portal was changed before Save")
+        app.buttons["Submit"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
+        let patched = (0..<30).contains { _ in
+            sleep(1)
+            return FixtureHooks.requests().contains { $0.method == "PATCH" && $0.status == 200 }
+        }
+        XCTAssertTrue(patched, "the edit was never sent")
+        // What was sent names exactly the file that stayed: the removed one is not in the list.
+        let sent = FixtureHooks.requests().filter { $0.method == "PATCH" && $0.status == 200 }.compactMap { $0.body }
+        let docs = sent.compactMap { body -> [[String: Any]]? in
+            guard let data = body.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return ((json["properties"] as? [String: Any]) ?? json)["doc"] as? [[String: Any]]
+        }
+        XCTAssertTrue(docs.contains { $0.map { $0["name"] as? String } == ["survey-2.pdf"] }, "the update did not carry exactly the file that stayed: \(sent)")
     }
 
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.

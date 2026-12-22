@@ -604,14 +604,24 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // The update carries the descriptors the form opened with for each question that gets new files, so what the
         // portal already holds is kept even when the record is not on this device (a live collection has no cached
         // copy to merge with). The PATCH's base observation id guards against a record that changed since.
+        // A file the person took off a question, or a signature drawn again (which replaces the one held), changes what the
+        // record keeps for that question. Only a removal made on the screen counts: an answer that is merely missing is
+        // never read as one.
+        var kept: [String: [JSONValue]] = [:]
+        for q in session.blobIds where controller.snapshot.states[q]?.visible != false {
+            let drawnAgain = session.model.find(q)?.kind == .signature && !(newFiles[q] ?? []).isEmpty
+            guard drawnAgain || controller.removedStored.contains(q) else { continue }
+            let now = drawnAgain ? [] : AnswerCodec.storedDescriptors(controller.snapshot.response[q])
+            if now != AnswerCodec.storedDescriptors(editing.original[q]) { kept[q] = now }
+        }
         for (question, ids) in newFiles where !ids.isEmpty {
-            // The record's list may also arrive as JSON text.
-            var list = editing.original[question]
-            if let text = list?.stringValue { list = JSONValue.parse(text) }
-            if case .array(let all)? = list {
-                let stored = all.filter { if case .object = $0 { return true } else { return false } }
-                if !stored.isEmpty { changed[question] = .array(stored) }
-            }
+            let stored = kept[question] ?? AnswerCodec.storedDescriptors(editing.original[question])
+            // A question whose files were all taken off still says so ([]), or the drain would fall back to the cached copy.
+            if kept[question] != nil || !stored.isEmpty { changed[question] = .array(stored) }
+        }
+        // Files taken off with nothing added: the list that is left (an empty one when none is, as Android sends).
+        for (question, now) in kept where (newFiles[question] ?? []).isEmpty {
+            changed[question] = .array(now)
         }
         guard !changed.isEmpty || addedPhotos || addedAnswerPhotos else {
             message = String(localized: "edit_no_changes")

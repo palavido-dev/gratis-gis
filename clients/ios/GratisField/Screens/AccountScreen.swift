@@ -21,6 +21,11 @@ struct AccountScreen: View {
     @State private var galleryRefused = false
     @State private var hostedCheck: [String] = []
     @State private var hostedChecking = false
+    @StateObject private var net = ConnectivityMonitor()
+    @State private var diagnosticsState: DiagnosticsState = .idle
+    @State private var diagnosticsFiles: [URL] = []
+
+    private enum DiagnosticsState: Equatable { case idle, working, done, failed(String) }
 
     var body: some View {
         Form {
@@ -64,6 +69,8 @@ struct AccountScreen: View {
                     ForEach(AppSettings.Theme.allCases) { Text($0.titleKey).tag($0) }
                 }
                 Toggle(isOn: $settings.leftHanded) { labelWithHint("account_left_handed", "account_left_handed_hint") }
+                Toggle(isOn: $settings.snapToFeatures) { labelWithHint("account_snap", "account_snap_hint") }
+                    .accessibilityIdentifier("account.snap")
                 Toggle(isOn: $settings.keepScreenOn) { labelWithHint("account_keep_awake", "account_keep_awake_hint") }
                 Toggle(isOn: $settings.saveToGallery) { labelWithHint("account_save_gallery", "account_save_gallery_hint") }
                     .onChange(of: settings.saveToGallery) { on in
@@ -110,12 +117,21 @@ struct AccountScreen: View {
                     Text(String(format: String(localized: "account_storage_total"), StorageModel.formatBytes(storage.totalBytes)))
                         .font(FieldFont.rowTitle)
                     StorageBar(shares: storage.barShares)
-                    ForEach(storage.collections) { c in
+                    legend(StorageBar.colors[0], "account_legend_maps", storage.mapsBytes, id: "account.legend.maps")
+                    legend(StorageBar.colors[1], "account_legend_data", storage.dataBytes + storage.schemaBytes, id: "account.legend.data")
+                    legend(StorageBar.colors[2], "account_legend_unsent", storage.unsentBytes, id: "account.legend.unsent")
+                    if storage.collections.contains(where: { $0.totalBytes > 0 }) {
+                        Text("account_collections_title").font(FieldFont.rowTitle)
+                    }
+                    ForEach(storage.collections.filter { $0.totalBytes > 0 }) { c in
                         HStack {
                             Text(verbatim: c.title).font(FieldFont.secondary)
                             Spacer()
                             Text(verbatim: StorageModel.formatBytes(c.totalBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
                         }
+                        Text(verbatim: String(format: String(localized: "account_collection_parts"), StorageModel.formatBytes(c.mapsBytes),
+                                              StorageModel.formatBytes(c.dataBytes + c.schemaBytes), StorageModel.formatBytes(c.unsentBytes)))
+                            .font(FieldFont.caption).foregroundStyle(Contour.muted)
                         if c.sharedMapsBytes > 0 {
                             Text(String(format: String(localized: "account_collection_shared"), StorageModel.formatBytes(c.sharedMapsBytes)))
                                 .font(FieldFont.caption).foregroundStyle(Contour.muted)
@@ -144,16 +160,28 @@ struct AccountScreen: View {
                         }
                     }
                     if storage.otherBytes > 0 {
-                        HStack {
-                            Text("account_legend_other").font(FieldFont.secondary)
-                            Spacer()
-                            Text(verbatim: StorageModel.formatBytes(storage.otherBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
-                        }
+                        legend(StorageBar.colors[3], "account_legend_other", storage.otherBytes, id: "account.legend.other")
                     }
                     Text("account_storage_note").font(FieldFont.caption).foregroundStyle(Contour.muted)
                 } else {
                     Text("account_storage_empty").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
+            }
+            Section {
+                Text("account_diagnostics_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                Button(action: shareDiagnostics) { Text("account_diagnostics").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                    .disabled(diagnosticsState == .working)
+                    .accessibilityIdentifier("account.diagnostics")
+                switch diagnosticsState {
+                case .done:
+                    Text("account_diagnostics_made").font(FieldFont.caption).accessibilityIdentifier("account.diagnostics.done")
+                case .failed(let why):
+                    Text(verbatim: String(format: String(localized: "account_diagnostics_failed"), why)).font(FieldFont.caption).foregroundStyle(Contour.danger)
+                default: EmptyView()
+                }
+            } header: {
+                Text("account_diagnostics_title")
             }
             GpsDiagnosticsSection(location: model.location)
             // Developer checks: not shown in a release build.
@@ -221,6 +249,9 @@ struct AccountScreen: View {
         } message: {
             Text("signout_body")
         }
+        .sheet(isPresented: Binding(get: { !diagnosticsFiles.isEmpty }, set: { if !$0 { diagnosticsFiles = [] } })) {
+            ShareSheet(items: diagnosticsFiles)
+        }
         .scrollContentBackground(.hidden)
         .background(Contour.surface0)
         .fieldScreen(title: String(localized: "screen_account"))
@@ -230,6 +261,39 @@ struct AccountScreen: View {
             storageLoaded = true
             engineLines = await Task.detached { Self.loadEngineLines() }.value
         }
+    }
+
+    /// A coloured dot, what it stands for and its size, under the storage bar.
+    private func legend(_ color: Color, _ label: LocalizedStringKey, _ bytes: Int64, id: String) -> some View {
+        HStack(spacing: Spacing.s8) {
+            Circle().fill(color).frame(width: 10, height: 10).accessibilityHidden(true)
+            Text(label).font(FieldFont.secondary)
+            Spacer()
+            Text(verbatim: StorageModel.formatBytes(bytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
+    }
+
+    /// Makes the diagnostics file and hands it to the share sheet.
+    private func shareDiagnostics() {
+        diagnosticsState = .working
+        Task {
+            do {
+                let report = await storageOrLoad()
+                let text = await model.diagnosticsText(storage: report, online: net.online)
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-diagnostics", isDirectory: true)
+                diagnosticsFiles = [try Diagnostics.write(dir: dir, text: text, now: Date())]
+                diagnosticsState = .done
+            } catch {
+                diagnosticsState = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func storageOrLoad() async -> StorageReport {
+        if let storage { return storage }
+        return await model.storageReport() ?? StorageReport(collections: [], otherBytes: 0)
     }
 
     private func labelWithHint(_ title: LocalizedStringKey, _ hint: LocalizedStringKey) -> some View {
@@ -288,9 +352,10 @@ struct AccountScreen: View {
 }
 
 /// The storage bar: maps, data, unsent work, other accounts, as shares of the total.
-private struct StorageBar: View {
+struct StorageBar: View {
     let shares: [Double]
-    private let colors: [Color] = [Contour.info, Contour.success, Contour.warn, Contour.muted]
+    static let colors: [Color] = [Contour.info, Contour.success, Contour.warn, Contour.muted]
+    private var colors: [Color] { Self.colors }
 
     var body: some View {
         GeometryReader { geo in

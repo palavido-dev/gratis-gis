@@ -13,6 +13,28 @@ struct QuestionBody: View {
     let host: FormHost
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            control
+            storedFiles
+        }
+    }
+
+    /// What the record already holds for a file question, from before this edit: listed by name, each removable. A
+    /// signature drawn again replaces the old one, so the old one is no longer listed (Android `publishStored`).
+    @ViewBuilder private var storedFiles: some View {
+        let q = question
+        let value = scope[q.id]
+        let enabled = state?.readOnly != true
+        if [.photo, .signature, .audio, .file].contains(q.kind), controller.session.blobIds.contains(q.id),
+           !(q.kind == .signature && !AnswerCodec.toBlobIds(value).isEmpty) {
+            let names = FormReadout.fileNames(value, [:], String(localized: "form_stored_unnamed"))
+            if !names.isEmpty {
+                StoredFilesView(path: q.id, names: names, enabled: enabled) { controller.removeStored(q.id, at: $0) }
+            }
+        }
+    }
+
+    @ViewBuilder private var control: some View {
         let q = question
         let required = state?.required == true
         let enabled = state?.readOnly != true
@@ -31,7 +53,7 @@ struct QuestionBody: View {
                 controller.answer(path, AnswerCodec.fromBoolean($0))
             }
         case .selectOne:
-            SelectOneView(question: q, label: label, selected: AnswerCodec.toText(value), enabled: enabled) {
+            SelectOneView(question: q, path: path, label: label, selected: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoice($0))
             }
         case .selectMany:
@@ -39,7 +61,7 @@ struct QuestionBody: View {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
         case .date, .time, .dateTime:
-            DateTimeView(kind: q.kind, label: label, stored: AnswerCodec.toText(value), enabled: enabled) {
+            DateTimeView(kind: q.kind, path: path, label: label, stored: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, $0)
             }
         case .geopoint:
@@ -66,7 +88,7 @@ struct QuestionBody: View {
         case .signature, .audio, .file:
             if let photos = host.photos, controller.session.blobIds.contains(q.id) {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
-                                       stored: FormReadout.fileNames(value, [:])) { ids, facts in
+                                       storedCount: AnswerCodec.storedCount(value)) { ids, facts in
                     controller.setBlobs(q.id, ids: ids, facts: facts)
                 }
             } else {
@@ -130,16 +152,55 @@ struct TextQuestionView: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.4)))
                     .disabled(!enabled)
                     .accessibilityIdentifier("form.q.\(path)")
+            } else if let steps = Self.stepRange(question) {
+                // A small whole-number range gets minus and plus buttons beside the box: a thumb or a glove can hit 56 pt,
+                // and no keyboard has to open. The box stays, so a value can still be typed.
+                HStack(spacing: Spacing.s8) {
+                    stepButton("−", label: "form_decrease", id: "dec") { text.wrappedValue = Self.stepped(text.wrappedValue, by: -1, in: steps) }
+                    field(text)
+                    stepButton("+", label: "form_increase", id: "inc") { text.wrappedValue = Self.stepped(text.wrappedValue, by: 1, in: steps) }
+                }
             } else {
-                TextField(question.placeholder ?? "", text: text)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(Self.keyboard(question.kind))
-                    .textInputAutocapitalization(question.kind == .text ? .sentences : .never)
-                    .autocorrectionDisabled(question.kind != .text)
-                    .disabled(!enabled)
-                    .accessibilityIdentifier("form.q.\(path)")
+                field(text)
             }
         }
+    }
+
+    private func field(_ text: Binding<String>) -> some View {
+        TextField(question.placeholder ?? "", text: text)
+            .textFieldStyle(.roundedBorder)
+            .keyboardType(Self.keyboard(question.kind))
+            .textInputAutocapitalization(question.kind == .text ? .sentences : .never)
+            .autocorrectionDisabled(question.kind != .text)
+            .disabled(!enabled)
+            .accessibilityIdentifier("form.q.\(path)")
+    }
+
+    private func stepButton(_ glyph: String, label: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: glyph).font(FieldFont.title)
+                .frame(width: Spacing.fab, height: Spacing.fab)
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.4)))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Contour.accent)
+        .disabled(!enabled)
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier("form.stepper.\(id).\(path)")
+    }
+
+    /// The whole numbers a stepper walks: an integer question with both bounds, up to 100 steps apart.
+    static func stepRange(_ q: FormQuestion) -> ClosedRange<Int>? {
+        guard q.kind == .integer, let lo = q.min, let hi = q.max, hi - lo >= 1, hi - lo <= 100 else { return nil }
+        return Int(lo)...Int(hi)
+    }
+
+    /// One step from what is typed. Nothing typed starts at an end of the range; a typed value stays inside it.
+    static func stepped(_ text: String, by delta: Int, in range: ClosedRange<Int>) -> String {
+        guard let current = Int(text.trimmingCharacters(in: .whitespaces)) else {
+            return String(delta > 0 ? range.lowerBound : range.upperBound)
+        }
+        return String(Swift.min(Swift.max(current + delta, range.lowerBound), range.upperBound))
     }
 
     static func keyboard(_ kind: QuestionKind) -> UIKeyboardType {
@@ -182,30 +243,38 @@ struct BooleanQuestionView: View {
 
 struct SelectOneView: View {
     let question: FormQuestion
+    let path: String
     let label: String
     let selected: String
     let enabled: Bool
     let onChange: (String?) -> Void
+    @State private var picking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
             if question.dropdown {
-                Menu {
-                    ForEach(question.choices, id: \.value) { c in
-                        Button { onChange(c.value) } label: { Text(verbatim: c.label) }
-                    }
-                    if !selected.isEmpty { Button("form_clear", role: .destructive) { onChange(nil) } }
-                } label: {
+                Button { picking = true } label: {
                     HStack {
                         Text(verbatim: shownLabel).foregroundStyle(selected.isEmpty ? Contour.muted : Contour.ink)
                         Spacer()
                         Image(systemName: "chevron.up.chevron.down").foregroundStyle(Contour.muted).accessibilityHidden(true)
                     }
                     .padding(Spacing.s12)
+                    .frame(minHeight: Spacing.fab)
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.4)))
                 }
+                .buttonStyle(.plain)
                 .disabled(!enabled)
+                .accessibilityIdentifier("form.dropdown.\(path)")
+                .sheet(isPresented: $picking) {
+                    ChoicePickerSheet(title: label, choices: question.choices, selected: selected, id: path) { value in
+                        picking = false
+                        onChange(value)
+                    }
+                    .presentationDetents([.medium, .large])
+                }
+                if !selected.isEmpty && enabled { Button("form_clear") { onChange(nil) } }
             } else {
                 ForEach(question.choices, id: \.value) { c in
                     Button { onChange(selected == c.value ? nil : c.value) } label: {
@@ -227,6 +296,60 @@ struct SelectOneView: View {
 
     private var shownLabel: String {
         question.choices.first(where: { $0.value == selected })?.label ?? String(localized: "form_choose")
+    }
+}
+
+/// The list of a dropdown question as a sheet of tall rows (a small menu is hard to hit with gloves), with a search box
+/// when the list is long (Android `ChoicePicker`).
+struct ChoicePickerSheet: View {
+    let title: String
+    let choices: [FormChoice]
+    let selected: String
+    let id: String
+    let onPick: (String) -> Void
+    @State private var query = ""
+
+    /// A search box shows above this many choices.
+    static let searchAbove = 7
+
+    static func filtered(_ choices: [FormChoice], query: String) -> [FormChoice] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? choices : choices.filter { $0.label.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: title).font(FieldFont.label).foregroundStyle(Contour.ink)
+            if choices.count > Self.searchAbove {
+                TextField(String(localized: "form_search"), text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("form.picker.search.\(id)")
+            }
+            ScrollView {
+                // Lazy, so a list of a thousand places costs only the rows on screen. Keyed by position: an author can repeat a value.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    let shown = Self.filtered(choices, query: query)
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
+                        Button { onPick(c.value) } label: {
+                            HStack {
+                                Image(systemName: c.value == selected ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(c.value == selected ? Contour.info : Contour.muted).accessibilityHidden(true)
+                                Text(verbatim: c.label).foregroundStyle(Contour.ink)
+                                Spacer()
+                            }
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(c.value == selected ? .isSelected : [])
+                        .accessibilityIdentifier("form.choice.\(id).\(c.value)")
+                    }
+                }
+            }
+        }
+        .padding(Spacing.gutter)
+        .background(Contour.surface0)
     }
 }
 
@@ -265,84 +388,95 @@ struct SelectManyView: View {
     }
 }
 
+/// A date, time or date-and-time question: a button for the day and a button for the time, each opening its own picker.
+/// Nothing is stored until a pick is made (Android `DateTimeQuestion`), and each button says which question it is for.
 struct DateTimeView: View {
     let kind: QuestionKind
+    let path: String
     let label: String
     let stored: String
     let enabled: Bool
     let onChange: (JSONValue?) -> Void
+    @State private var picking: Piece?
 
-    private static let posix = Locale(identifier: "en_US_POSIX")
+    enum Piece: String, Identifiable {
+        case date, time
+        var id: String { rawValue }
+    }
 
     var body: some View {
+        let parts = DateTimeAnswer.parts(kind: kind, stored: stored)
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
-            if stored.isEmpty {
-                Button(action: { set(Date()) }) { Text(kind == .time ? "form_pick_time" : "form_pick_date") }
-                    .buttonStyle(.bordered)
-                    .disabled(!enabled)
-            } else {
-                HStack {
-                    DatePicker("", selection: Binding(get: { date ?? Date() }, set: { set($0) }), displayedComponents: components)
-                        .labelsHidden()
+            HStack(spacing: Spacing.s8) {
+                if kind != .time {
+                    let shown = parts.date.isEmpty ? String(localized: "form_pick_date") : parts.date
+                    Button { picking = .date } label: { Text(verbatim: shown).frame(maxWidth: .infinity, minHeight: Spacing.touchTarget) }
+                        .buttonStyle(.bordered)
                         .disabled(!enabled)
-                    Spacer()
-                    Button("form_clear") { onChange(nil) }.disabled(!enabled)
+                        .accessibilityLabel(String(format: String(localized: "form_date_a11y"), label, shown))
+                        .accessibilityIdentifier("form.date.\(path)")
+                }
+                if kind != .date {
+                    let shown = parts.time.isEmpty ? String(localized: "form_pick_time") : parts.time
+                    Button { picking = .time } label: { Text(verbatim: shown).frame(maxWidth: .infinity, minHeight: Spacing.touchTarget) }
+                        .buttonStyle(.bordered)
+                        .disabled(!enabled)
+                        .accessibilityLabel(String(format: String(localized: "form_time_a11y"), label, shown))
+                        .accessibilityIdentifier("form.time.\(path)")
                 }
             }
+            // Under the row, like Yes and No, so the buttons keep their size and place.
+            if !stored.isEmpty && enabled {
+                Button("form_clear") { onChange(nil) }
+                    .accessibilityIdentifier("form.clear.\(path)")
+            }
+        }
+        .sheet(item: $picking) { piece in
+            DateTimePickSheet(time: piece == .time, start: DateTimeAnswer.moment(kind: kind, stored: stored)) { picked in
+                picking = nil
+                guard let picked else { return }
+                onChange(.string(piece == .date
+                    ? DateTimeAnswer.afterDate(kind: kind, picked: picked, stored: stored)
+                    : DateTimeAnswer.afterTime(kind: kind, picked: picked, stored: stored, today: Date())))
+            }
+            .presentationDetents([.medium])
         }
     }
+}
 
-    private var components: DatePickerComponents {
-        switch kind {
-        case .date: return .date
-        case .time: return .hourAndMinute
-        default: return [.date, .hourAndMinute]
+/// The picker for one piece of a date or time question. It starts on the answer, else on now, and hands back nothing
+/// unless Done is tapped.
+private struct DateTimePickSheet: View {
+    let time: Bool
+    let start: Date?
+    let finish: (Date?) -> Void
+    @State private var chosen: Date
+
+    init(time: Bool, start: Date?, finish: @escaping (Date?) -> Void) {
+        self.time = time
+        self.start = start
+        self.finish = finish
+        _chosen = State(initialValue: start ?? Date())
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s8) {
+            HStack {
+                Button("dialog_cancel") { finish(nil) }.accessibilityIdentifier("form.pick.cancel")
+                Spacer()
+                Button("camera_done") { finish(chosen) }.fontWeight(.semibold).accessibilityIdentifier("form.pick.done")
+            }
+            .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s16)
+            if time {
+                DatePicker("", selection: $chosen, displayedComponents: .hourAndMinute).datePickerStyle(.wheel).labelsHidden()
+            } else {
+                DatePicker("", selection: $chosen, displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
+                    .padding(.horizontal, Spacing.s8)
+            }
+            Spacer(minLength: 0)
         }
-    }
-
-    private var format: String {
-        switch kind {
-        case .date: return "yyyy-MM-dd"
-        case .time: return "HH:mm"
-        // The local wall-clock time with this device's UTC offset, so the answer names one moment.
-        default: return "yyyy-MM-dd'T'HH:mm:00xxx"
-        }
-    }
-
-    private var formatter: DateFormatter {
-        let f = DateFormatter()
-        f.locale = Self.posix
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = .current
-        f.dateFormat = format
-        return f
-    }
-
-    private var date: Date? {
-        guard kind == .dateTime else { return formatter.date(from: stored) }
-        // An offset value (what this app writes), then a value with no offset (an older answer,
-        // read as local wall-clock), then a bare day (a day stored before the field had a time:
-        // that day at 00:00).
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: stored) { return d }
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: stored) { return d }
-        for pattern in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd"] {
-            let f = DateFormatter()
-            f.locale = Self.posix
-            f.calendar = Calendar(identifier: .gregorian)
-            f.timeZone = .current
-            f.dateFormat = pattern
-            if let d = f.date(from: stored) { return d }
-        }
-        return nil
-    }
-
-    /// A date or time as local text; a date and time as local wall-clock text with this device's offset.
-    private func set(_ d: Date) {
-        onChange(.string(formatter.string(from: d)))
+        .background(Contour.surface1.ignoresSafeArea())
     }
 }
 
