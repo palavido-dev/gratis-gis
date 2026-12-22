@@ -304,6 +304,7 @@
     <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>
     <string name="about_source_code">Quellcode</string>
     <string name="about_acknowledgements">Open-Source-Hinweise</string>
+    <string name="about_field_app">Feld-App</string>
     <string name="undo_capture_saved">Gespeichert</string>
     <string name="undo_capture_action">Rückgängig</string>
     <string name="undo_capture_too_late">Bereits gesendet. Öffnen Sie den Datensatz, um ihn zu ändern oder zu löschen.</string>
@@ -368,6 +369,7 @@
     <string name="network_wont_turn">Lässt sich nicht drehen</string>
     <string name="network_turns_after_all">Lässt sich doch drehen</string>
     <string name="map_continue_record">Diesen Datensatz fortsetzen</string>
+    <string name="draft_preview_handle">Entwurf</string>
     <string name="msg_draft_gone">Dieser Entwurf ist nicht mehr auf dem Gerät.</string>
     <string name="msg_feature_gone">Dieses Objekt ist nicht mehr auf dem Gerät.</string>
     <string name="msg_file_gone">Die Datei %1$s ist nicht mehr auf dem Gerät.</string>

@@ -59,6 +59,8 @@ internal class BlobDrain(
   private val portal: PortalClient,
   private val blobs: BlobStore,
   private val sessionMatches: (AccountScope) -> Boolean,
+  /** Called per file and each time bytes of an upload leave the phone, so a stall watchdog sees movement. */
+  private val onProgress: () -> Unit = {},
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): BlobDrainResult {
@@ -76,6 +78,7 @@ internal class BlobDrain(
     var rejected = 0
     val errors = mutableListOf<SyncError>()
     for (row in mine) {
+      onProgress()
       // The session moved to another account: the token now belongs to someone else.
       if (!sessionMatches(scope)) break
       if (Triple(row.dataLayerId, row.layerKey, row.globalId) in waitingForInsert) continue
@@ -214,7 +217,7 @@ internal class BlobDrain(
     if (cap != null && bytes.size > cap) {
       throw PortalError.Validation(422, "The file ${row.fileName} is ${bytes.size} bytes; this portal accepts at most $cap.")
     }
-    portal.putPresigned(presign.uploadUrl, bytes, row.mimeType)
+    portal.putPresigned(presign.uploadUrl, bytes, row.mimeType, onBytes = onProgress)
     db.blobs().setStorage(row.id, presign.key, presign.publicUrl, Instant.now().toString())
     return presign.key to presign.publicUrl
   }
@@ -239,6 +242,7 @@ internal class BlobDrain(
     if (row.op == "insert") for (photo in photos) if (photo.state != BlobStates.INSERT_SENT) db.blobs().upsert(photo.copy(state = BlobStates.INSERT_SENT))
     val byQuestion = linkedMapOf<String, MutableList<JsonObject>>()
     for (photo in photos) {
+      onProgress()
       val (key, url) = storeBytes(photo)
       byQuestion.getOrPut(photo.fieldKey!!) { mutableListOf() } += buildJsonObject {
         put("name", JsonPrimitive(photo.fileName))
