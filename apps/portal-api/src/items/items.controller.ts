@@ -15,6 +15,7 @@ import {
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -49,6 +50,7 @@ import { createHash } from 'node:crypto';
 import {
   PreviewCache,
   TILE_USER_AGENT,
+  PreviewQueue,
   previewMapOf,
   renderCollectionPreview,
 } from './collection-preview.js';
@@ -72,6 +74,7 @@ const ITEM_ID = new UuidPathPipe('Item not found');
 
 /** Drawn collection pictures, kept 7 days by version (see collection-preview.ts). */
 const previewCache = new PreviewCache();
+const previewQueue = new PreviewQueue(2);
 /**
  * Cap on the batch permissions route. Each id costs one authorized
  * item resolution, so an uncapped list is an invitation to walk the
@@ -870,21 +873,30 @@ export class ItemsController {
     }
     let jpeg = previewCache.get(version);
     if (!jpeg) {
-      jpeg = await renderCollectionPreview(target, async (url) => {
-        try {
-          const r = await safeFetch(
-            url,
-            { signal: AbortSignal.timeout(8_000), headers: { 'User-Agent': TILE_USER_AGENT } },
-            { maxBytes: 2 * 1024 * 1024 },
-          );
-          return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
-        } catch {
-          return null;
-        }
-      });
+      // Drawn through a small shared queue, one drawing per version at a time: a list of many cards asks for many
+      // pictures at once, and the same few tiles servers refuse (or time out) a burst of 9 tiles per picture.
+      jpeg = await previewQueue.run(version, () =>
+        renderCollectionPreview(target, async (url) => {
+          try {
+            const r = await safeFetch(
+              url,
+              { signal: AbortSignal.timeout(8_000), headers: { 'User-Agent': TILE_USER_AGENT } },
+              { maxBytes: 2 * 1024 * 1024 },
+            );
+            return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
       if (jpeg) previewCache.set(version, jpeg);
     }
-    if (!jpeg) throw new NotFoundException('No preview');
+    // 503, not 404: the map can be drawn, its tiles just did not arrive this time. The apps keep what they had and ask
+    // again later; a 404 is remembered by them for a day as "this collection has no picture".
+    if (!jpeg) {
+      res.setHeader('Retry-After', '30');
+      throw new ServiceUnavailableException('Preview not ready');
+    }
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(jpeg);

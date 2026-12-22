@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import {
   PREVIEW_TTL_MS,
   PreviewCache,
+  PreviewQueue,
   TILE_USER_AGENT,
   fillTileUrl,
   plainAttribution,
@@ -77,5 +78,26 @@ describe('collection preview', () => {
     expect(cache.get('c')).toBe(jpg);
     now = PREVIEW_TTL_MS + 1;
     expect(cache.get('c')).toBeNull();
+  });
+});
+
+describe('PreviewQueue', () => {
+  it('runs at most the limit at once and shares one drawing per key', async () => {
+    const q = new PreviewQueue(2);
+    let running = 0;
+    let peak = 0;
+    let calls = 0;
+    const job = () => async () => {
+      calls++;
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 10));
+      running--;
+      return Buffer.from('x');
+    };
+    const out = await Promise.all([q.run('a', job()), q.run('a', job()), q.run('b', job()), q.run('c', job()), q.run('d', job())]);
+    expect(out.every((b) => b?.toString() === 'x')).toBe(true);
+    expect(calls).toBe(4);
+    expect(peak).toBeLessThanOrEqual(2);
   });
 });

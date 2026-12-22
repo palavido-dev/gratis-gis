@@ -139,6 +139,45 @@ export function previewMapOf(
   };
 }
 
+/**
+ * Runs pictures through at most `limit` drawings at a time, and shares one drawing between callers that ask for the
+ * same version while it is under way.
+ */
+export class PreviewQueue {
+  private active = 0;
+  private readonly waiting: (() => void)[] = [];
+  private readonly inflight = new Map<string, Promise<Buffer | null>>();
+  constructor(private readonly limit = 2) {}
+  run(key: string, job: () => Promise<Buffer | null>): Promise<Buffer | null> {
+    const existing = this.inflight.get(key);
+    if (existing) return existing;
+    const p = this.slot().then(async () => {
+      try {
+        return await job();
+      } finally {
+        this.active--;
+        this.waiting.shift()?.();
+      }
+    });
+    this.inflight.set(key, p);
+    const clear = () => void this.inflight.delete(key);
+    p.then(clear, clear);
+    return p;
+  }
+  private slot(): Promise<void> {
+    if (this.active < this.limit) {
+      this.active++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.waiting.push(() => {
+        this.active++;
+        resolve();
+      });
+    });
+  }
+}
+
 /** Fetches one tile's bytes, or null. */
 export type TileFetcher = (url: string) => Promise<Buffer | null>;
 
