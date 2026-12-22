@@ -39,13 +39,15 @@ final class BlobStore {
         }
     }
 
-    /// At launch: a form's file whose draft and queued record are both gone belongs to nothing, and a file with no
-    /// row is left over from a crash between the two writes. Both are removed.
+    /// At launch: a held form file whose draft and queued record are both gone belongs to nothing, and a file with no
+    /// row is left over from a crash between the two writes. Both are removed. Only held files, and only a week old
+    /// (Android `staleHeld`): a file that is pending, uploading or failed is waiting for the drain, which sends the
+    /// record first and deletes its queue row while the photos are still on the phone.
     func sweep() async {
-        for id in (try? await db.orphanedFormBlobIds()) ?? [] { await delete(id) }
         // Photos held for an edit that the system killed are cleaned up only when the same record is edited again,
         // unless the launch takes them: a week old, so a restored edit keeps its own.
         let cutoff = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-7 * 24 * 3600))
+        for id in (try? await db.orphanedFormBlobIds(before: cutoff)) ?? [] { await delete(id) }
         for id in (try? await db.orphanedHeldAttachmentIds(before: cutoff)) ?? [] { await delete(id) }
         let known = Set((try? await db.allBlobIds()) ?? [])
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []

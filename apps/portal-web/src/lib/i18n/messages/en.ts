@@ -1363,6 +1363,15 @@ export const en = {
     retry: 'Try again',
     cancel: 'Cancel',
   },
+  collectionNetwork: {
+    title: 'Utility network',
+    label: 'Network to trace on the map',
+    hint: 'A network only reaches the phones through a collection it is linked to here; it is not listed on its own. In the Android and iOS field apps, this collection\'s map gets a Trace button. After a trace, tap a valve to open its record and add an inspection or exercising note. Collections need the valves layer on their map for this.',
+    none: 'None',
+    saveFailed: 'Could not save the setting (status {status}).',
+    loadFailed: 'Could not load your networks (status {status}).',
+    empty: 'No networks yet. Create a Network item first.',
+  },
   confirmLocation: {
     title: 'Confirm location after capture',
     label: 'Show the map after a point is captured',

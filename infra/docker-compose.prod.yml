@@ -524,7 +524,7 @@ services:
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-gratis-gis}
       # Optional override of Keycloak client ids (`azp`) allowed to
       # call portal-api. Default in code: portal-web,field-app,
-      # qgis-plugin (SEC-jwt-aud).
+      # qgis-plugin,arcgis-pro-addin (SEC-jwt-aud).
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
       OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Page cap of a PDF map book (default 250, 1 to 2000).

@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -82,6 +83,8 @@ fun FeatureDetailsSheet(
   onClose: () -> Unit,
   onDeleted: () -> Unit,
   modifier: Modifier = Modifier,
+  /** Frame the feature on the map, above the sheet. The sheet stays open. */
+  onZoom: () -> Unit = {},
   onOpenRelated: (RelatedLink, RelatedRow) -> Unit = { _, _ -> },
   onAddRelated: (RelatedLink) -> Unit = {},
   /** Back to the parent record, for a related record; null for a feature. */
@@ -192,6 +195,7 @@ fun FeatureDetailsSheet(
           if (s.hasGeometry) {
             // Open to anyone who can see the feature, edit rights or not: walking to it needs neither.
             ActionTile(FieldIcons.navigation, stringResource(R.string.details_navigate), onNavigate, true, modifier = Modifier.weight(1f).testTag("feature.navigate"))
+            ActionTile(FieldIcons.crosshair, stringResource(R.string.inview_zoom), onZoom, true, modifier = Modifier.weight(1f).testTag("feature.zoom"))
           }
         }
       }
@@ -415,7 +419,8 @@ private fun rememberHere(): LatLon? {
   }
 }
 
-/** A big action: icon over a label, at least 72dp tall. [primary] fills it. */
+/** A big action: icon over a label, at least 72dp tall. [primary] fills it. The label stays on one line and shrinks to fit. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ActionTile(
   icon: Int,
@@ -441,7 +446,14 @@ private fun ActionTile(
       verticalArrangement = Arrangement.spacedBy(Spacing.s4, Alignment.CenterVertically),
     ) {
       FieldIcon(icon, null)
-      Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      // One line that shrinks, never two: a long word (Navigate, Aproximar, Verschieben) would break mid-word beside three others.
+      androidx.compose.foundation.text.BasicText(
+        text = label,
+        style = MaterialTheme.typography.labelLarge.copy(color = fg),
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 17.sp),
+      )
     }
   }
 }

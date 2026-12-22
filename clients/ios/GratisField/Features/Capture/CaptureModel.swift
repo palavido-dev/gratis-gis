@@ -48,10 +48,14 @@ final class CaptureModel: ObservableObject {
     /// Under trees a phone gives 6 to 15 m: with no requirement set, an average keeps fixes up to this.
     static let averageFallbackRejectM = 10.0
 
-    @Published private(set) var phase: CapturePhase = .idle
+    @Published private(set) var phase: CapturePhase = .idle {
+        didSet { if phase != oldValue { syncCheckpoint() } }
+    }
     @Published private(set) var templates: [CaptureTemplate] = []
     @Published private(set) var template: CaptureTemplate?
-    @Published private(set) var vertices: [LatLon] = []
+    @Published private(set) var vertices: [LatLon] = [] {
+        didSet { if vertices != oldValue { syncCheckpoint() } }
+    }
     /// Whether "My location" on a point averages fixes first.
     @Published var averageEnabled = false
     @Published private(set) var averaging: Averaging?
@@ -98,12 +102,105 @@ final class CaptureModel: ObservableObject {
     private var requirement = (collectionM: Double?.none, userM: Double?.none)
 
     init(source: FixSource, rules: GpsRuling, geometry: GeometryChecking, keepAlive: StreamKeepAlive? = nil,
-         onPlaced: @escaping (PlacedFeature) -> Void) {
+         checkpoints: PlacementCheckpoints = NoPlacementCheckpoints(), onPlaced: @escaping (PlacedFeature) -> Void) {
+        self.checkpoints = checkpoints
         self.source = source
         self.keepAlive = keepAlive
         self.rules = rules
         self.geometry = geometry
         self.onPlaced = onPlaced
+    }
+
+    // MARK: Picking up an unfinished shape (Android `CaptureViewModel.resumable`)
+
+    private let checkpoints: PlacementCheckpoints
+    /// The collection on screen, which a new shape is saved under.
+    private(set) var collectionId: String?
+    private var collectionName: String?
+    /// An unfinished line or polygon an earlier run left behind: offered once, then resumed or discarded.
+    @Published private(set) var resumable: PlacementCheckpoint?
+    /// The collection the screen should switch to so a saved shape can carry on, set when Resume is tapped while another
+    /// collection is shown.
+    @Published private(set) var openCollection: String?
+    /// The saved shape's collection is open but its layer does not take new features (now): the person decides.
+    @Published private(set) var layerGone = false
+    private var checkpointTask: Task<Void, Never>?
+
+    func setCollection(id: String?, name: String?) {
+        collectionId = id
+        collectionName = name
+    }
+
+    /// Looks for a shape left behind. Call once the collection and the signed-in account are known.
+    func loadResumable() async {
+        guard phase == .idle else { return }
+        resumable = await checkpoints.load()
+    }
+
+    /// Carry on with the saved shape: back in placing, every vertex kept, streaming paused.
+    func resume() {
+        guard let cp = resumable else { return }
+        if let t = templates.first(where: { $0.id == cp.templateId }) {
+            begin(cp, t)
+            return
+        }
+        // Another collection is on screen: open the shape's own, and carry on when its layers are in.
+        guard let wanted = cp.collectionId else { return }
+        if wanted == collectionId {
+            // Already there, and its layer is not among those that take a feature.
+            layerGone = true
+            return
+        }
+        openCollection = wanted
+    }
+
+    /// Throw the saved shape away.
+    func discardResumable() {
+        resumable = nil
+        openCollection = nil
+        layerGone = false
+        syncCheckpoint()
+    }
+
+    private func begin(_ cp: PlacementCheckpoint, _ t: CaptureTemplate) {
+        // `resumable` stays set until the shape is whole, so the half-set state in between never rewrites the saved file.
+        openCollection = nil
+        layerGone = false
+        stopAveraging()
+        stopStream()
+        template = t
+        vertices = cp.vertices
+        // Treated as hand placed: a resumed shape is never thinned.
+        vertexAt = cp.vertices.map { _ in nil }
+        stream = cp.streamed ? .paused : .off
+        streamSkipped = 0
+        averaging = nil
+        problems = []
+        notice = nil
+        accuracyWarning = nil
+        phase = .placing
+        resumable = nil
+        syncCheckpoint()
+    }
+
+    /// Makes the saved shape match the state now: the vertices of a line or polygon being placed, or nothing. While an
+    /// offer is open the saved shape is not touched at all.
+    private func syncCheckpoint() {
+        guard resumable == nil else { return }
+        let keep: PlacementCheckpoint?
+        if phase == .placing, let t = template, t.kind != .point, !vertices.isEmpty {
+            keep = PlacementCheckpoint(templateId: t.id, vertices: vertices, streamed: stream != .off,
+                                       collectionId: collectionId, collectionName: collectionName)
+        } else {
+            keep = nil
+        }
+        // One write after another, so a late one cannot bring back a shape that was finished.
+        let previous = checkpointTask
+        let store = checkpoints
+        checkpointTask = Task {
+            await previous?.value
+            await store.save(keep)
+        }
     }
 
     /// The layers that can be added to on the collection on screen.
@@ -114,6 +211,19 @@ final class CaptureModel: ObservableObject {
             onCancelled?()
         }
         templates = list
+        // The collection a Resume asked for has arrived.
+        if let cp = resumable {
+            if layerGone, collectionId == cp.collectionId, list.contains(where: { $0.id == cp.templateId }) { layerGone = false }
+            if let wanted = openCollection, collectionId == wanted {
+                if let t = list.first(where: { $0.id == cp.templateId }) {
+                    begin(cp, t)
+                } else if !list.isEmpty {
+                    // Its layer is not in this list: nothing is deleted, the offer stays and says so.
+                    openCollection = nil
+                    layerGone = true
+                }
+            }
+        }
     }
 
     /// The collection's required accuracy and the person's own stricter one for this device. The shared engine

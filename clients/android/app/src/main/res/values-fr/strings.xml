@@ -152,6 +152,7 @@
     <string name="more_location">Position et instruments</string>
     <string name="more_recent">Enregistré aujourd\'hui</string>
     <string name="more_scan">Scanner pour trouver</string>
+    <string name="more_trace">Tracer un réseau</string>
     <string name="scan_several">Plusieurs éléments portent %1$s</string>
     <string name="scan_none_title">Rien trouvé</string>
     <string name="scan_none_body">Aucun élément sur ce téléphone n\'a le code %1$s. Vous pouvez en ajouter un avec le code déjà rempli.</string>
@@ -332,11 +333,7 @@
     <string name="tap_confirm_title">Enregistrer %1$s ici ?</string>
     <string name="tap_confirm_save">Enregistrer</string>
     <string name="tap_confirm_discard">Annuler</string>
-    <string name="networks_title">Réseaux</string>
-    <string name="networks_empty">Aucun réseau à ouvrir pour le moment.</string>
-    <string name="networks_cant_reach">Le portail est injoignable et aucun réseau n\'est enregistré sur ce téléphone.</string>
-    <string name="networks_from_phone">Réseaux enregistrés sur ce téléphone.</string>
-    <string name="networks_saved">Enregistré sur ce téléphone</string>
+    <string name="collections_network_chip">Réseau de services</string>
     <string name="network_loading">Chargement du réseau…</string>
     <string name="network_ready">Prêt</string>
     <string name="network_kind_water">Réseau d\'eau</string>
@@ -369,6 +366,9 @@
     <string name="network_warn_gap">%1$s est en bout de ligne, mais une autre conduite se trouve à %2$s m au-delà. La ligne continue peut-être.</string>
     <string name="network_not_included">Les clients et les sources ne font pas encore partie de ce traçage.</string>
     <string name="network_show_on_map">Afficher sur la carte</string>
+    <string name="network_open_record">Ouvrir la fiche</string>
+    <string name="network_timings">Dernier chargement : téléchargement %1$s s, lecture %2$s s, éléments vers le moteur %3$s s, construction %4$s s</string>
+    <string name="network_records_not_here">Les fiches des vannes ne font pas partie de cette collection sur ce téléphone.</string>
     <string name="network_wont_turn">Ne tourne pas</string>
     <string name="network_turns_after_all">Tourne finalement</string>
     <string name="map_continue_record">Continuer cet enregistrement</string>

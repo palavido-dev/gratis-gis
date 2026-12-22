@@ -177,25 +177,17 @@ if command -v jq > /dev/null; then
 fi
 
 # The workflow must route every publish through the gate.
-# Finish awk before matching. grep -q under pipefail closes the pipe at
-# the first hit, awk dies with SIGPIPE, and a job that needs the gate
-# is reported as if it does not.
 wf="$root/.github/workflows/publish-images.yml"
-on_block="$(sed -n '/^on:/,/^permissions:/p' "$wf" \
-  | awk '/^  push:/ {p=1; next} /^  [a-z_]+:/ {p=0} p')"
-if grep -q 'branches' <<EOF
-$on_block
-EOF
-then
+# Capture each awk output first: `awk | grep -q` under pipefail fails at random when
+# grep exits at its first match and awk is then killed (exit 141).
+push_block="$(sed -n '/^on:/,/^permissions:/p' "$wf" | awk '/^  push:/ {p=1; next} /^  [a-z_]+:/ {p=0} p')"
+if grep -q 'branches' <<<"$push_block"; then
   echo "FAIL publish-images.yml still publishes on a branch push"
   fails=$((fails + 1))
 fi
 for job in build script-runner ensure-public; do
-  section="$(awk -v job="  $job:" '$0 == job {inside=1; next} inside && /^  [a-z]/ {inside=0} inside' "$wf")"
-  if ! grep -q 'needs:.*gate' <<EOF
-$section
-EOF
-  then
+  job_block="$(awk -v job="  $job:" '$0 == job {inside=1; next} inside && /^  [a-z]/ {inside=0} inside' "$wf")"
+  if ! grep -q 'needs:.*gate' <<<"$job_block"; then
     echo "FAIL job $job does not need the gate"
     fails=$((fails + 1))
   fi

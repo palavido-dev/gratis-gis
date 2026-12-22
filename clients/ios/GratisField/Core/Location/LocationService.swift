@@ -36,7 +36,7 @@ protocol StreamKeepAlive: AnyObject {
 @MainActor
 final class LocationHold {
     private var onRelease: (() -> Void)?
-    fileprivate init(onRelease: @escaping () -> Void) { self.onRelease = onRelease }
+    init(onRelease: @escaping () -> Void) { self.onRelease = onRelease }
     func release() {
         onRelease?()
         onRelease = nil
@@ -48,9 +48,29 @@ final class LocationHold {
 /// `LocationSource`.
 @MainActor
 final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate, FixSource, StreamKeepAlive {
+    /// What the app may do with the phone's location, or `.granted` while a receiver's fix is flowing: a receiver
+    /// needs no location permission, so the screen should not nag for it.
     @Published private(set) var permission: LocationPermission = .notDetermined
-    /// The latest fix since the first hold, nil before it.
+    /// The latest fix since the first hold, nil before it: the external receiver's while it is fresh, else the phone's.
     @Published private(set) var fix: GpsFix?
+    /// The external receiver the fix came from, nil when it is the phone's own GPS.
+    @Published private(set) var receiver: ReceiverInfo?
+
+    /// An external receiver's fix is used while it is this fresh. Receivers send at 1 to 10 Hz; five seconds without
+    /// a fix means the link or the sky is gone, and the phone's own GPS takes over until it returns. Same as Android.
+    static let externalStaleMs: Int64 = 5_000
+
+    /// Which fix to report: the receiver's while it is fresh, else the phone's. Pure, so it is tested without a radio.
+    static func merge(device: GpsFix?, external: GpsFix?, receiver: ReceiverInfo?, nowElapsedMs: Int64) -> (fix: GpsFix?, receiver: ReceiverInfo?) {
+        if let external, let receiver, external.ageMs(nowElapsedMs) <= externalStaleMs { return (external, receiver) }
+        return (device, nil)
+    }
+
+    private var devicePermission: LocationPermission = .notDetermined
+    private var deviceFix: GpsFix?
+    private(set) var external: ExternalGnssSource?
+    private var externalWatch: AnyCancellable?
+    private var staleTimer: Timer?
 
     var fixes: AnyPublisher<GpsFix?, Never> { $fix.eraseToAnyPublisher() }
 
@@ -58,6 +78,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     private var holds = 0
     private var fastHolds = 0
     private var watching = false
+    private var keepAliveOwners = Set<String>()
 
     override init() {
         manager = CLLocationManager()
@@ -69,6 +90,17 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         manager.distanceFilter = kCLDistanceFilterNone
         manager.desiredAccuracy = kCLLocationAccuracyBest
         refreshPermission()
+    }
+
+    /// Put an external receiver on top of the phone's GPS. Call once, before anything holds the location.
+    func attach(external source: ExternalGnssSource) {
+        external = source
+        externalWatch = Publishers.CombineLatest(source.$fix, source.$receiver)
+            .sink { [weak self] _, _ in
+                // The published values change before the properties do: read them after this turn.
+                Task { @MainActor in self?.publish() }
+            }
+        update()
     }
 
     /// Start watching until the returned hold is released.
@@ -100,35 +132,58 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     /// Keep reading the position with the screen locked (the blue status pill shows while it does). Only with
     /// precise location: a coarse position is no use on a walked line. Needs the `location` background mode.
-    func startKeepAlive() -> Bool {
-        guard permission == .granted else { return false }
+    func startKeepAlive() -> Bool { startKeepAlive(owner: "stream") }
+
+    func stopKeepAlive() { stopKeepAlive(owner: "stream") }
+
+    /// Background reading is on while anyone owns it: a streamed line and the track log can run together, and the
+    /// first to finish does not switch it off under the other.
+    func startKeepAlive(owner: String) -> Bool {
+        guard devicePermission == .granted else { return false }
+        keepAliveOwners.insert(owner)
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
         return true
     }
 
-    func stopKeepAlive() {
+    func stopKeepAlive(owner: String) {
+        keepAliveOwners.remove(owner)
+        guard keepAliveOwners.isEmpty else { return }
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
     }
 
     /// Show the system prompt (once; after an answer the person changes it in Settings).
     func requestPermission() {
-        if permission == .notDetermined { manager.requestWhenInUseAuthorization() }
+        if devicePermission == .notDetermined { manager.requestWhenInUseAuthorization() }
     }
 
     /// A fix from outside the receiver: tests, and anything else that wants the same path.
-    func ingest(_ newFix: GpsFix) { fix = newFix }
+    func ingest(_ newFix: GpsFix) {
+        deviceFix = newFix
+        publish()
+    }
+
+    /// Work out what the screens see from the phone's state and the receiver's.
+    private func publish() {
+        let now = GpsFix.nowElapsedMs()
+        let m = Self.merge(device: deviceFix, external: external?.fix, receiver: external?.receiver, nowElapsedMs: now)
+        if fix != m.fix { fix = m.fix }
+        if receiver != m.receiver { receiver = m.receiver }
+        let next: LocationPermission = m.receiver != nil ? .granted : devicePermission
+        if permission != next { permission = next }
+    }
 
     private func refreshPermission() {
         switch manager.authorizationStatus {
-        case .notDetermined: permission = .notDetermined
-        case .restricted: permission = .restricted
-        case .denied: permission = .denied
+        case .notDetermined: devicePermission = .notDetermined
+        case .restricted: devicePermission = .restricted
+        case .denied: devicePermission = .denied
         case .authorizedAlways, .authorizedWhenInUse:
-            permission = manager.accuracyAuthorization == .reducedAccuracy ? .approximateOnly : .granted
-        @unknown default: permission = .denied
+            devicePermission = manager.accuracyAuthorization == .reducedAccuracy ? .approximateOnly : .granted
+        @unknown default: devicePermission = .denied
         }
+        publish()
         update()
     }
 
@@ -136,7 +191,21 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         let wanted = holds > 0 || fastHolds > 0
         manager.desiredAccuracy = fastHolds > 0 ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
         // Precise Off still yields (coarse) fixes: the rule judges them, so a point is flagged rather than left unjudged.
-        if wanted, permission == .granted || permission == .approximateOnly {
+        // The receiver runs while anything holds the location, with or without the phone's permission.
+        if wanted { external?.start() } else { external?.stop() }
+        // A receiver that goes quiet sends nothing to re-judge it by: look again every second.
+        if wanted, external != nil, staleTimer == nil {
+            // In the common modes, so it keeps running while a list is being scrolled.
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.publish() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            staleTimer = timer
+        } else if !wanted || external == nil, let t = staleTimer {
+            t.invalidate()
+            staleTimer = nil
+        }
+        if wanted, devicePermission == .granted || devicePermission == .approximateOnly {
             if !watching {
                 manager.startUpdatingLocation()
                 watching = true
@@ -155,7 +224,10 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let last = locations.last(where: { $0.horizontalAccuracy >= 0 }), let next = GpsFix(last) else { return }
-        Task { @MainActor in self.fix = next }
+        Task { @MainActor in
+            self.deviceFix = next
+            self.publish()
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

@@ -5,8 +5,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,33 +20,13 @@ class NetworkMapDataTest {
     """{"id":"v2","geometry":{"type":"Point","coordinates":[-80.55,43.35]},"properties":{"NAME":"  "}}]}"""
   private val end = """{"end":{"features":5}}"""
 
-  @Test fun drawsPipesAndValvesWithOnlyTheirIds() {
-    val g = NetworkGeometry.read(sequenceOf(header, pipes, valves, end), "NAME")
-    val p = Json.parseToJsonElement(g.pipes).jsonObject["features"]!!.jsonArray
-    assertEquals(2, p.size)
-    assertEquals("""{"id":"p1"}""", p[0].jsonObject["properties"].toString())
-    assertEquals(2, Json.parseToJsonElement(g.valves).jsonObject["features"]!!.jsonArray.size)
-  }
-
-  @Test fun boundsCoverEverythingDrawn() {
-    val g = NetworkGeometry.read(sequenceOf(header, pipes, valves, end), null)
-    val b = g.bounds
-    assertNotNull(b)
-    assertEquals(-80.6, b!![0], 1e-9)
-    assertEquals(43.3, b[1], 1e-9)
-    assertEquals(-80.4, b[2], 1e-9)
-    assertEquals(43.5, b[3], 1e-9)
-  }
-
   @Test fun valveNamesComeFromTheLabelFieldAndBlanksAreSkipped() {
-    val g = NetworkGeometry.read(sequenceOf(header, pipes, valves, end), "NAME")
-    assertEquals(mapOf("v1" to "V-12"), g.valveLabels)
+    val labels = NetworkLabels.read(sequenceOf(header, pipes, valves, end), "NAME")
+    assertEquals(mapOf("v1" to "V-12"), labels)
   }
 
-  @Test fun anEmptyNetworkHasNoBounds() {
-    val g = NetworkGeometry.read(sequenceOf(header, end), null)
-    assertNull(g.bounds)
-    assertTrue(g.pipes.contains("\"features\":[]"))
+  @Test fun noLabelFieldMeansNoNames() {
+    assertEquals(emptyMap<String, String>(), NetworkLabels.read(sequenceOf(header, pipes, valves, end), null))
   }
 
   @Test fun theRequestCarriesTheTapAndMode() {

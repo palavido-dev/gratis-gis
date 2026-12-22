@@ -14,8 +14,13 @@ struct FormScreen: View {
     let onClose: () -> Void
     /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
     var onDiscard: (() -> Void)?
+    /// A hands-free session's microphone, and what to do after "point" has saved this record.
+    var voiceSession: VoiceMic?
+    var onNextPoint: (() -> Void)?
 
     @State private var confirmingDiscard = false
+    @StateObject private var voice = VoiceInput()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,6 +30,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
+                if voice.supported { VoiceBar(mic: voice.mic) { voice.toggle() } }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {
@@ -40,6 +46,13 @@ struct FormScreen: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear { attachVoice() }
+        .onChange(of: controller.ready) { _ in attachVoice() }
+        .onChange(of: scenePhase) { phase in
+            voice.mic.appVisible = phase == .active
+            if phase != .active { voice.stopOwn() }
+        }
+        .onDisappear { voice.detach() }
         .background(Contour.surface0.ignoresSafeArea())
         .confirmationDialog(
             String(localized: onDiscard == nil ? "edit_discard_title" : "form_discard_title"),
@@ -136,6 +149,10 @@ struct FormScreen: View {
         }
         .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, Spacing.s8)
         .readableWidth()
+    }
+
+    private func attachVoice() {
+        if controller.ready { voice.attach(form: controller, session: voiceSession, onNextPoint: onNextPoint, submit: submit, close: onClose) }
     }
 
     private func back() {

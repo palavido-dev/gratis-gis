@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import UIKit
 
 /// Sending what was captured. One pass at a time: a request made while one is running is folded into a second
 /// pass right after it, so a record submitted mid-send still goes out.
@@ -143,8 +144,20 @@ extension AppModel {
 extension AppModel {
     func makeOutboxViewModel() -> OutboxViewModel {
         if engine == nil { engine = try? FieldEngine.load() }
-        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) }, scope: { [weak self] in await self?.accountScope() },
+        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) },
+                               reapplier: { [weak self] in await self?.makeReapplyDrain() }, scope: { [weak self] in await self?.accountScope() },
                         sync: { [weak self] manual in await self?.syncOutbox(manual: manual) })
+    }
+}
+
+extension AppModel {
+    /// The sender a re-apply of a refused edit uses: the portal client, with the same engine and file store as a pass.
+    func makeReapplyDrain() -> QueueDrain? {
+        guard let client else { return nil }
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        return QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client, blobs: blobStore,
+                          sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
     }
 }
 
@@ -156,6 +169,43 @@ extension AppModel {
     func outboxBadgeCount() async -> Int {
         guard let scope = await accountScope() else { return 0 }
         return ((try? await database.queuedRows(scope: scope)) ?? []).count
+    }
+
+    /// This account's queued rows, again after every change to the queue. Empty stream when signed out.
+    func queuedRowsStream() async -> AsyncStream<[QueueRecord]> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        return database.observeQueuedRows(scope: scope)
+    }
+
+    /// How many drafts of this account wait on each collection, for the chip on its card.
+    func draftCounts() async -> [String: Int] {
+        guard let scope = await accountScope() else { return [:] }
+        return Self.draftCounts((try? await database.allDrafts()) ?? [], scope: scope)
+    }
+
+    static func draftCounts(_ drafts: [DraftRecord], scope: AccountScope) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for d in drafts where scope.ownsDraft(d) { out[d.collectionId, default: 0] += 1 }
+        return out
+    }
+
+    /// The same counts, again after every change to the drafts.
+    func draftCountsStream() async -> AsyncStream<[String: Int]> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        let rows = database.observeDrafts()
+        return AsyncStream { continuation in
+            let pump = Task {
+                for await drafts in rows { continuation.yield(Self.draftCounts(drafts, scope: scope)) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in pump.cancel() }
+        }
+    }
+
+    /// What this account has waiting or refused, for each collection.
+    func unsentByCollection() async -> [String: UnsentCounts] {
+        guard let scope = await accountScope() else { return [:] }
+        return UnsentCounts.byCollection((try? await database.queuedRows(scope: scope)) ?? [])
     }
 }
 
@@ -182,5 +232,28 @@ extension AppModel {
         lastCapture = nil
         undoneGlobalId = c.globalId
         return true
+    }
+}
+
+extension AppModel {
+    /// The diagnostics file's text for the signed-in account (what the app knows about itself, never what was collected).
+    func diagnosticsText(storage: StorageReport, online: Bool) async -> String {
+        let device = UIDevice.current
+        var machine = utsname()
+        uname(&machine)
+        let model = withUnsafeBytes(of: &machine.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        if engine == nil { engine = try? FieldEngine.load() }
+        let info = DiagnosticsInfo(
+            appVersion: AppVersion.current, engineVersion: engine?.info.engineVersion,
+            osRelease: "\(device.systemVersion)", device: model.isEmpty ? device.model : model,
+            locale: Locale.current.identifier, portalHost: URL(string: portalUrl)?.host, online: online)
+        guard let scope = await accountScope() else {
+            return Diagnostics.report(info: info, now: Date(), storage: storage, collectionCount: 0, queue: [], blobs: [], log: Diagnostics.recentLog(maxLines: 300))
+        }
+        let collections = ((try? await database.allCollections()) ?? []).filter { scope.ownsCollection($0) }
+        let queue = (try? await database.queuedRows(scope: scope)) ?? []
+        let blobs = (try? await database.blobs(scope: scope)) ?? []
+        return Diagnostics.report(info: info, now: Date(), storage: storage, collectionCount: collections.count, queue: queue, blobs: blobs,
+                                  log: Diagnostics.recentLog(maxLines: 300))
     }
 }

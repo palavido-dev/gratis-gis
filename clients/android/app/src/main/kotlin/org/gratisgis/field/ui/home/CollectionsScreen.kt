@@ -67,6 +67,7 @@ import org.gratisgis.field.core.design.Banner
 import org.gratisgis.field.core.design.FieldIcon
 import org.gratisgis.field.core.design.FieldIcons
 import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.ListRow
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.RowChevron
@@ -97,7 +98,6 @@ fun CollectionsScreen(
   onOpenSubmissions: (ItemSummary) -> Unit = {},
   onOpenAccount: () -> Unit,
   onOpenOutbox: () -> Unit,
-  onOpenNetworks: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -132,14 +132,6 @@ fun CollectionsScreen(
       style = MaterialTheme.typography.headlineLarge,
       modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
     )
-    // Utility networks only show up for people who have some (or have one saved on this phone).
-    val hasNetworks by produceState(false) { value = app.networks.list().entries.isNotEmpty() }
-    if (hasNetworks) {
-      androidx.compose.material3.TextButton(
-        onClick = onOpenNetworks,
-        modifier = Modifier.padding(horizontal = Spacing.s4).testTag("collections.networks"),
-      ) { Text(stringResource(R.string.networks_title)) }
-    }
     if (state.offlineCatalogue) {
       Banner(
         stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
@@ -199,26 +191,27 @@ fun CollectionsScreen(
       onRefresh = viewModel::loadCollections,
       modifier = Modifier.weight(1f).fillMaxWidth(),
     ) {
-      if (state.collections.isEmpty() && !state.busy) {
-        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
-          Text(
-            stringResource(R.string.collections_empty),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-      if (state.collections.isNotEmpty() && shown.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
-          Text(
-            stringResource(R.string.collections_search_none),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("collections.search.none"),
-          )
-        }
-      }
       LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
+        if (state.collections.isEmpty() && !state.busy) {
+          item(key = "collections-empty") {
+            Text(
+              stringResource(R.string.collections_empty),
+              style = MaterialTheme.typography.bodyLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(Spacing.gutter),
+            )
+          }
+        }
+        if (state.collections.isNotEmpty() && shown.isEmpty()) {
+          item(key = "collections-none") {
+            Text(
+              stringResource(R.string.collections_search_none),
+              style = MaterialTheme.typography.bodyLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(Spacing.gutter).testTag("collections.search.none"),
+            )
+          }
+        }
         items(shown, key = { it.id }) { item ->
           // The map picture: what is on the phone at once, then a fresh one when there is a connection.
           val thumb by produceState<CollectionPicture?>(null, item.id, item.updatedAt, online) {
@@ -238,6 +231,7 @@ fun CollectionsScreen(
             onManage = { onManage(item) },
             onOpenDrafts = { onOpenDrafts(item) },
             onOpenSubmissions = if (CollectionEntryRules.resolve(item.data, emptyList()) == CollectionEntry.Form) ({ onOpenSubmissions(item) }) else null,
+            hasNetwork = hasLinkedNetwork(item),
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
@@ -245,6 +239,13 @@ fun CollectionsScreen(
     }
   }
 }
+
+/** The utility network the owner linked to this collection (`networkId` in its data), if any. */
+internal fun linkedNetworkId(collection: ItemSummary): String? =
+  (collection.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+
+/** Whether the owner linked a utility network to this collection. */
+internal fun hasLinkedNetwork(collection: ItemSummary): Boolean = linkedNetworkId(collection) != null
 
 /** A group filter chip: a 36 dp capsule, filled with the accent colour when it is the one chosen. */
 @Composable
@@ -290,6 +291,8 @@ private fun CollectionCard(
   onManage: () -> Unit,
   onOpenDrafts: () -> Unit,
   onOpenSubmissions: (() -> Unit)? = null,
+  /** The owner linked a utility network to it: a small tag says so. */
+  hasNetwork: Boolean = false,
 ) {
   Row(
     Modifier
@@ -367,6 +370,16 @@ private fun CollectionCard(
           description = stringResource(R.string.collections_manage),
           evenHeight = true,
         )
+        if (hasNetwork) {
+          // A utility network is traced from this collection's map (More, Trace).
+          StatusChip(
+            stringResource(R.string.collections_network_chip),
+            FieldTone.Neutral,
+            FieldIcons.navigation,
+            modifier = Modifier.testTag("collections.network"),
+            evenHeight = true,
+          )
+        }
         if (onOpenSubmissions != null) {
           StatusChip(
             stringResource(R.string.submissions_chip),

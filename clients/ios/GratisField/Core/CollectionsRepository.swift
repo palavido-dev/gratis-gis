@@ -177,6 +177,10 @@ final class CollectionsViewModel: ObservableObject {
     /// The map pictures and the catalogue's tags kept on the device (shared with the repository).
     let previews: CollectionPreviews
 
+    /// Told the whole list after each answer from the portal (not a failed or cut-short one), so saved utility networks
+    /// that no collection links to can be dropped.
+    var onLiveCatalogue: (([CollectionSummary]) async -> Void)?
+
     init(repository: CollectionsRepository, previews: CollectionPreviews = CollectionPreviews()) {
         self.repository = repository
         self.previews = previews
@@ -202,6 +206,7 @@ final class CollectionsViewModel: ObservableObject {
         }
         guard let fresh = await repository.attempt() else { return }
         catalogue = Self.settle(shown: catalogue, fresh: fresh)
+        if fresh.error == nil, !fresh.offline { await onLiveCatalogue?(fresh.collections) }
     }
 
     /// What to show once a refresh has answered. A failed refresh keeps the last good list (marked as not live).

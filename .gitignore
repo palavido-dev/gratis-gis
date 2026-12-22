@@ -138,6 +138,7 @@ docs/marketing/
 !/scripts/check-prisma-drift.test.sh
 !/scripts/script-net-firewall.test.sh
 !/scripts/check-doc-versions.mjs
+!/scripts/check-field-app-parity.mjs
 !/scripts/check-raw-sql.mjs
 !/scripts/check-prisma-batching.mjs
 !/scripts/check-find-where.mjs

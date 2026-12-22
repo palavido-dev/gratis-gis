@@ -26,7 +26,8 @@ along a pipe.
 
 It is in beta. It works in English only for now, and it needs a phone that has
 a speech recognizer. Where either is missing, the **Voice** button and the
-hands-free menu entry do not appear.
+hands-free menu entry do not appear. It works the same way in the Android and
+the iPhone app; [On an iPhone](#on-an-iphone) lists the few differences.
 
 ## Saying answers in a form
 
@@ -123,3 +124,23 @@ opened the app and say it again.
 
 If a value is wrong, tap it in the form and fix it as usual. Saying "undo" works
 too.
+
+## On an iPhone
+
+Voice works the same on an iPhone, with the same words, the same commands and
+the same sounds. A few things are different.
+
+- **First use.** The first time you tap **Voice**, iOS asks for the microphone
+  and for speech recognition. Allow both. If you said no, the button explains
+  that voice needs the microphone, and you can change it in Settings.
+- **Nothing leaves the phone.** The iPhone recognizes your speech on the phone
+  itself, so it works with no signal and your voice is not sent anywhere. If your
+  iPhone cannot do that for English, the **Voice** button and the hands-free
+  menu entry do not appear.
+- **Screen off.** While a hands-free session is on, the screen stays on. If you
+  lock the phone or switch apps it keeps listening, and iOS shows its orange
+  microphone dot instead of a notification. As on Android, points are only
+  dropped while the app is on screen, and the phone tells you when it needs
+  you to open the app.
+- **Headsets.** A Bluetooth headset's microphone is used when it is connected,
+  which helps a lot against wind.

@@ -1,63 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-/// The utility networks this person can open.
-struct NetworksScreen: View {
-    @EnvironmentObject private var router: AppRouter
-    @EnvironmentObject private var app: AppModel
-    @State private var listing: NetworkHost.Listing?
-
-    var body: some View {
-        Group {
-            if let shown = listing {
-                if shown.entries.isEmpty {
-                    Text(shown.fromPhone ? LocalizedStringKey("networks_cant_reach") : LocalizedStringKey("networks_empty"))
-                        .font(FieldFont.body).foregroundStyle(Contour.muted)
-                        .padding(Spacing.gutter)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .accessibilityIdentifier("networks.empty")
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            if shown.fromPhone {
-                                Text("networks_from_phone").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                                    .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                            }
-                            ForEach(shown.entries) { entry in
-                                Button { router.push(.network(id: entry.id, title: entry.title)) } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(verbatim: entry.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                                        if entry.saved {
-                                            Text("networks_saved").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                    .padding(.horizontal, Spacing.gutter)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("networks.row.\(entry.id)")
-                                Rectangle().fill(Contour.border).frame(height: 1)
-                            }
-                        }
-                    }
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(Contour.surface0)
-        .navigationTitle("networks_title")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { listing = await app.networks.list() }
-    }
-}
-
-/// One network. It loads the copy saved on the phone straight away when there is one, then checks for a newer version,
-/// so a crew with no signal can still work. Once loaded, the map and the trace.
-struct NetworkScreen: View {
+/// The trace tool on a collection's map: a panel across the bottom. It loads the copy of the network saved on the phone
+/// straight away when there is one, then checks for a newer version, so a crew with no signal can still work. Once
+/// loaded, a tap on the map traces there and the answer shows in the panel.
+struct MapTracePanel: View {
     let networkId: String
-    let title: String
+    /// Where the map was last tapped while the trace is on.
+    let tap: NetworkTap?
+    /// What the trace draws over the map, written here and shown by the map.
+    @Binding var overlay: TraceOverlay
+    /// The data layers ("item/layerKey") the collection's copy holds, so a valve's record opens only when its layer is here.
+    let layers: Set<String>
+    let onClose: () -> Void
+    let onShow: (TraceValve) -> Void
+    /// Open a valve's record (its layer id, then the valve) over the map.
+    let onOpenRecord: (String, TraceValve) -> Void
     @EnvironmentObject private var app: AppModel
 
     private enum LoadUi: Equatable {
@@ -70,14 +28,30 @@ struct NetworkScreen: View {
     }
 
     @State private var ui: LoadUi = .loading
+    @State private var timings: LoadTimings?
+    /// The developer's load-timings line, switched by a long press on the trace hint; crews never see it.
+    @AppStorage("developer.loadTimings") private var showTimings = false
     @State private var attempt = 0
 
     var body: some View {
-        content
-            .background(Contour.surface0)
-            .navigationTitle(Text(verbatim: title))
-            .navigationBarTitleDisplayMode(.inline)
-            .task(id: attempt) { await load() }
+        VStack(spacing: 0) {
+            HStack {
+                Text("more_trace").font(FieldFont.rowTitle)
+                Spacer()
+                Button(action: onClose) {
+                    FieldIcon(FieldIcons.x).foregroundStyle(Contour.ink)
+                        .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                }
+                .accessibilityLabel(Text("details_close"))
+                .accessibilityIdentifier("network.close")
+            }
+            .padding(.leading, Spacing.gutter)
+            content
+        }
+        .background(Contour.surface0, in: UnevenRoundedRectangle(topLeadingRadius: Radius.lg, topTrailingRadius: Radius.lg))
+        .shadow(color: .black.opacity(0.2), radius: 6, y: -1)
+        .accessibilityIdentifier("network.panel")
+        .task(id: attempt) { await load() }
     }
 
     @ViewBuilder private var content: some View {
@@ -87,9 +61,20 @@ struct NetworkScreen: View {
                 ProgressView()
                 Text("network_loading").font(FieldFont.body)
             }
-            .padding(Spacing.gutter).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(Spacing.gutter).frame(maxWidth: .infinity, alignment: .leading)
         case .ready(let info, let reloadKey):
-            NetworkTraceView(networkId: networkId, info: info, reloadKey: reloadKey)
+            VStack(spacing: 0) {
+                NetworkTraceBody(networkId: networkId, info: info, reloadKey: reloadKey, tap: tap, overlay: $overlay, layers: layers,
+                                 onShow: onShow, onOpenRecord: onOpenRecord, onHintLongPress: { showTimings.toggle() })
+                // Where the load's time went, until it is clear which step to speed up.
+                if showTimings, let t = timings {
+                    Text(verbatim: String(format: String(localized: "network_timings"), Self.secs(t.downloadMs), Self.secs(t.readMs), Self.secs(t.addMs), Self.secs(t.buildMs)))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
+                        .accessibilityIdentifier("network.timings")
+                }
+            }
         case .tooLarge(let limit):
             message(String(format: String(localized: "network_too_large"), NumberFormatter.localizedString(from: NSNumber(value: limit), number: .decimal)), id: "network.tooLarge")
         case .signIn:
@@ -101,15 +86,17 @@ struct NetworkScreen: View {
                 Text("network_unavailable").font(FieldFont.body).accessibilityIdentifier("network.unavailable")
                 Button("network_retry") { attempt += 1 }.buttonStyle(.borderedProminent).accessibilityIdentifier("network.retry")
             }
-            .padding(Spacing.gutter).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(Spacing.gutter).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func message(_ text: String, id: String) -> some View {
         Text(verbatim: text).font(FieldFont.body)
-            .padding(Spacing.gutter).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(Spacing.gutter).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(id)
     }
+
+    private static func secs(_ ms: Int) -> String { String(format: "%.1f", locale: Locale.current, Double(ms) / 1000) }
 
     private func load() async {
         ui = .loading
@@ -117,7 +104,9 @@ struct NetworkScreen: View {
             let loader = try await app.networks.loader()
             if case .ready(let info, _)? = await loader.loadFromCopy(networkId) { ui = .ready(info, reloadKey: true) }
             switch try await loader.refresh(networkId) {
-            case .ready(let info, let fromCache): ui = .ready(info, reloadKey: fromCache)
+            case .ready(let info, let fromCache):
+                timings = await loader.timings
+                ui = .ready(info, reloadKey: fromCache)
             case .tooLarge(let limit): ui = .tooLarge(limit)
             case .unavailable: ui = .unavailable
             case .noAccess: ui = .noAccess
@@ -132,32 +121,44 @@ struct NetworkScreen: View {
     }
 }
 
-/// The map of one loaded network, with the trace modes above it and the answer below.
-struct NetworkTraceView: View {
+/// The trace of one loaded network: the modes above, the answer below. What it found is drawn over the map (through
+/// `overlay`) and goes when this leaves.
+struct NetworkTraceBody: View {
     let networkId: String
     let info: NetworkInfo
     let reloadKey: Bool
+    let tap: NetworkTap?
+    @Binding var overlay: TraceOverlay
+    let layers: Set<String>
+    let onShow: (TraceValve) -> Void
+    let onOpenRecord: (String, TraceValve) -> Void
+    /// A long press on the hint: the developer's load-timings line on or off.
+    var onHintLongPress: () -> Void = {}
     @EnvironmentObject private var app: AppModel
 
-    private struct GeometryKey: Equatable { let id: String; let reload: Bool }
+    private struct LabelKey: Equatable { let id: String; let reload: Bool }
     private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool; let broken: [String] }
 
-    @State private var geometry: NetworkGeometry?
+    @State private var labels: [String: String] = [:]
     @State private var mode: TraceMode
-    @State private var tap: NetworkTap?
     /// Valves the crew found stuck at this spot. A new tap starts clean.
     @State private var broken: [String] = []
     /// Each valve's number for the crew: steady while the same spot and mode are worked, so marking one stuck never renumbers.
     @State private var numbers: [String: Int] = [:]
     @State private var outcome: TraceOutcome?
     @State private var busy = false
-    @State private var focus: MapFocus?
-    @State private var focusSerial = 0
 
-    init(networkId: String, info: NetworkInfo, reloadKey: Bool) {
+    init(networkId: String, info: NetworkInfo, reloadKey: Bool, tap: NetworkTap?, overlay: Binding<TraceOverlay>, layers: Set<String>,
+         onShow: @escaping (TraceValve) -> Void, onOpenRecord: @escaping (String, TraceValve) -> Void, onHintLongPress: @escaping () -> Void = {}) {
         self.networkId = networkId
         self.info = info
         self.reloadKey = reloadKey
+        self.tap = tap
+        _overlay = overlay
+        self.layers = layers
+        self.onShow = onShow
+        self.onOpenRecord = onOpenRecord
+        self.onHintLongPress = onHintLongPress
         // Sewer and storm lines open on Downstream; a water network has no direction, so it opens on Shut off.
         _mode = State(initialValue: info.kind == "water" ? .shutOff : .downstream)
     }
@@ -181,26 +182,22 @@ struct NetworkTraceView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             .accessibilityIdentifier("network.modes")
-            ZStack {
-                if let geometry {
-                    NetworkMapView(geometry: geometry, highlightJson: found?.highlight,
-                                   closeJson: found.flatMap { $0.mode == .shutOff ? Self.closeJson($0.toClose) : nil },
-                                   tap: tap, focus: focus, onTap: { broken = []; numbers = [:]; tap = $0 })
-                        .accessibilityIdentifier("network.map")
-                } else {
-                    HStack(spacing: Spacing.s12) {
-                        ProgressView()
-                        Text("network_loading").font(FieldFont.body)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(Spacing.gutter)
-                }
-            }
-            .frame(maxHeight: .infinity)
             panel
         }
-        .task(id: GeometryKey(id: networkId, reload: reloadKey)) { await loadGeometry() }
+        .task(id: LabelKey(id: networkId, reload: reloadKey)) { await loadLabels() }
         .onChange(of: mode) { _ in numbers = [:] }
+        .onChange(of: tap) { _ in broken = []; numbers = [:] }
         .task(id: TraceKey(tap: tap, mode: mode, reload: reloadKey, broken: broken)) { await runTrace() }
+        .onChange(of: outcome) { _ in publish() }
+        .onChange(of: tap) { _ in publish() }
+        .onDisappear { overlay = .empty }
+    }
+
+    /// What the trace found, over the map: the pipes in orange, the valves to close in red, the tapped spot ringed.
+    private func publish() {
+        overlay = TraceOverlay(highlight: found?.highlight,
+                               close: found.flatMap { $0.mode == .shutOff ? Self.closeJson($0.toClose) : nil },
+                               tap: tap)
     }
 
     private var found: TraceFound? {
@@ -213,13 +210,13 @@ struct NetworkTraceView: View {
         return "{\"type\":\"FeatureCollection\",\"features\":[" + features.joined(separator: ",") + "]}"
     }
 
-    private func loadGeometry() async {
+    private func loadLabels() async {
         do {
             let loader = try await app.networks.loader()
-            guard let url = await loader.copyURL(networkId) else { return }
-            geometry = try await NetworkGeometry.read(url: url, valveLabelField: info.valveLabelField)
+            guard let url = await loader.copyURL(networkId) else { labels = [:]; return }
+            labels = try await NetworkLabels.read(url: url, valveLabelField: info.valveLabelField)
         } catch {
-            geometry = nil
+            labels = [:]
         }
     }
 
@@ -247,6 +244,7 @@ struct NetworkTraceView: View {
             VStack(alignment: .leading, spacing: Spacing.s8) {
                 if tap == nil {
                     Text("network_click_hint").font(FieldFont.body).accessibilityIdentifier("network.hint")
+                        .onLongPressGesture { onHintLongPress() }
                 } else if outcome == nil {
                     Text("network_tracing").font(FieldFont.body)
                 } else if outcome == .noPipe {
@@ -264,22 +262,37 @@ struct NetworkTraceView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func show(_ v: TraceValve) {
-        focusSerial += 1
-        focus = MapFocus(lat: v.lat, lon: v.lon, serial: focusSerial)
+    /// Whether a valve's record can open from here: the collection's copy holds the valves layer.
+    private var recordsHere: Bool {
+        guard let valves = info.valvesLayer else { return false }
+        return layers.contains(valves.layerId)
     }
+
+    /// The valves layer missing from the collection's copy: say why there is no Open record.
+    private var recordsMissing: Bool { info.valvesLayer != nil && !recordsHere }
+
+    private func openRecord(_ v: TraceValve) {
+        guard let valves = info.valvesLayer else { return }
+        onOpenRecord(valves.layerId, v)
+    }
+
+    private func show(_ v: TraceValve) { onShow(v) }
 
     @ViewBuilder private func answer(_ f: TraceFound) -> some View {
         let km = NumberFormatter.localizedString(from: NSNumber(value: Int(f.lengthMetres.rounded())), number: .decimal)
         Text(verbatim: String(format: String(localized: "network_summary"), f.pipeCount, km))
             .font(FieldFont.rowTitle).accessibilityIdentifier("network.answer")
+        if recordsMissing {
+            Text("network_records_not_here").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                .accessibilityIdentifier("network.recordsNotHere")
+        }
         if f.mode == .shutOff {
             valveSection("network_to_close", f.toClose, f, count: true, canMarkStuck: true)
             valveSection("network_widened", f.widenedAcross, f, onlyUndo: true)
             valveSection("network_already_closed", f.alreadyClosed, f)
             valveSection("network_end_of_line", f.endOfLine, f)
             ForEach(Array(f.warnings.enumerated()), id: \.offset) { _, w in
-                let who = f.valveName(w.valveId, labels: geometry?.valveLabels ?? [:], numbers: numbers)
+                let who = f.valveName(w.valveId, labels: labels, numbers: numbers)
                 HStack {
                     Text(verbatim: warningText(w, who)).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     Spacer()
@@ -309,9 +322,13 @@ struct NetworkTraceView: View {
             }
             ForEach(valves, id: \.id) { v in
                 HStack {
-                    Text(verbatim: f.valveName(v.id, labels: geometry?.valveLabels ?? [:], numbers: numbers)).font(FieldFont.body)
+                    Text(verbatim: f.valveName(v.id, labels: labels, numbers: numbers)).font(FieldFont.body)
                     Spacer()
                     Button("network_show_on_map") { show(v) }.font(FieldFont.secondary)
+                    if recordsHere {
+                        Button("network_open_record") { openRecord(v) }.font(FieldFont.secondary)
+                            .accessibilityIdentifier("network.record.\(v.id)")
+                    }
                     if canMarkStuck || (onlyUndo && broken.contains(v.id)) {
                         Button(LocalizedStringKey(broken.contains(v.id) ? "network_turns_after_all" : "network_wont_turn")) { toggleStuck(v.id) }
                             .font(FieldFont.secondary).accessibilityIdentifier("network.stuck.\(v.id)")

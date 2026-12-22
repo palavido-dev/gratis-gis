@@ -52,6 +52,7 @@ function makeService(type = 'map') {
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...item, ...data })),
     },
     itemShare: { findMany: jest.fn(async () => []) },
+    organization: { findFirst: jest.fn(async () => ({ defaultBasemapId: null })) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma)),
     $queryRaw: jest.fn(async () => [
       { data: row.data, updated_at: row.updatedAt, updated_at_ms: row.updatedAt.getTime() },

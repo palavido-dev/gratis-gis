@@ -1198,6 +1198,15 @@ export const de: Partial<CatalogShape> = {
     retry: 'Erneut versuchen',
     cancel: 'Abbrechen',
   },
+  collectionNetwork: {
+    title: 'Versorgungsnetz',
+    label: 'Netz, das auf der Karte verfolgt wird',
+    hint: 'Ein Netz erreicht die Telefone nur über eine Sammlung, mit der es hier verknüpft ist; es wird nicht für sich aufgelistet. In den Feld-Apps für Android und iOS erhält die Karte dieser Sammlung eine Schaltfläche Verfolgen. Nach einer Verfolgung tippen Sie auf einen Schieber, um dessen Datensatz zu öffnen und eine Inspektions- oder Betätigungsnotiz hinzuzufügen. Dafür muss die Schieberebene auf der Karte der Sammlung liegen.',
+    none: 'Keines',
+    saveFailed: 'Die Einstellung konnte nicht gespeichert werden (Status {status}).',
+    loadFailed: 'Ihre Netze konnten nicht geladen werden (Status {status}).',
+    empty: 'Noch keine Netze. Legen Sie zuerst ein Netz-Element an.',
+  },
   confirmLocation: {
     title: 'Standort nach der Erfassung bestätigen',
     label: 'Karte nach der Erfassung eines Punkts anzeigen',

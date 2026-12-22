@@ -24,9 +24,6 @@ enum Destination: Hashable {
     case account
     /// What is queued on this device.
     case outbox
-    /// The utility networks this person can open, and one network's map and trace.
-    case networks
-    case network(id: String, title: String)
 }
 
 /// The navigation stack's path. Screens push through this so the stack can be

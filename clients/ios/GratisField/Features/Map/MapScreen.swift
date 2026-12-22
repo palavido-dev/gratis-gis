@@ -38,6 +38,8 @@ final class MapViewModel: ObservableObject {
     struct CameraCommand: Equatable {
         enum Kind: Equatable {
             case center(LatLon), resetNorth
+            /// One zoom level in or out (the + and - buttons).
+            case zoomIn, zoomOut
             /// Centre in the part of the map the details sheet leaves visible (above its half-height detent).
             case centerAboveSheet(LatLon)
             /// Put the camera back at a view taken earlier (the list's "Back to the previous view").
@@ -214,9 +216,16 @@ struct MapScreen: View {
     @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
     @State private var locateDialog: LocateDialog?
+    /// What waits to send and what was refused, for the header chips.
+    @State private var unsentCounts = UnsentCounts()
+    @StateObject private var battery = BatteryMonitor()
+    /// VoiceOver or Switch Control is on: the zoom buttons show.
+    @State private var assistiveTechOn = Self.assistiveTechIsOn
     @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
     @State private var formModel: FormCaptureModel?
+    /// The hands-free voice session: "point" drops a point at the GPS fix, and the values are spoken into its form.
+    @StateObject private var handsFree = HandsFreeState(listens: !UITestSeam.isActive)
     @State private var captureError: String?
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
@@ -226,9 +235,17 @@ struct MapScreen: View {
     /// A related record being added from a feature's sheet, and the feature to come back to after the form.
     @State private var addRelatedRequest: (details: FeatureDetails, link: RelatedLink)?
     @State private var relatedReturn: (layerId: String, globalId: String)?
+    /// The features this details sheet was reached through (a sample from its visit from its site): the sheet shows a way back.
+    @State private var detailsTrail = DetailsTrail.empty
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
+    /// The utility network trace on this map: open or not, where the map was tapped, what the trace draws over the map,
+    /// and the height of its panel so the Add button stays above it.
+    @State private var showTrace = false
+    @State private var traceTap: NetworkTap?
+    @State private var traceOverlay = TraceOverlay.empty
+    @State private var traceHeight: CGFloat = 0
     /// Walking to a feature: its name and shape.
     @State private var navigating: NavigateSession?
     @State private var detailsTap = 0
@@ -240,6 +257,8 @@ struct MapScreen: View {
     @State private var showScan = false
     @State private var scanPending: ScanOutcome?
     @State private var scanShown: ScanOutcome?
+    /// Reads what is under the placing pin, for snapping.
+    @State private var snapProbe = SnapProbe()
     /// Several features under one tap, waiting for the person to pick one; `tapPicked` is opened once the list has left.
     @State private var tapChoices: [TapHit] = []
     /// The layers and field lists the rows of the current "What is here" list are named from, read once per tap.
@@ -264,6 +283,9 @@ struct MapScreen: View {
     @State private var previewDraft: DraftSummary?
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
+    /// The utility network the owner linked to this collection, and the data layers ("item/layerKey") its copy holds.
+    @State private var collectionNetworkId: String?
+    @State private var collectionLayerKeys: [String] = []
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: AppSettings
@@ -316,17 +338,28 @@ struct MapScreen: View {
                                  listInset: (showList || showDownload) ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
                                  onCameraChange: { model.cameraZoom = $0; model.cameraHeading = $1 },
-                                 onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
+                                 onFeaturesTap: { hits in tappedFeatures(hits) },
+                                 trace: traceOverlay,
+                                 onTraceTap: traceTapHandler, snapProbe: snapProbe) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
+                    // Zoom is by pinch; the + and - buttons are for people using VoiceOver or Switch Control (Android shows
+                    // them for TalkBack and the like). They would run into the Navigate card, so they step aside for it.
+                    if assistiveTechOn && navigating == nil { zoomStack }
                     captureLayer
+                    tracePanel
                     if let picker { pickerLayer(picker) }
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
                         if picker == nil && moving == nil && capture?.phase != .placing { modePill(content) }
+                        HandsFreeBar(state: handsFree)
                         if let session = navigating, let support {
                             NavigateOverlay(location: support.location, geometry: session.geometry, title: session.title,
                                             onClose: { navigating = nil })
+                        }
+                        // A low battery says so, with a way to send what is waiting while there is still charge.
+                        if let reading = battery.reading, reading.level != .fine {
+                            BatteryNotice(reading: reading, waiting: connectivity.online ? unsentCounts.waiting : 0, onOutbox: { router.push(.outbox) })
                         }
                         if model.liveUnreachable {
                             Banner("map_live_unreachable", tone: .warn, icon: FieldIcons.cloudOff)
@@ -353,6 +386,15 @@ struct MapScreen: View {
             }
         }
         .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
+        // Follows the queue itself, so a capture, an undo or a discard shows at once, online or not.
+        .task { for await rows in await app.queuedRowsStream() { unsentCounts = UnsentCounts.sum(UnsentCounts.byCollection(rows)) } }
+        .onPreferenceChange(TraceHeightKey.self) { traceHeight = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+            assistiveTechOn = Self.assistiveTechIsOn
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.switchControlStatusDidChangeNotification)) { _ in
+            assistiveTechOn = Self.assistiveTechIsOn
+        }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
         .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
             if locateDialog == .settings {
@@ -362,12 +404,10 @@ struct MapScreen: View {
             }
             Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
         } message: { Text("capture_settings_body") }
-        .fieldScreen(title: title, onBack: { dismiss() }) {
+        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
-            if !connectivity.online {
-                // Spelled out while it stands alone, as on Android: the one status to read at a glance in sun.
-                StatusChip(text: "map_offline", tone: .warn, icon: FieldIcons.wifiOff, iconOnly: false)
-            }
+            HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
+                             open: { router.push(.outbox) })
             if picker == nil, case .ready = model.state, !drafts.isEmpty {
                 Button { showDrafts = true } label: {
                     StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: String(drafts.count))
@@ -389,18 +429,21 @@ struct MapScreen: View {
             moreChoice = nil
             switch choice {
             case .recent?: showRecent = true
-            case .outbox?: router.push(.outbox)
+            case .outbox?: handsFree.end(); router.push(.outbox)
             case .scan?: showScan = true
             case .downloadArea?: showDownload = true
             case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
+            case .trace?: showTrace = true
+            case .location?: router.push(.locationInstruments)
+            case .voicePoints?: startVoicePoints()
             case nil: break
             }
         }) {
-            MapMoreSheet { choice in
+            MapMoreSheet(showTrace: collectionNetworkId != nil, showVoicePoints: canStartVoicePoints) { choice in
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(400)])
+            .presentationDetents([.height(400 + (collectionNetworkId != nil ? 56 : 0) + (canStartVoicePoints ? 56 : 0))])
         }
         .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
             if case .ready(let content) = model.state {
@@ -451,7 +494,9 @@ struct MapScreen: View {
         }
         .fullScreenCover(item: $formModel, onDismiss: { reopenParent() }) { form in
             if let support {
-                FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
+                FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
+                                  voiceSession: handsFree.on ? handsFree.mic : nil,
+                                  onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil) {
                     let queued = form.submitted
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
@@ -507,6 +552,7 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan))
     }
 
     private var withDetails: some View {
@@ -609,9 +655,42 @@ struct MapScreen: View {
         }
     }
 
-    /// The collection's own page, or its Offline areas screen (saved maps, imagery), from the map.
+    /// The trace is on and the collection has a network to trace.
+    private var traceActive: Bool { showTrace && collectionNetworkId != nil }
+
+    /// While the trace is on a tap on the map picks the spot to trace; otherwise nil, and a tap opens a feature.
+    private var traceTapHandler: ((NetworkTap) -> Void)? {
+        // Not while a feature is being moved or placed: that tap belongs to it, and must not change the answer.
+        guard traceActive, moving == nil, capture == nil || capture?.phase == .idle else { return nil }
+        return { tap in traceTap = tap }
+    }
+
+    /// The trace panel across the bottom of the map: search, edit and capture stay on the map above it. It stays in the
+    /// view (so its answer is kept) but takes no room while a feature is being placed or moved.
+    @ViewBuilder private var tracePanel: some View {
+        if traceActive, let nid = collectionNetworkId {
+            let hidden = moving != nil || (capture != nil && capture?.phase != .idle)
+            MapTracePanel(
+                networkId: nid, tap: traceTap, overlay: $traceOverlay, layers: Set(collectionLayerKeys),
+                onClose: { showTrace = false; traceTap = nil; traceOverlay = .empty },
+                onShow: { model.send(.center(LatLon(lat: $0.lat, lon: $0.lon))) },
+                onOpenRecord: { layerId, valve in
+                    // The valve's record opens over this same map, where an inspection or exercising note can be added.
+                    model.send(.centerAboveSheet(LatLon(lat: valve.lat, lon: valve.lon)))
+                    openDetails(layerId: layerId, globalId: valve.id)
+                })
+                .background(GeometryReader { Color.clear.preference(key: TraceHeightKey.self, value: hidden ? 0 : $0.size.height) })
+                .frame(height: hidden ? 0 : nil, alignment: .top)
+                .clipped()
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+
     private func openCollectionScreen(_ choice: MoreChoice?) {
         guard case .ready(let content) = model.state else { return }
+        handsFree.end()
         router.push(choice == .offlineAreas ? .offlineAreas(collectionId: content.collectionId) : .collection(id: content.collectionId))
     }
 
@@ -680,7 +759,7 @@ struct MapScreen: View {
 
     private func pillTapped(_ pill: MapPill, _ content: MapContent) {
         switch pill.tap {
-        case .openCollection: router.push(.collection(id: content.collectionId))
+        case .openCollection: handsFree.end(); router.push(.collection(id: content.collectionId))
         case .showCopy: Task { await model.setViewLive(false) }
         case .showLive: Task { await model.setViewLive(true) }
         case .none: break
@@ -694,7 +773,13 @@ struct MapScreen: View {
             MoveOverlay(model: session.model, location: support.location, center: model.center,
                         onDone: { finishMove(session) }, onCancel: { moving = nil })
         } else if let capture, let support {
-            CaptureOverlay(model: capture, location: support.location, center: model.center, onShow: { model.send(.center($0)) })
+            CaptureOverlay(model: capture, location: support.location, center: model.center, snapProbe: snapProbe, bottomLift: traceHeight, onShow: { model.send(.center($0)) },
+                           onOpenCollection: { id in
+                               // The map of that collection carries the shape on by itself when it opens.
+                               app.resumeShapeFor = id
+                               router.pop()
+                               router.push(.map(collectionId: id))
+                           })
         }
     }
 
@@ -810,6 +895,17 @@ struct MapScreen: View {
         }
     }
 
+    /// Zoom on the details sheet: the same framing as the lists, with the sheet left open.
+    private func zoomToShown(_ details: FeatureDetails) {
+        guard let geometry = details.geometry,
+              let box = GeoBounds.ofFeatures([.object(["geometry": geometry])]) else { return }
+        if box[0] == box[2], box[1] == box[3] {
+            model.send(.centerAboveSheet(LatLon(lat: box[1], lon: box[0])))
+        } else {
+            model.zoom(toBounds: box, aboveSheet: true)
+        }
+    }
+
     /// Back to the view the map had before the last Zoom from the "What is here" list.
     private func goBackFromTapped() {
         guard let before = tapBack else { return }
@@ -827,7 +923,7 @@ struct MapScreen: View {
     }
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
-    private func openDetails(layerId: String, globalId: String) {
+    private func openDetails(layerId: String, globalId: String, trail: DetailsTrail = .empty) {
         guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
         // Two sheets never share the screen: the list steps aside and comes back when the details leave.
         if showList {
@@ -842,6 +938,7 @@ struct MapScreen: View {
             previewDraft = nil
             return
         }
+        detailsTrail = trail
         detailsTap += 1
         let mine = detailsTap
         shown = .loading
@@ -859,9 +956,12 @@ struct MapScreen: View {
         Task {
             do {
                 try await support.delete(content.collectionId, layerId, details.globalId)
+                // A related record that was deleted: back on the feature it belonged to, which no longer lists it.
+                let back = detailsTrail.back
                 shown = nil
                 support.syncSoon()
                 await model.reloadContent()
+                if let back { openDetails(layerId: back.step.layerId, globalId: back.step.globalId, trail: back.rest) }
             } catch {
                 captureError = error.localizedDescription
             }
@@ -896,7 +996,15 @@ struct MapScreen: View {
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
                                     onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
                                     onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
-                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
+                                    onZoom: { zoomToShown(details) },
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
+                                    onOpenRelated: { link, row in
+                                        guard let layerId = details.layerId else { return }
+                                        openDetails(layerId: "\(link.dataLayerId)/\(link.childLayerKey)", globalId: row.globalId,
+                                                    trail: detailsTrail.opening(from: .init(layerId: layerId, globalId: details.globalId, title: details.title)))
+                                    },
+                                    parentTitle: detailsTrail.parentTitle,
+                                    onBack: detailsTrail.back.map { back in { openDetails(layerId: back.step.layerId, globalId: back.step.globalId, trail: back.rest) } })
                     .presentationDetents([.medium, .large])
             case .unreachable(let layerId, let globalId):
                 VStack(spacing: Spacing.s16) {
@@ -998,10 +1106,31 @@ struct MapScreen: View {
         }
     }
 
+    private static var assistiveTechIsOn: Bool { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
+
+    /// + and - at the top trailing edge, under the header.
+    private var zoomStack: some View {
+        VStack(spacing: Spacing.s8) {
+            MapControl(icon: FieldIcons.plus, label: "map_zoom_in") { model.send(.zoomIn) }
+                .accessibilityIdentifier("map.zoom_in")
+            MapControl(icon: FieldIcons.minus, label: "map_zoom_out") { model.send(.zoomOut) }
+                .accessibilityIdentifier("map.zoom_out")
+        }
+        .padding(Spacing.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .topLeading : .topTrailing)
+    }
+
     /// Compass, Layers and Locate, just above the Add button on the hand's side (Android's thumb stack). While a feature
     /// is being placed they lift above the placing bar, so Locate is there when placing at the crosshair.
     private var thumbStack: some View {
         VStack(spacing: Spacing.s8) {
+            if picker == nil && collectionNetworkId != nil {
+                MapControl(icon: FieldIcons.route, label: "map_trace") {
+                    if showTrace { showTrace = false; traceTap = nil; traceOverlay = .empty } else { showTrace = true }
+                }
+                .overlay(Circle().stroke(Contour.accent, lineWidth: showTrace ? 3 : 0))
+                .accessibilityIdentifier("map.trace")
+            }
             CompassControl(compass: model.compass) { model.send(.resetNorth) }
             if picker == nil {
                 MapControl(icon: FieldIcons.table, label: "map_list") { showList = true }
@@ -1013,7 +1142,7 @@ struct MapScreen: View {
             }
         }
         .padding(.horizontal, Spacing.s16 + (Spacing.fab - Spacing.touchTarget) / 2)
-        .padding(.bottom, placingBarHeight > 0 ? placingBarHeight + Spacing.s8 : Spacing.s16 + Spacing.fab + Spacing.s12)
+        .padding(.bottom, placingBarHeight > 0 ? placingBarHeight + Spacing.s8 : Spacing.s16 + traceHeight + Spacing.fab + Spacing.s12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
@@ -1117,25 +1246,54 @@ struct MapScreen: View {
         }
         // Cancelling the placement lets go of a code scanned for it, so it never fills the next feature.
         m.onCancelled = { scanForNew = nil }
+        let title = (try? await app.database.collection(id: collectionId))?.title
+        m.setCollection(id: collectionId, name: title)
         m.setTemplates(setup.templates)
+        // A shape the last run left half drawn is offered; one the person asked to carry on from another map continues here.
+        await m.loadResumable()
+        if app.resumeShapeFor == collectionId {
+            app.resumeShapeFor = nil
+            m.resume()
+        }
         m.confirmLocation = setup.confirmLocation
+        collectionNetworkId = setup.networkId
+        collectionLayerKeys = setup.layerKeys
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
+        handsFree.bind(m)
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
+    }
+
+    /// What the pin in the form's map picker would snap to, as in the capture overlay.
+    private var pickerSnap: Snapping.Hit? {
+        guard settings.snapToFeatures, let c = model.center else { return nil }
+        return snapProbe.hit(at: c, drawing: nil)
+    }
+
+    /// The More menu offers hands-free voice points on a collection that takes points, on a phone that can listen.
+    private var canStartVoicePoints: Bool {
+        guard picker == nil, !handsFree.on, let capture else { return false }
+        // The UI tests have no on-device recognizer: the session runs without a microphone there.
+        return (VoiceSupport.available || UITestSeam.isActive) && capture.templates.contains { $0.kind == .point }
+    }
+
+    private func startVoicePoints() {
+        guard let capture else { return }
+        handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
     }
 
     /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
     private func pickerLayer(_ picker: MapPicker) -> some View {
         ZStack {
-            Reticle().frame(width: 72, height: 72).allowsHitTesting(false)
+            Reticle(snapped: pickerSnap != nil).frame(width: 72, height: 72).allowsHitTesting(false)
             VStack(spacing: Spacing.s8) {
                 Text("pick_map_hint").font(FieldFont.secondary).foregroundStyle(Contour.ink)
                 HStack(spacing: Spacing.s8) {
                     Button { picker.onCancel() } label: { Text("capture_cancel").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("form.pickmap.cancel")
-                    Button { if let at = model.center { picker.onPick(at) } } label: { Text("pick_map_use").frame(maxWidth: .infinity) }
+                    Button { if let at = snapProbe.snapped(model.center, enabled: settings.snapToFeatures, drawing: nil) { picker.onPick(at) } } label: { Text("pick_map_use").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.center == nil)
                         .accessibilityIdentifier("form.pickmap.use")
@@ -1170,7 +1328,7 @@ struct RowSummary {
 /// and what the collection says about which layers take a feature and how accurate a point must be.
 struct CaptureSupport {
     let location: LocationService
-    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?, confirmLocation: Bool)
+    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?, confirmLocation: Bool, networkId: String?, layerKeys: [String])
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
     /// The form for a placed feature on this collection.
     /// The third argument is a code scanned for an asset that was not found: a new record's first empty barcode question starts with it.
@@ -1291,13 +1449,20 @@ struct MapLibreView: UIViewRepresentable {
     var onCameraChange: (Double, Double) -> Void = { _, _ in }
     /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
     var onFeaturesTap: ([TapHit]) -> Void = { _ in }
+    /// What a utility network trace draws over the map.
+    var trace = TraceOverlay.empty
+    /// Set while a trace is on: a tap then picks the spot to trace instead of opening a feature.
+    var onTraceTap: ((NetworkTap) -> Void)?
     let onCenterChange: (LatLon) -> Void
+    /// Filled in with the map view and the layers that are on, so placing can ask what is under the pin.
+    var snapProbe: SnapProbe?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> MLNMapView {
         let view = MLNMapView(frame: .zero)
         view.delegate = context.coordinator
+        snapProbe?.view = view
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.automaticallyAdjustsContentInset = false
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
@@ -1325,6 +1490,15 @@ struct MapLibreView: UIViewRepresentable {
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         let c = context.coordinator
         c.parent = self
+        if let probe = snapProbe {
+            probe.view = view
+            var ids = Set<String>()
+            for spec in content.layers where visible.contains(spec.id) {
+                ids.formUnion(spec.styleLayerIds)
+                if content.onlineOnly { ids.formUnion(MapLayerInstaller.pendingSpec(spec).styleLayerIds) }
+            }
+            probe.layerIds = ids
+        }
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
         c.applyVisibility(on: view)
         if c.reportedInset != listInset {
@@ -1332,6 +1506,10 @@ struct MapLibreView: UIViewRepresentable {
             if listInset > 0 { DispatchQueue.main.async { [weak view] in if let view { c.reportArea(view) } } }
         }
         if c.drawnData != content.geoJson, let style = view.style { c.refreshData(on: style) }
+        if c.drawnTrace != trace, let style = view.style {
+            c.drawnTrace = trace
+            TraceLayers.update(on: style, overlay: trace)
+        }
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
             CaptureSketchLayers.update(on: style, json: sketchJSON)
@@ -1353,6 +1531,10 @@ struct MapLibreView: UIViewRepresentable {
                 view.setCenter(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), zoomLevel: zoom, direction: heading, animated: true)
             case .resetNorth:
                 view.resetNorth()
+            case .zoomIn:
+                view.setZoomLevel(view.zoomLevel + 1, animated: true)
+            case .zoomOut:
+                view.setZoomLevel(view.zoomLevel - 1, animated: true)
             }
         }
         if let request = zoomRequest, request.id != c.handledZoomId, request.bounds.count == 4 {
@@ -1375,6 +1557,7 @@ struct MapLibreView: UIViewRepresentable {
         private var lastBearing = 0.0
         var reportedInset: CGFloat = 0
         var drawnSketch = CaptureSketch.empty
+        var drawnTrace = TraceOverlay.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
         var drawnData: [String: String] = [:]
         private var fitted = false
@@ -1404,6 +1587,8 @@ struct MapLibreView: UIViewRepresentable {
             drawnData = parent.content.geoJson
             drawnSketch = parent.sketchJSON
             CaptureSketchLayers.install(on: style, json: parent.sketchJSON)
+            drawnTrace = parent.trace
+            TraceLayers.install(on: style, overlay: parent.trace)
             applyVisibility(on: mapView)
             frameOnce(mapView)
         }
@@ -1461,6 +1646,13 @@ struct MapLibreView: UIViewRepresentable {
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let view = gesture.view as? MLNMapView else { return }
             let at = gesture.location(in: view)
+            // A utility network trace is on: the tap picks the spot to trace, not a feature to open.
+            if let onTrace = parent.onTraceTap {
+                let coordinate = view.convert(at, toCoordinateFrom: view)
+                let reach = NetworkTap.reach(metresPerPoint: view.metersPerPoint(atLatitude: coordinate.latitude))
+                onTrace(NetworkTap(lat: coordinate.latitude, lon: coordinate.longitude, reachMetres: reach))
+                return
+            }
             let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
             // Every feature under the finger, from every visible layer, top layer first, each once (a polygon is a fill and
             // an outline: one feature, one row). A point inside a park polygon gives both, and the person picks.
@@ -1726,10 +1918,14 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas }
+enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas, trace, location, voicePoints }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
+    /// The owner linked a utility network to this collection.
+    var showTrace = false
+    /// Hands-free voice points can be started here: the phone can listen, and the collection takes points.
+    var showVoicePoints = false
     let choose: (MoreChoice) -> Void
 
     var body: some View {
@@ -1748,13 +1944,22 @@ struct MapMoreSheet: View {
             row("screen_outbox", FieldIcons.cloudUpload, .outbox)
             row("collection_offline_areas", FieldIcons.map, .offlineAreas)
             row("more_collection_page", FieldIcons.clipboardList, .collectionPage)
+            if showTrace { row("more_trace", FieldIcons.layers, .trace) }
+            row("more_location", FieldIcons.satellite, .location).accessibilityIdentifier("more.location")
+            if showVoicePoints { row("more_voice_points", FieldIcons.mic, .voicePoints, id: "more.voice_points") }
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s8)
         .background(Contour.surface1.ignoresSafeArea())
     }
 
-    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
+    /// An id is only set where one is given: an empty one would hide the row's label from the UI tests.
+    @ViewBuilder
+    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice, id: String? = nil) -> some View {
+        if let id { rowButton(title, icon, choice).accessibilityIdentifier(id) } else { rowButton(title, icon, choice) }
+    }
+
+    private func rowButton(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
         Button { choose(choice) } label: {
             HStack(spacing: Spacing.s16) {
                 FieldIcon(icon).foregroundStyle(Contour.accent)
@@ -1780,7 +1985,8 @@ struct MoveSession {
     let globalId: String
 }
 
-struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }
+/// One id for every record, so the sheet stays up while its content changes (a related record, or Back).
+struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { "details" } }
 
 /// What the map's details sheet is showing: the wait for a record, the record, or the note that it cannot be read.
 enum DetailsPhase: Identifiable, Equatable {
@@ -1865,6 +2071,12 @@ final class CompassModel: ObservableObject {
 }
 
 /// How tall the placing bar is while a feature is being placed (0 otherwise), so the thumb stack can sit above it.
+/// The height of the trace panel across the bottom of the map, zero while there is none.
+struct TraceHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct PlacingBarHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }

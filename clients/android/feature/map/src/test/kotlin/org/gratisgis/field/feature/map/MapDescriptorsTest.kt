@@ -77,6 +77,18 @@ class MapDescriptorsTest {
   }
 
   @Test
+  fun aMapWithNoBasemapTakesThePortalDefault() {
+    fun item(id: String, data: String) = id to obj("""{"title":"$id","data":$data}""")
+    val hosted = item("hosted", """{"kind":"style-url","styleUrl":"https://s/style.json"}""")
+    val sat = item("sat", """{"kind":"tile-url","tileUrl":"https://t/{z}/{x}/{y}","seededKey":"satellite"}""")
+    val osm = item("osm", """{"kind":"tile-url","tileUrl":"https://o/{z}/{x}/{y}.png","seededKey":"osm"}""")
+    assertEquals("osm", MapDescriptors.defaultBasemapItem(listOf(hosted, sat, osm))?.first)
+    assertEquals("sat", MapDescriptors.defaultBasemapItem(listOf(hosted, sat))?.first)
+    assertEquals("hosted", MapDescriptors.defaultBasemapItem(listOf(hosted))?.first)
+    assertNull(MapDescriptors.defaultBasemapItem(listOf(item("w", """{"kind":"wms"}"""))))
+  }
+
+  @Test
   fun aKeyedBasemapDrawsOnlyFromTheResolvedCopy() {
     val keyed = obj("""{"data":{"kind":"tile-url","tileUrl":"https://t/{z}/{x}/{y}.png?key={key}","keyed":{"param":"key"},"resolvedTileUrl":"https://t/{z}/{x}/{y}.png?key=abc"}}""")
     assertEquals("https://t/{z}/{x}/{y}.png?key=abc", MapDescriptors.parseBasemapItem(keyed)?.tileUrl)

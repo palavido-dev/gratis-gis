@@ -68,6 +68,16 @@ class NetworkHost(private val app: FieldApplication) {
     }
   }
 
+  /**
+   * Delete the saved copies of networks that no collection links to any more, so a network nobody can reach does not
+   * keep tens of megabytes on the phone. Pass every network id the person's collections link to.
+   */
+  suspend fun keepOnly(linked: Set<String>) {
+    val stale = savedIds().filter { it !in linked }
+    // Only start the engine when there is something to delete.
+    if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
+  }
+
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
   fun hasCopy(id: String): Boolean {
     val scope = app.accountScope() ?: return false
@@ -89,9 +99,9 @@ class NetworkHost(private val app: FieldApplication) {
    * The networks this person can open. The portal's answer is kept on the phone so the list still shows with no
    * connection, limited to networks whose copy is on the phone (the others could not be opened anyway).
    */
-  suspend fun list(): Listing {
+  suspend fun list(fresh: Boolean = false): Listing {
     val scopeKey = app.accountScope()?.let { keyFor(it.userId, it.portal) }
-    lastListing?.let { (key, at, listing) -> if (key == scopeKey && System.currentTimeMillis() - at < LIST_TTL_MS) return listing }
+    if (!fresh) lastListing?.let { (key, at, listing) -> if (key == scopeKey && System.currentTimeMillis() - at < LIST_TTL_MS) return listing }
     return listUncached().also { if (scopeKey != null && !it.fromPhone) lastListing = Triple(scopeKey, System.currentTimeMillis(), it) }
   }
 

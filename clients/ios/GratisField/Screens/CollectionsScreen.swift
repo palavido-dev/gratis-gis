@@ -10,7 +10,8 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
-    @State private var hasNetworks = false
+    @State private var unsentBy: [String: UnsentCounts] = [:]
+    @State private var draftsBy: [String: Int] = [:]
     @State private var query = ""
     @State private var groupId: String?
 
@@ -37,18 +38,6 @@ struct CollectionsScreen: View {
             // several, so this is a filter and not a grouping of the list (rows would repeat). All is the default.
             let group = list.catalogue.groups.first { $0.id == groupId }
             if !list.catalogue.groups.isEmpty && !list.catalogue.collections.isEmpty { groupChips(group) }
-            if hasNetworks {
-                Button { router.push(.networks) } label: {
-                    HStack {
-                        Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Contour.muted).accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, Spacing.gutter).frame(minHeight: 48).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("collections.networks")
-            }
             let shown = CollectionSearch.filter(CollectionSearch.inGroup(list.catalogue.collections, ids: group.map { Set($0.itemIds) }), query: query)
             let reachable = !list.catalogue.offline && list.catalogue.error == nil
             ScrollView {
@@ -62,9 +51,12 @@ struct CollectionsScreen: View {
                             .accessibilityIdentifier("collections.search.none")
                     }
                     ForEach(shown) { item in
-                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil,
+                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil, unsent: unsentBy[item.id], drafts: draftsBy[item.id] ?? 0,
                                        open: { router.push(item.opensTap ? .tap(collectionId: item.id) : item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
-                                       manage: { router.push(.collection(id: item.id)) })
+                                       manage: { router.push(.collection(id: item.id)) },
+                                       openSubmissions: { router.push(.submissions(collectionId: item.id)) },
+                                       openOutbox: { router.push(.outbox) },
+                                       openDrafts: { router.push(.collection(id: item.id, showDrafts: true)) })
                         Rectangle().fill(Contour.border).frame(height: 1)
                     }
                 }
@@ -73,13 +65,15 @@ struct CollectionsScreen: View {
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
-        // The link shows only when the portal has a network this person can open (or one is saved on the phone).
-        // It is asked after the collections have loaded, so the list never waits on or competes with it.
         .task {
-            await list.reload()
-            hasNetworks = !(await app.networks.list()).entries.isEmpty
+            for await rows in await app.queuedRowsStream() {
+                unsent = rows.count
+                unsentBy = UnsentCounts.byCollection(rows)
+            }
         }
+        .task { await list.reload() }
+        // Drafts change while other screens are open and while this one shows: follow them.
+        .task { for await counts in await app.draftCountsStream() { draftsBy = counts } }
     }
 
     /// Search by name, tag or description. It works on the list as it stands, so it works offline too.
@@ -171,10 +165,17 @@ private struct CollectionCard: View {
     let previews: CollectionPreviews
     /// The portal client while it can be reached (a fresh picture is fetched); nil offline (the one on the phone shows).
     let client: PortalClient?
+    /// What of this collection's work is still on the phone, if anything.
+    let unsent: UnsentCounts?
+    /// Drafts started on this collection and not finished.
+    let drafts: Int
     /// The collection's map: what is on the phone at once, then a fresh one when there is a connection.
     @State private var thumb: CollectionPicture?
     let open: () -> Void
     let manage: () -> Void
+    let openSubmissions: () -> Void
+    let openOutbox: () -> Void
+    let openDrafts: () -> Void
 
     var body: some View {
         HStack(spacing: Spacing.s16) {
@@ -218,6 +219,42 @@ private struct CollectionCard: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("collections_manage"))
+                    // A utility network is traced from this collection's map (More, Trace).
+                    if CollectionNetwork.id(dataJson: item.dataJson) != nil {
+                        StatusChip(text: "collections_network_chip", tone: .neutral, icon: FieldIcons.navigation)
+                            .accessibilityIdentifier("collections.network")
+                    }
+                    // A form-first collection lists what this phone saved.
+                    if item.entry == .form {
+                        Button(action: openSubmissions) {
+                            StatusChip(text: "submissions_chip", tone: .neutral, icon: FieldIcons.clipboardList)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("submissions_title"))
+                        .accessibilityIdentifier("collections.submissions")
+                    }
+                    // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
+                    if let unsent, unsent.total > 0 {
+                        let count = String.localizedStringWithFormat(NSLocalizedString("collections_unsent", comment: ""), unsent.total)
+                        Button(action: openOutbox) {
+                            StatusChip(text: "", tone: unsent.refused > 0 ? .warn : .info, icon: FieldIcons.cloudUpload, verbatim: count)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: unsent.refused > 0
+                            ? String(format: String(localized: "collections_unsent_open_needs_you"), count, unsent.refused)
+                            : String(format: String(localized: "collections_unsent_open"), count)))
+                        .accessibilityIdentifier("collections.unsent")
+                    }
+                    // Drafts waiting on this collection open its drafts list.
+                    if drafts > 0 {
+                        let label = String.localizedStringWithFormat(NSLocalizedString("collections_drafts", comment: ""), drafts)
+                        Button(action: openDrafts) {
+                            StatusChip(text: "", tone: .neutral, icon: FieldIcons.pencil, verbatim: label)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: String(format: String(localized: "collections_drafts_open"), label)))
+                        .accessibilityIdentifier("collections.drafts")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

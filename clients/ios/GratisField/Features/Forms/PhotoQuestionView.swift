@@ -30,9 +30,6 @@ struct PhotoQuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             if !label.isEmpty { Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink) }
-            if stored > 0 {
-                Text(verbatim: String(format: String(localized: "form_attachments_existing"), stored)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
-            }
             if ids.isEmpty {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {

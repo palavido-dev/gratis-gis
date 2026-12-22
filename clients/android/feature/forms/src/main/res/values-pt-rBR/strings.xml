@@ -83,6 +83,7 @@
     <string name="voice_status_no_permission">Permita o microfone para usar a voz</string>
     <string name="voice_status_no_language">Instale o pacote de voz offline do seu idioma nas configurações do app do Google</string>
     <string name="voice_status_needs_signal">A voz precisa de sinal ou do pacote de voz offline do seu idioma</string>
+    <string name="voice_status_no_language_ios">O reconhecimento de voz offline não está disponível para o seu idioma neste iPhone</string>
     <string name="voice_channel_name">Voz mãos livres</string>
     <string name="voice_notification_title">Voz mãos livres</string>
     <string name="voice_notification_text">Ouvindo “point”. Abra o app para soltar pontos ou parar.</string>

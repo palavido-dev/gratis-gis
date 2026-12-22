@@ -5,7 +5,7 @@ import Foundation
 /// LayerStyle.kt) so both apps draw the same collection the same way. Pure Swift: tested without MapLibre.
 
 /// A WGS84 position.
-struct LatLon: Equatable {
+struct LatLon: Equatable, Codable {
     var lat: Double
     var lon: Double
 }

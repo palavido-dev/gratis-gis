@@ -117,6 +117,8 @@ fun CaptureOverlay(
   onOpenLocation: (() -> Unit)? = null,
   /** False while something else (moving a vertex) owns the map: the add button hides. */
   showAdd: Boolean = true,
+  /** How far a panel across the bottom (the utility network trace) lifts the add button above it. */
+  addLift: Dp = 0.dp,
   /** The placement panel's height while it is up (zero otherwise), so the map can lift Locate above it. */
   onPanelHeightChange: (Dp) -> Unit = {},
 ) {
@@ -271,7 +273,7 @@ fun CaptureOverlay(
             onClick = viewModel::start,
             modifier = Modifier
               .align(LocalHandedness.current.stackCorner)
-              .padding(horizontal = Spacing.s16, vertical = ThumbStackBottom)
+              .padding(start = Spacing.s16, end = Spacing.s16, top = ThumbStackBottom, bottom = ThumbStackBottom + addLift)
               .testTag("capture.add"),
           )
         }

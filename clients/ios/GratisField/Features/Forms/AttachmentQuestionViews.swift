@@ -12,8 +12,8 @@ struct AttachmentQuestionView: View {
     let ids: [String]
     let enabled: Bool
     let photos: PhotoSupport
-    /// Names of the files the record already holds on the portal (an edit): shown, kept as they are.
-    var stored: [String] = []
+    /// How many files the record already holds on the portal (an edit); they are listed under the question.
+    var storedCount = 0
     let onChange: ([String], [String: BlobFacts]) -> Void
 
     @State private var facts: [String: BlobFacts] = [:]
@@ -26,18 +26,11 @@ struct AttachmentQuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
-            if ids.isEmpty && stored.isEmpty {
+            if ids.isEmpty && storedCount == 0 {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
                 if question.kind != .signature {
                     Text(verbatim: String(format: question.kind == .audio ? String(localized: "form_audio_count") : String(localized: "form_file_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                }
-                ForEach(Array(stored.enumerated()), id: \.offset) { _, name in
-                    HStack {
-                        Image(systemName: question.kind == .audio ? "waveform" : "doc")
-                        Text(verbatim: name).font(FieldFont.body).lineLimit(1)
-                        Spacer()
-                    }
                 }
                 ForEach(ids, id: \.self) { id in row(id) }
             }
@@ -369,5 +362,37 @@ struct AudioRecorderSheet: View {
         if let url = file { try? FileManager.default.removeItem(at: url) }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         done(nil, nil)
+    }
+}
+
+/// The files a record already holds for a question: each by name, with a Remove that asks first (Android `StoredFiles`).
+/// A file only leaves the record when the edit is saved.
+struct StoredFilesView: View {
+    let path: String
+    let names: [String]
+    let enabled: Bool
+    let onRemove: (Int) -> Void
+    @State private var asking: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                HStack {
+                    Text(verbatim: name).font(FieldFont.body).foregroundStyle(Contour.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    if enabled {
+                        Button { asking = index } label: { Text("form_stored_remove").frame(minHeight: Spacing.touchTarget) }
+                            .accessibilityIdentifier("form.stored.remove.\(path).\(index)")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("form.stored.\(path).\(index)")
+            }
+        }
+        .accessibilityIdentifier("form.stored.\(path)")
+        .alert(Text("form_stored_remove_title"), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+               presenting: asking) { index in
+            Button(String(localized: "form_stored_remove"), role: .destructive) { asking = nil; onRemove(index) }
+            Button(String(localized: "form_discard_keep"), role: .cancel) { asking = nil }
+        } message: { _ in Text("form_stored_remove_message") }
     }
 }

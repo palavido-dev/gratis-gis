@@ -1200,6 +1200,15 @@ export const es: Partial<CatalogShape> = {
     retry: 'Reintentar',
     cancel: 'Cancelar',
   },
+  collectionNetwork: {
+    title: 'Red de servicios',
+    label: 'Red para trazar en el mapa',
+    hint: 'Una red solo llega a los teléfonos a través de una colección a la que se vincula aquí; no se muestra por separado. En las apps de campo para Android y iOS, el mapa de esta colección tiene un botón Trazar. Tras un trazado, toque una válvula para abrir su registro y añadir una nota de inspección o de maniobra. Para ello, el mapa de la colección debe incluir la capa de válvulas.',
+    none: 'Ninguna',
+    saveFailed: 'No se pudo guardar el ajuste (estado {status}).',
+    loadFailed: 'No se pudieron cargar sus redes (estado {status}).',
+    empty: 'Aún no hay redes. Cree primero un elemento de red.',
+  },
   confirmLocation: {
     title: 'Confirmar la ubicación tras la captura',
     label: 'Mostrar el mapa después de capturar un punto',

@@ -36,3 +36,16 @@ class ConfirmLocationTest {
     org.junit.Assert.assertFalse(ConfirmLocation.enabled("not json"))
   }
 }
+
+class CollectionNetworkTest {
+  @Test
+  fun readsTheLinkedNetworkOnly() {
+    assertEquals("n-1", CollectionNetwork.id("""{"networkId":"n-1"}"""))
+    assertNull(CollectionNetwork.id("""{"networkId":""}"""))
+    assertNull(CollectionNetwork.id("""{"networkId":null}"""))
+    assertNull(CollectionNetwork.id("""{"networkId":5}"""))
+    assertNull(CollectionNetwork.id("{}"))
+    assertNull(CollectionNetwork.id(null))
+    assertNull(CollectionNetwork.id("not json"))
+  }
+}

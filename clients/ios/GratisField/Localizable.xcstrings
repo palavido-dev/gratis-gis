@@ -7741,6 +7741,41 @@
         }
       }
     },
+    "collections_network_chip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utility network"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réseau de services"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red de servicios"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versorgungsnetz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rede de utilidades"
+          }
+        }
+      }
+    },
     "collections_not_downloaded": {
       "extractionState": "manual",
       "localizations": {
@@ -16429,6 +16464,111 @@
         }
       }
     },
+    "link_ble_connect_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect to %1$@. Is it on and in range?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de se connecter à %1$@. Est-il allumé et à portée ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con %1$@. ¿Está encendido y al alcance?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung mit %1$@ fehlgeschlagen. Ist es eingeschaltet und in Reichweite?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível conectar a %1$@. Está ligado e ao alcance?"
+          }
+        }
+      }
+    },
+    "link_ble_no_uart": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ does not send its position over Bluetooth LE."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ n'envoie pas sa position en Bluetooth LE."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ no envía su posición por Bluetooth LE."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sendet seine Position nicht über Bluetooth LE."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ não envia sua posição por Bluetooth LE."
+          }
+        }
+      }
+    },
+    "link_ble_permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Bluetooth for this app in Settings to use a receiver."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez le Bluetooth pour cette app dans les Réglages pour utiliser un récepteur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita el Bluetooth para esta app en Ajustes para usar un receptor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlauben Sie Bluetooth für diese App in den Einstellungen, um einen Empfänger zu verwenden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o Bluetooth para este app em Ajustes para usar um receptor."
+          }
+        }
+      }
+    },
     "link_bt_bad_address": {
       "extractionState": "manual",
       "localizations": {
@@ -17444,6 +17584,41 @@
         }
       }
     },
+    "loc_none_found_ble": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Bluetooth LE receivers found nearby."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun récepteur Bluetooth LE trouvé à proximité."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron receptores Bluetooth LE cerca."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Bluetooth-LE-Empfänger in der Nähe gefunden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum receptor Bluetooth LE encontrado por perto."
+          }
+        }
+      }
+    },
     "loc_pdop": {
       "extractionState": "manual",
       "localizations": {
@@ -17584,6 +17759,41 @@
         }
       }
     },
+    "loc_receivers_help_ble": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the receiver on, bring it close and search. Only receivers that connect over Bluetooth LE work on iPhone; classic Bluetooth and USB receivers do not."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allumez le récepteur, rapprochez-le et lancez la recherche. Seuls les récepteurs Bluetooth LE fonctionnent sur iPhone; les récepteurs Bluetooth classique et USB ne fonctionnent pas."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encienda el receptor, acérquelo y busque. En iPhone solo funcionan los receptores Bluetooth LE; los receptores Bluetooth clásico y USB no funcionan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalten Sie den Empfänger ein, halten Sie ihn nah und suchen Sie. Auf dem iPhone funktionieren nur Bluetooth-LE-Empfänger; klassische Bluetooth- und USB-Empfänger funktionieren nicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue o receptor, aproxime-o e procure. No iPhone só funcionam receptores Bluetooth LE; receptores Bluetooth clássico e USB não funcionam."
+          }
+        }
+      }
+    },
     "loc_receivers_title": {
       "extractionState": "manual",
       "localizations": {
@@ -17685,6 +17895,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld satélites"
+          }
+        }
+      }
+    },
+    "loc_scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search for receivers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des récepteurs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar receptores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Empfängern suchen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurar receptores"
           }
         }
       }
@@ -20023,6 +20268,41 @@
         }
       }
     },
+    "map_trace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trace a network"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracer un réseau"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazar una red"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netz verfolgen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traçar uma rede"
+          }
+        }
+      }
+    },
     "map_under_tap": {
       "extractionState": "manual",
       "localizations": {
@@ -20299,6 +20579,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escanear para encontrar"
+          }
+        }
+      }
+    },
+    "more_trace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trace a network"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracer un réseau"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazar una red"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netz verfolgen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traçar uma rede"
           }
         }
       }
@@ -22123,6 +22438,41 @@
         }
       }
     },
+    "network_open_record": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open record"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir la fiche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir registro"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datensatz öffnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir registro"
+          }
+        }
+      }
+    },
     "network_ready": {
       "extractionState": "manual",
       "localizations": {
@@ -22154,6 +22504,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pronta"
+          }
+        }
+      }
+    },
+    "network_records_not_here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The valve records are not part of this collection on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fiches des vannes ne font pas partie de cette collection sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los registros de las válvulas no forman parte de esta colección en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Ventildatensätze gehören auf diesem Telefon nicht zu dieser Sammlung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os registros das válvulas não fazem parte desta coleção neste telefone."
           }
         }
       }
@@ -22329,6 +22714,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tubulações: %1$lld, %2$@ m"
+          }
+        }
+      }
+    },
+    "network_timings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last load: download %1$@ s, reading %2$@ s, features into engine %3$@ s, building %4$@ s"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier chargement : téléchargement %1$@ s, lecture %2$@ s, éléments vers le moteur %3$@ s, construction %4$@ s"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última carga: descarga %1$@ s, lectura %2$@ s, elementos al motor %3$@ s, construcción %4$@ s"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letztes Laden: Download %1$@ s, Lesen %2$@ s, Objekte in die Engine %3$@ s, Aufbau %4$@ s"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último carregamento: download %1$@ s, leitura %2$@ s, feições para o motor %3$@ s, montagem %4$@ s"
           }
         }
       }
@@ -22749,181 +23169,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salva neste celular, funciona sem conexão."
-          }
-        }
-      }
-    },
-    "networks_cant_reach": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The portal can't be reached, and no network is saved on this phone yet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le portail est injoignable et aucun réseau n'est enregistré sur ce téléphone."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede acceder al portal y no hay ninguna red guardada en este teléfono."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Portal ist nicht erreichbar, und auf diesem Telefon ist kein Netz gespeichert."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível acessar o portal e nenhuma rede está salva neste celular."
-          }
-        }
-      }
-    },
-    "networks_empty": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "There are no utility networks to open yet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun réseau à ouvrir pour le moment."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todavía no hay redes que abrir."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Es gibt noch keine Netze zum Öffnen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ainda não há redes para abrir."
-          }
-        }
-      }
-    },
-    "networks_from_phone": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Showing the networks saved on this phone."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réseaux enregistrés sur ce téléphone."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrando las redes guardadas en este teléfono."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auf diesem Telefon gespeicherte Netze."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrando as redes salvas neste celular."
-          }
-        }
-      }
-    },
-    "networks_saved": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved on this phone"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistré sur ce téléphone"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardada en este teléfono"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auf diesem Telefon gespeichert"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Salva neste celular"
-          }
-        }
-      }
-    },
-    "networks_title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utility networks"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réseaux"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Redes"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Netze"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Redes"
           }
         }
       }
@@ -31189,6 +31434,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Instale o pacote de voz offline do seu idioma nas configurações do app do Google"
+          }
+        }
+      }
+    },
+    "voice_status_no_language_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline speech is not available for your language on this iPhone"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reconnaissance vocale hors ligne n'est pas disponible pour votre langue sur cet iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El reconocimiento de voz sin conexión no está disponible para tu idioma en este iPhone"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Spracherkennung ohne Internet ist für deine Sprache auf diesem iPhone nicht verfügbar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de voz offline não está disponível para o seu idioma neste iPhone"
           }
         }
       }

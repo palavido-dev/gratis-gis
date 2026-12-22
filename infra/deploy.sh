@@ -343,7 +343,7 @@ fi
 # instead to reconcile a small, fixed set of expectations.
 #
 # Today this block ensures:
-#   1. The qgis-plugin and field-app OIDC clients exist with their
+#   1. The qgis-plugin, field-app and arcgis-pro-addin OIDC clients exist with their
 #      PKCE + redirect settings + org / org_role protocol mappers,
 #      and field-app's redirect list is the native scheme only (it
 #      shipped in the first realm import with a portal-wide https
@@ -446,6 +446,9 @@ json.dump(client, sys.stdout)
   # --- native OIDC clients ---
   kc_ensure_client qgis-plugin
   kc_ensure_client field-app
+  # ArcGIS Pro add-in browser sign-in (PKCE, loopback redirect). Created
+  # only when missing; an existing client is never touched.
+  kc_ensure_client arcgis-pro-addin
   # Password check for ArcGIS Pro sign-in (generateToken).
   kc_ensure_client esri-desktop
 
