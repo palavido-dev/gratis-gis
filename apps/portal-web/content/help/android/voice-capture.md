@@ -140,7 +140,6 @@ the same sounds. A few things are different.
 - **Screen on.** While a hands-free session is on, the screen stays on, and
   iOS shows its orange microphone dot while the app listens. Points are only
   dropped while the app is on screen, and the phone tells you when it needs you
-  to open the app. Do not count on it listening with the phone locked or in your
-  pocket: that has not been tested on iPhones yet.
+  to open the app.
 - **Headsets.** A Bluetooth headset's microphone is used when it is connected,
   which helps a lot against wind.
