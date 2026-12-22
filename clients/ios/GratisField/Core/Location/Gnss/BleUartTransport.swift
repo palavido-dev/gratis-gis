@@ -6,10 +6,12 @@ import Foundation
 /// notifies it on. iOS gives an app no Bluetooth Classic serial link (SPP) and no USB serial, which are what the
 /// Android app uses, so a receiver has to speak one of these.
 ///
-/// Taken from the vendors' public documentation, none of it checked on a receiver:
-/// - Nordic UART Service, which most BLE serial modules and many receiver boards use.
-/// - u-blox Serial Port Service.
-/// - The 0xFFE0 / 0xFFE1 serial characteristic that HM-10 style modules use.
+/// Taken from vendor documentation, none of it checked on a receiver:
+/// - Nordic UART Service (base UUID 6E400001-B5A3-F393-E0A9-E50E24DCCA9E; the characteristic ending 0003 sends to the
+///   central), which most BLE serial modules and many receiver boards use. Adafruit's UART service page lists both.
+/// - The 0xFFE0 service and 0xFFE1 notify characteristic that HM-10 style modules use by default (the HM-10
+///   datasheet; the module can be reconfigured to other UUIDs).
+/// u-blox's Serial Port Service is left out on purpose: it needs credit based flow control, which this does not do.
 enum BleSerial {
     struct Profile {
         let service: CBUUID
@@ -18,7 +20,6 @@ enum BleSerial {
 
     static let profiles: [Profile] = [
         Profile(service: CBUUID(string: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"), notify: CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")),
-        Profile(service: CBUUID(string: "2456E1B9-26E2-8F83-E744-F34F01E9D701"), notify: CBUUID(string: "2456E1B9-26E2-8F83-E744-F34F01E9D703")),
         Profile(service: CBUUID(string: "FFE0"), notify: CBUUID(string: "FFE1")),
     ]
 
