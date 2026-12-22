@@ -27,6 +27,9 @@ iPhone app.
 
 ## Before you start
 
+Tracing needs Android app 1.3 or later. The iPhone version in the App Store
+(1.0.1) does not have it yet.
+
 The person who runs the portal sets this up. The portal has to be on a release
 that includes Network items. Releases up to and including 2.5.0 do not, and with
 one of those the apps show no tracing. They create a

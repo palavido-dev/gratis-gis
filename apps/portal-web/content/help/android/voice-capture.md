@@ -24,6 +24,9 @@ as you say it, so you can see it landed and tap it to correct it. It is meant
 for work where your hands are busy, such as a transect, a tree survey or a walk
 along a pipe.
 
+Voice needs Android app 1.2 or later. The iPhone version in the App Store
+(1.0.1) does not have it yet.
+
 It is in beta. It works in English only for now, and it needs a phone that has
 a speech recognizer. Where either is missing, the **Voice** button and the
 hands-free menu entry do not appear. It works the same way in the Android and

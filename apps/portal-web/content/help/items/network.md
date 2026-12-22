@@ -123,7 +123,8 @@ written as 150 mm, and pipes with no roughness as 130, and the file says so.
 ## Use it in the field apps
 
 In a data collection's settings, choose the network under **Utility network**.
-Its map in the Android and iPhone apps then gets a **Trace** button. See
+Its map in the Android and iPhone apps then offers **Trace a network** in
+the **More** menu. See
 [Trace a network on your phone](/help/android/tracing).
 
 ## Limits
