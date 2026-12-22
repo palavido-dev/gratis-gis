@@ -8,6 +8,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.AuthCircuitBreaker
@@ -56,6 +57,12 @@ class PortalClient(
 ) : AutoCloseable {
 
   val json: Json = defaultJson
+
+  /**
+   * Called each time bytes of an upload leave the phone, so a send pass that watches for a stall counts a big photo
+   * on a slow link as moving. Set by the drain for the length of a pass and cleared after.
+   */
+  @Volatile var uploadProgress: (() -> Unit)? = null
 
   val http: HttpClient = HttpClient(engine) {
     expectSuccess = false
@@ -561,6 +568,7 @@ class PortalClient(
       timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
       contentType(ContentType.parse(contentType))
       setBody(bytes)
+      onUpload { _, _ -> uploadProgress?.invoke() }
     }
   }
 

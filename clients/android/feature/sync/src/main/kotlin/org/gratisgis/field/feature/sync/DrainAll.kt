@@ -27,7 +27,7 @@ object DrainAll {
   private const val MAX_PASSES = 5
 
   /**
-   * A collection's pass that makes no progress (no row done, no step finished) for this long is
+   * A collection's pass that makes no progress (no row done, no step finished, no bytes uploaded) for this long is
    * cut off and retried, so one hung send does not hold every later one. A slow link that keeps
    * finishing rows is left alone. The same five minutes as the iOS app.
    */
@@ -52,7 +52,13 @@ object DrainAll {
         try {
           val r = withIdleTimeout(idleMs) { progress ->
             val drain = QueueDrain(ctx.db, ctx.engine, ctx.portal, ctx.blobs, ctx.sessionMatches, onProgress = progress::touch)
-            drain.drain(collectionId, ctx.scope, manual)
+            // Bytes leaving the phone count too, so one big upload on a slow link is not cut off while it moves.
+            ctx.portal.uploadProgress = progress::touch
+            try {
+              drain.drain(collectionId, ctx.scope, manual)
+            } finally {
+              ctx.portal.uploadProgress = null
+            }
           }
           passSynced += r.synced + r.blobsUploaded
           failed += r.failed
