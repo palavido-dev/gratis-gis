@@ -1,0 +1,62 @@
+name: Field app parity
+
+# Blocks a release of the Android or iOS field app that would leave the two
+# apps out of step. See docs/field-app-parity.md and infra/ci/README.md.
+#
+# It runs on every pull request, with no path filter, so the check can be
+# made a required one without hanging on a change that does not touch it.
+# It needs only Node and git, so it never starts a macOS or emulator job.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Field app parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Fixture self-test
+        run: node scripts/check-field-app-parity.mjs --self-test
+
+      - name: Check the release files against the parity table
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # On a pull request, compare with what the merge would produce:
+          # the base branch tip, not the point the branch started from.
+          node scripts/check-field-app-parity.mjs --base "$BASE"
+
+      - name: Reminder for a change to only one app
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Only a notice, never a failure. It shows once on the run page.
+          files="$(git diff --name-only "$BASE...HEAD")"
+          ui() { # ui <path prefix> : app code that a user can see
+            grep -E "^$1" <<<"$files" \
+              | grep -vE '(/test/|/androidTest/|Tests/|UITests/|/ci/|/tools/|README|\.md$|strings\.xml$|\.xcstrings$|/res/(values|drawable|mipmap)|build\.gradle|\.pbxproj$)' || true
+          }
+          a="$(ui 'clients/android/')"
+          i="$(ui 'clients/ios/')"
+          table="$(grep -c '^docs/field-app-parity.md$' <<<"$files" || true)"
+          if [ "$table" != "0" ]; then exit 0; fi
+          if [ -n "$a" ] && [ -z "$i" ]; then
+            echo "::notice title=Android only::This changes Android app code and not iOS. If a user can see the difference, update its row in docs/field-app-parity.md and say how iOS will match."
+          elif [ -n "$i" ] && [ -z "$a" ]; then
+            echo "::notice title=iOS only::This changes iOS app code and not Android. If a user can see the difference, update its row in docs/field-app-parity.md and say how Android will match."
+          fi
