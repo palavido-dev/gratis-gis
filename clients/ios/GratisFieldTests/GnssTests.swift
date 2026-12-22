@@ -274,3 +274,43 @@ final class GnssLocationMergeTests: XCTestCase {
         XCTAssertEqual(service.fix?.accuracyM ?? 0, 0.02, accuracy: 1e-6)
     }
 }
+
+final class FixFreshnessTests: XCTestCase {
+    private func rx(at: Int64) -> ReceiverFix {
+        ReceiverFix(json: .object(["lat": .number(1), "lon": .number(2), "fixType": .number(1), "accuracyM": .number(3),
+                                   "fixAt": .number(Double(at))]))!
+    }
+
+    func testAFixThatSatInAQueueIsDropped() {
+        var f = FixFreshness()
+        let now: Int64 = 1_000_000
+        XCTAssertEqual(f.current([rx(at: now - 500)], nowMs: now).count, 1, "a live fix sets the reference")
+        // After an unlock the phone hands over sentences from a minute ago.
+        XCTAssertEqual(f.current([rx(at: now + 10_000 - 60_000), rx(at: now + 10_000 - 59_000)], nowMs: now + 10_000), [])
+        XCTAssertEqual(f.current([rx(at: now + 20_000 - 400)], nowMs: now + 20_000).count, 1, "live fixes come back at once")
+    }
+
+    func testAnOldFirstSentenceInABatchIsDroppedButTheNewestStays() {
+        var f = FixFreshness()
+        let now: Int64 = 1_000_000
+        let kept = f.current([rx(at: now - 30_000), rx(at: now - 29_000), rx(at: now - 400)], nowMs: now)
+        XCTAssertEqual(kept.map(\.fixAtMs), [now - 400])
+    }
+
+    func testAPhoneClockThatIsOffDoesNotRejectAGoodReceiver() {
+        var f = FixFreshness()
+        let now: Int64 = 5_000_000
+        // The phone's clock runs two minutes ahead of the receiver's.
+        for i in 0..<5 {
+            let t = now + Int64(i) * 1_000
+            XCTAssertEqual(f.current([rx(at: t - 120_000)], nowMs: t).count, 1)
+        }
+    }
+
+    func testAFixWithinTheLagAllowanceIsKept() {
+        var f = FixFreshness()
+        XCTAssertEqual(f.current([rx(at: 1_000_000 - 400)], nowMs: 1_000_000).count, 1)
+        XCTAssertEqual(f.current([rx(at: 2_000_000 - 2_900)], nowMs: 2_000_000).count, 1)
+        XCTAssertEqual(f.current([rx(at: 3_000_000 - 3_500)], nowMs: 3_000_000).count, 0)
+    }
+}

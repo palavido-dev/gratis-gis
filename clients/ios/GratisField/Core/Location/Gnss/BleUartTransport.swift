@@ -172,6 +172,7 @@ final class BleSession: NSObject, GnssConnection, CBCentralManagerDelegate, CBPe
     private func end(_ error: Error?) {
         if finished { return }
         finished = true
+        manager?.stopScan()
         if let peripheral, let manager {
             manager.cancelPeripheralConnection(peripheral)
         }
@@ -183,18 +184,35 @@ final class BleSession: NSObject, GnssConnection, CBCentralManagerDelegate, CBPe
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn:
-            guard let id = UUID(uuidString: choice.address), let p = central.retrievePeripherals(withIdentifiers: [id]).first else {
+            guard let id = UUID(uuidString: choice.address) else {
                 failSetup(String(format: String(localized: "link_ble_connect_failed"), choice.name))
                 return
             }
-            peripheral = p
-            p.delegate = self
-            central.connect(p, options: nil)
+            if let p = central.retrievePeripherals(withIdentifiers: [id]).first {
+                connectTo(p, central)
+            } else {
+                // The system no longer knows the identifier (Bluetooth was reset, or the phone restored): look for the
+                // receiver by its serial service and match the saved identifier. The setup timeout ends the search.
+                central.scanForPeripherals(withServices: BleSerial.services, options: nil)
+            }
         case .poweredOff: failSetup(String(localized: "link_bt_off"))
         case .unauthorized: failSetup(String(localized: "link_ble_permission"))
         case .unsupported: failSetup(String(localized: "link_bt_none"))
         default: break
         }
+    }
+
+    private func connectTo(_ p: CBPeripheral, _ central: CBCentralManager) {
+        peripheral = p
+        p.delegate = self
+        central.connect(p, options: nil)
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard self.peripheral == nil, peripheral.identifier.uuidString.caseInsensitiveCompare(choice.address) == .orderedSame else { return }
+        central.stopScan()
+        connectTo(peripheral, central)
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

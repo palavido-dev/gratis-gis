@@ -195,9 +195,12 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         if wanted { external?.start() } else { external?.stop() }
         // A receiver that goes quiet sends nothing to re-judge it by: look again every second.
         if wanted, external != nil, staleTimer == nil {
-            staleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            // In the common modes, so it keeps running while a list is being scrolled.
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.publish() }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            staleTimer = timer
         } else if !wanted || external == nil, let t = staleTimer {
             t.invalidate()
             staleTimer = nil
