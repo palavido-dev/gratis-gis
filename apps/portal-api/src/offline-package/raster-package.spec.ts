@@ -288,6 +288,51 @@ describe('throttling and limits', () => {
     }
   });
 
+  it('builds a source that only has tiles from level 12', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-deep-'));
+    try {
+      const res = await fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-0.5, -0.5, 0.5, 0.5],
+        minZoom: 0,
+        maxZoom: 14,
+        dir,
+        fetchTile: async (url) =>
+          Number(url.split('/').at(-3)) >= 12
+            ? { status: 200, contentType: 'image/jpeg', body: Buffer.from([1]) }
+            : { status: 404, contentType: null, body: Buffer.alloc(0) },
+      });
+      expect(res.written).toBeGreaterThan(0);
+      expect(res.deepestZoom).toBe(14);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [19, 17, true],
+    [18, 9, false],
+  ])('asked to level %i with tiles down to %i: builds is %s', async (maxZoom, held, builds) => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-short-'));
+    try {
+      const run = fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-0.001, -0.001, 0.001, 0.001],
+        minZoom: 0,
+        maxZoom,
+        dir,
+        fetchTile: async (url) =>
+          Number(url.split('/').at(-3)) <= held
+            ? { status: 200, contentType: 'image/jpeg', body: Buffer.from([1]) }
+            : { status: 404, contentType: null, body: Buffer.alloc(0) },
+      });
+      if (builds) await expect(run).resolves.toMatchObject({ deepestZoom: held });
+      else await expect(run).rejects.toThrow(/no detailed imagery/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops when the tiles pass the byte cap', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'raster-cap-'));
     try {

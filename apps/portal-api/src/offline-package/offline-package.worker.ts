@@ -324,6 +324,8 @@ export class OfflinePackageWorker implements OnModuleInit {
 
       // A hosted tile file only has levels up to its header's maximum; do not ask for deeper ones.
       const headerMax = archive ? (await archive.getHeader()).maxZoom : undefined;
+      const headerMin = archive ? (await archive.getHeader()).minZoom : undefined;
+      const fetchMinZoom = headerMin === undefined ? job.minZoom : Math.min(Math.max(job.minZoom, headerMin), job.maxZoom);
       const maxZoom = headerMax === undefined ? job.maxZoom : Math.max(job.minZoom, Math.min(job.maxZoom, headerMax));
       const tileCount = countTiles(job.bbox, job.minZoom, maxZoom);
       await this.packages.beat(job.id, tileCount);
@@ -350,7 +352,7 @@ export class OfflinePackageWorker implements OnModuleInit {
       const fetched = await fetchRasterTiles({
         template,
         bbox: job.bbox,
-        minZoom: job.minZoom,
+        minZoom: fetchMinZoom,
         maxZoom,
         dir: treeDir,
         concurrency: imageryConcurrency(),

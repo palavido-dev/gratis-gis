@@ -197,6 +197,7 @@ export async function fetchRasterTiles(opts: {
   let empty = 0;
   let pruned = 0;
   let deepestZoom = -1;
+  let shallowestZoom = Infinity;
   // Tiles the service had nothing for. A tile under one of these has nothing either (a
   // service covers an area at every level or at none beyond some level), so it is not asked for.
   const gone = new Set<string>();
@@ -264,6 +265,7 @@ export async function fetchRasterTiles(opts: {
         formatCounts.set(ext, (formatCounts.get(ext) ?? 0) + 1);
         written++;
         if (t.z > deepestZoom) deepestZoom = t.z;
+        if (t.z < shallowestZoom) shallowestZoom = t.z;
         bytes += res.body.length;
         if (opts.maxBytes !== undefined && bytes > opts.maxBytes) {
           throw new FatalTileError(
@@ -294,8 +296,10 @@ export async function fetchRasterTiles(opts: {
       if (next.done) return;
       try {
         const t = next.value;
-        if (t.z > opts.minZoom && gone.has(`${t.z - 1}/${t.x >> 1}/${t.y >> 1}`)) {
-          // Nothing above it, so nothing here: leave it out without asking.
+        if (t.z > shallowestZoom && gone.has(`${t.z - 1}/${t.x >> 1}/${t.y >> 1}`)) {
+          // The service serves levels this coarse (something was saved at or above the level of the
+          // tile above), yet has nothing for that tile, so nothing here either. A source that only starts
+          // at a deeper level has written nothing yet, so nothing is pruned until it shows its first level.
           pruned++;
           gone.add(`${t.z}/${t.x}/${t.y}`);
         } else {
@@ -326,10 +330,10 @@ export async function fetchRasterTiles(opts: {
   if (written === 0 || formatCounts.size === 0) {
     throw new Error('The imagery service has no tiles for this area.');
   }
-  // The service has tiles at the coarse levels but stops short of the detail asked for (an
-  // area outside its coverage). Saying "ready" would hand over a map that is blank when zoomed
+  // The service has tiles at the coarse levels but stops far short of the detail asked for (an
+  // area outside its coverage). Sources often state a level or two more than they hold, which is fine. Saying "ready" would hand over a map that is blank when zoomed
   // in, which is only found out in the field.
-  if (opts.maxZoom - opts.minZoom >= 3 && deepestZoom < opts.maxZoom - 1) {
+  if (deepestZoom <= opts.maxZoom - 3 || (deepestZoom < opts.maxZoom - 1 && deepestZoom < 15)) {
     throw new Error(
       `The imagery service has no detailed imagery for this area (it stops at zoom level ${deepestZoom}, ` +
         `${opts.maxZoom} was asked for). It may be outside what this basemap covers. Choose another basemap, or leave imagery out for this area.`,
