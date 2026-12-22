@@ -273,6 +273,7 @@ export class UnsafeOutboundUrlError extends Error {
 async function resolveSafe(
   rawUrl: string,
   allowPrivateHosts?: ReadonlySet<string>,
+  session?: SafeFetchSession,
 ): Promise<{ url: URL; addresses: PinnedAddress[] }> {
   let url: URL;
   try {
@@ -292,6 +293,11 @@ async function resolveSafe(
     allowPrivateHosts?.has(host.toLowerCase().replace(/^\[|\]$/g, '')) ?? false;
   if (!trusted && isPrivateOrLoopbackHost(host)) {
     throw new UnsafeOutboundUrlError(`private host: ${host}`);
+  }
+  // An answer this session already checked and accepted, still fresh.
+  const known = session?.resolved.get(host.toLowerCase());
+  if (known && Date.now() - known.at < SESSION_RESOLVE_TTL_MS) {
+    return { url, addresses: known.addresses };
   }
   // One public address beside a private one is still a private host.
   let answers: Array<{ address: string; family: number }>;
@@ -314,6 +320,7 @@ async function resolveSafe(
     }
     addresses.push({ address, family: family === 6 ? 6 : 4 });
   }
+  session?.resolved.set(host.toLowerCase(), { at: Date.now(), addresses });
   return { url, addresses };
 }
 
@@ -383,6 +390,39 @@ export interface SafeFetchOptions {
    * including the target of a redirect, is checked as usual.
    */
   allowPrivateHosts?: ReadonlySet<string>;
+  /**
+   * A session for many fetches to the same few hosts (one offline map
+   * build). It remembers each host's checked addresses for a short
+   * time and keeps connections open, so a tile run does not look up
+   * DNS and open a new TLS connection for every tile. The address
+   * checks are the same; they just are not repeated within the window.
+   */
+  session?: SafeFetchSession;
+}
+
+/** How long a session trusts an address answer it has already checked. */
+const SESSION_RESOLVE_TTL_MS = 60_000;
+
+export interface SafeFetchSession {
+  /** @internal */ resolved: Map<string, { at: number; addresses: PinnedAddress[] }>;
+  /** @internal */ httpAgent: http.Agent;
+  /** @internal */ httpsAgent: https.Agent;
+  /** Drop the open connections. Call when the build is done. */
+  close(): void;
+}
+
+export function createSafeFetchSession(): SafeFetchSession {
+  const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 16 });
+  const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 16 });
+  return {
+    resolved: new Map(),
+    httpAgent,
+    httpsAgent,
+    close() {
+      httpAgent.destroy();
+      httpsAgent.destroy();
+    },
+  };
 }
 
 /**
@@ -406,11 +446,11 @@ export async function safeFetch(
   // 'error' makes fetch throw on it); neither can hop to an
   // unchecked host, so a single validated dispatch suffices.
   if (init?.redirect === 'manual' || init?.redirect === 'error') {
-    const pinned = await resolveSafe(rawUrl, options.allowPrivateHosts);
+    const pinned = await resolveSafe(rawUrl, options.allowPrivateHosts, options.session);
     return connectPinned(pinned, init, options);
   }
 
-  let pinned = await resolveSafe(rawUrl, options.allowPrivateHosts);
+  let pinned = await resolveSafe(rawUrl, options.allowPrivateHosts, options.session);
   let currentUrl = pinned.url;
   let method = (init?.method ?? 'GET').toUpperCase();
   // Typed via RequestInit['body'] so we don't depend on the DOM
@@ -462,7 +502,7 @@ export async function safeFetch(
     } catch {
       throw new UnsafeOutboundUrlError(`invalid redirect Location: ${location}`);
     }
-    const nextPinned = await resolveSafe(nextRaw, options.allowPrivateHosts);
+    const nextPinned = await resolveSafe(nextRaw, options.allowPrivateHosts, options.session);
     const nextUrl = nextPinned.url;
     // Method rewrite per the fetch spec: 303 always downgrades to
     // GET; 301/302 do too when the request was a POST.  307/308
@@ -504,6 +544,8 @@ export interface PinnedRequestOptions {
   /** Test-only trust anchor. Production leaves this unset. */
   ca?: string | Buffer;
   maxBytes?: number;
+  /** Keep-alive agent from a fetch session. */
+  agent?: http.Agent | https.Agent;
 }
 
 /**
@@ -626,6 +668,7 @@ export function pinnedRequest(
         servername: url.hostname,
         rejectUnauthorized: true,
         ...(options.ca ? { ca: options.ca } : {}),
+        ...(options.agent ? { agent: options.agent } : {}),
       },
       (incoming) => {
         const declared = Number(incoming.headers['content-length'] ?? '');
@@ -697,7 +740,12 @@ function nodePinnedRequest(
     url,
     init,
     connectHost(chosen.address),
-    options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes },
+    {
+      ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+      ...(options.session
+        ? { agent: url.protocol === 'https:' ? options.session.httpsAgent : options.session.httpAgent }
+        : {}),
+    },
   );
 }
 
