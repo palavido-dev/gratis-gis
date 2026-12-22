@@ -19,7 +19,7 @@ related:
   - items-data-layer
 ---
 
-Network items need a GratisGIS release newer than 2.5.0. On an older portal
+Network items need GratisGIS 2.6.0 or later. On an older portal
 the item type and the phone tracing are not there.
 
 A **Network** item lets you trace a pipe network on a map. You choose the
