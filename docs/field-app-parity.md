@@ -40,10 +40,13 @@ when one app is `yes` and the other is `limit` with a reason. A row with
 
 External GNSS receivers connect differently. Android supports classic
 Bluetooth serial and USB. iOS can do neither (classic Bluetooth needs MFi
-hardware, and iOS has no USB serial), so the receiver row is a platform limit
-on iOS. Android has no Bluetooth LE link. Whether iOS gets a Bluetooth LE
-receiver is not decided yet. If it is built, flip that row to `yes` on iOS and
-check whether Android needs the same.
+hardware, and iOS has no USB serial), so iOS connects receivers over
+Bluetooth LE and the classic link row is a platform limit on iOS. Android has
+no Bluetooth LE link yet.
+
+Background sending also differs. Android runs a job as soon as there is a
+connection. iOS only offers background slots that the system schedules, so the
+scheduled-send row is a platform limit on iOS.
 
 ## The release check
 
@@ -107,7 +110,7 @@ comment and not a failure.
 | Records in view list | yes | yes | |
 | Feature details sheet | yes | yes | |
 | Related records shown on a parent's details | yes | yes | |
-| Open a child record from its parent, with Back to parent | yes | no | |
+| Open a child record from its parent, with Back to parent | yes | yes | |
 | Scan to find (barcode or QR asset lookup) | yes | yes | |
 | Navigate to a feature (distance and direction) | yes | yes | |
 | Capture a point, line or area on the map | yes | yes | |
@@ -119,18 +122,18 @@ comment and not a failure.
 | GPS accuracy requirement, warning and review flag | yes | yes | |
 | Fix averaging | yes | yes | |
 | Forms with all question types, repeats and signature | yes | yes | |
-| Date and time questions that name the question to a screen reader and store nothing until picked | yes | no | |
+| Date and time questions that name the question to a screen reader and store nothing until picked | yes | yes | |
 | Photo capture with an open camera, flash and zoom | yes | yes | |
 | Photo from the gallery, viewer, delete and "other photos" | yes | yes | |
 | Audio and file attachments | yes | yes | |
-| Remove a stored file from a question while editing a record | yes | no | |
+| Remove a stored file from a question while editing a record | yes | yes | |
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
 | Tap mode | yes | yes | |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |
-| Drafts chip on each collection in the list | yes | no | |
-| Notice on a record about the own-edit window (time left, or closed) | yes | no | |
+| Drafts chip on each collection in the list | yes | yes | |
+| Notice on a record about the own-edit window (time left, or closed) | yes | yes | |
 | Delete a record with related-record warning | yes | yes | |
 | Draft forms that resume | yes | yes | |
 | Record sent before its photos | yes | yes | |
@@ -138,21 +141,21 @@ comment and not a failure.
 | Offline areas, shared basemaps and one-step phone download | yes | yes | |
 | Storage screen in Account | yes | yes | |
 | Left-handed controls, theme and screen-on setting | yes | yes | |
-| Remove a collection from the phone (confirm, space freed) | yes | no | |
-| Outbox conflict re-apply, summary line and server-state rows | yes | no | |
-| Unsent counts in the map header and collection lists | yes | no | |
-| Pick up an unfinished shape after the app was closed | yes | no | |
-| Snap the placing pin to features and the shape being drawn | yes | no | |
-| Location and instruments screen (satellites, HDOP, corrections) | yes | no | |
-| Track log with recent tracks and GPX share | yes | no | |
-| External GNSS receiver that feeds the position | yes | limit | Android uses classic Bluetooth serial or USB, and iOS can do neither (classic Bluetooth needs MFi hardware, no USB serial). Bluetooth LE on iOS is not decided yet; if it is built, this row becomes yes |
+| Remove a collection from the phone (confirm, space freed) | yes | yes | |
+| Outbox conflict re-apply, summary line and server-state rows | yes | yes | |
+| Unsent counts in the map header and collection lists | yes | yes | |
+| Pick up an unfinished shape after the app was closed | yes | yes | |
+| Snap the placing pin to features and the shape being drawn | yes | yes | |
+| Location and instruments screen (satellites, HDOP, corrections) | yes | yes | |
+| Track log with recent tracks and GPX share | yes | yes | |
+| External GNSS receiver that feeds the position | yes | yes | iOS connects over Bluetooth LE; Android uses classic Bluetooth serial or USB |
 | Classic Bluetooth serial or USB receiver link | yes | limit | iOS needs MFi hardware for classic Bluetooth and has no USB serial; iOS uses Bluetooth LE instead |
-| Low battery notice while collecting or streaming | yes | no | |
-| Share diagnostics and the storage legend in Account | yes | no | |
-| Send on a schedule while the app is closed | yes | no | |
-| Search in long choice lists (more than 7 choices) | yes | no | |
-| Plus and minus buttons on small-range whole-number questions | yes | no | |
-| Zoom plus and minus buttons on the map | yes | no | |
+| Low battery notice while collecting or streaming | yes | yes | |
+| Share diagnostics and the storage legend in Account | yes | yes | |
+| Send on a schedule while the app is closed | yes | limit | iOS has no job that runs on a clock or the moment a connection returns. It asks for a background slot (BGProcessingTask) and iOS chooses the time; the app also sends when opened or when the network returns |
+| Search in long choice lists (more than 7 choices) | yes | yes | |
+| Plus and minus buttons on small-range whole-number questions | yes | yes | |
+| Zoom plus and minus buttons on the map | yes | yes | |
 | Progress notifications for downloads, streaming, tracks and voice | yes | limit | iOS has no foreground-service notifications and shows the location arrow or the orange mic dot instead |
 | Ask for notification permission before an offline download | yes | limit | iOS has no foreground-service notifications to ask about |
 | Gallery save hint | yes | limit | The hint is about Android's gallery behaviour and does not apply on iOS |
