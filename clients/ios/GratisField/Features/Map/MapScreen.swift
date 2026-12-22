@@ -410,7 +410,7 @@ struct MapScreen: View {
             }
             Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
         } message: { Text("capture_settings_body") }
-        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }, choices: picker == nil ? titleChoices : [], onChoose: switchCollection) {
+        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }, choices: titleMenuShown ? titleChoices : [], onChoose: switchCollection) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
                              open: { router.push(.outbox) })
@@ -1310,6 +1310,9 @@ struct MapScreen: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
+
+    /// Not while placing or moving a shape: a stray tap would throw the half-drawn line away.
+    private var titleMenuShown: Bool { picker == nil && moving == nil && (capture == nil || capture?.phase == .idle) }
 
     /// The collections the title menu offers (Android `MapCollection` list): the ones on this phone and, online, the account's others.
     private var titleChoices: [TitleChoice] {

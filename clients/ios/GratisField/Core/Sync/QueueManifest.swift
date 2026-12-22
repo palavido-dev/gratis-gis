@@ -10,7 +10,7 @@ enum QueueManifest {
     static let maxRecordsPerCollection = 200
 
     static func build(deviceFingerprint: String, scope: AccountScope, collections: [CollectionRecord], queue: [QueueRecord],
-                      userAgent: String?) -> JSONValue {
+                      storageUsage: Int64? = nil, userAgent: String?) -> JSONValue {
         var entries: [JSONValue] = []
         for c in collections.filter({ scope.ownsCollection($0) }).sorted(by: { $0.id < $1.id }) {
             let rows = queue
@@ -24,6 +24,7 @@ enum QueueManifest {
             ]))
         }
         var body: JSONObject = ["deviceFingerprint": .string(deviceFingerprint), "manifest": .array(entries)]
+        if let storageUsage { body["storageUsage"] = .number(Double(storageUsage)) }
         if let userAgent, !userAgent.isEmpty { body["userAgent"] = .string(String(userAgent.prefix(512))) }
         return .object(body)
     }
@@ -39,6 +40,18 @@ enum QueueManifest {
         if let text = row.failureJson, let reason = JSONValue.parse(text), case .object = reason { out["lastError"] = reason }
         if let attempts = row.retryCount { out["attempts"] = .number(Double(attempts)) }
         return .object(out)
+    }
+
+    /// Bytes the app keeps in its support folder (packages, photos, the database), as Android's `storageUsage`.
+    static func storageUsage(_ dir: URL) -> Int64 {
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileSizeKey]
+        guard let walk = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in walk {
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            total += Int64(v?.totalFileAllocatedSize ?? v?.fileSize ?? 0)
+        }
+        return total
     }
 
     /// A random id for this install, so the admin can tell one person's two devices apart. Derived from nothing about the

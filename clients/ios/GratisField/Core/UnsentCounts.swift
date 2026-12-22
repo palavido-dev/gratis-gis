@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import GRDB
 
 /// How much of this account's work is still on the phone: the numbers behind the map header's "Sync N" and
 /// "N refused" chips and a collection's "N edits to send" chip (Android `OutboxSummary` and `CollectionOutbox`).
@@ -33,6 +34,19 @@ struct UnsentCounts: Equatable {
             out.refused += counts.refused
         }
         return out
+    }
+
+    /// What sign-out and Account call "edits still to send": this account's queue rows, plus one for each record that is
+    /// already on the portal but still has photos or files waiting (record-first sending deletes the queue row before the
+    /// files go), counted once however many files it has.
+    static func unsentTotal(_ db: Database, scope: AccountScope) throws -> Int {
+        let rows = try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal).fetchAll(db)
+        let waiting = try Int.fetchOne(db, sql: """
+            SELECT COUNT(*) FROM (SELECT DISTINCT collectionId, dataLayerId, layerKey, lower(globalId) FROM blob
+              WHERE ownerUserId = ? AND portal = ? AND state IN ('pending', 'uploading', 'failed')
+              AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue WHERE ownerUserId = ? AND portal = ?))
+            """, arguments: [scope.userId, scope.portal, scope.userId, scope.portal]) ?? 0
+        return sum(byCollection(rows)).total + waiting
     }
 
     /// One collection's counts, or none.

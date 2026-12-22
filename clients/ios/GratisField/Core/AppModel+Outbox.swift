@@ -91,12 +91,14 @@ extension AppModel {
                     // A send that hangs must not hold every later one: the pass is cut off and its row is picked up again.
                     let reason = QueueDrain.message("sync.unexpected", ["error": String(localized: "outbox_pass_timed_out")])
                     try? await database.noteDrainFailure(collectionId: id, scope: scope, reason: reason.jsonString)
+                    total.remaining += await unsentLeft(collectionId: id, scope: scope)
                 } catch is CancellationError {
                     return total
                 } catch {
                     // Said on the rows, so the outbox and the details show why nothing went, not "Queued" with no reason.
                     let reason = QueueDrain.message("sync.unexpected", ["error": error.localizedDescription])
                     try? await database.noteDrainFailure(collectionId: id, scope: scope, reason: reason.jsonString)
+                    total.remaining += await unsentLeft(collectionId: id, scope: scope)
                 }
             }
             if drainAgain {
@@ -111,6 +113,15 @@ extension AppModel {
         return total
     }
 
+    /// What a collection still owes after a pass that threw or timed out: its unsent rows (a refused one is for a person, not
+    /// a retry), and at least 1, so the retry is still set for a collection whose only work was files following their record
+    /// (Android counts `max(1, pending)` on a timeout).
+    private func unsentLeft(collectionId: String, scope: AccountScope) async -> Int {
+        let rows = ((try? await database.queuedRows(collectionId: collectionId)) ?? [])
+            .filter { scope.ownsQueueRow($0) && $0.syncStatus != "rejected" && $0.syncStatus != "synced" }
+        return max(1, rows.count)
+    }
+
     /// Tell the portal what is still waiting on this phone (metadata only), so an admin sees a queue that stuck or one that
     /// just emptied. Best effort: a failed post is dropped and the next pass reports again.
     private func postQueueManifest(scope: AccountScope) async {
@@ -119,8 +130,9 @@ extension AppModel {
         var queue: [QueueRecord] = []
         for c in collections { queue += (try? await database.queuedRows(collectionId: c.id)) ?? [] }
         let agent = "GratisGIS Field/\(AppVersion.current) (iOS \(UIDevice.current.systemVersion); \(UIDevice.current.model))"
+        let used = (try? FieldDatabase.supportDirectory()).map { QueueManifest.storageUsage($0) }
         let body = QueueManifest.build(deviceFingerprint: QueueManifest.deviceFingerprint(), scope: scope, collections: collections,
-                                       queue: queue, userAgent: agent)
+                                       queue: queue, storageUsage: used, userAgent: agent)
         try? await client.postQueueManifest(body)
     }
 
@@ -210,6 +222,12 @@ extension AppModel {
     func queuedRowsStream() async -> AsyncStream<[QueueRecord]> {
         guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
         return database.observeQueuedRows(scope: scope)
+    }
+
+    /// The count the sign-out dialog and Account use: unsent rows plus records whose files are still going. Empty stream when signed out.
+    func unsentTotalStream() async -> AsyncStream<Int> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        return database.observeUnsentTotal(scope: scope)
     }
 
     /// How many drafts of this account wait on each collection, for the chip on its card.
