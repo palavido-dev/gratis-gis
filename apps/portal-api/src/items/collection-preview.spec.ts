@@ -43,6 +43,19 @@ describe('collection preview', () => {
     expect(previewMapOf({ basemap: '', zoom: 3 }, [OSM])).toBeNull();
   });
 
+  it('falls back to the org default, and never to a private basemap', () => {
+    const map = { basemap: 'gone', center: [-78, 35], zoom: 12 };
+    const raster = (id: string, access: string) => ({
+      id,
+      access,
+      data: { kind: 'tile-url', tileUrl: `https://${id}.tile/{z}/{x}/{y}.png` },
+    });
+    // No seeded basemap: the oldest shared raster one, not the older private one.
+    expect(previewMapOf(map, [raster('p1', 'private'), raster('s1', 'org')])?.basemapId).toBe('s1');
+    // The org's own choice comes first while it is shared.
+    expect(previewMapOf(map, [raster('s1', 'org'), raster('s2', 'public')], 's2')?.basemapId).toBe('s2');
+  });
+
   it('draws a 192 by 128 jpeg and gives up when the centre tile is missing', async () => {
     const tile = await sharp({
       create: { width: 256, height: 256, channels: 3, background: '#88aa66' },

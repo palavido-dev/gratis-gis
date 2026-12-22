@@ -844,12 +844,19 @@ export class ItemsController {
     // The map through the usual read check: 404 when this person cannot read it.
     const map = await this.items.get(user, mapId).catch(() => null);
     if (!map || map.type !== 'map') throw new NotFoundException('No preview');
+    // Only basemaps this person may read: a private one (keyed imagery, say) is never drawn for someone who cannot see it.
     const basemaps = await this.prisma.item.findMany({
-      where: { orgId: item.orgId, type: 'basemap', deletedAt: null },
+      where: {
+        AND: [{ orgId: item.orgId, type: 'basemap', deletedAt: null }, this.sharing.visibleWhere(user)],
+      },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, data: true, updatedAt: true },
+      select: { id: true, data: true, access: true, updatedAt: true },
     });
-    const target = previewMapOf(map.data, basemaps);
+    const org = await this.prisma.organization.findFirst({
+      where: { id: item.orgId },
+      select: { defaultBasemapId: true },
+    });
+    const target = previewMapOf(map.data, basemaps, org?.defaultBasemapId);
     if (!target) throw new NotFoundException('No preview');
     // The version is worked out before any tile is fetched, so an unchanged picture costs nothing.
     const basemapStamp = basemaps.find((b) => b.id === target.basemapId)?.updatedAt?.getTime() ?? 0;

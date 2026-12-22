@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import sharp, { type OverlayOptions } from 'sharp';
-import { pickDefaultBasemap } from './default-basemap.js';
+import { isSharedBasemapAccess, pickDefaultBasemap } from './default-basemap.js';
 
 /**
  * A small map picture for a collection, for the field apps' Collections
@@ -120,7 +120,9 @@ function isRasterTiles(data: unknown): boolean {
 /** What a collection's preview needs from its map and the org's basemaps; null when it cannot be drawn. */
 export function previewMapOf(
   mapData: unknown,
-  basemaps: ReadonlyArray<{ id: string; data: unknown }>,
+  basemaps: ReadonlyArray<{ id: string; data: unknown; access?: string }>,
+  /** The org's own default basemap (Admin > Branding), used before the seeded ones. */
+  preferredId?: string | null,
 ): PreviewMap | null {
   const m = (mapData ?? {}) as { basemap?: unknown; center?: unknown; zoom?: unknown };
   const c = m.center;
@@ -135,7 +137,9 @@ export function previewMapOf(
   const drawable = basemaps.filter((b) => isRasterTiles(b.data));
   const named =
     typeof m.basemap === 'string' && m.basemap ? drawable.find((b) => b.id === m.basemap) : undefined;
-  const basemap = named ?? pickDefaultBasemap(drawable);
+  // The fallback only ever lands on a basemap shared with the whole org, never a member's private one.
+  const basemap =
+    named ?? pickDefaultBasemap(drawable.filter((b) => isSharedBasemapAccess(b.access)), preferredId);
   if (!basemap) return null;
   const d = (basemap.data ?? {}) as { tileUrl?: unknown; attribution?: unknown };
   return {
