@@ -12,7 +12,11 @@ enum PhoneAreaEstimate: Equatable {
 }
 
 /// Where the combined download (records, then the map) is.
-enum PhoneAreaPhase: Equatable { case records, preparing, map, reused, fetched }
+enum PhoneAreaPhase: Equatable {
+    case records, preparing, map, reused, fetched
+    /// An imagery map could not be built but the others were saved; the portal's words, or empty.
+    case imageryFailed(String?)
+}
 
 /// Everything one download of "this area" needs. Built by the sheet from the map's view.
 struct PhoneAreaRequest: Equatable {
@@ -52,6 +56,8 @@ final class PhoneAreaViewModel: ObservableObject {
     @Published private(set) var done = false
     /// Imagery tiles the portal left blank because the tile service was busy, after a finished run.
     @Published private(set) var skippedTiles = 0
+    /// The portal's words when an imagery map could not be built but the streets and records were saved; empty when it gave none.
+    @Published private(set) var imageryFailure: String?
     /// True when the map for the box was already on the phone (shared with another collection), so nothing was downloaded.
     @Published private(set) var mapReused = false
     /// How many map files this run reused, and how many it handled in all.
@@ -124,6 +130,7 @@ final class PhoneAreaViewModel: ObservableObject {
         running = true
         done = false
         skippedTiles = 0
+        imageryFailure = nil
         mapReused = false
         mapsReused = 0
         mapsTotal = 0
@@ -141,6 +148,7 @@ final class PhoneAreaViewModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     if p == .reused { self?.mapsReused += 1; self?.mapsTotal += 1; self?.mapReused = true; return }
                     if p == .fetched { self?.mapsTotal += 1; return }
+                    if case .imageryFailed(let why) = p { self?.imageryFailure = why ?? ""; return }
                     self?.phase = p; if p != .map { self?.percent = nil; self?.bytes = nil }
                 }
             }, { [weak self] received, total in

@@ -36,6 +36,17 @@ final class PersonalAreaBuildTests: XCTestCase {
         XCTAssertEqual(PersonalAreaBuild.of([row(failure: "failed", failureText: "too big")]), .failed("too big"))
     }
 
+    func testAFailedImageryMapDoesNotStopTheStreetsMap() {
+        let rows = [row(current: "ready"), row(failure: "failed", failureText: "No detailed imagery here")]
+        XCTAssertEqual(PersonalAreaBuild.lenient(rows), .ready)
+        XCTAssertEqual(PersonalAreaBuild.failedImagery(rows), [rows[1]])
+    }
+
+    func testAFailedStreetsMapStillFailsAndABuildingMapStillWaits() {
+        XCTAssertEqual(PersonalAreaBuild.lenient([row(failure: "failed", failureText: "x"), row(current: "ready")]), .failed("x"))
+        XCTAssertEqual(PersonalAreaBuild.lenient([row(pending: "building"), row(failure: "failed", failureText: "x")]), .waiting)
+    }
+
     func testRebuildWaitsEvenWhenOldFileIsReady() {
         XCTAssertEqual(PersonalAreaBuild.of([row(current: "ready", pending: "queued")], rebuilding: true), .waiting)
         XCTAssertEqual(PersonalAreaBuild.of([row(current: "ready", pending: "queued")], rebuilding: false), .ready)
