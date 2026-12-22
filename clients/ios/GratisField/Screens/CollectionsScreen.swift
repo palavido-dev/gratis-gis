@@ -9,6 +9,7 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
+    @State private var pulls = 0
     @State private var unsent = 0
     @State private var unsentBy: [String: UnsentCounts] = [:]
     @State private var draftsBy: [String: Int] = [:]
@@ -51,7 +52,7 @@ struct CollectionsScreen: View {
                             .accessibilityIdentifier("collections.search.none")
                     }
                     ForEach(shown) { item in
-                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil, unsent: unsentBy[item.id], drafts: draftsBy[item.id] ?? 0,
+                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil, pulls: pulls, unsent: unsentBy[item.id], drafts: draftsBy[item.id] ?? 0,
                                        open: { router.push(item.opensTap ? .tap(collectionId: item.id) : item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
                                        manage: { router.push(.collection(id: item.id)) },
                                        openSubmissions: { router.push(.submissions(collectionId: item.id)) },
@@ -61,7 +62,12 @@ struct CollectionsScreen: View {
                     }
                 }
             }
-            .refreshable { await list.reload() }
+            .refreshable {
+                // The map pictures ask again too: one the portal could not draw earlier may be ready now.
+                list.previews.refreshRequested()
+                pulls += 1
+                await list.reload()
+            }
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
@@ -166,6 +172,8 @@ private struct CollectionCard: View {
     let previews: CollectionPreviews
     /// The portal client while it can be reached (a fresh picture is fetched); nil offline (the one on the phone shows).
     let client: PortalClient?
+    /// Pulls to refresh so far; a new one makes the picture ask again.
+    let pulls: Int
     /// What of this collection's work is still on the phone, if anything.
     let unsent: UnsentCounts?
     /// Drafts started on this collection and not finished.
@@ -267,7 +275,7 @@ private struct CollectionCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("collections.item")
-        .task(id: item.id + (item.updatedAt ?? "") + (client == nil ? "off" : "on")) {
+        .task(id: item.id + (item.updatedAt ?? "") + (client == nil ? "off" : "on") + String(pulls)) {
             thumb = await previews.cached(item.id)
             thumb = await previews.load(item, client: client)
         }
