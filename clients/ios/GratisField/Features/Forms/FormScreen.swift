@@ -14,6 +14,9 @@ struct FormScreen: View {
     let onClose: () -> Void
     /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
     var onDiscard: (() -> Void)?
+    /// A hands-free session's microphone, and what to do after "point" has saved this record.
+    var voiceSession: VoiceMic?
+    var onNextPoint: (() -> Void)?
 
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
@@ -149,7 +152,7 @@ struct FormScreen: View {
     }
 
     private func attachVoice() {
-        if controller.ready { voice.attach(form: controller, submit: submit, close: onClose) }
+        if controller.ready { voice.attach(form: controller, session: voiceSession, onNextPoint: onNextPoint, submit: submit, close: onClose) }
     }
 
     private func back() {

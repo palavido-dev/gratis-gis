@@ -82,6 +82,54 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertFalse(tiles.isEmpty, "the live map never asked the portal for a tile")
     }
 
+    /// A hands-free session started from More stays on while a point's form opens over the map and closes again.
+    func testTheHandsFreeSessionSurvivesAPointForm() {
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        // One point layer starts the session; several ask which first.
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        startPointForm()
+        // Name is required: a Submit with it empty is refused and the form stays open.
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
+        app.buttons["Submit"].tap()
+        let formGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Submit"])
+        XCTAssertEqual(XCTWaiter().wait(for: [formGone], timeout: 30), .completed, "the form did not close after Submit")
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the map did not come back after Submit")
+        XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
+        // While the session is on, the menu does not offer it again.
+        let outbox = app.buttons["Outbox"]
+        for attempt in 1...2 where !outbox.exists {
+            app.buttons["More"].tap()
+            if outbox.waitForExistence(timeout: 15) { break }
+            shot("more-did-not-open-\(attempt)")
+        }
+        XCTAssertTrue(outbox.exists, "the More menu did not open")
+        XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
+        // Leave the menu by opening "Saved today" and closing it: a swipe does not close a sheet on an iPad.
+        app.buttons["Saved today"].tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 15), "the saved-today list did not open")
+        close.tap()
+        // Both sheets must be gone before Stop is pressed: while one is up a press lands on its backdrop, not on Stop.
+        let menuGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter().wait(for: [menuGone], timeout: 10), .completed, "the saved-today list did not close")
+        element("voice.points.stop").tap()
+        // The Stop button goes with the bar.
+        let stopGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("voice.points.stop"))
+        XCTAssertEqual(XCTWaiter().wait(for: [stopGone], timeout: 5), .completed, "the Stop button stayed after Stop")
+        // Stopped: the menu offers the session again, which it only does while none is on.
+        app.buttons["More"].tap()
+        if !waitFor(element("more.voice_points"), 10) { shot("voice-stop-failed") }
+        XCTAssertTrue(element("more.voice_points").exists, "Stop did not end the session")
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)
