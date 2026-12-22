@@ -27,7 +27,9 @@ iPhone app.
 
 ## Before you start
 
-The person who runs the portal sets this up. They create a
+The person who runs the portal sets this up. The portal has to be on a release
+that includes Network items. Releases up to and including 2.5.0 do not, and with
+one of those the apps show no tracing. They create a
 [Network](/help/items/network) item, then pick it under **Utility network** in the
 collection's settings. A collection with a network shows a small tag on the
 Collections screen.

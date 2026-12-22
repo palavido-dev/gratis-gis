@@ -111,8 +111,12 @@ opened the app and say it again.
 - **Wind.** Wind noise is the biggest enemy. Hold the phone out of the wind, or
   use a headset or a wired microphone near your mouth. A misheard value is
   spoken back, but a word lost to wind is just missing.
-- **Offline.** On Android 13 and later the app uses the phone's on-device
-  recognizer. If your phone asks for the offline speech pack, install it in the
+- **Where your voice goes.** On Android 13 and later, with an on-device
+  recognizer installed, your speech is recognized on the phone and does not
+  leave it. On older Android, or without an on-device recognizer, the phone's
+  speech service may send your audio to the service that provides it (usually
+  Google). The iPhone app always recognizes on the phone.
+- **Offline.** If your phone asks for the offline speech pack, install it in the
   Google app settings. Without a pack and without signal, voice says it needs one
   of them.
 - **Say numbers plainly.** "Forty five", "two point five", "one hundred and five"

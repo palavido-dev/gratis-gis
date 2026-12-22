@@ -19,6 +19,9 @@ related:
   - items-data-layer
 ---
 
+Network items need a GratisGIS release newer than 2.5.0. On an older portal
+the item type and the phone tracing are not there.
+
 A **Network** item lets you trace a pipe network on a map. You choose the
 layers that hold your pipes, valves and (for sewer and storm) manholes. The
 portal works out what is connected and answers questions such as "which valves
