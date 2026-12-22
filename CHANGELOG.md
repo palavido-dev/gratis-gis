@@ -6,8 +6,31 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-22
+
+Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.
+
+- Breaking: a data collection lends its owner's edit right on a layer to the people it is shared with, and now only while the person who last set its layers and collector access can still edit that layer too. A collection set up by someone who has since left the organization, or can no longer edit the layer, stops letting collectors write until its owner saves its settings again. The collection page now says when collecting is switched off and why. Collections that changed hands before this release are credited to their earlier owner on the first start, and imported collections arrive with the layers their map drew, so most collections need nothing. Look at any collection that the page says is switched off and save its settings.
+- Breaking: a layer rule (a calculated or checked value that reads another layer) uses its source layer only when the rule's owner and the person who last changed the rule can both read every row of it. A rule whose source layer the owner reads only in part is no longer applied. Give the owner full read access to the source layer, or point the rule at a layer they can read in full.
+- Upgrading: three small database changes run on upgrade (a Network item type, and two columns on offline packages). Nothing else needs doing. The first start also records who set up each existing collection and rule, in the background, once.
+- Added: Network items for utility tracing. A Network names the pipe, valve and structure layers of a water, sewer or storm system. It finds what is connected, shows which valves to close to shut off a main (a valve that will not turn can be marked, and the trace goes around it), traces flow, counts customers and adds up a column, checks the connections and lets you add joins by hand, and exports a CSV. A water network can be exported to EPANET. A collection can be linked to a Network. See the new help pages "Network" and "Trace a network".
+- Added, Android and iOS: trace a collection's network on the phone, with the map, the valves to close, customers and totals, and a tap on a valve to open its record. The network is saved on the phone for use offline. Tracing needs this release or newer on the portal.
+- Added, Android and iOS: hands-free voice capture. Speak answers into the open form, or run a hands-free session on the map that places points by voice. See the voice capture help pages.
 - Added, Android and iOS: when records or photos have been waiting more than an hour, the Outbox offers "Save unsent records to a file". It makes one zip per collection (records as plain JSON, photos as files) and opens the share sheet. In the portal's field view, More has "Add work from a saved copy", which queues the file's work for the normal send. A record the portal already has is skipped, so nothing is doubled. The file is not encrypted.
-- Improved: a refused edit that the portal gave no reason for now says what the number means (sign in again, no permission, too big, portal problem) in the web app, Android and iOS.
+- Improved: a form's record is sent before its photos on iOS and in the web field app, so a photo that fails no longer holds the record back.
+- Improved, Android and iOS: offline map files are shared between collections that use the same map, a recent imagery package is reused instead of rebuilt, preparing and downloading show real progress, and shared files are marked on area rows and on the Storage screen. Offline area buttons say what they do.
+- Improved, web field app: the map has Layers and Basemaps tabs, a More menu as a bottom sheet, a Records in view button, search and group chips on the collection list, a compass in the thumb stack, and a Back button after Zoom in the records-in-view list.
+- Improved: the What is here list names every row, colours the record symbol, and a row can Zoom, open Details or Navigate. The feature details sheet in the apps has a Zoom tile. Names in the tap list use the title and first answers.
+- Improved: a refused edit that the portal gave no reason for now says what the number means (sign in again, no permission, too big, portal problem) in the web app, Android and iOS. Common portal errors show plain translated messages.
+- Added: API keys can have any expiry from 1 to 730 days, not only the preset choices.
+- Improved: charts group categories without regard to case or accents, so Carrefour and CARREFOUR are one bar, labelled with the most common spelling. Clicking the bar selects all of them.
+- Improved, Android and iOS: the apps ask you to confirm a sign-in server that is new for a portal, which matters when a portal address comes from a link or QR code, and they send tokens only to the confirmed server. Plain http is for test servers on your own machine or network.
+- Improved: the apps draw the portal's default basemap when a map names none, and maps saved with an empty basemap pick up the organization's default on update.
+- Improved: offline areas offer only basemaps the person can read, and the warning in the reassign dialog says a data collection needs a save.
+- Improved: the portal now compresses the phone network package, which shrinks to about an eighth. The Caddy file in `infra/` carries the change; if you maintain your own copy, add the `compress_app` block from `infra/Caddyfile`.
+- Fixed: the Network page opens on its pipes (also when the layer has no stored extent), and counts use singular and plural.
+- Fixed: a valve that will not turn keeps its number on every screen, in the portal and in both apps.
+- Docs: a help page for uploading vector files, with screenshots, from a contributor.
 
 ## [2.5.0] - 2026-12-19
 

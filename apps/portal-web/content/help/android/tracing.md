@@ -31,7 +31,7 @@ Tracing needs Android app 1.3 or later. The iPhone version in the App Store
 (1.0.1) does not have it yet.
 
 The person who runs the portal sets this up. The portal has to be on a release
-that includes Network items. Releases up to and including 2.5.0 do not, and with
+that includes Network items. Releases before 2.6.0 do not, and with
 one of those the apps show no tracing. They create a
 [Network](/help/items/network) item, then pick it under **Utility network** in the
 collection's settings. A collection with a network shows a small tag on the
