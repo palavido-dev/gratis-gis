@@ -230,4 +230,11 @@ final class LocalhostTrustProtocol: URLProtocol, URLSessionDataDelegate {
         if let error { client?.urlProtocol(self, didFailWithError: error) } else { client?.urlProtocolDidFinishLoading(self) }
     }
 }
+#else
+/// A Release build (the TestFlight archive) has no test hooks. The few places in the app that ask whether a UI test
+/// is running still compile, and always get "no", so every test-only branch does nothing. Everything else in this
+/// file stays out of a Release build.
+enum UITestSeam {
+    static var isActive: Bool { false }
+}
 #endif
