@@ -118,6 +118,14 @@ export interface RasterFetchResult {
   /** Tiles left out because the service kept failing on them (not the same as having none). */
   skipped: number;
   format: string;
+  /** Seconds the fetch took. */
+  seconds: number;
+  /** Requests repeated after a failure. */
+  retries: number;
+  /** Times the service asked us to slow down or was busy (429, 502, 503, 504). */
+  throttled: number;
+  /** Seconds spent waiting because of those. */
+  waitedSeconds: number;
 }
 
 export type TileFetcher = (url: string, tile: TileCoord) => Promise<{
@@ -129,8 +137,8 @@ export type TileFetcher = (url: string, tile: TileCoord) => Promise<{
 }>;
 
 /**
- * Fetch an area's tiles into `dir` as {z}/{x}/{y}.ext. Modest
- * concurrency and a short pause between batches keep the load on a
+ * Fetch an area's tiles into `dir` as {z}/{x}/{y}.ext. A
+ * small pool of parallel requests keeps the load on a
  * public service low. A tile of another image format than the first
  * one seen is skipped, because an MBTiles holds one format. `beat` is
  * called every few hundred tiles so the worker's heartbeat stays fresh.
@@ -152,7 +160,7 @@ export async function fetchRasterTiles(opts: {
   /** Tiles handled so far, after each batch. The caller decides how often to save it. */
   progress?: (done: number) => void;
 }): Promise<RasterFetchResult> {
-  const concurrency = opts.concurrency ?? 4;
+  const concurrency = opts.concurrency ?? 8;
   const pauseMs = opts.pauseMs ?? 0;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let bytes = 0;
@@ -163,6 +171,12 @@ export async function fetchRasterTiles(opts: {
   const it = listTiles(opts.bbox, opts.minZoom, opts.maxZoom);
   let sinceBeat = 0;
   let handled = 0;
+  // When the service asks us to slow down, every worker waits, not just the one that was told.
+  let holdUntil = 0;
+  const startedAt = Date.now();
+  let retries = 0;
+  let throttledTotal = 0;
+  let waitedMs = 0;
 
   async function one(t: TileCoord): Promise<void> {
     const url = fillTileUrl(opts.template, t);
@@ -170,6 +184,8 @@ export async function fetchRasterTiles(opts: {
     let throttled = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
+        const hold = holdUntil - Date.now();
+        if (hold > 0) await sleep(hold);
         const res = await opts.fetchTile(url, t);
         // The service is asking us to slow down. Wait as long as it
         // says (capped) and try this tile again, without spending one
@@ -178,10 +194,14 @@ export async function fetchRasterTiles(opts: {
         // slow for that tile; waiting and asking again usually works.
         if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && throttled < 5) {
           throttled++;
+          throttledTotal++;
           attempt--;
           // Heartbeat first: a long wait must not look like a dead worker.
           if (opts.beat) await opts.beat();
-          await sleep(retryAfterMs(res.retryAfter, throttled));
+          const wait = retryAfterMs(res.retryAfter, throttled);
+          waitedMs += wait;
+          holdUntil = Math.max(holdUntil, Date.now() + wait);
+          await sleep(wait);
           continue;
         }
         if (res.status === 404 || res.status === 204 || res.body.length === 0) {
@@ -218,32 +238,58 @@ export async function fetchRasterTiles(opts: {
       } catch (err) {
         if (err instanceof FatalTileError) throw err;
         lastErr = err;
+        retries++;
         await sleep(200 * (attempt + 1));
       }
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
-  for (;;) {
-    const batch: TileCoord[] = [];
-    for (let i = 0; i < concurrency; i++) {
+  // A sliding pool: each worker takes the next tile as soon as it
+  // finishes one, so a slow tile never holds the others back (the old
+  // fixed batches did). The pool stays small and `pauseMs` still spaces
+  // each worker's requests, which keeps the load on a public service
+  // modest.
+  let failure: unknown = null;
+  async function worker(): Promise<void> {
+    for (;;) {
+      if (failure !== null) return;
       const next = it.next();
-      if (next.done) break;
-      batch.push(next.value);
+      if (next.done) return;
+      try {
+        await one(next.value);
+      } catch (err) {
+        failure ??= err;
+        return;
+      }
+      sinceBeat++;
+      handled++;
+      opts.progress?.(handled);
+      if (sinceBeat >= 200 && opts.beat) {
+        sinceBeat = 0;
+        try {
+          await opts.beat();
+        } catch (err) {
+          failure ??= err;
+          return;
+        }
+      }
+      if (pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
     }
-    if (batch.length === 0) break;
-    await Promise.all(batch.map(one));
-    sinceBeat += batch.length;
-    handled += batch.length;
-    opts.progress?.(handled);
-    if (sinceBeat >= 200 && opts.beat) {
-      sinceBeat = 0;
-      await opts.beat();
-    }
-    if (pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
   }
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  if (failure !== null) throw failure instanceof Error ? failure : new Error(String(failure));
   if (written === 0 || format === null) {
     throw new Error('The imagery service has no tiles for this area.');
   }
-  return { written, missing, skipped, format };
+  return {
+    written,
+    missing,
+    skipped,
+    format,
+    seconds: Math.round((Date.now() - startedAt) / 100) / 10,
+    retries,
+    throttled: throttledTotal,
+    waitedSeconds: Math.round(waitedMs / 100) / 10,
+  };
 }

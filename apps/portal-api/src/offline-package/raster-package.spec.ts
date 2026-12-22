@@ -199,6 +199,41 @@ describe('throttling and limits', () => {
     }
   });
 
+  it('keeps a pool of requests going and reports how the fetch went', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-pool-'));
+    try {
+      let active = 0;
+      let most = 0;
+      let calls = 0;
+      const res = await fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-10, -10, 10, 10],
+        minZoom: 3,
+        maxZoom: 4,
+        dir,
+        concurrency: 6,
+        sleep: async () => {},
+        fetchTile: async () => {
+          active++;
+          most = Math.max(most, active);
+          await new Promise((r) => setTimeout(r, 5));
+          active--;
+          calls++;
+          return calls === 3
+            ? { status: 503, retryAfter: '0', contentType: null, body: Buffer.alloc(0) }
+            : { status: 200, contentType: 'image/png', body: Buffer.from([1]) };
+        },
+      });
+      expect(most).toBeGreaterThan(1);
+      expect(most).toBeLessThanOrEqual(6);
+      expect(res.throttled).toBe(1);
+      expect(res.written).toBeGreaterThan(0);
+      expect(res.seconds).toBeGreaterThanOrEqual(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops when the tiles pass the byte cap', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'raster-cap-'));
     try {

@@ -62,6 +62,16 @@ import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 const POLL_INTERVAL_MS = 5_000;
 
 /**
+ * Parallel imagery requests per build. Eight is gentle on a public tile
+ * service (a browser opens about as many) and keeps a small server
+ * light. An operator can lower or raise it, within 1 to 16.
+ */
+function imageryConcurrency(): number {
+  const n = Number(process.env.OFFLINE_IMAGERY_CONCURRENCY);
+  return Number.isFinite(n) && n >= 1 ? Math.min(16, Math.floor(n)) : 8;
+}
+
+/**
  * Loop iterations between maintenance sweeps, about a minute at the
  * poll above. Covers both the stale-build recovery and the
  * automatic-refresh check.
@@ -343,7 +353,8 @@ export class OfflinePackageWorker implements OnModuleInit {
         minZoom: job.minZoom,
         maxZoom,
         dir: treeDir,
-        pauseMs: 50,
+        concurrency: imageryConcurrency(),
+        pauseMs: 0,
         maxBytes: OFFLINE_RASTER_MAX_BYTES,
         beat: () => this.packages.beat(job.id),
         progress: this.saveProgress(job.id),
@@ -358,7 +369,7 @@ export class OfflinePackageWorker implements OnModuleInit {
           }
           const res = await safeFetch(
             url,
-            { headers: { 'User-Agent': 'GratisGIS-offline-package' } },
+            { headers: { 'User-Agent': 'GratisGIS-offline-package' }, signal: AbortSignal.timeout(15_000) },
             { maxBytes: 4 * 1024 * 1024 },
           );
           return {
@@ -369,6 +380,12 @@ export class OfflinePackageWorker implements OnModuleInit {
           };
         },
       });
+      this.log.log(
+        `Imagery fetch for package ${job.id}: ${fetched.written} tiles written, ${fetched.missing} missing, ` +
+          `${fetched.skipped} skipped in ${fetched.seconds}s ` +
+          `(${fetched.retries} retries, ${fetched.throttled} slow-down answers, ${fetched.waitedSeconds}s waiting, ` +
+          `${imageryConcurrency()} parallel).`,
+      );
       await this.packages.beat(job.id);
 
       const mbtiles = join(workDir, 'imagery.mbtiles');
