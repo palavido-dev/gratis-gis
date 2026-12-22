@@ -53,6 +53,8 @@ fun CollectionScreen(
   /** Opens the map with "Download this area" up: the records and the basemaps chosen there come down together. */
   onOpenDownloadArea: () -> Unit = {},
   onResumeDraft: (DraftEntity) -> Unit,
+  /** A draft with a place: show it on the map first (its place, its answers, Continue or Discard). Null opens it at once. */
+  onPreviewDraft: ((DraftEntity) -> Unit)? = null,
   modifier: Modifier = Modifier,
   /** A form-first collection: start a new record on this table, on its own full screen. */
   onNewRecord: (LayerEntity) -> Unit = {},
@@ -169,7 +171,10 @@ fun CollectionScreen(
       s.drafts.forEach { d ->
         val layerLabel = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.label
           ?: stringResource(R.string.collection_draft_unknown_layer)
-        Card(onClick = { onResumeDraft(d) }, modifier = Modifier.fillMaxWidth().testTag("collection.draft")) {
+        Card(
+          onClick = { if (d.geometryJson != null) (onPreviewDraft ?: onResumeDraft)(d) else onResumeDraft(d) },
+          modifier = Modifier.fillMaxWidth().testTag("collection.draft"),
+        ) {
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             val draftLayer = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }
             val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson, draftLayer?.fieldsJson) }

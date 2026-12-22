@@ -309,6 +309,7 @@
     <string name="about_license_body">GratisGIS Field is free software under the GNU Affero General Public License, version 3 or later. You can read the source code, and build your own copy, at the address below.</string>
     <string name="about_source_code">Source code</string>
     <string name="about_acknowledgements">Open-source acknowledgements</string>
+    <string name="about_field_app">Field app</string>
     <string name="signin_scan">Scan a QR code</string>
     <string name="link_bad_code">That QR code is not a GratisGIS collection link.</string>
     <string name="undo_capture_saved">Saved</string>
@@ -369,6 +370,7 @@
     <string name="network_wont_turn">Will not turn</string>
     <string name="network_turns_after_all">Turns after all</string>
     <string name="map_continue_record">Continue this record</string>
+    <string name="draft_preview_handle">Draft</string>
     <string name="msg_draft_gone">This draft is no longer on the device.</string>
     <string name="msg_feature_gone">This feature is no longer on the device.</string>
     <string name="msg_file_gone">The file %1$s is no longer on the device.</string>

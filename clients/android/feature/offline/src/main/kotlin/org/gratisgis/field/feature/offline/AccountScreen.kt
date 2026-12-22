@@ -87,11 +87,13 @@ object StorageReader {
     )
   }
 
-  /** How many of this account's queued rows are not yet sent, for the sign-out hint. */
+  /** How many of this account's queued rows are not yet sent, plus sent records whose photos still wait, for the sign-out hint. */
   fun unsentFlow(environment: OfflineEnvironment) =
-    environment.db.queue().observeAll().map { all ->
+    kotlinx.coroutines.flow.combine(environment.db.queue().observeAll(), environment.db.blobs().observeEvery()) { all, blobs ->
       val scope = environment.accountScope()
-      if (scope == null) 0 else all.count { scope.ownsQueueRow(it) && it.syncStatus != "synced" }
+      // A record already sent whose photos still wait counts as one item too.
+      if (scope == null) 0 else all.count { scope.ownsQueueRow(it) && it.syncStatus != "synced" } +
+        org.gratisgis.field.core.database.PhotosWaiting.items(scope, all, blobs)
     }
 }
 
@@ -127,6 +129,8 @@ fun AccountScreen(
   onForgetPortal: ((SavedPortal) -> Unit)? = null,
   sendMinutes: Int = SendMode.IMMEDIATE,
   onSendMinutesChange: ((Int) -> Unit)? = null,
+  /** Shown just above Sign out: the About row, which the app module supplies (it owns the About screen). */
+  aboutRow: @Composable () -> Unit = {},
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -320,6 +324,7 @@ fun AccountScreen(
         modifier = Modifier.testTag("account.unsent"),
       )
     }
+    aboutRow()
     OutlinedButton(
       onClick = onSignOut,
       enabled = name != null,

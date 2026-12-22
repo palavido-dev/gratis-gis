@@ -112,7 +112,7 @@ class DraftLifecycleTest {
 
     // Resuming A shows its photo, and leaving it again changes nothing.
     flow.reopenCollectionPage()
-    flow.tap("collection.draft")
+    flow.openDraft("the draft's form") { flow.hasTag("form.photo.photo.$photoA") }
     flow.waitForTag("form.photo.photo.$photoA")
     Screenshots.captureScreen("draft-resumed-with-photo")
     leaveForm()
@@ -140,7 +140,7 @@ class DraftLifecycleTest {
     assertEquals(1, drafts().size)
 
     flow.reopenCollectionPage()
-    flow.tap("collection.draft")
+    flow.openDraft("the draft's form") { flow.hasTag("form.photo._attachments.${row.id}") }
     flow.waitForTag("form.photo._attachments.${row.id}")
     leaveForm()
     assertNotNull(blobs().firstOrNull { it.id == row.id })
@@ -192,7 +192,7 @@ class DraftLifecycleTest {
       c != null && Math.abs(c.lat - placed.lat) > 0.1
     }
     flow.reopenCollectionPage()
-    flow.tap("collection.draft")
+    flow.openDraft("the draft's form") { flow.hasTag("capture.form") }
     flow.waitForTag("capture.form")
     flow.waitFor(what = "the map to come back to the draft's point") {
       val c = MapTestHooks.controller!!.cameraCenter.value
