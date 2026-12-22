@@ -78,7 +78,7 @@ export function CheckerPanel({ itemId, check, loading, error, links, canEdit, on
         <p className="text-sm text-ink-1">
           {check.summary.connectedPercent !== null
             ? t('network.check.connectedPercent', { percent: check.summary.connectedPercent.toFixed(1) })
-            : t('network.check.pipeCount', { count: check.summary.pipes.toLocaleString() })}
+            : t('network.check.pipeCount', { count: check.summary.pipes, shown: check.summary.pipes.toLocaleString() })}
           {check.summary.linksApplied > 0 ? ` ${t('network.check.linksApplied', { count: check.summary.linksApplied })}` : ''}
         </p>
       ) : null}

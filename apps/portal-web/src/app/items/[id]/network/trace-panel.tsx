@@ -57,7 +57,7 @@ export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken
       {result ? (
         <div className="space-y-3 text-sm">
           <p className="text-ink-1">
-            {t('network.trace.summary', { count: result.pipeIds.length, length: Math.round(km).toLocaleString() })}
+            {t('network.trace.summary', { count: result.pipeIds.length, shown: result.pipeIds.length.toLocaleString(), length: Math.round(km).toLocaleString() })}
           </p>
           {result.kind === 'isolate' ? (
             <>
@@ -226,7 +226,7 @@ function CustomersSection({ customers, onShow, onFetchAll }: { customers: Custom
           </li>
         ))}
       </ul>
-      {customers.uncounted > 0 ? <p className="text-xs text-ink-1">{t('network.trace.customersUncounted', { count: customers.uncounted.toLocaleString() })}</p> : null}
+      {customers.uncounted > 0 ? <p className="text-xs text-ink-1">{t('network.trace.customersUncounted', { count: customers.uncounted, shown: customers.uncounted.toLocaleString() })}</p> : null}
     </div>
   );
 }
