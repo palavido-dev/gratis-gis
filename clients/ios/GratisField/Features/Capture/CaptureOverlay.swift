@@ -18,6 +18,7 @@ struct CaptureOverlay: View {
     var onOpenCollection: (String) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var router: AppRouter
 
     /// The shape being drawn, which no layer shows yet: the pin snaps to its earlier vertices and edges, not the last.
     private var drawingShape: Snapping.Shape? {
@@ -174,7 +175,7 @@ struct CaptureOverlay: View {
         case .notDetermined: location.requestPermission()
         case .denied, .approximateOnly:
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-        default: break
+        default: router.push(.locationInstruments)
         }
     }
 

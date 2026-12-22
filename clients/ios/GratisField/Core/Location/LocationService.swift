@@ -36,7 +36,7 @@ protocol StreamKeepAlive: AnyObject {
 @MainActor
 final class LocationHold {
     private var onRelease: (() -> Void)?
-    fileprivate init(onRelease: @escaping () -> Void) { self.onRelease = onRelease }
+    init(onRelease: @escaping () -> Void) { self.onRelease = onRelease }
     func release() {
         onRelease?()
         onRelease = nil
@@ -58,6 +58,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     private var holds = 0
     private var fastHolds = 0
     private var watching = false
+    private var keepAliveOwners = Set<String>()
 
     override init() {
         manager = CLLocationManager()
@@ -100,14 +101,23 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     /// Keep reading the position with the screen locked (the blue status pill shows while it does). Only with
     /// precise location: a coarse position is no use on a walked line. Needs the `location` background mode.
-    func startKeepAlive() -> Bool {
+    func startKeepAlive() -> Bool { startKeepAlive(owner: "stream") }
+
+    func stopKeepAlive() { stopKeepAlive(owner: "stream") }
+
+    /// Background reading is on while anyone owns it: a streamed line and the track log can run together, and the
+    /// first to finish does not switch it off under the other.
+    func startKeepAlive(owner: String) -> Bool {
         guard permission == .granted else { return false }
+        keepAliveOwners.insert(owner)
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
         return true
     }
 
-    func stopKeepAlive() {
+    func stopKeepAlive(owner: String) {
+        keepAliveOwners.remove(owner)
+        guard keepAliveOwners.isEmpty else { return }
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
     }

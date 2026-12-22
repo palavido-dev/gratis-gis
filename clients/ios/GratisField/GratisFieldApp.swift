@@ -97,7 +97,7 @@ struct RootView: View {
                         }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
-                    case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
+                    case .locationInstruments: InstrumentsScreen(model: model.makeInstrumentsModel(), sections: model.makeInstrumentsSections())
                     }
                 }
         }
@@ -105,7 +105,7 @@ struct RootView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.
-        .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon() }
+        .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon(); await model.trackLog.closeInterrupted() }
         .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
         .task(id: model.pendingLink) { await resolveLink() }
         .onChange(of: scenePhase) { phase in

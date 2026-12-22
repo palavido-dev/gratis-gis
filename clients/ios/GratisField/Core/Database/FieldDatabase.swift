@@ -6,7 +6,7 @@ import GRDB
 /// Tables are the Android Room tables (see Records.swift). Later slices add
 /// theirs as new migrations; a migration that has shipped is never edited.
 final class FieldDatabase {
-    private let queue: DatabaseQueue
+    let queue: DatabaseQueue
 
     /// A file at `path`, or an in-memory database when `path` is nil (tests).
     init(path: String? = nil) throws {
@@ -222,6 +222,32 @@ final class FieldDatabase {
             try db.alter(table: "queue") { t in
                 t.add(column: "label", .text)
             }
+        }
+        m.registerMigration("v10-track-log") { db in
+            // The track log (Android `track` and `track_point`): one walk per row, its points in the second table.
+            try db.create(table: "track") { t in
+                t.column("id", .text).primaryKey()
+                t.column("name", .text).notNull()
+                t.column("startedAt", .text).notNull()
+                t.column("endedAt", .text)
+                t.column("pointCount", .integer).notNull().defaults(to: 0)
+                t.column("distanceM", .double).notNull().defaults(to: 0)
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+            }
+            try db.create(index: "index_track_startedAt", on: "track", columns: ["startedAt"])
+            try db.create(table: "track_point") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("trackId", .text).notNull()
+                t.column("lat", .double).notNull()
+                t.column("lon", .double).notNull()
+                t.column("altitudeM", .double)
+                t.column("accuracyM", .double)
+                t.column("speedMps", .double)
+                t.column("fixAtMs", .integer).notNull()
+                t.column("source", .text).notNull()
+            }
+            try db.create(index: "index_track_point_trackId_fixAtMs", on: "track_point", columns: ["trackId", "fixAtMs"])
         }
         return m
     }
