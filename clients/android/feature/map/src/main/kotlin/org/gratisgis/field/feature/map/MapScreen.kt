@@ -138,6 +138,8 @@ fun MapScreen(
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   offlineInActions: Boolean = false,
+  /** True while a shape is being placed or moved: the title is then plain text, as on iOS, so the collection cannot change under it. */
+  collectionSwitchLocked: Boolean = false,
   /** Height of a panel across the bottom (placing, moving): the thumb stack lifts above it. */
   bottomObstruction: Dp = 0.dp,
   /** Opens the app's More menu. The header shows its button only when this is set. */
@@ -290,6 +292,7 @@ fun MapScreen(
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
+        collectionSwitchLocked = collectionSwitchLocked,
         bottomObstruction = bottomObstruction,
         onMore = onMore,
         onDownloadArea = onDownloadArea,
@@ -325,6 +328,7 @@ private fun MapContentView(
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean,
+  collectionSwitchLocked: Boolean,
   bottomObstruction: Dp,
   onMore: (() -> Unit)?,
   onDownloadArea: (() -> Unit)?,
@@ -638,6 +642,7 @@ private fun MapContentView(
       onBack = onBack,
       actions = headerActions,
       offlineInActions = offlineInActions,
+      switchLocked = collectionSwitchLocked,
       onMore = onMore,
       modifier = Modifier.align(Alignment.TopCenter),
     )
@@ -813,10 +818,12 @@ fun MapHeader(
   onBack: (() -> Unit)?,
   actions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean = false,
+  switchLocked: Boolean = false,
   onMore: (() -> Unit)?,
   modifier: Modifier,
 ) {
   var menu by remember { mutableStateOf(false) }
+  val canSwitch = collections.size > 1 && !switchLocked
   // On a phone the chips shrink to an icon and a number, so back, a readable title and More always fit.
   BoxWithConstraints(modifier.fillMaxWidth()) {
   val compact = maxWidth < COMPACT_HEADER_WIDTH
@@ -828,11 +835,11 @@ fun MapHeader(
     titleSlot = {
       Box {
         TextButton(
-          onClick = { if (collections.size > 1) menu = true },
+          onClick = { if (canSwitch) menu = true },
           modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("map.title"),
         ) {
           Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-          if (collections.size > 1) {
+          if (canSwitch) {
             FieldIcon(FieldIcons.chevronDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
           }
         }

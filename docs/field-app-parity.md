@@ -109,6 +109,7 @@ comment and not a failure.
 | Map with basemaps, layer on/off memory and legend | yes | yes | |
 | Records in view list | yes | yes | |
 | Feature details sheet | yes | yes | |
+| Unsent count at sign-out and in Account includes sent records whose photos still wait | yes | yes | |
 | About screen with the license, source link and open-source notices | yes | yes | |
 | Drafts button in the map header and the draft preview on the map (centred on the draft, its shape drawn, its answers, Continue or Discard) before a draft with a place opens | yes | yes | Both open it from the drafts button in the map header, and Android also from the collection page |
 | "Still preparing the map" note when a map opens slowly | yes | yes | |

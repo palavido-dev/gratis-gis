@@ -752,11 +752,12 @@ private fun MapTab(
   var discardAsk by remember { mutableStateOf<Pair<DraftEntity, Int>?>(null) }
   // This collection's drafts, for the drafts button in the header: re-read when a form closes or a preview does.
   var draftsOpen by remember { mutableStateOf(false) }
-  val mapDrafts by produceState<List<org.gratisgis.field.ui.draftpreview.DraftPreviewModel>>(
-    emptyList(), shownCollection, pending?.id, previewId, captureState.phase, draftsOpen, discardAsk,
-  ) {
+  var mapDrafts by remember { mutableStateOf<List<org.gratisgis.field.ui.draftpreview.DraftPreviewModel>>(emptyList()) }
+  // Not a produceState: its value would reset to empty each time a key changes, which would flicker the button
+  // and close the sheet as it opens.
+  LaunchedEffect(shownCollection, pending?.id, previewId, captureState.phase, draftsOpen, discardAsk) {
     val id = shownCollection
-    value = if (id == null) emptyList() else withContext(Dispatchers.IO) {
+    mapDrafts = if (id == null) emptyList() else withContext(Dispatchers.IO) {
       val account = app.accountScope()
       app.db.drafts().forCollection(id)
         .filter { account != null && account.ownsDraft(it) }
@@ -831,6 +832,7 @@ private fun MapTab(
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap && !listVisible) onLeave else null,
       offlineInActions = true,
+      collectionSwitchLocked = pending != null || captureState.phase != CapturePhase.Idle || featureRef?.mode == FeatureMode.Move,
       headerActions = { compact ->
         MapHeaderChips(app, online, compact, open = { open(OutboxDestination) })
         if (mapDrafts.isNotEmpty() && pending == null) {
@@ -995,6 +997,8 @@ private fun MapTab(
         )
       }
     }
+    // The drafts sheet has nothing left to show once the last draft is gone.
+    LaunchedEffect(mapDrafts.isEmpty(), draftsOpen) { if (draftsOpen && mapDrafts.isEmpty()) draftsOpen = false }
     if (draftsOpen) {
       org.gratisgis.field.ui.draftpreview.DraftsSheet(
         drafts = mapDrafts,
