@@ -84,6 +84,21 @@ final class GnssDecodeTests: XCTestCase {
     }
 }
 
+/// A link the test feeds by hand, so it can change the clock between two pieces of one log.
+private final class HandConnection: GnssConnection {
+    let chunks: AsyncThrowingStream<Data, Error>
+    private let cont: AsyncThrowingStream<Data, Error>.Continuation
+
+    init() {
+        var c: AsyncThrowingStream<Data, Error>.Continuation!
+        chunks = AsyncThrowingStream { c = $0 }
+        cont = c
+    }
+
+    func send(_ data: Data) { cont.yield(data) }
+    func close() { cont.finish() }
+}
+
 /// A receiver that is a recorded log: serves the bytes in small uneven reads, then stays quiet until closed.
 private final class LogConnection: GnssConnection {
     let chunks: AsyncThrowingStream<Data, Error>
@@ -214,6 +229,27 @@ final class ExternalGnssSourceTests: XCTestCase {
         s.stop()
     }
 
+    func testAStepOfThePhonesWallClockDoesNotMakeEveryFixLate() async throws {
+        let all = try nmeaLines("rtk-fixed.nmea")
+        let hand = HandConnection()
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        var wall = walkNowMs
+        let s = ExternalGnssSource(store: MemoryStore(pick), transport: { _ in LogTransport { _ in hand } },
+                                   decoder: { EngineNmeaDecoder(engine: engine) },
+                                   elapsedMs: { 50_000 }, wallMs: { wall }, continuousMs: { 1_000_000 }, retryDelaysMs: [20])
+        func text(_ lines: ArraySlice<String>) -> Data { Data((lines.joined(separator: "\r\n") + "\r\n").utf8) }
+        s.start()
+        hand.send(text(all[0..<8]))
+        try await until("the first fixes") { s.fix != nil }
+        let before = s.fix?.fixAtMs
+        // The person (or the network) sets the phone clock an hour ahead in the middle of the link.
+        wall += 3_600_000
+        hand.send(text(all[8...]))
+        try await until("the fix after the step") { s.fix?.fixAtMs == 1_796_292_914_000 }
+        XCTAssertNotEqual(before, s.fix?.fixAtMs)
+        s.stop()
+    }
+
     func testThePickIsKeptBetweenLaunches() {
         let defaults = UserDefaults(suiteName: "gnss-store-\(UUID().uuidString)")!
         let store = DefaultsReceiverStore(defaults: defaults)
@@ -284,16 +320,16 @@ final class FixFreshnessTests: XCTestCase {
     func testAFixThatSatInAQueueIsDropped() {
         var f = FixFreshness()
         let now: Int64 = 1_000_000
-        XCTAssertEqual(f.current([rx(at: now - 500)], nowMs: now).count, 1, "a live fix sets the reference")
+        XCTAssertEqual(f.current([rx(at: now - 500)], clockMs: now).count, 1, "a live fix sets the reference")
         // After an unlock the phone hands over sentences from a minute ago.
-        XCTAssertEqual(f.current([rx(at: now + 10_000 - 60_000), rx(at: now + 10_000 - 59_000)], nowMs: now + 10_000), [])
-        XCTAssertEqual(f.current([rx(at: now + 20_000 - 400)], nowMs: now + 20_000).count, 1, "live fixes come back at once")
+        XCTAssertEqual(f.current([rx(at: now + 10_000 - 60_000), rx(at: now + 10_000 - 59_000)], clockMs: now + 10_000), [])
+        XCTAssertEqual(f.current([rx(at: now + 20_000 - 400)], clockMs: now + 20_000).count, 1, "live fixes come back at once")
     }
 
     func testAnOldFirstSentenceInABatchIsDroppedButTheNewestStays() {
         var f = FixFreshness()
         let now: Int64 = 1_000_000
-        let kept = f.current([rx(at: now - 30_000), rx(at: now - 29_000), rx(at: now - 400)], nowMs: now)
+        let kept = f.current([rx(at: now - 30_000), rx(at: now - 29_000), rx(at: now - 400)], clockMs: now)
         XCTAssertEqual(kept.map(\.fixAtMs), [now - 400])
     }
 
@@ -303,14 +339,14 @@ final class FixFreshnessTests: XCTestCase {
         // The phone's clock runs two minutes ahead of the receiver's.
         for i in 0..<5 {
             let t = now + Int64(i) * 1_000
-            XCTAssertEqual(f.current([rx(at: t - 120_000)], nowMs: t).count, 1)
+            XCTAssertEqual(f.current([rx(at: t - 120_000)], clockMs: t).count, 1)
         }
     }
 
     func testAFixWithinTheLagAllowanceIsKept() {
         var f = FixFreshness()
-        XCTAssertEqual(f.current([rx(at: 1_000_000 - 400)], nowMs: 1_000_000).count, 1)
-        XCTAssertEqual(f.current([rx(at: 2_000_000 - 2_900)], nowMs: 2_000_000).count, 1)
-        XCTAssertEqual(f.current([rx(at: 3_000_000 - 3_500)], nowMs: 3_000_000).count, 0)
+        XCTAssertEqual(f.current([rx(at: 1_000_000 - 400)], clockMs: 1_000_000).count, 1)
+        XCTAssertEqual(f.current([rx(at: 2_000_000 - 2_900)], clockMs: 2_000_000).count, 1)
+        XCTAssertEqual(f.current([rx(at: 3_000_000 - 3_500)], clockMs: 3_000_000).count, 0)
     }
 }

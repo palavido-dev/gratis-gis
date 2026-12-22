@@ -24,6 +24,7 @@ final class ExternalGnssSource: ObservableObject {
     private let decoder: () async throws -> NmeaDecoding
     private let elapsedMs: () -> Int64
     private let wallMs: () -> Int64
+    private let continuousMs: () -> Int64
     private let retryDelaysMs: [Int64]
 
     private var watching = false
@@ -34,12 +35,14 @@ final class ExternalGnssSource: ObservableObject {
     init(store: ReceiverStore, transport: @escaping (ReceiverChoice) -> GnssTransport, decoder: @escaping () async throws -> NmeaDecoding,
          elapsedMs: @escaping () -> Int64 = { GpsFix.nowElapsedMs() },
          wallMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
+         continuousMs: @escaping () -> Int64 = { FixFreshness.continuousNowMs() },
          retryDelaysMs: [Int64] = [1_000, 2_000, 4_000, 8_000, 15_000]) {
         self.store = store
         self.transport = transport
         self.decoder = decoder
         self.elapsedMs = elapsedMs
         self.wallMs = wallMs
+        self.continuousMs = continuousMs
         self.retryDelaysMs = retryDelaysMs
     }
 
@@ -129,7 +132,7 @@ final class ExternalGnssSource: ObservableObject {
             if mine != generation { return }
             // iOS queues Bluetooth events while the app is suspended and hands them over on return: a fix is only
             // as current as the receiver's own time says, not as the moment it arrived.
-            let current = freshness.current(result.fixes, nowMs: now)
+            let current = freshness.current(result.fixes, clockMs: continuousMs())
             if let last = current.last {
                 fix = last.gpsFix(arrivedElapsedMs: elapsedMs(), receiverName: pick.name)
                 satellitesUsed = last.satellites
@@ -147,17 +150,23 @@ final class ExternalGnssSource: ObservableObject {
 /// receiver is not rejected outright when the phone's clock is a minute out, while a burst of old sentences handed
 /// over after the app was suspended is dropped. A new link starts without a reference, so a stale first batch on it
 /// cannot be told apart.
+///
+/// The clock is a continuous one: it never steps (a clock change by the person or the network cannot make every fix
+/// look late) and it keeps counting while the phone sleeps (so time spent locked shows as lag).
 struct FixFreshness {
     static let maxLagMs: Int64 = 3_000
+
+    /// Milliseconds on a clock that does not jump and counts through sleep (`mach_continuous_time`).
+    static func continuousNowMs() -> Int64 { Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_000) }
 
     private var leastLagMs: Int64?
 
     /// The fixes that are current, in order. Judged against the best lag seen so far, the batch's own included.
-    mutating func current(_ fixes: [ReceiverFix], nowMs: Int64) -> [ReceiverFix] {
+    mutating func current(_ fixes: [ReceiverFix], clockMs: Int64) -> [ReceiverFix] {
         guard !fixes.isEmpty else { return [] }
-        let batchBest = fixes.map { nowMs - $0.fixAtMs }.min() ?? 0
+        let batchBest = fixes.map { clockMs - $0.fixAtMs }.min() ?? 0
         leastLagMs = min(leastLagMs ?? batchBest, batchBest)
         let limit = (leastLagMs ?? 0) + Self.maxLagMs
-        return fixes.filter { nowMs - $0.fixAtMs <= limit }
+        return fixes.filter { clockMs - $0.fixAtMs <= limit }
     }
 }
