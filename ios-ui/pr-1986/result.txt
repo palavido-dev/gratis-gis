@@ -1,0 +1,29 @@
+iOS UI tests, 2026-12-22T01:53:48Z, commit 06f2774ce81cd1fbfa63ec57a473a3c47b06e4c1
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+App log (the map opening, last 400 lines):
+2026-12-22T01:53:20Z ==== test starts: -[FieldFlowTests testAAWarmUpTheRunner]
+
+Portal requests seen:
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200},{"method":"GET","path":"/auth/realms/gratis-gis/.well-known/openid-configuration","query":"","authorization":null,"body":"","status":200},{"method":"POST","path":"/auth/realms/gratis-gis/protocol/openid-connect/token","query":"","authorization":null,"body":"grant_type=authorization_code&client_id=field-app&redirect_uri=gratisgis%3A%2F%2Fauth-callback&code=fixture-code&code_verifier=d_eJG1Ub_Yx4zOTuJ9mG905DdriBBv_8V8_ugFy-nuc","status":200},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1/preview.jpg","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404}]
+Fixture portal log (last 120 lines):
+fixture portal on https://localhost:8443
+01:46:27.412 connection from ::1
+01:46:27.435 GET /api/portal-info 200 6ms from ::1
+01:53:20.541 connection from ::1
+01:53:20.603 POST /__fixture/reset 200 24ms from ::1
+01:53:48.559 connection from ::1
+01:53:48.809 GET /api/portal-info 200 252ms from ::1
+01:53:48.950 connection from ::1
+01:53:49.043 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 93ms from ::1
+01:53:49.195 connection from ::1
+01:53:49.298 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 103ms from ::1
+01:53:50.135 GET /api/items?type=data_collection&full=1&limit=200 200 89ms from ::1
+01:53:50.222 GET /api/items/collection-groups 404 48ms from ::1
+01:53:50.430 GET /api/items/00000000-0000-4000-8000-0000000000c1/preview.jpg 404 34ms from ::1
+01:53:51.083 connection from ::1
+01:53:51.085 GET /__fixture/requests 200 1ms from ::1
