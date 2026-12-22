@@ -234,6 +234,60 @@ describe('throttling and limits', () => {
     }
   });
 
+  it('keeps tiles of both formats when a service mixes PNG and JPEG, converting to the common one', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-mixed-'));
+    try {
+      const res = await fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-10, -10, 10, 10],
+        minZoom: 0,
+        maxZoom: 4,
+        dir,
+        convert: async (body, to) => Buffer.concat([Buffer.from(`to-${to}:`), body]),
+        fetchTile: async (url) => {
+          const z = Number(url.split('/').at(-3));
+          return z <= 1
+            ? { status: 200, contentType: 'image/png', body: Buffer.from([1]) }
+            : { status: 200, contentType: 'image/jpeg', body: Buffer.from([2]) };
+        },
+      });
+      expect(res.format).toBe('jpg');
+      expect(res.written).toBe(res.requested);
+      expect(res.deepestZoom).toBe(4);
+      expect(res.converted).toBe(5);
+      expect((await readFile(join(dir, '0', '0', '0.jpg'))).toString()).toContain('to-jpg:');
+      await expect(readFile(join(dir, '0', '0', '0.png'))).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops asking under a missing tile, and fails when the detail asked for is not there', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-blank-'));
+    let asked = 0;
+    try {
+      await expect(
+        fetchRasterTiles({
+          template: 'https://t/{z}/{x}/{y}',
+          bbox: [-10, -10, 10, 10],
+          minZoom: 0,
+          maxZoom: 7,
+          dir,
+          fetchTile: async (url) => {
+            asked++;
+            return url.includes('https://t/0/')
+              ? { status: 200, contentType: 'image/png', body: Buffer.from([1]) }
+              : { status: 404, contentType: null, body: Buffer.alloc(0) };
+          },
+        }),
+      ).rejects.toThrow(/no detailed imagery/);
+      // 101 tiles are needed; the ones under a missing tile are never asked for.
+      expect(asked).toBeLessThan(15);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops when the tiles pass the byte cap', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'raster-cap-'));
     try {

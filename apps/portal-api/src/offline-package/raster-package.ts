@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -113,8 +113,20 @@ const FORMATS: Record<string, string> = {
 export interface RasterFetchResult {
   /** Tiles written. */
   written: number;
-  /** Tiles the service had nothing for (404 or empty). */
+  /** Tiles the service had nothing for (404, 204 or an empty answer). Sum of notFound and empty. */
   missing: number;
+  /** Of `missing`: answered 404 or 204. */
+  notFound: number;
+  /** Of `missing`: answered success with no bytes. */
+  empty: number;
+  /** Tiles that came in another image format than the package's and were converted to it. */
+  converted: number;
+  /** Tiles asked for in all, counting those not asked of the service because the tile above them was missing. */
+  requested: number;
+  /** Of `missing`: not asked, because the coarser tile covering them had nothing. */
+  pruned: number;
+  /** The deepest zoom level any tile was saved at. */
+  deepestZoom: number;
   /** Tiles left out because the service kept failing on them (not the same as having none). */
   skipped: number;
   format: string;
@@ -128,6 +140,17 @@ export interface RasterFetchResult {
   waitedSeconds: number;
 }
 
+export type TileConverter = (body: Buffer, to: string) => Promise<Buffer>;
+
+/** Re-encode a tile with sharp (a transparent PNG goes onto white for JPEG). */
+export const sharpConvert: TileConverter = async (body, to) => {
+  const { default: sharp } = await import('sharp');
+  const img = sharp(body);
+  if (to === 'jpg') return img.flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).toBuffer();
+  if (to === 'png') return img.png().toBuffer();
+  return img.webp({ quality: 85 }).toBuffer();
+};
+
 export type TileFetcher = (url: string, tile: TileCoord) => Promise<{
   status: number;
   /** The Retry-After header of a 429 or 503, when the server sent one. */
@@ -139,8 +162,10 @@ export type TileFetcher = (url: string, tile: TileCoord) => Promise<{
 /**
  * Fetch an area's tiles into `dir` as {z}/{x}/{y}.ext. A
  * small pool of parallel requests keeps the load on a
- * public service low. A tile of another image format than the first
- * one seen is skipped, because an MBTiles holds one format. `beat` is
+ * public service low. An MBTiles holds one image format, and some
+ * services mix them (PNG at coarse levels, JPEG deeper), so tiles of the
+ * less common format are converted to the common one afterwards, never
+ * dropped. `beat` is
  * called every few hundred tiles so the worker's heartbeat stays fresh.
  */
 export async function fetchRasterTiles(opts: {
@@ -157,6 +182,8 @@ export async function fetchRasterTiles(opts: {
   /** Sleep, replaceable so tests need not wait. */
   sleep?: (ms: number) => Promise<void>;
   beat?: () => Promise<void>;
+  /** Turns a tile's bytes into another image format. Replaceable for tests. */
+  convert?: TileConverter;
   /** Tiles handled so far, after each batch. The caller decides how often to save it. */
   progress?: (done: number) => void;
 }): Promise<RasterFetchResult> {
@@ -164,9 +191,15 @@ export async function fetchRasterTiles(opts: {
   const pauseMs = opts.pauseMs ?? 0;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let bytes = 0;
-  let format: string | null = null;
+  const formatCounts = new Map<string, number>();
   let written = 0;
-  let missing = 0;
+  let notFound = 0;
+  let empty = 0;
+  let pruned = 0;
+  let deepestZoom = -1;
+  // Tiles the service had nothing for. A tile under one of these has nothing either (a
+  // service covers an area at every level or at none beyond some level), so it is not asked for.
+  const gone = new Set<string>();
   let skipped = 0;
   const it = listTiles(opts.bbox, opts.minZoom, opts.maxZoom);
   let sinceBeat = 0;
@@ -204,8 +237,14 @@ export async function fetchRasterTiles(opts: {
           await sleep(wait);
           continue;
         }
-        if (res.status === 404 || res.status === 204 || res.body.length === 0) {
-          missing++;
+        if (res.status === 404 || res.status === 204) {
+          notFound++;
+          gone.add(`${t.z}/${t.x}/${t.y}`);
+          return;
+        }
+        if (res.status >= 200 && res.status < 300 && res.body.length === 0) {
+          empty++;
+          gone.add(`${t.z}/${t.x}/${t.y}`);
           return;
         }
         if (res.status < 200 || res.status >= 300) {
@@ -219,15 +258,12 @@ export async function fetchRasterTiles(opts: {
         }
         const ext = FORMATS[(res.contentType ?? '').split(';')[0]!.trim().toLowerCase()];
         if (!ext) throw new Error('The tile server did not return an image.');
-        if (format === null) format = ext;
-        if (ext !== format) {
-          missing++;
-          return;
-        }
         const folder = join(opts.dir, String(t.z), String(t.x));
         await mkdir(folder, { recursive: true });
         await writeFile(join(folder, `${t.y}.${ext}`), res.body);
+        formatCounts.set(ext, (formatCounts.get(ext) ?? 0) + 1);
         written++;
+        if (t.z > deepestZoom) deepestZoom = t.z;
         bytes += res.body.length;
         if (opts.maxBytes !== undefined && bytes > opts.maxBytes) {
           throw new FatalTileError(
@@ -257,7 +293,14 @@ export async function fetchRasterTiles(opts: {
       const next = it.next();
       if (next.done) return;
       try {
-        await one(next.value);
+        const t = next.value;
+        if (t.z > opts.minZoom && gone.has(`${t.z - 1}/${t.x >> 1}/${t.y >> 1}`)) {
+          // Nothing above it, so nothing here: leave it out without asking.
+          pruned++;
+          gone.add(`${t.z}/${t.x}/${t.y}`);
+        } else {
+          await one(t);
+        }
       } catch (err) {
         failure ??= err;
         return;
@@ -279,12 +322,31 @@ export async function fetchRasterTiles(opts: {
   }
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
   if (failure !== null) throw failure instanceof Error ? failure : new Error(String(failure));
-  if (written === 0 || format === null) {
+  const missing = notFound + empty;
+  if (written === 0 || formatCounts.size === 0) {
     throw new Error('The imagery service has no tiles for this area.');
   }
+  // The service has tiles at the coarse levels but stops short of the detail asked for (an
+  // area outside its coverage). Saying "ready" would hand over a map that is blank when zoomed
+  // in, which is only found out in the field.
+  if (opts.maxZoom - opts.minZoom >= 3 && deepestZoom < opts.maxZoom - 1) {
+    throw new Error(
+      `The imagery service has no detailed imagery for this area (it stops at zoom level ${deepestZoom}, ` +
+        `${opts.maxZoom} was asked for). It may be outside what this basemap covers. Choose another basemap, or leave imagery out for this area.`,
+    );
+  }
+  let format = '';
+  for (const [ext, n] of formatCounts) if (n > (formatCounts.get(format) ?? 0)) format = ext;
+  const converted = await unifyTileFormats(opts.dir, format, opts.convert ?? sharpConvert);
   return {
     written,
     missing,
+    notFound,
+    empty,
+    converted,
+    requested: handled,
+    pruned,
+    deepestZoom,
     skipped,
     format,
     seconds: Math.round((Date.now() - startedAt) / 100) / 10,
@@ -292,4 +354,26 @@ export async function fetchRasterTiles(opts: {
     throttled: throttledTotal,
     waitedSeconds: Math.round(waitedMs / 100) / 10,
   };
+}
+
+const EXT_OF: Record<string, string> = { png: 'png', jpg: 'jpg', jpeg: 'jpg', webp: 'webp' };
+
+/** Convert every tile not in `format` to it, in place. Returns how many were converted. */
+export async function unifyTileFormats(dir: string, format: string, convert: TileConverter): Promise<number> {
+  let converted = 0;
+  for (const z of await readdir(dir)) {
+    for (const x of await readdir(join(dir, z))) {
+      for (const name of await readdir(join(dir, z, x))) {
+        const dot = name.lastIndexOf('.');
+        const ext = EXT_OF[name.slice(dot + 1).toLowerCase()];
+        if (!ext || ext === format) continue;
+        const from = join(dir, z, x, name);
+        const out = await convert(await readFile(from), format);
+        await writeFile(join(dir, z, x, `${name.slice(0, dot)}.${format}`), out);
+        await rm(from);
+        converted++;
+      }
+    }
+  }
+  return converted;
 }

@@ -381,7 +381,8 @@ export class OfflinePackageWorker implements OnModuleInit {
         },
       });
       this.log.log(
-        `Imagery fetch for package ${job.id}: ${fetched.written} tiles written, ${fetched.missing} missing, ` +
+        `Imagery fetch for package ${job.id}: ${fetched.written} of ${fetched.requested} tiles written, ${fetched.notFound} not found, ${fetched.empty} empty, ${fetched.pruned} not asked for, deepest level ${fetched.deepestZoom}, ` +
+          `${fetched.converted} converted to ${fetched.format}, ` +
           `${fetched.skipped} skipped in ${fetched.seconds}s ` +
           `(${fetched.retries} retries, ${fetched.throttled} slow-down answers, ${fetched.waitedSeconds}s waiting, ` +
           `${imageryConcurrency()} parallel).`,
