@@ -163,7 +163,6 @@ struct FormScreen: View {
                 Button(submitLabel ?? String(localized: "form_submit")) { runSubmit() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(controller.submitting)
-                    .accessibilityIdentifier("form.submit")
             }
         }
         .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, onSaveDraft == nil ? Spacing.s8 : 0)
