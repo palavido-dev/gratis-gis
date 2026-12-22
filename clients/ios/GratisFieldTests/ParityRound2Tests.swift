@@ -172,7 +172,10 @@ final class UnsentTotalTests: XCTestCase {
             try photo(db, id: "p4", globalId: "held-record", state: "held")
             try photo(db, id: "p5", globalId: "refused-record", state: "rejected")
             try photo(db, id: "p6", globalId: "their-record", state: "pending", owner: "u2")
-            XCTAssertEqual(try UnsentCounts.unsentTotal(db, scope: scope), 2)
+            // A photo an insert attempt took with it counts too, once for its record.
+            try photo(db, id: "p7", globalId: "half-sent-record", state: "insert-sent")
+            try photo(db, id: "p8", globalId: "half-sent-record", state: "insert-sent")
+            XCTAssertEqual(try UnsentCounts.unsentTotal(db, scope: scope), 3)
         }
     }
 

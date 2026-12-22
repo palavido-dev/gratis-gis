@@ -42,9 +42,10 @@ struct UnsentCounts: Equatable {
     static func unsentTotal(_ db: Database, scope: AccountScope) throws -> Int {
         let rows = try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal).fetchAll(db)
         let waiting = try Int.fetchOne(db, sql: """
-            SELECT COUNT(*) FROM (SELECT DISTINCT collectionId, dataLayerId, layerKey, lower(globalId) FROM blob
-              WHERE ownerUserId = ? AND portal = ? AND state IN ('pending', 'uploading', 'failed')
-              AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue WHERE ownerUserId = ? AND portal = ?))
+            SELECT COUNT(*) FROM (SELECT DISTINCT b.dataLayerId, b.layerKey, lower(b.globalId) FROM blob b
+              WHERE b.ownerUserId = ? AND b.portal = ? AND b.state IN ('pending', 'uploading', 'failed', 'insert-sent')
+              AND NOT EXISTS (SELECT 1 FROM queue q WHERE q.ownerUserId = ? AND q.portal = ? AND q.dataLayerId = b.dataLayerId
+                              AND q.layerKey = b.layerKey AND lower(q.globalId) = lower(b.globalId)))
             """, arguments: [scope.userId, scope.portal, scope.userId, scope.portal]) ?? 0
         return sum(byCollection(rows)).total + waiting
     }

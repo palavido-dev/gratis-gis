@@ -1311,8 +1311,8 @@ struct MapScreen: View {
         }
     }
 
-    /// Not while placing or moving a shape: a stray tap would throw the half-drawn line away.
-    private var titleMenuShown: Bool { picker == nil && moving == nil && (capture == nil || capture?.phase == .idle) }
+    /// Plain text while placing, moving or filling a form (as on Android): a stray tap would throw the half-drawn line away.
+    private var titleMenuShown: Bool { picker == nil && moving == nil && formModel == nil && (capture == nil || capture?.phase == .idle) }
 
     /// The collections the title menu offers (Android `MapCollection` list): the ones on this phone and, online, the account's others.
     private var titleChoices: [TitleChoice] {
