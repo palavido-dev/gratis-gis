@@ -750,6 +750,20 @@ private fun MapTab(
   }
   var previewCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   var discardAsk by remember { mutableStateOf<Pair<DraftEntity, Int>?>(null) }
+  // This collection's drafts, for the drafts button in the header: re-read when a form closes or a preview does.
+  var draftsOpen by remember { mutableStateOf(false) }
+  val mapDrafts by produceState<List<org.gratisgis.field.ui.draftpreview.DraftPreviewModel>>(
+    emptyList(), shownCollection, pending?.id, previewId, captureState.phase, draftsOpen, discardAsk,
+  ) {
+    val id = shownCollection
+    value = if (id == null) emptyList() else withContext(Dispatchers.IO) {
+      val account = app.accountScope()
+      app.db.drafts().forCollection(id)
+        .filter { account != null && account.ownsDraft(it) }
+        .sortedByDescending { it.updatedAt }
+        .mapNotNull { org.gratisgis.field.ui.draftpreview.DraftPreviews.load(app, it.id) }
+    }
+  }
   val previewShown = preview != null && pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
   val closePreview = {
     org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = null
@@ -817,7 +831,20 @@ private fun MapTab(
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap && !listVisible) onLeave else null,
       offlineInActions = true,
-      headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
+      headerActions = { compact ->
+        MapHeaderChips(app, online, compact, open = { open(OutboxDestination) })
+        if (mapDrafts.isNotEmpty() && pending == null) {
+          val draftsLabel = stringResource(R.string.collection_drafts_title)
+          org.gratisgis.field.core.design.StatusChip(
+            label = mapDrafts.size.toString(),
+            tone = org.gratisgis.field.core.design.FieldTone.Neutral,
+            icon = org.gratisgis.field.core.design.FieldIcons.clipboardList,
+            modifier = Modifier.testTag("map.drafts"),
+            description = draftsLabel,
+            onClick = { draftsOpen = true },
+          )
+        }
+      },
       onMore = { moreOpen = true },
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
       onOfflineAreas = shownCollection?.let { id -> { open(OfflineAreasDestination(id)) } },
@@ -967,6 +994,25 @@ private fun MapTab(
           onCoveredHeightChange = { previewCovered = it },
         )
       }
+    }
+    if (draftsOpen) {
+      org.gratisgis.field.ui.draftpreview.DraftsSheet(
+        drafts = mapDrafts,
+        onOpen = { m ->
+          draftsOpen = false
+          val tableKey = m.draft.dataLayerId?.let { dl -> m.draft.layerKey?.let { lk -> dl to lk } }
+          if (m.draft.geometryJson == null && tableKey != null) {
+            // A record on a table has no place: its form opens full screen, not over the map.
+            open(FormEntryDestination(m.draft.collectionId, tableKey.first, tableKey.second, m.draft.id))
+          } else {
+            org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = m.draft.id
+          }
+        },
+        onDiscard = { m ->
+          scope.launch { discardAsk = m.draft to org.gratisgis.field.ui.draftpreview.DraftPreviews.photoCount(app, m.draft) }
+        },
+        onDismiss = { draftsOpen = false },
+      )
     }
     discardAsk?.let { (draft, photos) ->
       DiscardDraftDialog(
