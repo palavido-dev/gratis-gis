@@ -226,6 +226,8 @@ struct MapScreen: View {
     /// A related record being added from a feature's sheet, and the feature to come back to after the form.
     @State private var addRelatedRequest: (details: FeatureDetails, link: RelatedLink)?
     @State private var relatedReturn: (layerId: String, globalId: String)?
+    /// The feature whose related record is on the details sheet: the sheet shows a way back to it.
+    @State private var detailsParent: (layerId: String, globalId: String, title: String)?
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
@@ -884,8 +886,9 @@ struct MapScreen: View {
     }
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
-    private func openDetails(layerId: String, globalId: String) {
+    private func openDetails(layerId: String, globalId: String, parent: (layerId: String, globalId: String, title: String)? = nil) {
         guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
+        detailsParent = parent
         // Two sheets never share the screen: the list steps aside and comes back when the details leave.
         if showList {
             pendingDetails = (layerId, globalId)
@@ -916,9 +919,12 @@ struct MapScreen: View {
         Task {
             do {
                 try await support.delete(content.collectionId, layerId, details.globalId)
+                // A related record that was deleted: back on the feature it belonged to, which no longer lists it.
+                let back = detailsParent
                 shown = nil
                 support.syncSoon()
                 await model.reloadContent()
+                if let back { openDetails(layerId: back.layerId, globalId: back.globalId) }
             } catch {
                 captureError = error.localizedDescription
             }
@@ -954,7 +960,14 @@ struct MapScreen: View {
                                     onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
                                     onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
                                     onZoom: { zoomToShown(details) },
-                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
+                                    onOpenRelated: { link, row in
+                                        guard let layerId = details.layerId else { return }
+                                        openDetails(layerId: "\(link.dataLayerId)/\(link.childLayerKey)", globalId: row.globalId,
+                                                    parent: (layerId, details.globalId, details.title))
+                                    },
+                                    parentTitle: detailsParent?.title,
+                                    onBack: detailsParent.map { back in { openDetails(layerId: back.layerId, globalId: back.globalId) } })
                     .presentationDetents([.medium, .large])
             case .unreachable(let layerId, let globalId):
                 VStack(spacing: Spacing.s16) {

@@ -179,6 +179,43 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(waitFor(app.staticTexts["Other photos on this record"], 20, "the edit form does not list the photos the record has"))
     }
 
+    /// Editing a record that already holds files: each is listed by name with Remove, Remove asks first, Keep leaves it, and
+    /// saving sends the list that is left (the portal is asked nothing before Save).
+    func testAStoredFileIsRemovedOnlyAfterTheConfirmAndTheSave() {
+        FixtureHooks.call("set", query: "storedfiles=2")
+        openPoolADetails(photos: 0)
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))
+        edit.tap()
+        let remove = element("form.stored.remove.doc.0")
+        for _ in 0..<6 where !remove.exists { app.swipeUp() }
+        XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
+        XCTAssertTrue(app.staticTexts["survey-1.pdf"].exists && app.staticTexts["survey-2.pdf"].exists, "the stored files are not listed by name")
+        shot("stored-files-listed")
+        // Keep leaves the file where it is.
+        remove.tap()
+        XCTAssertTrue(waitFor(app.alerts.staticTexts["Remove this file?"], 10, "Remove did not ask first"))
+        shot("stored-file-remove-asks")
+        app.alerts.buttons["Keep"].tap()
+        XCTAssertTrue(app.staticTexts["survey-1.pdf"].waitForExistence(timeout: 5), "Keep took the file off")
+        // Remove takes it off the list, but nothing has gone to the portal.
+        remove.tap()
+        XCTAssertTrue(waitFor(app.alerts.buttons["Remove"], 10, "the second Remove did not ask"))
+        app.alerts.buttons["Remove"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.staticTexts["survey-1.pdf"])], timeout: 10)
+        XCTAssertTrue(app.staticTexts["survey-2.pdf"].exists, "the other file went too")
+        shot("stored-file-removed")
+        XCTAssertFalse(FixtureHooks.requests().contains { $0.method == "PATCH" }, "the portal was changed before Save")
+        app.buttons["Submit"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
+        let patched = (0..<30).contains { _ in
+            sleep(1)
+            return FixtureHooks.requests().contains { $0.method == "PATCH" && $0.status == 200 }
+        }
+        XCTAssertTrue(patched, "the edit was never sent")
+    }
+
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
     func testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos() {
         launchAndSignIn()

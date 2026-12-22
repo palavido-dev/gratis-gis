@@ -110,6 +110,8 @@ struct FeatureDetails: Equatable {
     /// What finding its pictures needs; nil for a draft, which has none on the portal.
     var photoContext: PhotoContext?
     var photoService: PhotoServiceBox?
+    /// The own-edit window: closed says why Edit is missing, open says how long is left (Android `window`).
+    var window: EditWindow = .unlimited
     /// A form still being filled in, not yet a record: the sheet offers Edit (carry on) and Discard.
     var isDraft = false
 
