@@ -333,6 +333,8 @@ final class CaptureModelTests: XCTestCase {
         XCTAssertEqual(m.vertices.count, 2)
         XCTAssertEqual(m.stream, .paused)
         XCTAssertNil(m.resumable)
+        // The resumed shape is written back; let that finish before a second model shares the store.
+        await settleWrites()
 
         let other = CaptureModel(source: FakeSource(), rules: FakeRules(requiredM: nil), geometry: FakeGeometry(), checkpoints: store, onPlaced: { _ in })
         other.setCollection(id: "c1", name: "Streets")
