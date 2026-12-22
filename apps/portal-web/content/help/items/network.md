@@ -41,7 +41,7 @@ joins you add by hand.
    also choose **Manholes and structures** (points).
 5. Save.
 
-![The setup form with the kind and the pipes, valves and structures layers](/help/items/network-setup.png)
+![The setup form with the kind and the pipes, valves and customers layers](/help/items/network-setup.png)
 
 If your layers are called something like "water mains" and "valves", the
 setup picks them for you. Check the choices before you save.
