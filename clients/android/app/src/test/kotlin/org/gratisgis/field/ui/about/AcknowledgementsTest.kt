@@ -60,6 +60,42 @@ class AcknowledgementsTest {
     assertTrue("These runtime libraries have no notice in Acknowledgements.kt: $missing", missing.isEmpty())
   }
 
+  /**
+   * Libraries that reach the app only through the ones above, from `./gradlew :app:dependencies
+   * --configuration releaseRuntimeClasspath`. Gradle is not run inside a unit test, so this list is kept by hand:
+   * when a library update brings in a new one, add it here and give it a notice.
+   */
+  private val transitiveRuntime = listOf(
+    "org.jetbrains.kotlin:kotlin-stdlib",
+    "org.jetbrains:annotations",
+    "com.squareup.okio:okio",
+    "com.google.guava:listenablefuture",
+    "com.google.code.gson:gson",
+    "com.jakewharton.timber:timber",
+    "org.maplibre.gl:android-sdk-geojson",
+    "org.maplibre.gl:android-sdk-turf",
+    "org.maplibre.gl:maplibre-android-gestures",
+    "androidx.annotation:annotation",
+    "androidx.fragment:fragment",
+    "androidx.interpolator:interpolator",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+  )
+
+  @Test
+  fun `every library that reaches the app through another has a notice`() {
+    val missing = transitiveRuntime.filter { Acknowledgements.coveringModule(it) == null }
+    assertTrue("These libraries have no notice in Acknowledgements.kt: $missing", missing.isEmpty())
+  }
+
+  @Test
+  fun `a notice with its text in a file points at a file that is there`() {
+    val root = androidRoot()
+    for (a in Acknowledgements.all.filter { it.asset != null }) {
+      val f = File(root, "app/src/main/assets/${a.asset}")
+      assertTrue("${a.name}: ${f.path} is missing", f.isFile && f.length() > 1000)
+    }
+  }
+
   @Test
   fun `the catalog reader finds what the build uses`() {
     val root = androidRoot()
@@ -73,7 +109,8 @@ class AcknowledgementsTest {
     for (a in Acknowledgements.all) {
       assertTrue("${a.name} has no license name", a.license.isNotBlank())
       assertTrue("${a.name} has no copyright line", a.notice.isNotBlank())
-      assertTrue("${a.name} has no license text", a.text.length > 200)
+      assertTrue("${a.name} has no license text", a.text != null || a.asset != null)
+      if (a.text != null) assertTrue("${a.name} license text is too short", a.text.length > 200)
     }
   }
 }

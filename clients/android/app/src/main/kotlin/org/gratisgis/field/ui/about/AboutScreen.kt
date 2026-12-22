@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -38,26 +41,32 @@ import org.gratisgis.field.core.design.Spacing
 @Composable
 fun AboutScreen(modifier: Modifier = Modifier) {
   var open by remember { mutableStateOf<Acknowledgement?>(null) }
+  val context = LocalContext.current
   open?.let { item ->
-    // The full license text of one component. Back returns to the list.
+    // The full license text of one component. Back returns to the list. A long text (MapLibre's list of what is
+    // bundled in it) is cut into paragraphs so only the ones on screen are laid out.
     BackHandler { open = null }
-    Column(
-      modifier
-        .fillMaxSize()
-        .testTag("about.license")
-        .verticalScroll(rememberScrollState())
-        .padding(Spacing.s16),
+    val paragraphs = remember(item) {
+      val text = item.text ?: item.asset?.let { path ->
+        runCatching { context.assets.open(path).bufferedReader().use { it.readText() } }.getOrNull()
+      }.orEmpty()
+      text.split("\n\n").filter { it.isNotBlank() }
+    }
+    LazyColumn(
+      modifier.fillMaxSize().testTag("about.license"),
+      contentPadding = PaddingValues(Spacing.s16),
       verticalArrangement = Arrangement.spacedBy(Spacing.s12),
     ) {
-      Text(item.name, style = MaterialTheme.typography.titleMedium)
-      SelectionContainer {
-        Text(item.text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+      item { Text(item.name, style = MaterialTheme.typography.titleMedium) }
+      items(paragraphs) { paragraph ->
+        SelectionContainer {
+          Text(paragraph, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
       }
     }
     return
   }
 
-  val context = LocalContext.current
   val version = remember(context) {
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
   }

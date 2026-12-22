@@ -110,7 +110,7 @@ comment and not a failure.
 | Records in view list | yes | yes | |
 | Feature details sheet | yes | yes | |
 | About screen with the license, source link and open-source notices | yes | yes | |
-| Draft preview with Continue or Discard before a draft with a place opens | yes | yes | iOS shows it over the map; Android shows it on the collection page |
+| Draft preview on the map (centred on the draft, its shape drawn, its answers, Continue or Discard) before a draft with a place opens | yes | yes | On Android it opens from the drafts on the collection page; iOS also has a drafts button in the map header |
 | "Still preparing the map" note when a map opens slowly | yes | yes | |
 | Note on waiting records when a send pass times out and is retried | yes | yes | |
 | Related records shown on a parent's details | yes | yes | |

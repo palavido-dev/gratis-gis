@@ -373,6 +373,7 @@
     <string name="network_wont_turn">Ne tourne pas</string>
     <string name="network_turns_after_all">Tourne finalement</string>
     <string name="map_continue_record">Continuer cet enregistrement</string>
+    <string name="draft_preview_handle">Brouillon</string>
     <string name="msg_draft_gone">Ce brouillon n\'est plus sur l\'appareil.</string>
     <string name="msg_feature_gone">Cet élément n\'est plus sur l\'appareil.</string>
     <string name="msg_file_gone">Le fichier %1$s n\'est plus sur l\'appareil.</string>

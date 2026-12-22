@@ -373,6 +373,7 @@
     <string name="network_wont_turn">Não gira</string>
     <string name="network_turns_after_all">Gira, sim</string>
     <string name="map_continue_record">Continuar este registro</string>
+    <string name="draft_preview_handle">Rascunho</string>
     <string name="msg_draft_gone">Este rascunho não está mais no dispositivo.</string>
     <string name="msg_feature_gone">Este item não está mais no dispositivo.</string>
     <string name="msg_file_gone">O arquivo %1$s não está mais no dispositivo.</string>

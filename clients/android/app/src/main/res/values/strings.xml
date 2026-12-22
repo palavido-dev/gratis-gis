@@ -370,6 +370,7 @@
     <string name="network_wont_turn">Will not turn</string>
     <string name="network_turns_after_all">Turns after all</string>
     <string name="map_continue_record">Continue this record</string>
+    <string name="draft_preview_handle">Draft</string>
     <string name="msg_draft_gone">This draft is no longer on the device.</string>
     <string name="msg_feature_gone">This feature is no longer on the device.</string>
     <string name="msg_file_gone">The file %1$s is no longer on the device.</string>

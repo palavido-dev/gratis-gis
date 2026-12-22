@@ -19,12 +19,16 @@ class DrainProgress(private val clock: () -> Long) {
 /**
  * Run [block] with a limit on how long it may go without progress. Past the limit the work is
  * cancelled and [DrainTimedOut] is thrown. A slow pass that keeps finishing rows is never cut off;
- * only one that stops moving is. Mirrors the iOS app's outbox timeout.
+ * only one that stops moving is. Mirrors the iOS app's outbox timeout. Time is a monotonic clock, so a clock
+ * correction cannot fire it early or late.
+ *
+ * Cancellation only interrupts work that suspends. A blocking call (the JavaScript engine, a Room query) runs to
+ * its end first, and the timeout takes effect after it.
  */
 suspend fun <T> withIdleTimeout(
   idleMs: Long,
   checkEveryMs: Long = 5_000,
-  clock: () -> Long = System::currentTimeMillis,
+  clock: () -> Long = { System.nanoTime() / 1_000_000 },
   block: suspend (DrainProgress) -> T,
 ): T {
   val progress = DrainProgress(clock)

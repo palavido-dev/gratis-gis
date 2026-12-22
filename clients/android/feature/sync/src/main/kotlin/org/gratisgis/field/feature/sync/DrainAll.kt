@@ -39,6 +39,9 @@ object DrainAll {
   suspend fun run(ctx: DrainContext, manual: Boolean, idleMs: Long = PASS_IDLE_MS): DrainAllResult {
     var synced = 0
     var last = DrainAllResult()
+    // A collection cut off once is left alone for the rest of this run: another go would only cost another idle wait,
+    // and the worker has a limit. Its rows come back through the normal backoff next time.
+    val timedOut = mutableSetOf<String>()
     repeat(MAX_PASSES) {
       var passSynced = 0
       var failed = 0
@@ -47,18 +50,13 @@ object DrainAll {
       val errors = mutableListOf<SyncError>()
       // Collections with queued rows, and ones with only photos left
       // to upload (their feature already landed).
-      val collections = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds() + ctx.db.attachmentDeletes().sendableCollectionIds()).distinct()
+      val collections = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds() + ctx.db.attachmentDeletes().sendableCollectionIds()).distinct().filterNot { it in timedOut }
       for (collectionId in collections) {
         try {
           val r = withIdleTimeout(idleMs) { progress ->
             val drain = QueueDrain(ctx.db, ctx.engine, ctx.portal, ctx.blobs, ctx.sessionMatches, onProgress = progress::touch)
-            // Bytes leaving the phone count too, so one big upload on a slow link is not cut off while it moves.
-            ctx.portal.uploadProgress = progress::touch
-            try {
-              drain.drain(collectionId, ctx.scope, manual)
-            } finally {
-              ctx.portal.uploadProgress = null
-            }
+            // Upload bytes count too (through the same hook), so one big file on a slow link is not cut off while it moves.
+            drain.drain(collectionId, ctx.scope, manual)
           }
           passSynced += r.synced + r.blobsUploaded
           failed += r.failed
@@ -67,6 +65,7 @@ object DrainAll {
           errors += r.errors
         } catch (_: DrainTimedOut) {
           // A send that hangs must not hold every later one: the pass is cut off and its rows are picked up again.
+          timedOut += collectionId
           ctx.db.queue().noteDrainFailure(collectionId, ctx.scope.userId, ctx.scope.portal, TIMED_OUT_REASON)
           failed += 1
           remaining += maxOf(1, ctx.db.queue().byStatus(collectionId, "pending").size)

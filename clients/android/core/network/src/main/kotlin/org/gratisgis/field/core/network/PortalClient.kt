@@ -58,12 +58,6 @@ class PortalClient(
 
   val json: Json = defaultJson
 
-  /**
-   * Called each time bytes of an upload leave the phone, so a send pass that watches for a stall counts a big photo
-   * on a slow link as moving. Set by the drain for the length of a pass and cleared after.
-   */
-  @Volatile var uploadProgress: (() -> Unit)? = null
-
   val http: HttpClient = HttpClient(engine) {
     expectSuccess = false
     defaultRequest {
@@ -561,14 +555,15 @@ class PortalClient(
    * from this URL does not change that (`ApiHostOnly` above); the
    * Content-Type must be the one that was presigned.
    */
-  suspend fun putPresigned(uploadUrl: String, bytes: ByteArray, contentType: String) {
+  suspend fun putPresigned(uploadUrl: String, bytes: ByteArray, contentType: String, onBytes: (() -> Unit)? = null) {
     http.put(uploadUrl) {
       // A photo on a poor link can take longer than the 60 s the API
       // calls get; the socket timeout still ends a stalled transfer.
       timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
       contentType(ContentType.parse(contentType))
       setBody(bytes)
-      onUpload { _, _ -> uploadProgress?.invoke() }
+      // Bytes leaving the phone count as progress for a send pass watching for a stall; each call brings its own hook.
+      if (onBytes != null) onUpload { _, _ -> onBytes() }
     }
   }
 

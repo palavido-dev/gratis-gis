@@ -53,6 +53,8 @@ fun CollectionScreen(
   /** Opens the map with "Download this area" up: the records and the basemaps chosen there come down together. */
   onOpenDownloadArea: () -> Unit = {},
   onResumeDraft: (DraftEntity) -> Unit,
+  /** A draft with a place: show it on the map first (its place, its answers, Continue or Discard). Null opens it at once. */
+  onPreviewDraft: ((DraftEntity) -> Unit)? = null,
   modifier: Modifier = Modifier,
   /** A form-first collection: start a new record on this table, on its own full screen. */
   onNewRecord: (LayerEntity) -> Unit = {},
@@ -86,19 +88,6 @@ fun CollectionScreen(
   LaunchedEffect(Unit) { viewModel.refresh() }
   s.removeAsk?.let { ask ->
     RemoveDialog(ask, onConfirm = viewModel::confirmRemove, onCancel = viewModel::cancelRemove)
-  }
-  // A draft with a place shows what it is first, with the choice to carry on or throw it away (as on iOS).
-  var previewDraft by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<DraftEntity?>(null) }
-  previewDraft?.let { d ->
-    val layerLabel = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.label
-      ?: stringResource(R.string.collection_draft_unknown_layer)
-    DraftPreviewSheet(
-      layerLabel = layerLabel,
-      updated = stamp(d.updatedAt),
-      onContinue = { previewDraft = null; onResumeDraft(d) },
-      onDiscard = { previewDraft = null; viewModel.askDiscard(d) },
-      onClose = { previewDraft = null },
-    )
   }
   s.discardAsk?.let { ask ->
     DiscardDraftDialog(
@@ -183,7 +172,7 @@ fun CollectionScreen(
         val layerLabel = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.label
           ?: stringResource(R.string.collection_draft_unknown_layer)
         Card(
-          onClick = { if (d.geometryJson != null) previewDraft = d else onResumeDraft(d) },
+          onClick = { if (d.geometryJson != null) (onPreviewDraft ?: onResumeDraft)(d) else onResumeDraft(d) },
           modifier = Modifier.fillMaxWidth().testTag("collection.draft"),
         ) {
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -333,39 +322,6 @@ private fun FormStart(
   if (s.hasMap) {
     OutlinedButton(onClick = onOpenMap, enabled = !s.busy && (downloaded || online), modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
       Text(stringResource(R.string.collection_open_map))
-    }
-  }
-}
-
-/**
- * A draft's place and what it is, with the choice to carry on with it or throw it away. The same sheet
- * as iOS (Continue this record, Discard).
- */
-@androidx.compose.runtime.Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-private fun DraftPreviewSheet(
-  layerLabel: String,
-  updated: String,
-  onContinue: () -> Unit,
-  onDiscard: () -> Unit,
-  onClose: () -> Unit,
-) {
-  androidx.compose.material3.ModalBottomSheet(
-    onDismissRequest = onClose,
-    containerColor = org.gratisgis.field.core.design.Contour.colors.surface1,
-  ) {
-    Column(
-      Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("draft.preview"),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(layerLabel, style = MaterialTheme.typography.titleLarge)
-      Text(updated, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().testTag("draft.continue")) {
-        Text(stringResource(R.string.map_continue_record))
-      }
-      TextButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth().testTag("draft.discard")) {
-        Text(stringResource(R.string.collection_draft_discard), color = MaterialTheme.colorScheme.error)
-      }
     }
   }
 }

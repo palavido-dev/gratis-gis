@@ -209,6 +209,13 @@ fun FieldApp(viewModel: HomeViewModel) {
               onOpenOutbox = { backStack.add(OutboxDestination) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onOpenTap = { backStack.add(TapDestination(item.id)) },
+              onPreviewDraft = { draft: DraftEntity ->
+                // The map opens on the draft's place with its shape drawn and its answers, with Continue or Discard.
+                viewModel.select(item)
+                org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = draft.id
+                home = HomeSurface.Map
+                pop()
+              },
               onResumeDraft = { draft: DraftEntity ->
                 val tableKey = draft.dataLayerId?.let { dl -> draft.layerKey?.let { lk -> dl to lk } }
                 if (draft.geometryJson == null && tableKey != null) {
@@ -735,6 +742,41 @@ private fun MapTab(
     }
   }
 
+  // A draft picked on the collection page: the map shows its place (centred, shape drawn) and its answers, with
+  // Continue or Discard, as the iOS map does.
+  val previewId by org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.collectAsStateWithLifecycle()
+  val preview by produceState<org.gratisgis.field.ui.draftpreview.DraftPreviewModel?>(null, previewId) {
+    value = previewId?.let { org.gratisgis.field.ui.draftpreview.DraftPreviews.load(app, it) }
+  }
+  var previewCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  var discardAsk by remember { mutableStateOf<Pair<DraftEntity, Int>?>(null) }
+  val previewShown = preview != null && pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
+  val closePreview = {
+    org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = null
+    discardAsk = null
+  }
+  BackHandler(enabled = previewShown) { closePreview() }
+  val framedFor by controller.framedFor.collectAsStateWithLifecycle()
+  val previewDensity = androidx.compose.ui.platform.LocalDensity.current
+  // The shape is drawn on the map and the map keeps the draft in the part the sheet leaves free.
+  LaunchedEffect(previewShown, preview?.draft?.id, framedFor) {
+    val m = preview
+    if (!previewShown || m == null || framedFor != m.draft.collectionId) return@LaunchedEffect
+    m.sketchJson?.let { controller.setSketch(it) }
+    // The sheet reports its height as it settles; the map is moved once that is known.
+    kotlinx.coroutines.delay(350)
+    m.box?.let { controller.fitBounds(it, with(previewDensity) { previewCovered.roundToPx() }) }
+  }
+  LaunchedEffect(previewCovered) { if (previewShown) controller.setBottomPadding(with(previewDensity) { previewCovered.roundToPx() }) }
+  DisposableEffect(previewShown) {
+    onDispose {
+      if (previewShown) {
+        controller.clearSketch()
+        controller.setBottomPadding(0)
+        previewCovered = androidx.compose.ui.unit.Dp(0f)
+      }
+    }
+  }
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
   var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
@@ -785,7 +827,7 @@ private fun MapTab(
       onTrace = if (collectionNetworkId != null) ({ traceOn = !traceOn }) else null,
       traceOn = traceOn && collectionNetworkId != null,
       addLift = if (traceOn && collectionNetworkId != null) traceHeight else androidx.compose.ui.unit.Dp(0f),
-      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered),
+      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered, previewCovered),
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -798,7 +840,7 @@ private fun MapTab(
         scanForNew = null
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
-      showAdd = featureRef == null && !listVisible && !downloadOpen,
+      showAdd = featureRef == null && !listVisible && !downloadOpen && !previewShown,
       addLift = if (traceOn && collectionNetworkId != null) traceHeight else androidx.compose.ui.unit.Dp(0f),
       onPanelHeightChange = { panelHeight = it },
     )
@@ -814,7 +856,7 @@ private fun MapTab(
         controller = controller,
         onClose = { traceOn = false },
         // Out of the way (but not closed, so the answer stays) while something else owns the bottom of the map.
-        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen || featureRef?.mode == FeatureMode.Move,
+        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen || previewShown || featureRef?.mode == FeatureMode.Move,
         // A valve's record opens over this same map, so an inspection or exercising note can be added there.
         record = traceCollection?.let { cid ->
           org.gratisgis.field.ui.network.RecordLink(collectionLayerKeys.toSet()) { dataLayerId, layerKey, globalId ->
@@ -907,6 +949,36 @@ private fun MapTab(
           onCoveredHeightChange = { downloadCovered = it },
         )
       }
+    }
+
+    if (previewShown) {
+      preview?.let { m ->
+        org.gratisgis.field.ui.draftpreview.DraftPreviewSheet(
+          model = m,
+          onContinue = {
+            val placement = PendingPlacement.fromDraft(m.draft)
+            closePreview()
+            if (placement != null) onPending(placement.toJson())
+          },
+          onDiscard = {
+            scope.launch { discardAsk = m.draft to org.gratisgis.field.ui.draftpreview.DraftPreviews.photoCount(app, m.draft) }
+          },
+          onClose = { closePreview() },
+          onCoveredHeightChange = { previewCovered = it },
+        )
+      }
+    }
+    discardAsk?.let { (draft, photos) ->
+      DiscardDraftDialog(
+        photoCount = photos,
+        onConfirm = {
+          scope.launch {
+            org.gratisgis.field.ui.draftpreview.DraftPreviews.discard(app, draft)
+            closePreview()
+          }
+        },
+        onCancel = { discardAsk = null },
+      )
     }
 
     if (featureRef != null && pending == null) {

@@ -13,7 +13,10 @@ data class Acknowledgement(
   val name: String,
   val license: String,
   val notice: String,
-  val text: String,
+  /** The license text itself, or null when it is in [asset] (a text too long for a string constant). */
+  val text: String? = null,
+  /** A file under `assets/` holding the license text. */
+  val asset: String? = null,
   val modules: List<String> = emptyList(),
 )
 
@@ -21,35 +24,56 @@ object Acknowledgements {
   val all: List<Acknowledgement> = listOf(
     Acknowledgement(
       "AndroidX and Jetpack Compose", "Apache-2.0", "Copyright The Android Open Source Project",
-      LicenseTexts.apache2, listOf("androidx."),
+      LicenseTexts.apache2, modules = listOf("androidx."),
     ),
     Acknowledgement(
       "Kotlin coroutines and serialization", "Apache-2.0", "Copyright JetBrains s.r.o. and Kotlin Programming Language contributors",
-      LicenseTexts.apache2, listOf("org.jetbrains.kotlinx:"),
+      LicenseTexts.apache2, modules = listOf("org.jetbrains.kotlinx:"),
     ),
     Acknowledgement(
       "Ktor", "Apache-2.0", "Copyright JetBrains s.r.o. and contributors",
-      LicenseTexts.apache2, listOf("io.ktor:"),
+      LicenseTexts.apache2, modules = listOf("io.ktor:"),
     ),
     Acknowledgement(
       "OkHttp", "Apache-2.0", "Copyright Square, Inc.",
-      LicenseTexts.apache2, listOf("com.squareup.okhttp3:"),
+      LicenseTexts.apache2, modules = listOf("com.squareup.okhttp3:"),
     ),
     Acknowledgement(
       "ZXing", "Apache-2.0", "Copyright ZXing authors",
-      LicenseTexts.apache2, listOf("com.google.zxing:"),
+      LicenseTexts.apache2, modules = listOf("com.google.zxing:"),
     ),
     Acknowledgement(
       "quickjs-kt", "Apache-2.0", "Copyright dokar3 and contributors",
-      LicenseTexts.apache2, listOf("io.github.dokar3:"),
+      LicenseTexts.apache2, modules = listOf("io.github.dokar3:"),
     ),
     Acknowledgement(
       "QuickJS", "MIT", "Copyright (c) 2017-2021 Fabrice Bellard, Charlie Gordon",
       LicenseTexts.quickjs,
     ),
     Acknowledgement(
-      "MapLibre Native for Android", "BSD-2-Clause", "Copyright (c) 2021 MapLibre contributors",
-      LicenseTexts.maplibre, listOf("org.maplibre.gl:"),
+      "MapLibre Native for Android and the code bundled in it", "BSD-2-Clause and others",
+      "Copyright (c) 2021 MapLibre contributors; (c) 2014-2020 Mapbox. Includes MapLibre's own list of the libraries and C++ code inside it.",
+      asset = "licenses/maplibre-native-android-13.8.0.md", modules = listOf("org.maplibre.gl:"),
+    ),
+    Acknowledgement(
+      "Kotlin standard library", "Apache-2.0", "Copyright JetBrains s.r.o. and Kotlin Programming Language contributors",
+      LicenseTexts.apache2, modules = listOf("org.jetbrains.kotlin:", "org.jetbrains:"),
+    ),
+    Acknowledgement(
+      "Okio", "Apache-2.0", "Copyright Square, Inc.",
+      LicenseTexts.apache2, modules = listOf("com.squareup.okio:"),
+    ),
+    Acknowledgement(
+      "Guava ListenableFuture", "Apache-2.0", "Copyright The Guava Authors",
+      LicenseTexts.apache2, modules = listOf("com.google.guava:"),
+    ),
+    Acknowledgement(
+      "Gson", "Apache-2.0", "Copyright Google Inc.",
+      LicenseTexts.apache2, modules = listOf("com.google.code.gson:"),
+    ),
+    Acknowledgement(
+      "Timber", "Apache-2.0", "Copyright Jake Wharton",
+      LicenseTexts.apache2, modules = listOf("com.jakewharton.timber:"),
     ),
     Acknowledgement(
       "re2js", "MIT", "Copyright (c) 2023 Oleksii Vasyliev",
