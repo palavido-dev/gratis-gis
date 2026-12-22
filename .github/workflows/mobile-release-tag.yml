@@ -43,6 +43,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Field app parity
+        env:
+          BEFORE: ${{ github.event.before }}
+        # The same check the pull request ran (scripts/check-field-app-parity.mjs,
+        # docs/field-app-parity.md), run again on the merged commit so a release
+        # cannot be tagged around it: a push that skipped the pull request, or a
+        # table that changed after the check passed, stops here before any tag.
+        run: node scripts/check-field-app-parity.mjs --base "$BEFORE"
+
       - name: Tag and start
         env:
           GH_TOKEN: ${{ github.token }}

@@ -81,6 +81,17 @@ What it cannot catch:
   and shows red, but it cannot stop a merge that already happened.
 - **A release that bypasses the files**, such as a tag pushed by hand.
 
+The same check also runs in `mobile-release-tag.yml` on the merged commit,
+before any tag is made, so a push that skipped the pull request cannot tag a
+release around it. A tag pushed by hand still bypasses it.
+
+There is no override, and patch releases are checked too. An urgent fix for
+one app cannot go out while the table has a gap, because a release is only
+tagged from main, and Android refuses a tag that is not on main. Closing the
+gap, or an honest `limit` with a reason, is the way through. If that ever
+blocks a real emergency, it is a decision for the maintainer, not a switch
+in the check.
+
 The one-app reminder on pull requests is a notice on the run page, not a
 comment and not a failure.
 
@@ -118,6 +129,7 @@ comment and not a failure.
 | Tap mode | yes | yes | |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |
+| Drafts chip on each collection in the list | yes | no | |
 | Notice on a record about the own-edit window (time left, or closed) | yes | no | |
 | Delete a record with related-record warning | yes | yes | |
 | Draft forms that resume | yes | yes | |
