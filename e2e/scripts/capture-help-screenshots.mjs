@@ -117,32 +117,90 @@ function recipeShot(file, tool, source = ID.parks) {
 
 // ---------------------------------------------------------------- shots
 
+/**
+ * Open the network item with its map on the Kitchener mains.
+ *
+ * The demo's network item opens on North America (its map has no saved extent), so the
+ * map must be zoomed in before there is a pipe to show. A double click zooms one level
+ * around the spot clicked, so nine of them from the world view land on the mains at about
+ * zoom 12. The pixel comes from the map's default view (centre -98, 39 at zoom 3, 512 px
+ * tiles) and the point (-80.47, 43.44) in Kitchener. If the item ever gets an extent of its
+ * own the map opens already fitted, and this step should go.
+ */
+async function openNetworkOnTheMains(page, { traceWhileZooming = true } = {}) {
+  await go(page, `/items/${ID.network}`, 5000);
+  const trace = page.getByRole('heading', { name: 'Trace', exact: true });
+  await trace.waitFor({ state: 'visible' });
+  await scrollToTop(trace, 100);
+  const map = page.getByRole('img', { name: /Map of the network/ });
+  const box = await map.boundingBox();
+  const world = 512 * 2 ** 3;
+  const mercator = (lon, lat) => [
+    ((lon + 180) / 360) * world,
+    (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * world,
+  ];
+  const [cx, cy] = mercator(-98, 39);
+  const [kx, ky] = mercator(-80.47, 43.44);
+  const x = Math.round(box.x + box.width / 2 + (kx - cx));
+  const y = Math.round(box.y + box.height / 2 + (ky - cy));
+  if (traceWhileZooming) {
+    for (let i = 0; i < 9; i++) {
+      await page.mouse.dblclick(x, y);
+      await page.waitForTimeout(900);
+    }
+  } else {
+    // The wheel zooms around the pointer too, and does not ask for a trace.
+    await page.mouse.move(x, y);
+    for (let i = 0; i < 70; i++) {
+      await page.mouse.wheel(0, -100);
+      await page.waitForTimeout(60);
+    }
+    await page.waitForTimeout(2500);
+  }
+  return { map, box, x, y };
+}
+
+
 const SHOTS = [
   // Items: Network
   {
     file: 'items/network-trace-panel.png',
     as: 'contributor',
     async run(page) {
-      await go(page, `/items/${ID.network}`, 5000);
-      await page.getByRole('heading', { name: 'Trace', exact: true }).waitFor({ state: 'visible' });
+      await openNetworkOnTheMains(page, { traceWhileZooming: false });
+      await page.getByText('Click a pipe on the map to start.').waitFor({ state: 'visible' });
     },
   },
   {
     file: 'items/network-shut-off.png',
     as: 'contributor',
     async run(page) {
-      await go(page, `/items/${ID.network}`, 5000);
-      // A click on the middle of the map lands on a main in the demo's dense Kitchener data.
-      await page.getByRole('img', { name: /Map of the network/ }).click();
-      await page.getByText(/Valves to close/).first().waitFor({ state: 'visible', timeout: 20_000 });
-      await page.waitForTimeout(1000);
+      const { x, y } = await openNetworkOnTheMains(page);
+      // The last zoom click usually lands on a main; if it did not, try spots around it.
+      const found = page.getByText(/Valves to close/).first();
+      for (const [dx, dy] of [[0, 0], [24, 0], [-24, 0], [0, 24], [0, -24], [48, 24], [-48, -24]]) {
+        if (await found.isVisible()) break;
+        await page.mouse.click(x + dx, y + dy);
+        await page.waitForTimeout(1500);
+      }
+      await found.waitFor({ state: 'visible', timeout: 20_000 });
+      // Come in on the numbered valve markers so the pipe and the valves read at a glance.
+      const marker = await page.locator('.maplibregl-marker').first().boundingBox();
+      if (marker) {
+        await page.mouse.move(marker.x + marker.width / 2, marker.y + marker.height / 2);
+        for (let i = 0; i < 25; i++) {
+          await page.mouse.wheel(0, -100);
+          await page.waitForTimeout(60);
+        }
+      }
+      await page.waitForTimeout(2500);
     },
   },
   {
     file: 'items/network-checker.png',
     as: 'contributor',
     async run(page) {
-      await go(page, `/items/${ID.network}`, 5000);
+      await openNetworkOnTheMains(page);
       await scrollToTop(page.getByRole('heading', { name: 'Connection checker' }), 100);
     },
   },
