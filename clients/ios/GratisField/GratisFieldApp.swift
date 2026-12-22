@@ -15,6 +15,8 @@ struct GratisFieldApp: App {
         // Map tiles of a collection that is not downloaded come from the portal and need the sign-in.
         PortalTileAuth.install { await live.tileToken() }
         PortalTileAuth.setApiBase(live.client?.apiBaseUrl)
+        // Sending in the background must be registered before launch finishes.
+        BackgroundSend.register(model: live)
     }
 
     var body: some Scene {
@@ -106,7 +108,11 @@ struct RootView: View {
         .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon() }
         .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
         .task(id: model.pendingLink) { await resolveLink() }
-        .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { model.syncSoon() }
+            // Leaving with records still waiting: ask iOS for a slot to send them in.
+            if phase == .background { Task { await model.scheduleBackgroundSend() } }
+        }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
     }
 }
