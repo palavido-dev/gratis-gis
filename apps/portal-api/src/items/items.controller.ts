@@ -50,6 +50,7 @@ import { createHash } from 'node:crypto';
 import {
   PreviewCache,
   TILE_USER_AGENT,
+  PreviewBusyError,
   PreviewQueue,
   previewMapOf,
   renderCollectionPreview,
@@ -873,22 +874,37 @@ export class ItemsController {
     }
     let jpeg = previewCache.get(version);
     if (!jpeg) {
-      // Drawn through a small shared queue, one drawing per version at a time: a list of many cards asks for many
-      // pictures at once, and the same few tiles servers refuse (or time out) a burst of 9 tiles per picture.
-      jpeg = await previewQueue.run(version, () =>
-        renderCollectionPreview(target, async (url) => {
-          try {
-            const r = await safeFetch(
-              url,
-              { signal: AbortSignal.timeout(8_000), headers: { 'User-Agent': TILE_USER_AGENT } },
-              { maxBytes: 2 * 1024 * 1024 },
-            );
-            return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
-          } catch {
-            return null;
-          }
-        }),
-      );
+      // Drawn through a small queue per tile host, one drawing per version at a time: a list of many cards asks for
+      // many pictures at once, and the same few tile servers refuse (or time out) a burst of 9 tiles per picture.
+      const host = (() => {
+        try {
+          return new URL(target.tileUrl.replace(/\{[^}]*\}/g, 'x')).hostname;
+        } catch {
+          return 'unknown';
+        }
+      })();
+      try {
+        jpeg = await previewQueue.run(version, host, () =>
+          renderCollectionPreview(target, async (url) => {
+            try {
+              const r = await safeFetch(
+                url,
+                { signal: AbortSignal.timeout(8_000), headers: { 'User-Agent': TILE_USER_AGENT } },
+                { maxBytes: 2 * 1024 * 1024 },
+              );
+              if (!r.ok) this.log.warn(`collection preview tile refused: host=${host} status=${r.status}`);
+              return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+            } catch (e) {
+              this.log.warn(`collection preview tile failed: host=${host} error=${(e as Error).name}`);
+              return null;
+            }
+          }),
+        );
+      } catch (e) {
+        if (!(e instanceof PreviewBusyError)) throw e;
+        this.log.warn(`collection preview busy: host=${host} (${e.message})`);
+        jpeg = null;
+      }
       if (jpeg) previewCache.set(version, jpeg);
     }
     // 503, not 404: the map can be drawn, its tiles just did not arrive this time. The apps keep what they had and ask

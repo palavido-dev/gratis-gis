@@ -139,24 +139,31 @@ export function previewMapOf(
   };
 }
 
+/** Thrown by {@link PreviewQueue.run} when the line for a tile host is too long or too slow; the caller answers 503. */
+export class PreviewBusyError extends Error {}
+
 /**
- * Runs pictures through at most `limit` drawings at a time, and shares one drawing between callers that ask for the
- * same version while it is under way.
+ * Runs pictures through at most `limit` drawings at a time for each tile host, so one slow tile server cannot hold
+ * up pictures from the others. A caller that asks for the same version while it is under way shares that drawing.
+ * A host's line holds at most `maxWaiting` callers, and a caller waits at most `maxWaitMs`; past either it gets
+ * {@link PreviewBusyError} (the apps try again later).
  */
 export class PreviewQueue {
-  private active = 0;
-  private readonly waiting: (() => void)[] = [];
+  private readonly hosts = new Map<string, { active: number; waiting: { go: () => void; drop: () => void }[] }>();
   private readonly inflight = new Map<string, Promise<Buffer | null>>();
-  constructor(private readonly limit = 2) {}
-  run(key: string, job: () => Promise<Buffer | null>): Promise<Buffer | null> {
+  constructor(
+    private readonly limit = 2,
+    private readonly maxWaiting = 10,
+    private readonly maxWaitMs = 15_000,
+  ) {}
+  run(key: string, host: string, job: () => Promise<Buffer | null>): Promise<Buffer | null> {
     const existing = this.inflight.get(key);
     if (existing) return existing;
-    const p = this.slot().then(async () => {
+    const p = this.slot(host).then(async () => {
       try {
         return await job();
       } finally {
-        this.active--;
-        this.waiting.shift()?.();
+        this.release(host);
       }
     });
     this.inflight.set(key, p);
@@ -164,16 +171,42 @@ export class PreviewQueue {
     p.then(clear, clear);
     return p;
   }
-  private slot(): Promise<void> {
-    if (this.active < this.limit) {
-      this.active++;
+  private lane(host: string) {
+    let l = this.hosts.get(host);
+    if (!l) this.hosts.set(host, (l = { active: 0, waiting: [] }));
+    return l;
+  }
+  private release(host: string): void {
+    const l = this.lane(host);
+    l.active--;
+    const next = l.waiting.shift();
+    if (next) next.go();
+    else if (l.active === 0) this.hosts.delete(host);
+  }
+  private slot(host: string): Promise<void> {
+    const l = this.lane(host);
+    if (l.active < this.limit) {
+      l.active++;
       return Promise.resolve();
     }
-    return new Promise((resolve) => {
-      this.waiting.push(() => {
-        this.active++;
-        resolve();
-      });
+    if (l.waiting.length >= this.maxWaiting) return Promise.reject(new PreviewBusyError('queue full'));
+    return new Promise((resolve, reject) => {
+      const entry = {
+        go: () => {
+          clearTimeout(timer);
+          l.active++;
+          resolve();
+        },
+        drop: () => reject(new PreviewBusyError('waited too long')),
+      };
+      const timer = setTimeout(() => {
+        const i = l.waiting.indexOf(entry);
+        if (i >= 0) {
+          l.waiting.splice(i, 1);
+          entry.drop();
+        }
+      }, this.maxWaitMs);
+      l.waiting.push(entry);
     });
   }
 }

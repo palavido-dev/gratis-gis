@@ -2,6 +2,7 @@
 import sharp from 'sharp';
 import {
   PREVIEW_TTL_MS,
+  PreviewBusyError,
   PreviewCache,
   PreviewQueue,
   TILE_USER_AGENT,
@@ -95,9 +96,29 @@ describe('PreviewQueue', () => {
       running--;
       return Buffer.from('x');
     };
-    const out = await Promise.all([q.run('a', job()), q.run('a', job()), q.run('b', job()), q.run('c', job()), q.run('d', job())]);
+    const out = await Promise.all([q.run('a', 'h', job()), q.run('a', 'h', job()), q.run('b', 'h', job()), q.run('c', 'h', job()), q.run('d', 'h', job())]);
     expect(out.every((b) => b?.toString() === 'x')).toBe(true);
     expect(calls).toBe(4);
     expect(peak).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('PreviewQueue limits', () => {
+  it('turns callers away when the line for a host is full, and keeps hosts apart', async () => {
+    const q = new PreviewQueue(1, 1, 1000);
+    let release: () => void = () => {};
+    const slow = () => new Promise<Buffer | null>((r) => (release = () => r(Buffer.from('s'))));
+    const first = q.run('a', 'slow', slow);
+    const second = q.run('b', 'slow', async () => Buffer.from('b'));
+    await expect(q.run('c', 'slow', async () => Buffer.from('c'))).rejects.toBeInstanceOf(PreviewBusyError);
+    expect((await q.run('d', 'other', async () => Buffer.from('d')))?.toString()).toBe('d');
+    release();
+    await first;
+    expect((await second)?.toString()).toBe('b');
+  });
+  it('gives up on a caller that waits too long', async () => {
+    const q = new PreviewQueue(1, 5, 20);
+    void q.run('a', 'h', () => new Promise<Buffer | null>(() => {}));
+    await expect(q.run('b', 'h', async () => Buffer.from('b'))).rejects.toBeInstanceOf(PreviewBusyError);
   });
 });
