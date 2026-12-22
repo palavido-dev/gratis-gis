@@ -611,6 +611,15 @@ final class FieldDatabase {
         }
     }
 
+    /// The unsent total (see `UnsentCounts.unsentTotal`) now, and again after every write to the queue or the files.
+    func observeUnsentTotal(scope: AccountScope) -> AsyncStream<Int> {
+        AsyncStream { continuation in
+            let observation = ValueObservation.tracking { db in try UnsentCounts.unsentTotal(db, scope: scope) }
+            let watch = observation.start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
+        }
+    }
+
     func queuedCollectionIds() async throws -> [String] {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT DISTINCT collectionId FROM queue") }
     }

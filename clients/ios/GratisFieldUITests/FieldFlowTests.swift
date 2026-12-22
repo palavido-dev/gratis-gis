@@ -257,8 +257,9 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(app.staticTexts["survey-2.pdf"].exists, "the other file went too")
         shot("stored-file-removed")
         XCTAssertFalse(FixtureHooks.requests().contains { $0.method == "PATCH" }, "the portal was changed before Save")
-        app.buttons["Submit"].tap()
-        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
+        // An edit's button says what it does, as on Android.
+        app.buttons["Save changes"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Save changes")
         let patched = (0..<30).contains { _ in
             sleep(1)
             return FixtureHooks.requests().contains { $0.method == "PATCH" && $0.status == 200 }

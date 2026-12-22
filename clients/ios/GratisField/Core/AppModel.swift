@@ -31,6 +31,9 @@ final class AppModel: ObservableObject {
     /// The record Undo took back last, so a screen that lists what was just captured can drop it.
     @Published var undoneGlobalId: String?
     var drainRunning = false
+    /// The wait before the next automatic retry of rows that did not go, and how many in a row have waited (see RetryBackoff).
+    var retryTask: Task<Void, Never>?
+    var retryAttempt = 0
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
     var drainAgainManual = false
@@ -408,6 +411,17 @@ final class AppModel: ObservableObject {
         layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
     }
 
+    /// The portal's related summary for a record of a collection that is not downloaded, or nil offline or when it does not
+    /// answer. It returns at most 20 records per table; the count is the whole.
+    private func fetchLiveRelated(collectionId: String, parent: LoadedRecord) async -> JSONValue? {
+        guard let client else { return nil }
+        let layer = parent.layer
+        return await MapRepository.withTimeout(MapRepository.fetchTimeout) {
+            try await client.getRelated(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, globalId: parent.globalId, latest: 20,
+                                        collectionId: collectionId)
+        }
+    }
+
     /// The related tables under a record, each with its records read from the copy and the unsent inserts, newest first.
     func relatedCards(collectionId: String, parent: LoadedRecord) async -> [RelatedCard] {
         let db = database
@@ -415,10 +429,12 @@ final class AppModel: ObservableObject {
         let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
         if children.isEmpty { return [] }
         let account = await accountScope()
+        guard let account else { return [] }
         // The records are read from the copy on the phone. A collection that is not downloaded (or is another account's)
-        // has none here, and a card saying "0" would be wrong, so it shows none until it asks the portal.
-        guard let account, let collection = try? await db.collection(id: collectionId), collection.downloadedAt != nil,
-              account.ownsCollection(collection) else { return [] }
+        // has none here, so it asks the portal's related summary instead, as Android does.
+        let collection = try? await db.collection(id: collectionId)
+        let downloaded = collection.map { $0.downloadedAt != nil && account.ownsCollection($0) } ?? false
+        let live: JSONValue? = downloaded ? nil : await fetchLiveRelated(collectionId: collectionId, parent: parent)
         let layers = (try? await db.layers(collectionId: collectionId)) ?? []
         // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
@@ -426,8 +442,27 @@ final class AppModel: ObservableObject {
         }
         var cards: [RelatedCard] = []
         for link in children {
-            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
             let child = layers.first { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+            let childAddable = (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)
+            if !downloaded {
+                // Not on this phone: the portal's summary, plus this phone's unsent records. A summary that could not be read
+                // (offline, no answer) shows only the unsent ones, with a note that the rest cannot load.
+                let entry = live?["related"]?.arrayValue?.first { $0["layerId"]?.stringValue == link.childLayerKey }
+                // The portal leaves out a related table this person may not read.
+                if live != nil, entry == nil { continue }
+                let built = LiveRelated.build(entry: entry ?? .object([:]), queued: queued, link: link, parentId: parent.globalId)
+                let lines = built.rows.map { row in
+                    RelatedCardRow(globalId: row.globalId,
+                                   title: RelatedRows.rowTitle(row, sortField: link.sortField, recordName: link.recordName, formatMoment: Self.formatMoment),
+                                   subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
+                                   pending: row.pending)
+                }
+                cards.append(RelatedCard(link: link, rows: lines, canAdd: childAddable && (entry == nil || built.canAdd), unavailable: live == nil,
+                                         portalCount: entry == nil ? lines.count - built.rows.filter(\.pending).count : built.portalCount,
+                                         capped: built.capped))
+                continue
+            }
+            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
             let ordered = RelatedRows.order(rows, sortField: link.sortField)
             let lines = ordered.map { row in
                 RelatedCardRow(globalId: row.globalId,
@@ -435,7 +470,7 @@ final class AppModel: ObservableObject {
                                subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
                                pending: row.pending)
             }
-            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)))
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: childAddable))
         }
         return cards
     }

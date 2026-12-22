@@ -67,10 +67,11 @@ struct CollectionsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .task {
             for await rows in await app.queuedRowsStream() {
-                unsent = rows.count
                 unsentBy = UnsentCounts.byCollection(rows)
             }
         }
+        // The badge counts rows still to send and records whose photos still wait, as Android's does.
+        .task { for await total in await app.unsentTotalStream() { unsent = total } }
         .task { await list.reload() }
         // Drafts change while other screens are open and while this one shows: follow them.
         .task { for await counts in await app.draftCountsStream() { draftsBy = counts } }
