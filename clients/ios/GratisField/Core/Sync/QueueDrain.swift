@@ -398,6 +398,13 @@ final class QueueDrain {
         return list.first
     }
 
+    /// What to keep as the server's version of a row still in conflict: what was just read, `null` when the portal answered
+    /// with no feature, else what was kept before.
+    static func parkedCurrent(live: String?, gone: Bool, previous: String?) -> String? {
+        if let live { return live }
+        return gone ? "null" : previous
+    }
+
     /// True when the portal answered and holds no such feature (as opposed to not answering).
     private func featureIsGone(_ r: QueueRecord) async -> Bool {
         guard let data = try? await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId),
@@ -1023,7 +1030,11 @@ extension QueueDrain {
             parked.syncStatus = "rejected"
             parked.mayHaveReachedServer = true
             parked.failureJson = Self.message("sync.conflict", ["serverMessage": e.message]).jsonString
-            parked.conflictCurrentJson = (await currentFeature(row))?.jsonString ?? "null"
+            // "null" (deleted on the server) only when the portal answered with no feature. A read that failed keeps what was
+            // parked before, so a dropped signal never turns a live feature into a deleted one.
+            let live = await currentFeature(row)
+            let gone = live == nil ? await featureIsGone(row) : false
+            parked.conflictCurrentJson = Self.parkedCurrent(live: live?.jsonString, gone: gone, previous: row.conflictCurrentJson)
             parked.retryCount = (row.retryCount ?? 0) + 1
             parked.lastAttemptAt = Self.stamp(now())
             try await db.saveQueueRow(parked)

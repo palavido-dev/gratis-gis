@@ -52,3 +52,18 @@ final class ConflictReapplyTests: XCTestCase {
                        [ValueLine(key: "Count", value: "3"), ValueLine(key: "Note", value: "hi")])
     }
 }
+
+final class ParkedCurrentTests: XCTestCase {
+    func testALiveReadReplacesWhatWasKept() {
+        XCTAssertEqual(QueueDrain.parkedCurrent(live: #"{"a":1}"#, gone: false, previous: "old"), #"{"a":1}"#)
+    }
+
+    func testOnlyAnAnswerWithNoFeatureMeansDeleted() {
+        XCTAssertEqual(QueueDrain.parkedCurrent(live: nil, gone: true, previous: #"{"a":1}"#), "null")
+    }
+
+    func testAReadThatFailedKeepsThePreviousVersion() {
+        XCTAssertEqual(QueueDrain.parkedCurrent(live: nil, gone: false, previous: #"{"a":1}"#), #"{"a":1}"#)
+        XCTAssertNil(QueueDrain.parkedCurrent(live: nil, gone: false, previous: nil))
+    }
+}

@@ -171,6 +171,20 @@ extension AppModel {
         return ((try? await database.queuedRows(scope: scope)) ?? []).count
     }
 
+    /// This account's queued rows, again after every change to the queue. Empty stream when signed out.
+    func queuedRowsStream() async -> AsyncStream<[QueueRecord]> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        return database.observeQueuedRows(scope: scope)
+    }
+
+    /// How many drafts of this account wait on each collection, for the chip on its card.
+    func draftCounts() async -> [String: Int] {
+        guard let scope = await accountScope() else { return [:] }
+        var out: [String: Int] = [:]
+        for d in (try? await database.allDrafts()) ?? [] where scope.ownsDraft(d) { out[d.collectionId, default: 0] += 1 }
+        return out
+    }
+
     /// What this account has waiting or refused, for each collection.
     func unsentByCollection() async -> [String: UnsentCounts] {
         guard let scope = await accountScope() else { return [:] }

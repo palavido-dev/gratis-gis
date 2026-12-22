@@ -163,7 +163,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private func begin(_ cp: PlacementCheckpoint, _ t: CaptureTemplate) {
-        resumable = nil
+        // `resumable` stays set until the shape is whole, so the half-set state in between never rewrites the saved file.
         openCollection = nil
         layerGone = false
         stopAveraging()
@@ -179,6 +179,8 @@ final class CaptureModel: ObservableObject {
         notice = nil
         accuracyWarning = nil
         phase = .placing
+        resumable = nil
+        syncCheckpoint()
     }
 
     /// Makes the saved shape match the state now: the vertices of a line or polygon being placed, or nothing. While an

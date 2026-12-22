@@ -381,7 +381,8 @@ struct MapScreen: View {
             }
         }
         .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
-        .task(id: app.syncGeneration) { unsentCounts = UnsentCounts.sum(await app.unsentByCollection()) }
+        // Follows the queue itself, so a capture, an undo or a discard shows at once, online or not.
+        .task { for await rows in await app.queuedRowsStream() { unsentCounts = UnsentCounts.sum(UnsentCounts.byCollection(rows)) } }
         .onPreferenceChange(TraceHeightKey.self) { traceHeight = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
             assistiveTechOn = Self.assistiveTechIsOn
@@ -400,7 +401,8 @@ struct MapScreen: View {
         } message: { Text("capture_settings_body") }
         .fieldScreen(title: title, onBack: { dismiss() }) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
-            headerQueueChips
+            HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
+                             open: { router.push(.outbox) })
             if picker == nil, case .ready = model.state, !drafts.isEmpty {
                 Button { showDrafts = true } label: {
                     StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: String(drafts.count))

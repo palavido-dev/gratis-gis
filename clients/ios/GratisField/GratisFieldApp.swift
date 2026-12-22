@@ -87,7 +87,7 @@ struct RootView: View {
                     switch destination {
                     case .account: AccountScreen()
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
-                    case .collection(let id, _): CollectionScreen(collectionId: id)
+                    case .collection(let id, let showDrafts): CollectionScreen(collectionId: id, opensDrafts: showDrafts)
                     case .map(let id, let openDownload): MapScreen(collectionId: id, openDownload: openDownload, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
                                                       provision: { id in await model.provision(collectionId: id) })
                     case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)

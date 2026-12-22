@@ -31,7 +31,7 @@ struct QuestionBody: View {
                 controller.answer(path, AnswerCodec.fromBoolean($0))
             }
         case .selectOne:
-            SelectOneView(question: q, label: label, selected: AnswerCodec.toText(value), enabled: enabled) {
+            SelectOneView(question: q, path: path, label: label, selected: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoice($0))
             }
         case .selectMany:
@@ -221,6 +221,7 @@ struct BooleanQuestionView: View {
 
 struct SelectOneView: View {
     let question: FormQuestion
+    let path: String
     let label: String
     let selected: String
     let enabled: Bool
@@ -243,9 +244,9 @@ struct SelectOneView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
-                .accessibilityIdentifier("form.dropdown.\(question.id)")
+                .accessibilityIdentifier("form.dropdown.\(path)")
                 .sheet(isPresented: $picking) {
-                    ChoicePickerSheet(title: label, choices: question.choices, selected: selected, id: question.id) { value in
+                    ChoicePickerSheet(title: label, choices: question.choices, selected: selected, id: path) { value in
                         picking = false
                         onChange(value)
                     }

@@ -52,7 +52,7 @@ final class SnapProbe {
 
     private static func collect(_ shape: MLNShape?, _ vertices: inout [LatLon], _ edges: inout [Snapping.Edge]) {
         guard let shape else { return }
-        func path(_ m: MLNMultiPoint, _ vertices: inout [LatLon], _ edges: inout [Snapping.Edge]) {
+        func path(_ m: MLNMultiPoint, _ vertices: inout [LatLon], _ edges: inout [Snapping.Edge], closed: Bool = false) {
             let n = Int(m.pointCount)
             guard n > 0 else { return }
             var coords = [CLLocationCoordinate2D](repeating: CLLocationCoordinate2D(), count: n)
@@ -60,11 +60,13 @@ final class SnapProbe {
             let pts = coords.map { LatLon(lat: $0.latitude, lon: $0.longitude) }
             vertices += pts
             if pts.count > 1 { for i in 1..<pts.count { edges.append(Snapping.Edge(a: pts[i - 1], b: pts[i])) } }
+            // A ring that comes back open still has its closing edge.
+            if closed, pts.count > 2, let first = pts.first, let last = pts.last, first != last { edges.append(Snapping.Edge(a: last, b: first)) }
         }
         switch shape {
         case let p as MLNPolygon:
-            path(p, &vertices, &edges)
-            for hole in p.interiorPolygons ?? [] { path(hole, &vertices, &edges) }
+            path(p, &vertices, &edges, closed: true)
+            for hole in p.interiorPolygons ?? [] { path(hole, &vertices, &edges, closed: true) }
         case let l as MLNPolyline:
             path(l, &vertices, &edges)
         case let m as MLNMultiPoint:

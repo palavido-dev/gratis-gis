@@ -538,6 +538,11 @@ final class FieldDatabase {
         }
     }
 
+    /// Every draft on the phone, for counting by collection.
+    func allDrafts() async throws -> [DraftRecord] {
+        try await queue.read { db in try DraftRecord.fetchAll(db) }
+    }
+
     func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     func deleteDraft(id: String) async throws {
@@ -555,6 +560,19 @@ final class FieldDatabase {
         try await queue.read { db in
             try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
                 .order(Column("queuedAt")).fetchAll(db)
+        }
+    }
+
+    /// This account's queued rows now, and again after every write to the queue (a capture, an undo, a discard, a removal,
+    /// a pass), so the unsent counts never wait for a send to end.
+    func observeQueuedRows(scope: AccountScope) -> AsyncStream<[QueueRecord]> {
+        AsyncStream { continuation in
+            let observation = ValueObservation.tracking { db in
+                try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
+                    .order(Column("queuedAt")).fetchAll(db)
+            }
+            let watch = observation.start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
         }
     }
 

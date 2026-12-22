@@ -5,16 +5,19 @@ import SwiftUI
 /// drafts and the map arrive with later slices.
 struct CollectionScreen: View {
     let collectionId: String
+    var opensDrafts = false
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        CollectionContent(collectionId: collectionId, download: model.downloadModel(for: collectionId))
+        CollectionContent(collectionId: collectionId, opensDrafts: opensDrafts, download: model.downloadModel(for: collectionId))
     }
 }
 
 private struct CollectionContent: View {
     let collectionId: String
+    /// Opened from the drafts chip on its card: the drafts list comes up at once.
+    let opensDrafts: Bool
     @ObservedObject var download: DownloadModel
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var router: AppRouter
@@ -122,6 +125,11 @@ private struct CollectionContent: View {
         .fieldScreen(title: item?.title ?? String(localized: "screen_collections"))
         .task { await download.loadLocal() }
         .task(id: formFirst) { if formFirst { await loadStart() } }
+        .task {
+            guard opensDrafts else { return }
+            await loadStart()
+            if !drafts.isEmpty { showDrafts = true }
+        }
         .onChange(of: download.running) { running in
             if !running && formFirst { Task { await loadStart() } }
         }

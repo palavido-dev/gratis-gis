@@ -22,6 +22,8 @@ struct CollectionRemoval {
     let db: FieldDatabase
     let blobs: BlobStore?
     let supportDir: URL
+    /// Runs after the checks and before anything is deleted; the tests use it to start a send at that moment.
+    var afterChecks: () async -> Void = {}
 
     func preview(scope: AccountScope, collectionId: String) async -> RemovalPreview {
         var out = RemovalPreview()
@@ -54,7 +56,12 @@ struct CollectionRemoval {
         let deletes = try await db.attachmentDeletes(collectionId: collectionId)
         if deletes.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
 
-        // Files first: if this stops half way the collection still shows as on the device, and a retry finishes.
+        await afterChecks()
+        // The queued rows go first, all together or not at all. A pass that claimed one of them since the check above makes this
+        // return false with nothing touched; deleting the photos first would let that record go out without them.
+        let mine = queued.filter { Self.owns($0.ownerUserId, $0.portal, scope) }
+        if !(try await db.discardUnsentRows(collectionId: collectionId, ids: mine.map(\.id))) { return false }
+        // Then the files: if this stops half way the collection still shows as on the device, and a retry finishes.
         for file in files where Self.owns(file.ownerUserId, file.portal, scope) {
             if let blobs { await blobs.delete(file.id) } else { try await db.deleteBlobRow(id: file.id) }
         }
@@ -62,8 +69,6 @@ struct CollectionRemoval {
             try await db.deletePackage(collectionId: collectionId, areaId: pkg.areaId)
             try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)
         }
-        let mine = queued.filter { Self.owns($0.ownerUserId, $0.portal, scope) }
-        if !(try await db.discardUnsentRows(collectionId: collectionId, ids: mine.map(\.id))) { return false }
         // What never left the phone must not be listed as sent if the collection comes back today.
         try await db.deleteSubmissions(ids: mine.map { SubmissionRecord.idOf($0.collectionId, $0.dataLayerId, $0.layerKey, $0.globalId) })
         for d in try await db.drafts(collectionId: collectionId) where scope.ownsDraft(d) { try await db.deleteDraft(id: d.id) }
