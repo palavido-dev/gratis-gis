@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
+import { createInitialFit, type InitialFit } from '@/lib/network-initial-fit';
 import { useT } from '@/lib/i18n/locale-context';
 import type { LayerRef, Spot, ValveOut } from './types';
 
@@ -70,8 +71,11 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
   const mapRef = useRef<maplibregl.Map | null>(null);
   const loaded = useRef(false);
   const markers = useRef<maplibregl.Marker[]>([]);
+  const initialFit = useRef<InitialFit | null>(null);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  const bboxRef = useRef(bbox);
+  bboxRef.current = bbox;
   const latest = useRef(state);
   latest.current = state;
 
@@ -90,6 +94,14 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     mapRef.current = map;
+    // The extent comes from a fetch that usually ends after this map is built: look at the pipes when both are ready.
+    const fit = createInitialFit((b) => map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 32, duration: 0, maxZoom: 17 }));
+    initialFit.current = fit;
+    fit.setExtent(bboxRef.current);
+    // A move with an originating event is the person's; the view is theirs from then on.
+    map.on('movestart', (e) => {
+      if ((e as { originalEvent?: unknown }).originalEvent) fit.userMoved();
+    });
     map.on('load', () => {
       map.addSource('pipes', { type: 'vector', tiles: [tiles(pipes) + `?v=${encodeURIComponent(version)}`], minzoom: 0, maxzoom: 22 });
       map.addLayer({ id: 'pipes-line', type: 'line', source: 'pipes', 'source-layer': MVT_SOURCE_LAYER, paint: { 'line-color': '#2563eb', 'line-width': 2 } });
@@ -108,7 +120,7 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
       map.addSource('marker', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'marker-dot', type: 'circle', source: 'marker', paint: { 'circle-radius': 7, 'circle-color': '#facc15', 'circle-stroke-color': '#111827', 'circle-stroke-width': 2 } });
       loaded.current = true;
-      if (bbox) map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 32, duration: 0, maxZoom: 17 });
+      fit.mapLoaded();
       apply(map, latest.current, markers.current);
     });
     map.on('click', (e) => pickRef.current({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
@@ -120,10 +132,16 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
       for (const m of markers.current.splice(0)) m.remove();
       map.remove();
       mapRef.current = null;
+      initialFit.current = null;
     };
     // The map is rebuilt only when the layers change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refKey]);
+
+  // The extent arriving after the map was built.
+  useEffect(() => {
+    initialFit.current?.setExtent(bbox);
+  }, [bbox]);
 
   useEffect(() => {
     const map = mapRef.current;
