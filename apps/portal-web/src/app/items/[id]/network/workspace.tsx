@@ -6,6 +6,8 @@ import { Loader2 } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
 import { nextValveNumbers } from '@/lib/network-valve-numbers';
 import { previewExtent } from '@/lib/preview-extent';
+import { fetchLayerExtent, layerExtentUrl } from '@/lib/layer-extent-url';
+import { resolvePipesExtent } from '@/lib/network-initial-fit';
 import { NetworkSetup } from './editor';
 import { useSubLayers } from './layer-picker';
 import { NetworkMap } from './network-map';
@@ -52,10 +54,29 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
 
   const setUp = isSetUp(data) ? data : null;
   const subs = useSubLayers(setUp?.pipes.itemId);
-  const bbox = useMemo(() => {
+  const storedBbox = useMemo(() => {
     const layer = subs?.find((s) => s.id === setUp?.pipes.layerKey);
     return previewExtent([layer?.bbox ?? null]);
   }, [subs, setUp?.pipes.layerKey]);
+  // Most data layers have no stored extent, so once the layers are known ask the server where the pipes are.
+  const pipesItemId = setUp?.pipes.itemId;
+  const pipesLayerKey = setUp?.pipes.layerKey;
+  const [askedBbox, setAskedBbox] = useState<{ key: string; bbox: [number, number, number, number] | null } | null>(null);
+  useEffect(() => {
+    if (!pipesItemId || !pipesLayerKey || subs === null) return;
+    const key = `${pipesItemId}/${pipesLayerKey}`;
+    let cancelled = false;
+    void resolvePipesExtent(storedBbox, async () => {
+      const url = layerExtentUrl({ kind: 'data-layer', itemId: pipesItemId, layerKey: pipesLayerKey });
+      return url ? fetchLayerExtent(url) : null;
+    }).then((bbox) => {
+      if (!cancelled) setAskedBbox({ key, bbox: bbox as [number, number, number, number] | null });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pipesItemId, pipesLayerKey, subs, storedBbox]);
+  const bbox = storedBbox ?? (askedBbox && askedBbox.key === `${pipesItemId}/${pipesLayerKey}` ? askedBbox.bbox : null);
 
   // Only the newest request may change the screen: a slow answer to an earlier click is dropped.
   const traceSeq = useRef(0);

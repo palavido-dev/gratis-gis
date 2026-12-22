@@ -37,3 +37,20 @@ export function createInitialFit(fit: (extent: Extent) => void): InitialFit {
     },
   };
 }
+
+/**
+ * Where the pipes are. The stored extent of a data layer is usually null (v3 layers are drawn from tiles and many never had
+ * one written), so when there is none the server is asked for the real extent of the pipes, as "Zoom to extent" does.
+ * Null when neither knows, and the map then stays where it is.
+ */
+export async function resolvePipesExtent(
+  stored: Extent | null,
+  load: () => Promise<Extent | null>,
+): Promise<Extent | null> {
+  if (stored) return stored;
+  try {
+    return await load();
+  } catch {
+    return null;
+  }
+}
