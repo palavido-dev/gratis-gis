@@ -833,17 +833,19 @@ final class FieldDatabase {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
     }
 
-    /// Form files whose feature has neither a draft nor a queued record.
-    func orphanedFormBlobIds() async throws -> [String] {
-        try await queue.read { db in try Self.orphanedFormBlobIds(db) }
+    /// Held form files captured before [before] (an ISO instant) whose feature has neither a draft nor a queued record.
+    /// Only held ones: a photo that is pending, uploading or failed is waiting to be sent, and the record-first send
+    /// deletes the queue row while its photos are still on the phone, so "no queue row" says nothing about them.
+    func orphanedFormBlobIds(before: String) async throws -> [String] {
+        try await queue.read { db in try Self.orphanedFormBlobIds(db, before: before) }
     }
 
     /// Compared without regard to letter case: an id is the same record in either.
-    static func orphanedFormBlobIds(_ db: Database) throws -> [String] {
+    static func orphanedFormBlobIds(_ db: Database, before: String) throws -> [String] {
         try String.fetchAll(db, sql: """
-            SELECT id FROM blob WHERE fieldKey IS NOT NULL
+            SELECT id FROM blob WHERE fieldKey IS NOT NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft) AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue)
-            """)
+            """, arguments: [before])
     }
 
     /// Held layer attachments with no draft behind them, captured before [before] (an ISO instant): left by an edit the
