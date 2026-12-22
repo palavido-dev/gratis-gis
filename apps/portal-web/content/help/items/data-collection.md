@@ -174,6 +174,20 @@ moved from ArcGIS Online keeps filling the same columns. Receiver
 details stay empty when the point came from the phone's own location.
 A value the form already has is never overwritten.
 
+## Utility network
+
+On the item page, **Utility network** lets you link one [Network](/help/items/network)
+item to the collection. The Android and iPhone field apps then show **Trace a
+network** in the map's More menu. See
+[Trace a network](/help/android/tracing). The collection needs the valves
+layer on its map for a valve's record to open from a trace.
+
+## Voice
+
+Collectors using the Android or iPhone app can fill in forms and drop points by
+voice. Nothing needs setting up: the app listens for your question names and
+pick list entries. See [Voice capture](/help/android/voice-capture).
+
 ## Offline: Download and Refresh
 
 In the field runtime **More** menu (and on the Layers sheet):

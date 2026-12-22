@@ -24,6 +24,9 @@ as you say it, so you can see it landed and tap it to correct it. It is meant
 for work where your hands are busy, such as a transect, a tree survey or a walk
 along a pipe.
 
+Voice needs Android app 1.2 or later. The iPhone version in the App Store
+(1.0.1) does not have it yet.
+
 It is in beta. It works in English only for now, and it needs a phone that has
 a speech recognizer. Where either is missing, the **Voice** button and the
 hands-free menu entry do not appear. It works the same way in the Android and
@@ -111,8 +114,12 @@ opened the app and say it again.
 - **Wind.** Wind noise is the biggest enemy. Hold the phone out of the wind, or
   use a headset or a wired microphone near your mouth. A misheard value is
   spoken back, but a word lost to wind is just missing.
-- **Offline.** On Android 13 and later the app uses the phone's on-device
-  recognizer. If your phone asks for the offline speech pack, install it in the
+- **Where your voice goes.** On Android 13 and later, with an on-device
+  recognizer installed, your speech is recognized on the phone and does not
+  leave it. On older Android, or without an on-device recognizer, the phone's
+  speech service may send your audio to the service that provides it (usually
+  Google). The iPhone app always recognizes on the phone.
+- **Offline.** If your phone asks for the offline speech pack, install it in the
   Google app settings. Without a pack and without signal, voice says it needs one
   of them.
 - **Say numbers plainly.** "Forty five", "two point five", "one hundred and five"
@@ -137,10 +144,9 @@ the same sounds. A few things are different.
   itself, so it works with no signal and your voice is not sent anywhere. If your
   iPhone cannot do that for English, the **Voice** button and the hands-free
   menu entry do not appear.
-- **Screen off.** While a hands-free session is on, the screen stays on. If you
-  lock the phone or switch apps it keeps listening, and iOS shows its orange
-  microphone dot instead of a notification. As on Android, points are only
-  dropped while the app is on screen, and the phone tells you when it needs
-  you to open the app.
+- **Screen on.** While a hands-free session is on, the screen stays on, and
+  iOS shows its orange microphone dot while the app listens. Points are only
+  dropped while the app is on screen, and the phone tells you when it needs you
+  to open the app.
 - **Headsets.** A Bluetooth headset's microphone is used when it is connected,
   which helps a lot against wind.
