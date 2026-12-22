@@ -7,6 +7,9 @@ struct FormCaptureScreen: View {
     @ObservedObject var model: FormCaptureModel
     let title: String
     let location: LocationService
+    /// A hands-free session's microphone, and what to do after "point" has saved this record.
+    var voiceSession: VoiceMic?
+    var onNextPoint: (() -> Void)?
     let onDone: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var app: AppModel
@@ -47,7 +50,8 @@ struct FormCaptureScreen: View {
                     submit: { await model.submit() },
                     onClose: onDone,
                     // An edit keeps no draft, so it has nothing to discard: Back asks before leaving a changed form.
-                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil)
+                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,
+                    voiceSession: voiceSession, onNextPoint: onNextPoint)
             }
         }
         .background(Contour.surface0.ignoresSafeArea())

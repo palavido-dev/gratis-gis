@@ -217,6 +217,8 @@ struct MapScreen: View {
     @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
     @State private var formModel: FormCaptureModel?
+    /// The hands-free voice session: "point" drops a point at the GPS fix, and the values are spoken into its form.
+    @StateObject private var handsFree = HandsFreeState(listens: !UITestSeam.isActive)
     @State private var captureError: String?
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
@@ -336,6 +338,7 @@ struct MapScreen: View {
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
                         if picker == nil && moving == nil && capture?.phase != .placing { modePill(content) }
+                        HandsFreeBar(state: handsFree)
                         if let session = navigating, let support {
                             NavigateOverlay(location: support.location, geometry: session.geometry, title: session.title,
                                             onClose: { navigating = nil })
@@ -375,7 +378,7 @@ struct MapScreen: View {
             }
             Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
         } message: { Text("capture_settings_body") }
-        .fieldScreen(title: title, onBack: { dismiss() }) {
+        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             if !connectivity.online {
                 // Spelled out while it stands alone, as on Android: the one status to read at a glance in sun.
@@ -402,19 +405,20 @@ struct MapScreen: View {
             moreChoice = nil
             switch choice {
             case .recent?: showRecent = true
-            case .outbox?: router.push(.outbox)
+            case .outbox?: handsFree.end(); router.push(.outbox)
             case .scan?: showScan = true
             case .downloadArea?: showDownload = true
             case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
             case .trace?: showTrace = true
+            case .voicePoints?: startVoicePoints()
             case nil: break
             }
         }) {
-            MapMoreSheet(showTrace: collectionNetworkId != nil) { choice in
+            MapMoreSheet(showTrace: collectionNetworkId != nil, showVoicePoints: canStartVoicePoints) { choice in
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(400)])
+            .presentationDetents([.height(canStartVoicePoints ? 456 : 400)])
         }
         .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
             if case .ready(let content) = model.state {
@@ -465,7 +469,9 @@ struct MapScreen: View {
         }
         .fullScreenCover(item: $formModel, onDismiss: { reopenParent() }) { form in
             if let support {
-                FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
+                FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
+                                  voiceSession: handsFree.on ? handsFree.mic : nil,
+                                  onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil) {
                     let queued = form.submitted
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
@@ -521,6 +527,7 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan))
     }
 
     private var withDetails: some View {
@@ -658,6 +665,7 @@ struct MapScreen: View {
 
     private func openCollectionScreen(_ choice: MoreChoice?) {
         guard case .ready(let content) = model.state else { return }
+        handsFree.end()
         router.push(choice == .offlineAreas ? .offlineAreas(collectionId: content.collectionId) : .collection(id: content.collectionId))
     }
 
@@ -726,7 +734,7 @@ struct MapScreen: View {
 
     private func pillTapped(_ pill: MapPill, _ content: MapContent) {
         switch pill.tap {
-        case .openCollection: router.push(.collection(id: content.collectionId))
+        case .openCollection: handsFree.end(); router.push(.collection(id: content.collectionId))
         case .showCopy: Task { await model.setViewLive(false) }
         case .showLive: Task { await model.setViewLive(true) }
         case .none: break
@@ -1189,7 +1197,20 @@ struct MapScreen: View {
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
+        handsFree.bind(m)
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
+    }
+
+    /// The More menu offers hands-free voice points on a collection that takes points, on a phone that can listen.
+    private var canStartVoicePoints: Bool {
+        guard picker == nil, !handsFree.on, let capture else { return false }
+        // The UI tests have no on-device recognizer: the session runs without a microphone there.
+        return (VoiceSupport.available || UITestSeam.isActive) && capture.templates.contains { $0.kind == .point }
+    }
+
+    private func startVoicePoints() {
+        guard let capture else { return }
+        handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
     }
 
     /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
@@ -1811,12 +1832,14 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas, trace }
+enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas, trace, voicePoints }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
     /// The owner linked a utility network to this collection.
     var showTrace = false
+    /// Hands-free voice points can be started here: the phone can listen, and the collection takes points.
+    var showVoicePoints = false
     let choose: (MoreChoice) -> Void
 
     var body: some View {
@@ -1836,13 +1859,20 @@ struct MapMoreSheet: View {
             row("collection_offline_areas", FieldIcons.map, .offlineAreas)
             row("more_collection_page", FieldIcons.clipboardList, .collectionPage)
             if showTrace { row("more_trace", FieldIcons.layers, .trace) }
+            if showVoicePoints { row("more_voice_points", FieldIcons.mic, .voicePoints, id: "more.voice_points") }
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s8)
         .background(Contour.surface1.ignoresSafeArea())
     }
 
-    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
+    /// An id is only set where one is given: an empty one would hide the row's label from the UI tests.
+    @ViewBuilder
+    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice, id: String? = nil) -> some View {
+        if let id { rowButton(title, icon, choice).accessibilityIdentifier(id) } else { rowButton(title, icon, choice) }
+    }
+
+    private func rowButton(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
         Button { choose(choice) } label: {
             HStack(spacing: Spacing.s16) {
                 FieldIcon(icon).foregroundStyle(Contour.accent)
