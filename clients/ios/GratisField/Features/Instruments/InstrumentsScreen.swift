@@ -6,8 +6,10 @@ import SwiftUI
 struct InstrumentsSections {
     /// The list of receivers to choose from (Bluetooth), below the track log.
     var receivers: AnyView?
-    /// The track log switch and the recent tracks.
+    /// The track log switch, between the receiver card and the receivers.
     var tracks: AnyView?
+    /// Recent tracks to share as GPX, last.
+    var recent: AnyView?
 }
 
 /// "Location and instruments", reached from the map's More menu: which receiver feeds the position and how good it is,
@@ -28,6 +30,7 @@ struct InstrumentsScreen: View {
                 ReceiverCard(state: model.state)
                 if let tracks = sections.tracks { tracks }
                 if let receivers = sections.receivers { receivers }
+                if let recent = sections.recent { recent }
             }
             .padding(Spacing.s16)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -600,11 +600,18 @@ final class AppModel: ObservableObject {
     }
 
     /// The Location and instruments screen's position source. The Bluetooth receiver slice swaps in a merged source here.
-    func makeInstrumentsModel() -> InstrumentsModel { InstrumentsModel(source: location) }
+    func makeInstrumentsModel() -> InstrumentsModel { InstrumentsModel(source: instrumentsSource) }
+
+    /// The position the Location screen and the track log read. `location` already folds in the Bluetooth receiver (its fix while fresh, the phone's otherwise).
+    var instrumentsSource: InstrumentsSource { location }
+
+    /// The track log, one for the whole app so a recording goes on while the screen is closed.
+    private(set) lazy var trackLog = TrackLog(source: instrumentsSource, location: location, database: database,
+                                              scope: { [weak self] in await self?.accountScope() })
 
     /// The cards the other slices add to the Location screen (receivers, track log).
     func makeInstrumentsSections() -> InstrumentsSections {
-        InstrumentsSections(receivers: AnyView(ReceiversCard(source: gnss)))
+        InstrumentsSections(receivers: AnyView(ReceiversCard(source: gnss)), tracks: AnyView(TrackLogCard(log: trackLog)), recent: AnyView(RecentTracksCard(log: trackLog)))
     }
 
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
