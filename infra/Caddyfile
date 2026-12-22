@@ -210,6 +210,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
     }
@@ -223,6 +225,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
     }
@@ -233,6 +237,11 @@ www.{$PORTAL_DOMAIN} {
     # refresh window without a Caddy restart. With a static
     # `reverse_proxy portal-api:4000`, Caddy resolves once at startup
     # and pins to whichever replica it saw first; this avoided that.
+    # lb_try_duration: when the DNS answer is empty for a moment (seen
+    # during a replica restart), Caddy keeps trying for up to 5s instead
+    # of answering 503 at once. Caddy only retries what cannot have
+    # reached portal-api: a refused connection, or a GET. A POST that
+    # found no upstream is still answered 503 and is never sent twice.
     handle /api/* {
         reverse_proxy {
             dynamic a {
@@ -241,6 +250,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /docs {
@@ -251,6 +262,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /docs/* {
@@ -261,6 +274,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /health {
@@ -271,6 +286,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
 
