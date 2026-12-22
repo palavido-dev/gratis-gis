@@ -110,13 +110,16 @@ final class FieldFlowTests: FieldUITestCase {
             if outbox.waitForExistence(timeout: 15) { break }
             shot("more-did-not-open-\(attempt)")
         }
-        if !outbox.exists { print("VOICETREE-BEGIN\n\(app.debugDescription)\nVOICETREE-END") }
         XCTAssertTrue(outbox.exists, "the More menu did not open")
         XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
-        outbox.swipeDown()
-        // The menu must be gone before Stop is pressed: while it is up a press lands on its backdrop, not on Stop.
-        let menuGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: outbox)
-        XCTAssertEqual(XCTWaiter().wait(for: [menuGone], timeout: 10), .completed, "the menu did not close")
+        // Leave the menu by opening "Saved today" and closing it: a swipe does not close a sheet on an iPad.
+        app.buttons["Saved today"].tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 15), "the saved-today list did not open")
+        close.tap()
+        // Both sheets must be gone before Stop is pressed: while one is up a press lands on its backdrop, not on Stop.
+        let menuGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter().wait(for: [menuGone], timeout: 10), .completed, "the saved-today list did not close")
         element("voice.points.stop").tap()
         // The Stop button goes with the bar.
         let stopGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("voice.points.stop"))
