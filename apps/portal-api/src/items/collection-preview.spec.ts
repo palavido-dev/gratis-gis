@@ -28,12 +28,18 @@ describe('collection preview', () => {
     expect(fillTileUrl('https://t/{z}/{x}/{y}.png?key={key}', 3, 1, 2)).toBeNull();
   });
 
-  it('uses the named basemap, else the default, and skips vector ones', () => {
+  it('uses the named basemap, else the default, and draws vector ones from the default', () => {
     const map = { basemap: '', center: [-78, 35], zoom: 12 };
+    const other = { id: 'b3', data: { kind: 'tile-url', tileUrl: 'https://other.tile/{z}/{x}/{y}.png' } };
     expect(previewMapOf(map, [OSM])?.tileUrl).toContain('tile.example');
-    expect(
-      previewMapOf({ ...map, basemap: 'b2' }, [OSM, { id: 'b2', data: { kind: 'style-url' } }]),
-    ).toBeNull();
+    expect(previewMapOf({ ...map, basemap: 'b3' }, [OSM, other])?.tileUrl).toContain('other.tile');
+    // The map's own basemap is a vector style: the picture comes from the default raster basemap.
+    const vector = { id: 'b2', data: { kind: 'style-url' } };
+    expect(previewMapOf({ ...map, basemap: 'b2' }, [vector, OSM])?.basemapId).toBe('b1');
+    const pmtiles = { id: 'b4', data: { kind: 'tile-url', tileUrl: 'pmtiles://x' } };
+    expect(previewMapOf({ ...map, basemap: 'b4' }, [pmtiles, OSM])?.basemapId).toBe('b1');
+    // Nothing drawable at all.
+    expect(previewMapOf({ ...map, basemap: 'b2' }, [vector])).toBeNull();
     expect(previewMapOf({ basemap: '', zoom: 3 }, [OSM])).toBeNull();
   });
 
