@@ -31,7 +31,7 @@ struct FormCaptureScreen: View {
                 }
                 if let parent = model.setup.relatedTo {
                     // Which feature this record is for, fixed at the top of the form.
-                    Text(verbatim: "For " + parent.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    Text(verbatim: String(format: String(localized: "related_parent_banner"), parent.title)).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
                         .background(Contour.surface1)
                         .accessibilityIdentifier("form.related_banner")
@@ -46,8 +46,11 @@ struct FormCaptureScreen: View {
                         model.tookReceiverFix(f)
                         return (f.lat, f.lon)
                     }, pickOnMap: { key in pickingKey = key }, photos: model.photos, attachments: model.attachments),
-                    title: title,
+                    title: model.setup.editing == nil ? title : String(format: String(localized: "edit_title"), title),
                     submit: { await model.submit() },
+                    // An edit says what it does ("Save changes"); a new record also offers a quiet "Save draft" under Submit.
+                    submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
+                    onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
                     onClose: onDone,
                     // An edit keeps no draft, so it has nothing to discard: Back asks before leaving a changed form.
                     onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,

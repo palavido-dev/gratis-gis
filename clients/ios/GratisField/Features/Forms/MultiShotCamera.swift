@@ -208,14 +208,29 @@ struct MultiShotCamera: View {
                     HStack(spacing: Spacing.s8) { ForEach(ids, id: \.self) { tile($0) } }.padding(.horizontal, Spacing.s12)
                 }
             }
-            Button { shoot() } label: {
-                ZStack {
-                    Circle().stroke(.white, lineWidth: 4).frame(width: 78, height: 78)
-                    Circle().fill(.white).frame(width: 62, height: 62).opacity(busy || atLimit ? 0.4 : 1)
+            // Three equal zones as on Android: the shutter in the middle, Retake (delete the last shot) on the right.
+            HStack(spacing: Spacing.s8) {
+                Color.clear.frame(maxWidth: .infinity, minHeight: 56)
+                Button { shoot() } label: {
+                    ZStack {
+                        Circle().stroke(.white, lineWidth: 4).frame(width: 78, height: 78)
+                        Circle().fill(.white).frame(width: 62, height: 62).opacity(busy || atLimit ? 0.4 : 1)
+                    }
                 }
+                .disabled(busy || atLimit || !modelReady)
+                .accessibilityLabel(Text("camera_shutter"))
+                HStack {
+                    if let last = ids.last {
+                        Button { Task { await remove(last) } } label: {
+                            Text("camera_retake").foregroundStyle(.white).frame(minHeight: 56)
+                        }
+                        .disabled(busy)
+                        .accessibilityIdentifier("camera.retake")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .disabled(busy || atLimit || !modelReady)
-            .accessibilityLabel(Text("camera_shutter"))
+            .padding(.horizontal, Spacing.s16)
             .padding(.bottom, Spacing.s16)
         }
         .padding(.top, Spacing.s8)

@@ -122,3 +122,38 @@ enum RelatedRows {
         return name.prefix(1).lowercased() + name.dropFirst()
     }
 }
+
+/// A related table read from the portal's related summary, for a collection that is not downloaded (Android
+/// `RelatedSectionsLoader`), with this phone's unsent records laid over it.
+struct LiveRelated: Equatable {
+    var rows: [RelatedRow]
+    /// The portal's count, not counting this phone's unsent rows.
+    var portalCount: Int
+    var capped: Bool
+    var canAdd: Bool
+
+    /// `entry` is the table's object from the summary's `related` list. `queued` is this account's own unsent rows for the
+    /// collection (a refused or sent one is not in it).
+    static func build(entry: JSONValue, queued: [QueueRecord], link: RelatedLink, parentId: String) -> LiveRelated {
+        let mine = queued.filter { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+        var pending: [RelatedRow] = []
+        for q in mine where q.op == "insert" {
+            guard let props = q.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue,
+                  RelatedLinks.belongsTo(props, link: link, parentId: parentId) else { continue }
+            pending.append(RelatedRow(globalId: q.globalId, properties: props, pending: true))
+        }
+        let pendingIds = Set(pending.map(\.globalId))
+        let deleted = Set(mine.filter { $0.op == "delete" }.map(\.globalId))
+        var fromPortal: [RelatedRow] = []
+        for item in entry["latest"]?.arrayValue ?? [] {
+            guard let id = item["id"]?.stringValue, !id.isEmpty, !pendingIds.contains(id), !deleted.contains(id) else { continue }
+            fromPortal.append(RelatedRow(globalId: id, properties: item["properties"]?.objectValue ?? [:]))
+        }
+        let count = entry["count"]?.doubleValue.map { Int($0) } ?? fromPortal.count
+        var capped = false
+        if case .bool(let b)? = entry["countCapped"] { capped = b }
+        var canAdd = true
+        if case .bool(let b)? = entry["canAdd"] { canAdd = b }
+        return LiveRelated(rows: RelatedRows.order(pending + fromPortal, sortField: link.sortField), portalCount: count, capped: capped, canAdd: canAdd)
+    }
+}

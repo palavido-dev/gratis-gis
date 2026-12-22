@@ -17,8 +17,18 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 """#
 
-    /// maplibre-gl-native-distribution 7.1.0
-    static let maplibre = #"""
+    /// MapLibre Native for iOS 7.1.0: the project's own notices file (`platform/ios/LICENSE.md` at tag ios-v7.1.0), shipped whole
+    /// in the app as `Licenses/MapLibre-iOS-7.1.0-LICENSE.txt`. It covers the BSD license and the notices for the C++ code the
+    /// library bundles (Boost, libcurl, libpng, OpenSSL, RapidJSON and the rest). If the file is somehow missing from the
+    /// bundle, the short BSD text below is shown instead.
+    static var maplibre: String {
+        if let url = Bundle.main.url(forResource: "MapLibre-iOS-7.1.0-LICENSE", withExtension: "txt"),
+           let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty { return text }
+        return maplibreBSD
+    }
+
+    /// maplibre-gl-native-distribution 7.1.0, the BSD part alone.
+    static let maplibreBSD = #"""
 BSD 2-Clause License
 
 Copyright (c) 2021 MapLibre contributors

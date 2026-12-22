@@ -186,8 +186,17 @@ struct CaptureOverlay: View {
         case .granted:
             guard let fix = location.fix, fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return String(localized: "capture_gps_waiting") }
             guard let acc = fix.accuracyM else { return String(localized: "capture_gps_accuracy_unknown") }
-            return String(format: String(localized: "capture_gps_accuracy"), Self.metres(acc)) + " · " + Self.band(acc)
+            return Self.accuracyLine(accuracy: acc, receiver: location.receiver?.name)
         }
+    }
+
+    /// With an external receiver the accuracy comes first and its (often long) name last, so only the name is ever cut
+    /// off (Android `GpsPill`): "±0.02 m · Excellent · Name". The phone's own GPS has no name.
+    static func accuracyLine(accuracy acc: Double, receiver: String?) -> String {
+        if let receiver, !receiver.isEmpty {
+            return String(format: String(localized: "capture_gps_receiver_band"), receiver, Self.metresWhole(acc), Self.band(acc))
+        }
+        return String(format: String(localized: "capture_gps_accuracy"), Self.metresWhole(acc)) + " · " + Self.band(acc)
     }
 
     /// The web runtime's bands: 5 m, 15 m and 50 m.
@@ -221,6 +230,10 @@ struct CaptureOverlay: View {
                         Text(String(format: String(localized: "capture_average"), FixAverager.defaultTarget)).font(FieldFont.secondary)
                     }
                 }
+                // A tap on the map brings that spot under the cross, as on Android.
+                Text("capture_tap_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("capture.tap_hint")
                 HStack(spacing: Spacing.s8) {
                     Button { model.placeAtFix() } label: {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_my_location" : "capture_vertex_gps")).frame(maxWidth: .infinity)
@@ -352,13 +365,19 @@ struct CaptureOverlay: View {
     private func averagingRow(_ a: Averaging) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if let acc = a.accuracyM {
-                Text(String(format: String(localized: "capture_averaging"), a.counted, a.target, Self.metres(acc))).font(FieldFont.secondary)
+                Text(String(format: String(localized: "capture_averaging"), a.counted, a.target, Self.metresWhole(acc))).font(FieldFont.secondary)
             } else {
                 Text(String(format: String(localized: "capture_averaging_waiting"), a.counted, a.target)).font(FieldFont.secondary)
             }
-            if a.rejected > 0 {
-                Text(String(format: String(localized: "capture_averaging_skipped"), a.rejected, Self.metres(model.rejectLimitM)))
-                    .font(FieldFont.caption).foregroundStyle(Contour.muted)
+            if a.counted == 0 && a.rejected > 0 {
+                // Nothing counts: say why and how to carry on, rather than leave the person waiting.
+                Text(String(format: String(localized: "capture_averaging_none"), Self.metresWhole(model.rejectLimitM)))
+                    .font(FieldFont.caption).foregroundStyle(Contour.warn)
+                    .accessibilityIdentifier("capture.averaging_none")
+            } else if a.rejected > 0 {
+                Text(String(format: String(localized: "capture_averaging_skipped"), a.rejected, Self.metresWhole(model.rejectLimitM)))
+                    .font(FieldFont.caption).foregroundStyle(Contour.warn)
+                    .accessibilityIdentifier("capture.averaging_skipped")
             }
             Button("capture_accept_now") { model.acceptAverage() }.buttonStyle(.borderedProminent)
         }

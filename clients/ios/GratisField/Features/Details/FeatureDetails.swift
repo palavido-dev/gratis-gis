@@ -25,8 +25,16 @@ struct RelatedCard: Equatable, Identifiable {
     let link: RelatedLink
     let rows: [RelatedCardRow]
     let canAdd: Bool
+    /// The portal could not be read for a collection that is not downloaded: only unsent records show.
+    var unavailable = false
+    /// How many the portal counted, for a collection drawn live (this phone's unsent ones are added); nil when the
+    /// records were read from the phone.
+    var portalCount: Int?
+    /// The portal stopped counting: there are at least this many.
+    var capped = false
     var id: String { link.childLayerKey }
-    var count: Int { rows.count }
+    var count: Int { portalCount.map { $0 + rows.filter(\.pending).count } ?? rows.count }
+    var countText: String { capped ? "\(count)+" : String(count) }
 }
 
 /// What the delete confirmation says about a feature's related records (Android `DeleteWarning`).

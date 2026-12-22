@@ -294,6 +294,9 @@ struct MapScreen: View {
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
     private let picker: MapPicker?
+    private let collectionId: String
+    /// What the title menu lists; read once when the map opens.
+    @State private var switchable: [CollectionSummary] = []
 
     /// Opens the "Download this area" sheet once the map is up (the collection page's Download button).
     private let openDownload: Bool
@@ -304,6 +307,7 @@ struct MapScreen: View {
          picker: MapPicker? = nil, provision: @escaping (String) async -> Void = { _ in }) {
         self.openDownload = openDownload
         self.picker = picker
+        self.collectionId = collectionId
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
         self.support = support
@@ -340,7 +344,8 @@ struct MapScreen: View {
                                  onCameraChange: { model.cameraZoom = $0; model.cameraHeading = $1 },
                                  onFeaturesTap: { hits in tappedFeatures(hits) },
                                  trace: traceOverlay,
-                                 onTraceTap: traceTapHandler, snapProbe: snapProbe) { model.center = $0 }
+                                 onTraceTap: traceTapHandler,
+                                 tapToPlace: capture?.phase == .placing || picker != nil, snapProbe: snapProbe) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     // Zoom is by pinch; the + and - buttons are for people using VoiceOver or Switch Control (Android shows
@@ -387,6 +392,7 @@ struct MapScreen: View {
         }
         .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
         // Follows the queue itself, so a capture, an undo or a discard shows at once, online or not.
+        .task { await loadSwitchable() }
         .task { for await rows in await app.queuedRowsStream() { unsentCounts = UnsentCounts.sum(UnsentCounts.byCollection(rows)) } }
         .onPreferenceChange(TraceHeightKey.self) { traceHeight = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
@@ -404,7 +410,7 @@ struct MapScreen: View {
             }
             Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
         } message: { Text("capture_settings_body") }
-        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }) {
+        .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }, choices: titleMenuShown ? titleChoices : [], onChoose: switchCollection) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
                              open: { router.push(.outbox) })
@@ -1311,6 +1317,33 @@ struct MapScreen: View {
         }
     }
 
+    /// Plain text while placing, moving or filling a form (as on Android): a stray tap would throw the half-drawn line away.
+    private var titleMenuShown: Bool { picker == nil && moving == nil && formModel == nil && (capture == nil || capture?.phase == .idle) }
+
+    /// The collections the title menu offers (Android `MapCollection` list): the ones on this phone and, online, the account's others.
+    private var titleChoices: [TitleChoice] {
+        switchable.sorted { $0.title.lowercased() < $1.title.lowercased() }.map { c in
+            let online = !c.downloaded && !c.hasLayers
+            let label = online ? "\(c.title) (\(String(localized: "map_online_only_tag")))" : c.title
+            return TitleChoice(id: c.id, label: label)
+        }
+    }
+
+    /// Open another collection's map in place of this one, so Back still goes to where this map was opened from.
+    private func switchCollection(_ id: String) {
+        guard id != collectionId else { return }
+        handsFree.end()
+        if !router.path.isEmpty { router.pop() }
+        router.push(.map(collectionId: id))
+    }
+
+    private func loadSwitchable() async {
+        let list = app.makeCollectionsViewModel()
+        await list.reload()
+        let online = connectivity.online
+        switchable = list.catalogue.collections.filter { $0.hasMap && $0.entry != .form && ($0.downloaded || $0.hasLayers || online) }
+    }
+
     private var title: String {
         if case .ready(let content) = model.state { return content.title }
         return String(localized: "screen_map")
@@ -1459,6 +1492,8 @@ struct MapLibreView: UIViewRepresentable {
     var trace = TraceOverlay.empty
     /// Set while a trace is on: a tap then picks the spot to trace instead of opening a feature.
     var onTraceTap: ((NetworkTap) -> Void)?
+    /// True while a cross is up for placing: a tap then brings that spot under it instead of opening what is under the finger.
+    var tapToPlace = false
     let onCenterChange: (LatLon) -> Void
     /// Filled in with the map view and the layers that are on, so placing can ask what is under the pin.
     var snapProbe: SnapProbe?
@@ -1652,6 +1687,11 @@ struct MapLibreView: UIViewRepresentable {
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let view = gesture.view as? MLNMapView else { return }
             let at = gesture.location(in: view)
+            // Placing with the cross: the tapped spot comes under it.
+            if parent.tapToPlace {
+                view.setCenter(view.convert(at, toCoordinateFrom: view), animated: true)
+                return
+            }
             // A utility network trace is on: the tap picks the spot to trace, not a feature to open.
             if let onTrace = parent.onTraceTap {
                 let coordinate = view.convert(at, toCoordinateFrom: view)
