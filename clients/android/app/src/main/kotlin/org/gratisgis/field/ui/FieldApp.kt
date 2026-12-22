@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import android.app.Application
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -95,6 +97,7 @@ import org.gratisgis.field.feature.map.MapController
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
 import org.gratisgis.field.feature.offline.AccountScreen
+import org.gratisgis.field.ui.about.AboutScreen
 import org.gratisgis.field.feature.offline.OfflineAreasScreen
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
@@ -360,6 +363,12 @@ fun FieldApp(viewModel: HomeViewModel) {
           AccountScreen(
             app.offlineEnvironment,
             onSignOut = { confirmSignOut = true },
+            aboutRow = {
+              OutlinedButton(
+                onClick = { backStack.add(AboutDestination) },
+                modifier = Modifier.fillMaxWidth().testTag("account.about"),
+              ) { Text(stringResource(R.string.about_title)) }
+            },
             savedPortals = homeState.savedPortals.filter {
               org.gratisgis.field.feature.offline.SavedPortals.key(it.url) != org.gratisgis.field.feature.offline.SavedPortals.key(homeState.portalUrl)
             },
@@ -383,6 +392,7 @@ fun FieldApp(viewModel: HomeViewModel) {
           )
         }
       }
+      entry<AboutDestination> { PushedScreen(stringResource(R.string.about_title), pop) { AboutScreen() } }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },

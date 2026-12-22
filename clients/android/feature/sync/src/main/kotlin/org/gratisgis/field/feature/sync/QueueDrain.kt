@@ -84,6 +84,8 @@ class QueueDrain(
    * session moved to account B: the drain stops at the next row instead.
    */
   private val sessionMatches: (AccountScope) -> Boolean,
+  /** Called each time the drain gets somewhere (a row done, a step finished), so a watchdog can tell a slow pass from a stuck one. */
+  private val onProgress: () -> Unit = {},
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val blobDrain = BlobDrain(db, engine, portal, blobs, sessionMatches)
@@ -129,6 +131,7 @@ class QueueDrain(
       // `record` was read before the claim; every write-back below keeps
       // the mark the claim set.
       val outcome = replay(record, scope)
+      onProgress()
       processed += 1
       when (outcome) {
         is Replay.Done -> {
@@ -205,8 +208,10 @@ class QueueDrain(
     val queuedFeatures = db.queue().forCollection(collectionId).map { Triple(it.dataLayerId, it.layerKey, it.globalId) }.toSet()
     val followUp = formPhotoFollowUp.drain(collectionId, scope, manual, queuedFeatures)
     errors += followUp.errors
+    onProgress()
     val attachments = blobDrain.drain(collectionId, scope, manual)
     errors += attachments.errors
+    onProgress()
     val blobResult = attachments.copy(uploaded = attachments.uploaded + followUp.uploaded, remaining = attachments.remaining + followUp.remaining)
     val deleteResult = attachmentDeleteDrain.drain(collectionId, scope, manual)
     errors += deleteResult.errors

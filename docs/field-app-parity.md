@@ -109,6 +109,10 @@ comment and not a failure.
 | Map with basemaps, layer on/off memory and legend | yes | yes | |
 | Records in view list | yes | yes | |
 | Feature details sheet | yes | yes | |
+| About screen with the license, source link and open-source notices | yes | yes | |
+| Draft preview with Continue or Discard before a draft with a place opens | yes | yes | iOS shows it over the map; Android shows it on the collection page |
+| "Still preparing the map" note when a map opens slowly | yes | yes | |
+| Note on waiting records when a send pass times out and is retried | yes | yes | |
 | Related records shown on a parent's details | yes | yes | |
 | Open a child record from its parent, with Back to parent | yes | yes | |
 | Scan to find (barcode or QR asset lookup) | yes | yes | |

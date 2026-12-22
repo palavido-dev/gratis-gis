@@ -486,6 +486,7 @@ private fun reasonText(reason: OutboxReason): String {
     }
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
+    "sync.timedOut" -> stringResource(R.string.outbox_pass_timed_out)
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")
     "legacy.text" -> reason.params["text"] ?: stringResource(R.string.outbox_reason_other, reason.code)
     else -> stringResource(R.string.outbox_reason_other, reason.code)

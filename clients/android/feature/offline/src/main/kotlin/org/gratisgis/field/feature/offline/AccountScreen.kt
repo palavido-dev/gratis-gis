@@ -127,6 +127,8 @@ fun AccountScreen(
   onForgetPortal: ((SavedPortal) -> Unit)? = null,
   sendMinutes: Int = SendMode.IMMEDIATE,
   onSendMinutesChange: ((Int) -> Unit)? = null,
+  /** Shown just above Sign out: the About row, which the app module supplies (it owns the About screen). */
+  aboutRow: @Composable () -> Unit = {},
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -320,6 +322,7 @@ fun AccountScreen(
         modifier = Modifier.testTag("account.unsent"),
       )
     }
+    aboutRow()
     OutlinedButton(
       onClick = onSignOut,
       enabled = name != null,

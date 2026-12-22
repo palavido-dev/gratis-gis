@@ -33,6 +33,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +97,9 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+
+/** How long a map may open before the screen says it is still working (the same four seconds as iOS). */
+private const val SLOW_OPEN_MS = 4_000L
 
 /**
  * The Map tab (design 1d): the collection's layers over its basemap.
@@ -162,6 +167,8 @@ fun MapScreen(
   var content by remember { mutableStateOf<MapContent?>(null) }
   // The selected collection is one the portal draws, and it could not be loaded.
   var onlineLoadFailed by remember { mutableStateOf(false) }
+  var opening by remember { mutableStateOf(false) }
+  var slowOpen by remember { mutableStateOf(false) }
   // A collection that is not on the phone is live. A downloaded one opens on its copy (it shows unsent edits and
   // opens at once); the pill at the top flips it to live and back.
   var viewLive by rememberSaveable(selectedId) { mutableStateOf(false) }
@@ -199,20 +206,33 @@ fun MapScreen(
     val id = selectedId
     val entry = list?.firstOrNull { it.id == id }
     onlineLoadFailed = false
-    content = when {
-      id == null -> null
-      entry != null && (!entry.downloaded || (viewLive && online)) -> {
-        val live = repository.loadOnline(id)
-        if (live == null && entry.downloaded) {
-          // The portal did not answer: stay on the copy on this phone.
-          viewLive = false
-          repository.load(id)
-        } else {
-          onlineLoadFailed = live == null
-          live
+    opening = true
+    try {
+      content = when {
+        id == null -> null
+        entry != null && (!entry.downloaded || (viewLive && online)) -> {
+          val live = repository.loadOnline(id)
+          if (live == null && entry.downloaded) {
+            // The portal did not answer: stay on the copy on this phone.
+            viewLive = false
+            repository.load(id)
+          } else {
+            onlineLoadFailed = live == null
+            live
+          }
         }
+        else -> repository.load(id)
       }
-      else -> repository.load(id)
+    } finally {
+      opening = false
+    }
+  }
+  // A map that takes a while says so (a download of the same collection can hold the read it waits on).
+  LaunchedEffect(opening) {
+    slowOpen = false
+    if (opening) {
+      delay(SLOW_OPEN_MS)
+      slowOpen = true
     }
   }
 
@@ -229,6 +249,22 @@ fun MapScreen(
     }
     when {
       list == null -> Text(stringResource(R.string.map_loading), Modifier.align(Alignment.Center))
+      loaded == null && opening -> Column(
+        Modifier.align(Alignment.Center).padding(Spacing.s16),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s12),
+      ) {
+        Text(stringResource(R.string.map_loading))
+        if (slowOpen) {
+          Text(
+            stringResource(R.string.map_loading_slow),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("map.loading.slow"),
+          )
+        }
+      }
       loaded == null && onlineLoadFailed -> Text(
         stringResource(R.string.map_online_only_failed),
         Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.online_only_failed"),
