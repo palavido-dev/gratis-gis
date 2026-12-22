@@ -56,6 +56,8 @@ struct InstrumentsCard<Content: View>: View {
             .background(Contour.surface1)
             .clipShape(RoundedRectangle(cornerRadius: Radius.md))
             .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(tint ?? Contour.border, lineWidth: 1))
+            // A container: its identifier names the card only, and every child keeps its own.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier(id)
     }
 }

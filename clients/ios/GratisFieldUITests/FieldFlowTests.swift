@@ -186,6 +186,8 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
         // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
+        // A record with no pictures has no count and no strip to wait for.
+        guard photos > 0 else { return }
         XCTAssertTrue(waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'photo'")).firstMatch, 30, "the details sheet shows no picture count"))
         // The picture itself must come through the portal's download route (the fixture refuses it without the token).
         XCTAssertTrue(waitFor(element("feature.photo.loaded.0"), 30, "the picture did not load (a failed tile reads feature.photo.failed.0)"))

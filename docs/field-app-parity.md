@@ -146,7 +146,7 @@ comment and not a failure.
 | Unsent counts in the map header and collection lists | yes | yes | |
 | Pick up an unfinished shape after the app was closed | yes | yes | |
 | Snap the placing pin to features and the shape being drawn | yes | yes | |
-| Location and instruments screen (satellites, HDOP, corrections) | yes | yes | |
+| Location and instruments screen (satellites, HDOP, corrections) | yes | yes | On iOS, satellites, HDOP and corrections show only with an external receiver, because iOS does not report them for the phone's own GPS |
 | Track log with recent tracks and GPX share | yes | yes | |
 | External GNSS receiver that feeds the position | yes | yes | iOS connects over Bluetooth LE; Android uses classic Bluetooth serial or USB |
 | Classic Bluetooth serial or USB receiver link | yes | limit | iOS needs MFi hardware for classic Bluetooth and has no USB serial; iOS uses Bluetooth LE instead |
