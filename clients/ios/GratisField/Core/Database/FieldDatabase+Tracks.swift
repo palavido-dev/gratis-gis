@@ -36,9 +36,9 @@ extension FieldDatabase {
     }
 
     /// The newest track with no end: one the process died in the middle of.
-    func unfinishedTrack() async throws -> TrackRecord? {
+    func unfinishedTrack(except activeId: String? = nil) async throws -> TrackRecord? {
         try await queue.read { db in
-            try TrackRecord.filter(Column("endedAt") == nil).order(Column("startedAt").desc).fetchOne(db)
+            try TrackRecord.filter(Column("endedAt") == nil && Column("id") != (activeId ?? "")).order(Column("startedAt").desc).fetchOne(db)
         }
     }
 
@@ -57,12 +57,13 @@ extension FieldDatabase {
     }
 
     /// A track still open when the process died (a kill, a crash, a flat battery) is closed at its last point so it
-    /// lists as a finished walk. Call once at launch, before any recording starts.
-    func closeInterruptedTrack() async throws {
-        guard let open = try await unfinishedTrack() else { return }
-        let last = try await trackPoints(trackId: open.id).last
-        let endMs = last?.fixAtMs ?? (GpxWriter.parseInstant(open.startedAt) ?? 0)
-        try await finishTrack(id: open.id, endedAt: TrackSession.iso(endMs), pointCount: open.pointCount, distanceM: open.distanceM)
+    /// lists as a finished walk. `except` is the track being recorded now, which is open on purpose.
+    func closeInterruptedTrack(except activeId: String? = nil) async throws {
+        while let open = try await unfinishedTrack(except: activeId) {
+            let last = try await trackPoints(trackId: open.id).last
+            let endMs = last?.fixAtMs ?? (GpxWriter.parseInstant(open.startedAt) ?? 0)
+            try await finishTrack(id: open.id, endedAt: TrackSession.iso(endMs), pointCount: open.pointCount, distanceM: open.distanceM)
+        }
     }
 }
 

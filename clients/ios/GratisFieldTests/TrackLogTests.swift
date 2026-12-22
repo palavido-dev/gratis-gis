@@ -169,6 +169,19 @@ final class TrackLogTests: XCTestCase {
         XCTAssertTrue(gone.isEmpty)
     }
 
+    func testTheCleanUpLeavesTheTrackBeingRecordedOpen() async throws {
+        let db = try FieldDatabase()
+        let old = TrackSession(id: "old", store: DatabaseTrackStore(database: db, ownerUserId: nil, portal: nil))
+        try await old.start(startedAtMs: 1_000)
+        let live = TrackSession(id: "live", store: DatabaseTrackStore(database: db, ownerUserId: nil, portal: nil))
+        try await live.start(startedAtMs: 9_000)
+        try await db.closeInterruptedTrack(except: "live")
+        let liveRow = try await db.track(id: "live")
+        let oldRow = try await db.track(id: "old")
+        XCTAssertNil(liveRow?.endedAt, "the recording in progress must stay open")
+        XCTAssertNotNil(oldRow?.endedAt, "the one a kill left open is closed")
+    }
+
     func testATrackLeftOpenByAKillIsClosedAtItsLastPoint() async throws {
         let db = try FieldDatabase()
         let s = TrackSession(id: "t1", store: DatabaseTrackStore(database: db, ownerUserId: nil, portal: nil))
