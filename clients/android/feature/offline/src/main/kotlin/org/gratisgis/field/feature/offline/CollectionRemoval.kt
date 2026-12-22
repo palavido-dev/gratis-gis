@@ -51,23 +51,34 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     RemovalPreview(edits, drafts, files.size, packages + files.sumOf { it.sizeBytes })
   }
 
-  /** Returns false, and changes nothing, when a drain is sending one of the collection's rows or photos right now. */
-  suspend fun remove(scope: AccountScope, collectionId: String): Boolean = withContext(Dispatchers.IO) {
+  /**
+   * Returns false when a drain is sending one of the collection's rows or photos right now. Nothing that drain is sending is touched.
+   * [afterChecks] runs once those checks have passed, before anything is deleted: tests use it to start a send at that moment.
+   */
+  suspend fun remove(scope: AccountScope, collectionId: String, afterChecks: suspend () -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
     val stored = db.collections().get(collectionId)
     if (stored != null && !scope.ownsCollection(stored)) return@withContext true
     if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return@withContext false
     if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return@withContext false
     if (db.attachmentDeletes().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsAttachmentDelete(it) }) return@withContext false
 
-    // Files first: if this stops half way the collection still shows as on the device, and a retry finishes.
-    blobs.deleteForCollection(scope, collectionId)
-    for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
+    afterChecks()
+    // The queued rows go first. A drain that claimed one since the checks above keeps it, and then its photos must stay too
+    // (the record is still going out): this returns false before any file is deleted, and a retry finishes the rest.
+    var kept = false
     for (row in db.queue().forCollection(collectionId)) {
-      if (scope.ownsQueueRow(row) && db.queue().deleteUnlessSending(collectionId, row.id) == 1) {
+      if (!scope.ownsQueueRow(row)) continue
+      if (db.queue().deleteUnlessSending(collectionId, row.id) == 1) {
         // What never left the phone must not be listed as sent if the collection comes back today.
         db.submissions().delete(SubmissionEntity.idOf(collectionId, row.dataLayerId, row.layerKey, row.globalId))
+      } else {
+        kept = true
       }
     }
+    if (kept) return@withContext false
+    // Then the files: if this stops half way the collection still shows as on the device, and a retry finishes.
+    blobs.deleteForCollection(scope, collectionId)
+    for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
     for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
     for (d in db.attachmentDeletes().forCollection(collectionId)) if (scope.ownsAttachmentDelete(d)) db.attachmentDeletes().delete(d.id)
     db.features().deleteForCollection(collectionId)
