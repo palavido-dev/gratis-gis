@@ -17,8 +17,8 @@ final class ParityRound2Tests: XCTestCase {
 
     func testTheGpsChipNamesTheReceiverAfterTheAccuracyAndTheWord() {
         XCTAssertEqual(CaptureOverlay.accuracyLine(accuracy: 0.02, receiver: "Arrow Gold"), "\u{00B1}0.02 m \u{00B7} Excellent \u{00B7} Arrow Gold")
-        XCTAssertEqual(CaptureOverlay.accuracyLine(accuracy: 7.4, receiver: nil), "\u{00B1}7.4 m \u{00B7} Good")
-        XCTAssertEqual(CaptureOverlay.accuracyLine(accuracy: 30, receiver: ""), "\u{00B1}30 m \u{00B7} Fair")
+        XCTAssertEqual(CaptureOverlay.accuracyLine(accuracy: 7.4, receiver: nil), "GPS \u{00B1}7.4 m \u{00B7} Good")
+        XCTAssertEqual(CaptureOverlay.accuracyLine(accuracy: 30, receiver: ""), "GPS \u{00B1}30 m \u{00B7} Fair")
     }
 
     func testAGalleryPickIsCappedAtFiftyAndByWhatTheQuestionHasRoomFor() {
