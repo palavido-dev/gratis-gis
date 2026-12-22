@@ -50,6 +50,8 @@ Closed, Shut, Off or Yes), and a field for pipes drawn against the flow. For a
 water network you can also name the diameter and roughness fields, which the
 EPANET download uses.
 
+![The Network page with the Trace panel next to the map](/help/items/network-trace-panel.png)
+
 ### How pipes are joined
 
 - Pipe ends within half a metre of each other are connected.
@@ -68,6 +70,8 @@ Click a pipe on the map. Pick what you want to know:
 - **Everything connected** highlights every pipe joined to the one you
   clicked.
 - **Upstream** and **Downstream** (sewer and storm only) follow the flow.
+
+![A shut-off trace: the pipe that goes out of service and the valves to close](/help/items/network-shut-off.png)
 
 In a shut-off, each valve has a number so a crew can tell them apart. Click a
 valve in the list to find it on the map.
@@ -107,6 +111,8 @@ biggest first. For example:
 - A valve is not on any pipe.
 - A separate group of pipes is not connected to the rest.
 - Two pipes touch but are not joined.
+
+![The Connection checker listing problems in the data](/help/items/network-checker.png)
 
 **Show on map** takes you to each one. When two pipes should be joined, press
 **Connect them**. That adds a join to the Network item and leaves your pipe

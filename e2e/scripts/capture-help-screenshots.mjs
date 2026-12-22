@@ -53,6 +53,8 @@ const ID = {
   viewerApp: process.env.GG_SHOT_VIEWER ?? '9e235fd1-930c-4dfb-876e-64ee089990e6',
   customApp: process.env.GG_SHOT_CUSTOM_APP ?? '0575ebe7-3e52-40bc-aebb-688aa5379840',
   form: process.env.GG_SHOT_FORM ?? '1607ca7f-0c3a-485f-abbf-e52dc0aa2320',
+  // Kitchener Water Network, over Kitchener Water Mains and Kitchener Water Valves.
+  network: process.env.GG_SHOT_NETWORK ?? 'ec0caaf8-968d-4015-b7a2-97b742134427',
 };
 
 // ---------------------------------------------------------------- helpers
@@ -116,6 +118,34 @@ function recipeShot(file, tool, source = ID.parks) {
 // ---------------------------------------------------------------- shots
 
 const SHOTS = [
+  // Items: Network
+  {
+    file: 'items/network-trace-panel.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, `/items/${ID.network}`, 5000);
+      await page.getByRole('heading', { name: 'Trace', exact: true }).waitFor({ state: 'visible' });
+    },
+  },
+  {
+    file: 'items/network-shut-off.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, `/items/${ID.network}`, 5000);
+      // A click on the middle of the map lands on a main in the demo's dense Kitchener data.
+      await page.getByRole('img', { name: /Map of the network/ }).click();
+      await page.getByText(/Valves to close/).first().waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForTimeout(1000);
+    },
+  },
+  {
+    file: 'items/network-checker.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, `/items/${ID.network}`, 5000);
+      await scrollToTop(page.getByRole('heading', { name: 'Connection checker' }), 100);
+    },
+  },
   // Getting started
   {
     file: 'getting-started/what-is-gratisgis-items-grid.png',
