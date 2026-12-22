@@ -10,9 +10,9 @@ import SwiftUI
 /// microphone, so listening carries on from one form to the next.
 @MainActor
 final class VoiceInput: ObservableObject {
-    let mic: VoiceMic
-    private let ownsMic: Bool
-    private let pointStartsNext: Bool
+    @Published private(set) var mic: VoiceMic
+    private var ownsMic: Bool
+    private var pointStartsNext: Bool
     private var vocab = VoiceVocabulary.empty
     private var controller: VoiceFormController
     private weak var form: FormController?
@@ -21,25 +21,37 @@ final class VoiceInput: ObservableObject {
     private var onNextPoint: (() -> Void)?
     @Published private(set) var supported = false
 
-    init(session: VoiceMic? = nil, onNextPoint: (() -> Void)? = nil) {
-        mic = session ?? VoiceMic()
+    init() {
+        mic = VoiceMic()
+        ownsMic = true
+        pointStartsNext = false
+        controller = VoiceFormController(vocab: .empty)
+    }
+
+    /// Connect to the open form. `submit` validates and saves (true when saved); `close` leaves the screen. With a
+    /// hands-free `session` the microphone is the map's: this form only takes over what is heard while it is open,
+    /// listening carries on when it closes, and "point" saves the record and calls `onNextPoint`.
+    func attach(form: FormController, session: VoiceMic? = nil, onNextPoint: (() -> Void)? = nil,
+                submit: @escaping () async -> Bool, close: @escaping () -> Void) {
+        if let session, session !== mic {
+            mic.clearHandler(self)
+            mic = session
+        }
+        let sameForm = self.form === form && pointStartsNext == (session != nil)
         ownsMic = session == nil
         pointStartsNext = session != nil
         self.onNextPoint = onNextPoint
-        controller = VoiceFormController(vocab: .empty, pointStartsNext: session != nil)
-    }
-
-    /// Connect to the open form. `submit` validates and saves (true when saved); `close` leaves the screen.
-    func attach(form: FormController, submit: @escaping () async -> Bool, close: @escaping () -> Void) {
         self.form = form
         self.submit = submit
         self.close = close
-        vocab = VoiceVocabulary.from(form.model)
-        controller = VoiceFormController(vocab: vocab, pointStartsNext: pointStartsNext)
+        if !sameForm {
+            vocab = VoiceVocabulary.from(form.model)
+            controller = VoiceFormController(vocab: vocab, pointStartsNext: pointStartsNext)
+        }
         controller.paused = mic.paused
         supported = !vocab.fields.isEmpty && VoiceSupport.available
         mic.setHints(vocab.hints)
-        mic.handler = { [weak self] heard in self?.process(heard) }
+        mic.setHandler(self) { [weak self] heard in self?.process(heard) }
         // Words said right after "point" were carried from the last record: they are for this one.
         if let carried = mic.carry, !vocab.fields.isEmpty {
             mic.carry = nil
@@ -58,7 +70,7 @@ final class VoiceInput: ObservableObject {
 
     /// The form is not in front any more: nothing is heard for it, and a form's own microphone is closed.
     func detach() {
-        mic.handler = nil
+        mic.clearHandler(self)
         stopOwn()
     }
 
