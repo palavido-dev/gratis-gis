@@ -323,3 +323,39 @@ extension AccountScope {
     func ownsBlob(_ row: BlobRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
     func ownsAttachmentDelete(_ row: AttachmentDeleteRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
 }
+
+/// A recorded track (Android `track`): one walk with the track log switched on. Kept on the device; it leaves as a
+/// GPX file. `endedAt` is nil while it is still recording.
+struct TrackRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "track"
+    var id: String
+    var name: String
+    /// ISO 8601, UTC.
+    var startedAt: String
+    var endedAt: String?
+    var pointCount: Int = 0
+    var distanceM: Double = 0
+    /// Who recorded it and on which portal.
+    var ownerUserId: String?
+    var portal: String?
+}
+
+/// One position of a track (Android `track_point`). `source` is `device` or `external`.
+struct TrackPointRecord: Codable, Equatable, FetchableRecord, MutablePersistableRecord {
+    static let databaseTableName = "track_point"
+    var id: Int64?
+    var trackId: String
+    var lat: Double
+    var lon: Double
+    var altitudeM: Double?
+    var accuracyM: Double?
+    var speedMps: Double?
+    var fixAtMs: Int64
+    var source: String
+
+    mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
+
+    var point: TrackPoint {
+        TrackPoint(lat: lat, lon: lon, altitudeM: altitudeM, accuracyM: accuracyM, speedMps: speedMps, fixAtMs: fixAtMs, source: source)
+    }
+}
