@@ -130,12 +130,37 @@ async function openNetwork(page, as = 'contributor') {
 const SHOTS = [
   // Items: Network
   {
+    // The demo's network belongs to the operator, so this shot makes a network of its own as the
+    // contributor, fills in the layers, and deletes that one network again afterwards.
     file: 'items/network-setup.png',
-    as: 'admin',
+    as: 'contributor',
+    tempItemId: null,
     async run(page) {
-      await go(page, `/items/${ID.network}`, 4000);
-      await page.getByRole('button', { name: 'Change layers' }).click();
-      await scrollToTop(page.getByRole('heading', { name: 'Set up this network' }), 100);
+      const made = await page.evaluate(async () => {
+        const res = await fetch('/api/portal/items', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'network', title: 'Kitchener water network', description: '', data: {} }),
+        });
+        return { ok: res.ok, status: res.status, id: res.ok ? (await res.json()).id : null };
+      });
+      if (!made.ok) throw new Error(`could not create the temporary network (HTTP ${made.status})`);
+      this.tempItemId = made.id;
+      await go(page, `/items/${made.id}`, 4000);
+      const heading = page.getByRole('heading', { name: 'Set up this network' });
+      await heading.waitFor({ state: 'visible' });
+      const pickers = page.locator('select');
+      await pickers.nth(0).selectOption({ label: 'Kitchener Water Mains' });
+      await page.waitForTimeout(1500);
+      await pickers.nth(1).selectOption({ label: 'Kitchener Water Valves' });
+      await page.waitForTimeout(1500);
+      await scrollToTop(heading, 100);
+    },
+    async cleanup(page) {
+      if (!this.tempItemId) return;
+      const res = await page.evaluate(async (id) => (await fetch(`/api/portal/items/${id}`, { method: 'DELETE' })).status, this.tempItemId);
+      console.log(`  deleted the temporary network (HTTP ${res})`);
+      this.tempItemId = null;
     },
   },
   {
@@ -162,7 +187,16 @@ const SHOTS = [
         await page.waitForTimeout(1500);
       }
       await found.waitFor({ state: 'visible', timeout: 20_000 });
-      await page.waitForTimeout(1500);
+      // Come in on the numbered valve markers so the traced pipe and its valves read at a glance.
+      const marker = await page.locator('.maplibregl-marker').first().boundingBox();
+      if (marker) {
+        await page.mouse.move(marker.x + marker.width / 2, marker.y + marker.height / 2);
+        for (let i = 0; i < 25; i++) {
+          await page.mouse.wheel(0, -100);
+          await page.waitForTimeout(60);
+        }
+      }
+      await page.waitForTimeout(2500);
     },
   },
   {
@@ -443,6 +477,8 @@ async function main() {
       } catch (err) {
         failed.push(shot.file);
         console.log(`  FAIL  ${shot.file}: ${String(err.message ?? err).split('\n')[0]}`);
+      } finally {
+        if (shot.cleanup) await shot.cleanup(page).catch((e) => console.log(`  cleanup failed: ${String(e.message ?? e)}`));
       }
     }
   } finally {
