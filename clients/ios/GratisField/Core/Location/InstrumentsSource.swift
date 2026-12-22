@@ -4,7 +4,7 @@ import Foundation
 
 /// How an external receiver reaches the phone. iOS has Bluetooth only (no USB serial); `usb` is here so the names
 /// match Android's `ReceiverInfo.connection`.
-enum ReceiverConnection: String, Equatable {
+enum ReceiverConnection: String, Equatable, Codable {
     case bluetooth
     case usb
 }
@@ -52,7 +52,13 @@ protocol InstrumentsSource: FixSource {
 
 extension LocationService: InstrumentsSource {
     var instrumentsState: AnyPublisher<InstrumentsState, Never> {
-        $fix.map { InstrumentsState(fix: $0) }.eraseToAnyPublisher()
+        guard let external else { return $fix.map { InstrumentsState(fix: $0) }.eraseToAnyPublisher() }
+        return Publishers.CombineLatest3($fix, $receiver, external.$link)
+            .map { fix, receiver, link in
+                InstrumentsState(fix: fix, receiver: receiver, satellitesUsed: receiver == nil ? nil : fix?.satellitesUsed,
+                                 linkLine: link.line, phoneFallback: !link.isIdle && receiver == nil)
+            }
+            .eraseToAnyPublisher()
     }
 }
 

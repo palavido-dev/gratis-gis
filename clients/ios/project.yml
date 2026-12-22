@@ -67,6 +67,10 @@ targets:
         buildPhase: resources
       - path: ../../packages/form-schema/conformance/feature-cases.lock.json
         buildPhase: resources
+      # The recorded NMEA logs Android and the web parser tests read, for the receiver path.
+      - path: ../../packages/shared-types/src/__fixtures__/nmea
+        type: folder
+        buildPhase: resources
       # The tiny vector basemap Android's tests use, to check an offline package draws.
       - path: ../android/core/testing/src/main/resources/fixtures/basemap.pmtiles
         buildPhase: resources

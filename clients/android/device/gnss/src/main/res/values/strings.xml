@@ -64,4 +64,10 @@
     <string name="fix_manual">Manual</string>
     <string name="fix_simulation">Simulation</string>
     <string name="loc_usb_allow_again">Allow USB again</string>
+    <string name="link_ble_connect_failed">Could not connect to %1$s. Is it on and in range?</string>
+    <string name="link_ble_no_uart">%1$s does not send its position over Bluetooth LE.</string>
+    <string name="link_ble_permission">Allow Bluetooth for this app in Settings to use a receiver.</string>
+    <string name="loc_scan">Search for receivers</string>
+    <string name="loc_none_found_ble">No Bluetooth LE receivers found nearby.</string>
+    <string name="loc_receivers_help_ble">Turn the receiver on, bring it close and search. Only receivers that connect over Bluetooth LE work on iPhone; classic Bluetooth and USB receivers do not.</string>
 </resources>

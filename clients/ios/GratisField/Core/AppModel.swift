@@ -50,6 +50,17 @@ final class AppModel: ObservableObject {
     private(set) lazy var blobStore: BlobStore? = (try? FieldDatabase.supportDirectory()).map { BlobStore(supportDir: $0, db: database) }
     /// The device position, shared by every screen that places or navigates.
     let location = LocationService()
+    /// The Bluetooth receiver, when the person picked one. It feeds `location`, so capture, streaming and the map read
+    /// its fix without knowing which source it came from. Nothing connects until something holds the location.
+    private(set) lazy var gnss = ExternalGnssSource(
+        store: DefaultsReceiverStore(),
+        transport: { _ in BleUartTransport() },
+        decoder: { [weak self] in
+            guard let self else { throw CancellationError() }
+            if self.engine == nil { self.engine = try FieldEngine.load() }
+            guard let engine = self.engine else { throw CancellationError() }
+            return EngineNmeaDecoder(engine: engine)
+        })
     /// Set when the on-device database could not be opened. The app then blocks instead of
     /// quietly using memory, because from the download slice on that would lose data.
     let storageError: String?
@@ -81,6 +92,7 @@ final class AppModel: ObservableObject {
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
         savedPortals = SavedPortals.load(defaults)
         if let portal { connect(to: portal) }
+        location.attach(external: gnss)
     }
 
     private func rememberPortal(username: String?) {
@@ -592,7 +604,7 @@ final class AppModel: ObservableObject {
     /// The Location and instruments screen's position source. The Bluetooth receiver slice swaps in a merged source here.
     func makeInstrumentsModel() -> InstrumentsModel { InstrumentsModel(source: instrumentsSource) }
 
-    /// The position the Location screen and the track log read: the phone's own GPS until a receiver is chosen.
+    /// The position the Location screen and the track log read. `location` already folds in the Bluetooth receiver (its fix while fresh, the phone's otherwise).
     var instrumentsSource: InstrumentsSource { location }
 
     /// The track log, one for the whole app so a recording goes on while the screen is closed.
@@ -601,7 +613,7 @@ final class AppModel: ObservableObject {
 
     /// The cards the other slices add to the Location screen (receivers, track log).
     func makeInstrumentsSections() -> InstrumentsSections {
-        InstrumentsSections(receivers: nil, tracks: AnyView(TrackLogCard(log: trackLog)), recent: AnyView(RecentTracksCard(log: trackLog)))
+        InstrumentsSections(receivers: AnyView(ReceiversCard(source: gnss)), tracks: AnyView(TrackLogCard(log: trackLog)), recent: AnyView(RecentTracksCard(log: trackLog)))
     }
 
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
