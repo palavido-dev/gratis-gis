@@ -35,7 +35,7 @@ Minor release. Utility network tracing (shut-off valves, flow, customers) in the
 - Security: updated mysql2 and semver to patched versions.
 - Fixed: the signed-in OGC landing page now has the service-desc link and the OpenAPI document.
 - Fixed: adding a feature through the API with a `globalId` that is not a UUID now answers 400 and names the row, instead of an unexplained 500. Nothing is written.
-- Improved: Caddy keeps trying for up to 5 seconds when it briefly cannot find the portal-api service, instead of answering 503 at once. The change is in `infra/Caddyfile` and `infra/Caddyfile.tenants`; if you keep your own copy, add the same retry to its portal-api proxy blocks.
+- Improved: Caddy keeps trying for up to 5 seconds when it briefly cannot find the portal-api service, instead of answering 503 at once. The change is in `infra/Caddyfile`; if you keep your own copy, add the same retry to its portal-api proxy blocks.
 - Docs: a help page for uploading vector files, with screenshots, from a contributor.
 
 ## [2.5.0] - 2026-12-19
