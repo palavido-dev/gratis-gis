@@ -41,6 +41,8 @@ joins you add by hand.
    also choose **Manholes and structures** (points).
 5. Save.
 
+![The setup form with the kind and the pipes, valves and structures layers](/help/items/network-setup.png)
+
 If your layers are called something like "water mains" and "valves", the
 setup picks them for you. Check the choices before you save.
 
@@ -49,8 +51,6 @@ valve in lists, the field that says a valve is already shut (values such as
 Closed, Shut, Off or Yes), and a field for pipes drawn against the flow. For a
 water network you can also name the diameter and roughness fields, which the
 EPANET download uses.
-
-![The Network page with the Trace panel next to the map](/help/items/network-trace-panel.png)
 
 ### How pipes are joined
 
@@ -61,6 +61,8 @@ EPANET download uses.
 - A valve closes the pipe it sits on, at the spot it sits.
 
 ## Trace
+
+![The Network page with the Trace panel next to the map](/help/items/network-trace-panel.png)
 
 Click a pipe on the map. Pick what you want to know:
 
