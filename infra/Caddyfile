@@ -241,8 +241,9 @@ www.{$PORTAL_DOMAIN} {
     # moment (seen during a replica restart), Caddy looks again every
     # 250ms for up to 5s instead of answering 503 at once. A failed
     # lookup is not cached, so the next try really asks again. Only what
-    # cannot have reached portal-api is retried: no upstream, or a
-    # refused connection; after a connection is made only GET is.
+    # cannot have reached portal-api is retried (no upstream found, or a
+    # refused connection), whatever the method; after a connection is
+    # made only a GET is. A write is never sent twice.
     handle /api/* {
         reverse_proxy {
             dynamic a {
