@@ -415,11 +415,7 @@ struct MapScreen: View {
             HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
                              open: { router.push(.outbox) })
             if picker == nil, case .ready = model.state, !drafts.isEmpty {
-                Button { showDrafts = true } label: {
-                    StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: String(drafts.count))
-                        .frame(minHeight: Spacing.touchTarget)
-                }
-                .accessibilityLabel(Text("collection_drafts_title"))
+                draftsChipButton
             }
             if picker == nil, case .ready = model.state {
                 Button { showMore = true } label: {
@@ -559,6 +555,16 @@ struct MapScreen: View {
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
             .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan))
+    }
+
+    /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
+    private var draftsChipButton: some View {
+        let count: String = String(drafts.count)
+        return Button { showDrafts = true } label: {
+            StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: count)
+                .frame(minHeight: Spacing.touchTarget)
+        }
+        .accessibilityLabel(Text("collection_drafts_title"))
     }
 
     private var withDetails: some View {

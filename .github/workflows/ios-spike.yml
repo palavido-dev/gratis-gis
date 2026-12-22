@@ -145,6 +145,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/test.log" | tail -n 200
 
+      # The TestFlight archive is a Release build for a device, which compiles differently from the Debug build the tests
+      # use: code inside `#if DEBUG` is gone. Build exactly that here, unsigned, so a Release-only compile error fails the
+      # pull request and not the release tag. This is the same scheme and destination the archive uses.
+      - name: Release build for a device (unsigned)
+        working-directory: clients/ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project GratisField.xcodeproj \
+            -scheme GratisField \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee "$RUNNER_TEMP/release-build.log" | tail -n 100
+
       # The step above shows only the end of the log, so a failure early in the alphabet can scroll away. Say which tests failed.
       - name: Say which unit tests failed
         if: failure()
