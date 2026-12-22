@@ -40,3 +40,16 @@ struct UnsentCounts: Equatable {
         byCollection(rows)[collectionId] ?? UnsentCounts()
     }
 }
+
+/// The sign-out dialog's words and the Account hint, both from the count of edits still on the phone (Android
+/// `SignOutDialog` and `account_unsent_hint`).
+enum SignOutCopy {
+    static func body(unsent: Int) -> String {
+        unsent > 0 ? String.localizedStringWithFormat(NSLocalizedString("signout_body_unsent", comment: ""), unsent)
+                   : String(localized: "signout_body")
+    }
+
+    static func hint(unsent: Int) -> String {
+        String.localizedStringWithFormat(NSLocalizedString("account_unsent_hint", comment: ""), unsent)
+    }
+}

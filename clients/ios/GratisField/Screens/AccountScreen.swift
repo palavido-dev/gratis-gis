@@ -9,6 +9,8 @@ struct AccountScreen: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var router: AppRouter
     @State private var confirmSignOut = false
+    /// Edits of this account still on the phone, for the sign-out words and the hint above the button.
+    @State private var unsentEdits = 0
     @State private var switchTarget: SavedPortal?
     @State private var gpsText = ""
     @State private var gpsInvalid = false
@@ -48,6 +50,10 @@ struct AccountScreen: View {
                 }
                 NavigationLink("about_title") { AboutScreen() }
                     .accessibilityIdentifier("account.about")
+                if unsentEdits > 0 {
+                    Text(verbatim: SignOutCopy.hint(unsent: unsentEdits)).font(FieldFont.secondary).foregroundStyle(Contour.warn)
+                        .accessibilityIdentifier("account.unsent")
+                }
                 Button("account_sign_out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("account.sign_out")
             }
@@ -224,6 +230,7 @@ struct AccountScreen: View {
                      : String(format: String(localized: "account_shared_remove_body"), m.collectionTitles.joined(separator: ", "), StorageModel.formatBytes(m.bytes)))
             }
         }
+        .task { for await rows in await model.queuedRowsStream() { unsentEdits = UnsentCounts.sum(UnsentCounts.byCollection(rows)).total } }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
                 Task {
@@ -233,7 +240,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) {}
         } message: {
-            Text("signout_body")
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits))
         }
         .confirmationDialog("signout_title", isPresented: Binding(get: { switchTarget != nil }, set: { if !$0 { switchTarget = nil } }), titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
@@ -247,7 +254,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) { switchTarget = nil }
         } message: {
-            Text("signout_body")
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits))
         }
         .sheet(isPresented: Binding(get: { !diagnosticsFiles.isEmpty }, set: { if !$0 { diagnosticsFiles = [] } })) {
             ShareSheet(items: diagnosticsFiles)

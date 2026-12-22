@@ -123,8 +123,8 @@ comment and not a failure.
 | Fix averaging | yes | yes | |
 | Forms with all question types, repeats and signature | yes | yes | |
 | Date and time questions that name the question to a screen reader and store nothing until picked | yes | yes | |
-| Photo capture with an open camera, flash and zoom | yes | yes | |
-| Photo from the gallery, viewer, delete and "other photos" | yes | yes | |
+| Photo capture with an open camera that stays open between shots, flash, and Retake for the last shot | yes | yes | |
+| Photo from the gallery (up to 50 at a time), viewer, delete and "other photos" | yes | yes | |
 | Audio and file attachments | yes | yes | |
 | Remove a stored file from a question while editing a record | yes | yes | |
 | Barcode scan into a form field | yes | yes | |
@@ -159,3 +159,13 @@ comment and not a failure.
 | Progress notifications for downloads, streaming, tracks and voice | yes | limit | iOS has no foreground-service notifications and shows the location arrow or the orange mic dot instead |
 | Ask for notification permission before an offline download | yes | limit | iOS has no foreground-service notifications to ask about |
 | Gallery save hint | yes | limit | The hint is about Android's gallery behaviour and does not apply on iOS |
+| Tap the map while placing to bring that spot under the cross | yes | yes | |
+| Switch collection from the map title menu | yes | yes | |
+| Sign-out dialog and Account say how many edits are unsent | yes | yes | |
+| GPS chip names the receiver after the accuracy and word | yes | yes | |
+| Related cards say "None yet." and mark unsent rows "Not sent", with translated Add and For words | yes | yes | |
+| Related records of a collection that is not downloaded, read from the portal | yes | yes | |
+| New-record form has a quiet Save draft; an edit is titled "Edit {name}" with a Save changes button | yes | yes | |
+| Averaging says what to do when every fix is worse than the limit | yes | yes | |
+| A failed send tries again by itself while the app is open, from 30 s, doubling | yes | yes | |
+| Queue manifest posted so the phone shows in Admin > Field queues | yes | yes | |

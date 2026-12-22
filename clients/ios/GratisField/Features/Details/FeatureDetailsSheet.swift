@@ -245,7 +245,7 @@ struct RelatedCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { open.toggle() } label: {
                 HStack {
-                    Text(verbatim: "\(card.link.label) \u{00B7} \(card.count)").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Text(verbatim: "\(card.link.label) \u{00B7} \(card.countText)").font(FieldFont.title).foregroundStyle(Contour.ink)
                     Spacer()
                     FieldIcon(open ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
                 }
@@ -254,6 +254,11 @@ struct RelatedCardView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("related.\(card.link.childLayerKey)")
             if open {
+                if card.rows.isEmpty {
+                    Text(card.unavailable ? "related_unavailable" : "related_none").font(FieldFont.body).foregroundStyle(Contour.muted)
+                        .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                        .accessibilityIdentifier("related.empty.\(card.link.childLayerKey)")
+                }
                 let shown = all ? card.rows : Array(card.rows.prefix(RelatedRows.preview))
                 ForEach(shown) { row in
                     let content = HStack(spacing: Spacing.s8) {
@@ -262,7 +267,7 @@ struct RelatedCardView: View {
                             if let sub = row.subtitle { Text(verbatim: sub).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
                         }
                         Spacer()
-                        if row.pending { StatusChip(text: "details_queued", tone: .warn) }
+                        if row.pending { Text("related_unsent").font(FieldFont.caption).foregroundStyle(Contour.warn) }
                     }
                     .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12).frame(minHeight: 56)
                     .contentShape(Rectangle())
@@ -286,7 +291,7 @@ struct RelatedCardView: View {
                     Button(action: onAdd) {
                         HStack(spacing: Spacing.s8) {
                             FieldIcon(FieldIcons.plus)
-                            Text(verbatim: "Add " + RelatedRows.addName(card.link.recordName, language: Locale.current.language.languageCode?.identifier ?? "en"))
+                            Text(verbatim: String(format: String(localized: "related_add"), RelatedRows.addName(card.link.recordName, language: Locale.current.language.languageCode?.identifier ?? "en")))
                         }
                     }
                     .buttonStyle(SecondaryButtonStyle())

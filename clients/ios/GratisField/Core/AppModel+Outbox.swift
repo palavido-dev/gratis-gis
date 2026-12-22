@@ -50,6 +50,9 @@ extension AppModel {
             return nil
         }
         guard let client, let scope = await accountScope() else { return nil }
+        // A pass is starting: it replaces any wait for a retry (it will set a new one if rows are left).
+        retryTask?.cancel()
+        retryTask = nil
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
         drainRunning = true
@@ -103,7 +106,39 @@ extension AppModel {
                 again = true
             }
         } while again
+        await postQueueManifest(scope: scope)
+        scheduleRetry(after: total)
         return total
+    }
+
+    /// Tell the portal what is still waiting on this phone (metadata only), so an admin sees a queue that stuck or one that
+    /// just emptied. Best effort: a failed post is dropped and the next pass reports again.
+    private func postQueueManifest(scope: AccountScope) async {
+        guard let client else { return }
+        let collections = (try? await database.allCollections()) ?? []
+        var queue: [QueueRecord] = []
+        for c in collections { queue += (try? await database.queuedRows(collectionId: c.id)) ?? [] }
+        let agent = "GratisGIS Field/\(AppVersion.current) (iOS \(UIDevice.current.systemVersion); \(UIDevice.current.model))"
+        let body = QueueManifest.build(deviceFingerprint: QueueManifest.deviceFingerprint(), scope: scope, collections: collections,
+                                       queue: queue, userAgent: agent)
+        try? await client.postQueueManifest(body)
+    }
+
+    /// Rows that did not go (no signal, a server error) are tried again while the app is open, after 30 s, then 60 s,
+    /// doubling, as Android's background job does. Each retry is an ordinary pass, so it takes the same claims and the same
+    /// per-row backoff as any other: a row another pass is sending is skipped, and an insert that may already have reached
+    /// the portal is checked before it is sent again. Not in the "Sync now only" mode, and not for rows only a person can fix.
+    private func scheduleRetry(after result: SyncResult) {
+        guard result.remaining > 0, SendPolicy.clean(sendMinutes) != SendPolicy.manual else { retryAttempt = 0; return }
+        if result.synced > 0 { retryAttempt = 0 }
+        let wait = RetryBackoff.delay(attempt: retryAttempt)
+        retryAttempt += 1
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            await self.syncOutbox(manual: false)
+        }
     }
 
     /// A pass in the background of whatever the person is doing: after a capture, on returning to the app, when the
