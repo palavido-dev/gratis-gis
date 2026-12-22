@@ -109,6 +109,7 @@ struct SubmissionsScreen: View {
     @State private var allRows: [RecentRow] = []
     @State private var layerFilter: String?
     @State private var shown: FeatureDetails?
+    @State private var trail = DetailsTrail.empty
     @Environment(\.dismiss) private var dismiss
 
     static let days = 14
@@ -143,16 +144,32 @@ struct SubmissionsScreen: View {
             allRows = await load(collectionId, since).filter { $0.op == "insert" }
         }
         .sheet(item: Binding(get: { shown.map { DetailsItem(details: $0) } }, set: { if $0 == nil { shown = nil } })) { item in
-            FeatureDetailsSheet(details: item.details) { shown = nil }.presentationDetents([.medium, .large])
+            FeatureDetailsSheet(details: item.details, onClose: { shown = nil; trail = .empty },
+                                onOpenRelated: { link, row in
+                                    guard let layerId = item.details.layerId else { return }
+                                    openRecord("\(link.dataLayerId)/\(link.childLayerKey)", row.globalId,
+                                               trail: trail.opening(from: .init(layerId: layerId, globalId: item.details.globalId, title: item.details.title)))
+                                },
+                                parentTitle: trail.parentTitle,
+                                onBack: trail.back.map { back in { openRecord(back.step.layerId, back.step.globalId, trail: back.rest) } })
+                .presentationDetents([.medium, .large])
         }
     }
 
     private func open(_ row: RecentRow) {
         if row.state == .sent {
-            let layer = "\(row.dataLayerId)/\(row.layerKey)"
-            Task { shown = await details?(collectionId, layer, row.globalId) }
+            openRecord("\(row.dataLayerId)/\(row.layerKey)", row.globalId, trail: .empty)
         } else {
             router.push(.outbox)
+        }
+    }
+
+    /// Open a record on the sheet, with the records it was reached through.
+    private func openRecord(_ layer: String, _ globalId: String, trail next: DetailsTrail) {
+        Task {
+            guard let found = await details?(collectionId, layer, globalId) else { return }
+            trail = next
+            shown = found
         }
     }
 

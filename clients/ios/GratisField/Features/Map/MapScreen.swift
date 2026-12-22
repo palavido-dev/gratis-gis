@@ -233,6 +233,8 @@ struct MapScreen: View {
     /// A related record being added from a feature's sheet, and the feature to come back to after the form.
     @State private var addRelatedRequest: (details: FeatureDetails, link: RelatedLink)?
     @State private var relatedReturn: (layerId: String, globalId: String)?
+    /// The features this details sheet was reached through (a sample from its visit from its site): the sheet shows a way back.
+    @State private var detailsTrail = DetailsTrail.empty
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
@@ -913,7 +915,7 @@ struct MapScreen: View {
     }
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
-    private func openDetails(layerId: String, globalId: String) {
+    private func openDetails(layerId: String, globalId: String, trail: DetailsTrail = .empty) {
         guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
         // Two sheets never share the screen: the list steps aside and comes back when the details leave.
         if showList {
@@ -928,6 +930,7 @@ struct MapScreen: View {
             previewDraft = nil
             return
         }
+        detailsTrail = trail
         detailsTap += 1
         let mine = detailsTap
         shown = .loading
@@ -945,9 +948,12 @@ struct MapScreen: View {
         Task {
             do {
                 try await support.delete(content.collectionId, layerId, details.globalId)
+                // A related record that was deleted: back on the feature it belonged to, which no longer lists it.
+                let back = detailsTrail.back
                 shown = nil
                 support.syncSoon()
                 await model.reloadContent()
+                if let back { openDetails(layerId: back.step.layerId, globalId: back.step.globalId, trail: back.rest) }
             } catch {
                 captureError = error.localizedDescription
             }
@@ -983,7 +989,14 @@ struct MapScreen: View {
                                     onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
                                     onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
                                     onZoom: { zoomToShown(details) },
-                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
+                                    onOpenRelated: { link, row in
+                                        guard let layerId = details.layerId else { return }
+                                        openDetails(layerId: "\(link.dataLayerId)/\(link.childLayerKey)", globalId: row.globalId,
+                                                    trail: detailsTrail.opening(from: .init(layerId: layerId, globalId: details.globalId, title: details.title)))
+                                    },
+                                    parentTitle: detailsTrail.parentTitle,
+                                    onBack: detailsTrail.back.map { back in { openDetails(layerId: back.step.layerId, globalId: back.step.globalId, trail: back.rest) } })
                     .presentationDetents([.medium, .large])
             case .unreachable(let layerId, let globalId):
                 VStack(spacing: Spacing.s16) {
@@ -1942,7 +1955,8 @@ struct MoveSession {
     let globalId: String
 }
 
-struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }
+/// One id for every record, so the sheet stays up while its content changes (a related record, or Back).
+struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { "details" } }
 
 /// What the map's details sheet is showing: the wait for a record, the record, or the note that it cannot be read.
 enum DetailsPhase: Identifiable, Equatable {

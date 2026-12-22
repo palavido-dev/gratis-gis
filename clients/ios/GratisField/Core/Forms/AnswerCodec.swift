@@ -105,17 +105,31 @@ enum AnswerCodec {
     /// A photo question's answer in an edit: the descriptors the record already holds (objects), then the ids of the
     /// new files held on this device. The descriptors are kept so a required question still sees its stored photos.
     static func blobAnswer(keepingStoredFrom current: JSONValue?, ids: [String]) -> JSONValue? {
-        var items: [JSONValue] = []
-        if case .array(let all)? = current {
-            for el in all { if case .object = el { items.append(el) } }
-        }
-        items.append(contentsOf: ids.map { .string($0) })
+        let items = storedDescriptors(current) + ids.map { JSONValue.string($0) }
+        return items.isEmpty ? nil : .array(items)
+    }
+
+    /// The descriptors of the files an answer holds on the portal (objects, in order, not the ids of new files). The
+    /// list may also arrive as JSON text.
+    static func storedDescriptors(_ value: JSONValue?) -> [JSONValue] {
+        var list = value
+        if case .string(let text)? = list { list = JSONValue.parse(text) }
+        guard case .array(let all)? = list else { return [] }
+        return all.filter { if case .object = $0 { return true } else { return false } }
+    }
+
+    /// The answer with its `index`th stored descriptor taken off; the new files held on this device stay. Nil when
+    /// nothing is left. An index outside the stored list changes nothing.
+    static func removingStored(_ value: JSONValue?, at index: Int) -> JSONValue? {
+        var stored = storedDescriptors(value)
+        guard stored.indices.contains(index) else { return value }
+        stored.remove(at: index)
+        let items = stored + toBlobIds(value).map { JSONValue.string($0) }
         return items.isEmpty ? nil : .array(items)
     }
 
     /// How many photos an answer already holds as stored descriptors (not new files on the device).
     static func storedCount(_ value: JSONValue?) -> Int {
-        guard case .array(let all)? = value else { return 0 }
-        return all.filter { if case .object = $0 { return true } else { return false } }.count
+        storedDescriptors(value).count
     }
 }

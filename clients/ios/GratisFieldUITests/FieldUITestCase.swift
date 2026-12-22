@@ -239,7 +239,7 @@ class FieldUITestCase: XCTestCase {
 
 /// Talks to the fixture portal's test hooks (`ci/fixture-portal.mjs`) from the test runner.
 enum FixtureHooks {
-    struct Request: Decodable { let method: String; let path: String; let status: Int }
+    struct Request: Decodable { let method: String; let path: String; let status: Int; let body: String? }
 
     private final class TrustLocalhost: NSObject, URLSessionDelegate {
         func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,

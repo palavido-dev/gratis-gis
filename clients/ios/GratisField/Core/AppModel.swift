@@ -700,6 +700,11 @@ final class AppModel: ObservableObject {
                     built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
+                    // A record still on this phone is always its person's own, so no window applies to it.
+                    if !record.queued {
+                        built.window = EditRules.window(layer: record.layer, properties: record.properties, userId: scope.userId,
+                                                        collectionData: collectionData, access: access)
+                    }
                     // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.
                     built.canDelete = record.onlyOnPhone
                         || EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
