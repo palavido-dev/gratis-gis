@@ -122,14 +122,22 @@ write_env() {
     log "No $prefix- secrets in $KEY_VAULT_NAME; leaving $out as it is."
     return 1
   fi
-  # Say which variables the old file had that the vault does not. They
-  # are about to disappear (names only, never values).
-  if [ -f "$out" ]; then
-    local dropped
-    dropped="$(comm -23 \
-      <(sed -n 's/^\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$out" | sort -u) \
-      <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u) | tr '\n' ' ')"
-    [ -z "$dropped" ] || log "Not in Key Vault, so removed from $out: $dropped(seed them first next time)."
+  # Variables the old file has that the vault does not. An upgrade can
+  # add a generated secret to the file, and dropping it at the next boot
+  # would stop the API or sign everyone out. Keep them, say so (names
+  # only), and drop them only when GG_SYNC_PRUNE=1.
+  if [ -f "$out" ] && [ "${GG_SYNC_PRUNE:-0}" != "1" ]; then
+    local kept="" key
+    while IFS= read -r key; do
+      [ -n "$key" ] || continue
+      grep -q "^${key}=" "$tmp" && continue
+      if [ -z "$kept" ]; then
+        printf '\n# Kept from the previous file: not in Key Vault yet. Seed these (docs/cloud/azure.md).\n' >>"$tmp"
+      fi
+      grep -m 1 "^${key}=" "$out" >>"$tmp"
+      kept="$kept$key "
+    done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$out" | sort -u)
+    [ -z "$kept" ] || log "Not in Key Vault yet, kept from the old file: ${kept}"
   fi
   # Keep the owner of a file that is already there; a new file is root's.
   if [ -f "$out" ]; then

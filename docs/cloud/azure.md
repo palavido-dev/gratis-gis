@@ -44,7 +44,7 @@ already have a way in.
 | --- | --- | --- |
 | Data disk, `/var/lib/docker` | Postgres (the portal and Keycloak databases), uploaded files (photos, attachments) in the bundled storage service, other Docker volumes | Continuous database backup to Blob storage (primary), daily VM backup (second layer) |
 | OS disk | Ubuntu, the Git checkout in `/opt/gratis-gis`, `infra/.env.prod` and `infra/.env.pitr` | Rebuilt from the template and Key Vault. The VM backup covers it too. |
-| Blob container `pgbackrest` | Encrypted database backups and the write-ahead log | Soft delete, versioning, lifecycle rule, a VM role that cannot delete the container |
+| Blob container `pgbackrest` | Encrypted database backups and the write-ahead log | Soft delete, versioning, lifecycle rule, a VM role that cannot delete the container, a delete lock on the account |
 | Key Vault | Secrets, one per variable | Soft delete (90 days), purge protection, access by role |
 
 ### Files: stored on the data disk (decision, AZ-5)
@@ -73,9 +73,35 @@ is a different project, not a parameter.
   after 30 days.
 - Storage account keys are switched off, so the only way in is an Entra
   identity with a role. No storage key exists to leak.
-- A resource lock on the account would not help: it stops deleting the
-  account, not the files in it. Anyone with Owner on the resource group
-  can still change the roles, so keep that group small.
+- A `CanNotDelete` lock sits on the storage account and on the
+  Recovery Services vault (`deleteLocks`, on by default). Deleting the
+  account would take the soft-deleted files with it, so this blocks the
+  one-click way to lose everything, and it also blocks deleting the
+  container through Azure. It does not protect files inside the container
+  (soft delete and the VM's limited role do). An Owner can still remove a
+  lock, but that is a separate step that shows in the activity log.
+  Anyone with Owner on the resource group can also change roles, so keep
+  that group small.
+- **Containers on the VM cannot reach the VM's identity.** On Azure, the
+  metadata address 169.254.169.254 gives out tokens for the VM's
+  identity, which can read every secret in Key Vault and write the
+  backups. Code running inside any container (a dependency, the render
+  service) could ask for them. `gratisgis-imds-guard.timer` runs
+  `gg-imds-guard` every minute and drops traffic from every Docker network
+  to that address, except from the postgres container, which pgBackRest
+  needs for its sign-in to the backup container. Host processes are not
+  affected. The rule comes back by itself within a minute of a Docker
+  restart or a recreated postgres container (backup pushes retry in the
+  meantime). Check on first deploy: from a container
+  `curl -m 3 http://169.254.169.254/metadata/instance?api-version=2021-02-01 -H Metadata:true`
+  must time out, and `pgbackrest info` from postgres must still work.
+- **User scripts:** the script network firewall is not optional on a cloud
+  VM ([scripts.md](../scripts.md)). Install it as described there after the
+  stack is up (`gg-script-firewall.service` and `.timer`).
+- **Snapshots contain the secrets.** The VM backup includes
+  `infra/.env.prod`, which holds every secret. Anyone who can restore from
+  the Recovery Services vault can read them, so treat restore rights on
+  the vault as secret access.
 
 ## Why two backup layers
 
@@ -144,6 +170,17 @@ sudo /opt/gratis-gis/infra/doctor.sh
 This is the standard install ([deployment.md](../deployment.md)). It
 writes `infra/.env.prod` with generated secrets and starts the stack.
 
+### Fence off user scripts
+
+Needed only if you turn on user scripts, and then required on a cloud VM:
+
+```bash
+cd /opt/gratis-gis
+sudo install -m 0644 infra/systemd/gg-script-firewall.service infra/systemd/gg-script-firewall.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gg-script-firewall.service gg-script-firewall.timer
+```
+
 ### Seed Key Vault
 
 The VM's identity can read secrets but not write them. A person with the
@@ -174,10 +211,13 @@ env files (owner root, mode 0600). If Key Vault cannot be reached it
 keeps the files already on disk, so a vault outage does not stop a
 server that has booted before.
 
-Edits made directly to the env files are overwritten at the next boot
-or restart of that unit; the log says which variables were dropped (names
-only). After an upgrade that adds a variable, run the seed command again.
-It skips secrets that already exist and adds the new ones.
+Values in Key Vault win over the env files at every boot or restart of
+that unit. A variable that only the file has (an upgrade can add a
+generated secret) is kept and logged by name as "not in Key Vault yet", so
+a reboot never removes it. After such an upgrade, run the seed command
+again; it skips secrets that already exist and adds the new ones. To drop
+file-only variables on purpose, run
+`sudo GG_SYNC_PRUNE=1 /usr/local/sbin/gg-secrets-sync`.
 
 Honest limit: Compose needs the values in a file, so the secrets are on
 the VM's disk too. Key Vault is the source of truth, the audit trail and
@@ -202,6 +242,9 @@ PGBACKREST_REPO1_CIPHER_PASS=<generated by pitr-setup.sh --new-key>
 storage key exists anywhere. Seed the file into Key Vault afterwards
 with the same seed command. Keep the cipher passphrase somewhere other
 than this VM too: without it the backups cannot be read.
+
+With the metadata guard above in place, pgBackRest reaches the identity
+only from the postgres container.
 
 Check on first deploy: that the pgBackRest in the Postgres image accepts
 `auto` and reaches the container through the subnet's service endpoint.
@@ -293,7 +336,10 @@ set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
 
 ## Tearing down a test install
 
-Deleting the VM keeps the data disk on purpose (`deleteOption` is
+The delete locks block deleting the resource group. For a real install
+that is the point. For a test, deploy with `deleteLocks` set to false, or
+remove the two `no-delete` locks first
+(`az lock delete`). Deleting the VM keeps the data disk on purpose (`deleteOption` is
 `Detach`). Delete the resource group to remove everything. Key Vault has
 purge protection: its name stays reserved for 90 days after deletion, and
 a redeploy into a group with the same name can then fail. For a test you

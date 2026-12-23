@@ -43,5 +43,7 @@ jobs:
       - name: Shellcheck
         run: shellcheck infra/azure/*.sh infra/azure/scripts/*.sh
 
-      - name: Secret sync and seed tests
-        run: bash infra/azure/scripts/gg-secrets.test.sh
+      - name: Script tests (secret sync, seed, metadata guard)
+        run: |
+          bash infra/azure/scripts/gg-secrets.test.sh
+          bash infra/azure/scripts/gg-imds-guard.test.sh

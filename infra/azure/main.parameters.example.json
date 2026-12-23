@@ -12,6 +12,7 @@
     "keyVaultAdminObjectId": { "value": "" },
     "adminAllowedIpRanges": { "value": [] },
     "keyVaultPurgeProtection": { "value": true },
+    "deleteLocks": { "value": true },
     "budgetContactEmails": { "value": ["you@example.org"] },
     "budgetAmount": { "value": 150 },
     "autoShutdownTimeUtc": { "value": "" }

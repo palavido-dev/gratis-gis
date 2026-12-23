@@ -84,7 +84,22 @@ if bash "$HERE/gg-secrets-sync.sh" 2>/dev/null; then fail "newline value accepte
 cmp -s "$T/before" "$T/gg/infra/.env.prod" || fail "file changed after a refused value"
 ok "newline in a value is refused and the old file stays"
 
+# 2b. A variable only the old file has is kept, unless pruning is asked for.
+printf '{"prod-a-secret": "one", "prod-b": "b", "pitr-x-y": "p"}' >"$T/store.json"
+kill "$MOCK_PID"; python3 "$T/mock.py" "$T/store.json" "$PORT" & MOCK_PID=$!
+for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/token" >/dev/null 2>&1 && break; sleep 0.2; done
+printf 'A_SECRET=old\nADDED_BY_UPGRADE=keepme\n' >"$T/gg/infra/.env.prod"
+bash "$HERE/gg-secrets-sync.sh" 2>"$T/err"
+grep -qx 'A_SECRET=one' "$T/gg/infra/.env.prod" || fail "vault value not used"
+grep -qx 'ADDED_BY_UPGRADE=keepme' "$T/gg/infra/.env.prod" || fail "variable missing from the vault was dropped"
+grep -q 'ADDED_BY_UPGRADE' "$T/err" || fail "kept variable not logged"
+grep -q 'keepme' "$T/err" && fail "a value reached the log"
+GG_SYNC_PRUNE=1 bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
+grep -q 'ADDED_BY_UPGRADE' "$T/gg/infra/.env.prod" && fail "prune kept the variable"
+ok "variables missing from the vault are kept (logged by name), pruned on request"
+
 # 3. Vault unreachable: keeps the existing file, exits 0.
+cp "$T/gg/infra/.env.prod" "$T/before"
 GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" 2>/dev/null || fail "outage with an existing file should exit 0"
 cmp -s "$T/before" "$T/gg/infra/.env.prod" || fail "file changed during outage"
 rm "$T/gg/infra/.env.prod"

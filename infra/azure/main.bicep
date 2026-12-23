@@ -95,6 +95,9 @@ param logRetentionDays int = 30
 @description('Purge protection stops anyone, even an owner, from permanently deleting the vault or its secrets for 90 days. Keep it on for a real install. For a test you tear down and rebuild with the same names, turn it off.')
 param keyVaultPurgeProtection bool = true
 
+@description('Put a CanNotDelete lock on the backup storage account and the Recovery Services vault. Deleting either takes the backups with it (including soft-deleted blobs), so removing a lock has to be a separate, deliberate step. Turn off for a test you tear down by deleting the resource group.')
+param deleteLocks bool = true
+
 // ---------- Cost controls (both optional) ----------
 
 @description('Email addresses for the budget alert. Empty creates no budget.')
@@ -128,19 +131,20 @@ var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2d9f0ccd'
 var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
 var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
 var unitB64 = loadFileAsBase64('gratisgis-secrets.service')
-var cloudInit = replace(
-  replace(
-    replace(
-      replace(loadTextContent('cloud-init.yaml'), '__KEY_VAULT_NAME__', kvName),
-      '__SYNC_SCRIPT_B64__',
-      syncScriptB64
-    ),
-    '__SEED_SCRIPT_B64__',
-    seedScriptB64
-  ),
-  '__UNIT_B64__',
-  unitB64
-)
+var guardScriptB64 = loadFileAsBase64('scripts/gg-imds-guard.sh')
+var guardUnitB64 = loadFileAsBase64('gratisgis-imds-guard.service')
+var guardTimerB64 = loadFileAsBase64('gratisgis-imds-guard.timer')
+var cloudInitTemplate = loadTextContent('cloud-init.yaml')
+var cloudInitTokens = [
+  { token: '__KEY_VAULT_NAME__', value: kvName }
+  { token: '__SYNC_SCRIPT_B64__', value: syncScriptB64 }
+  { token: '__SEED_SCRIPT_B64__', value: seedScriptB64 }
+  { token: '__UNIT_B64__', value: unitB64 }
+  { token: '__GUARD_SCRIPT_B64__', value: guardScriptB64 }
+  { token: '__GUARD_UNIT_B64__', value: guardUnitB64 }
+  { token: '__GUARD_TIMER_B64__', value: guardTimerB64 }
+]
+var cloudInit = reduce(cloudInitTokens, cloudInitTemplate, (acc, t) => replace(string(acc), t.token, t.value))
 
 // ---------- Network ----------
 
@@ -752,6 +756,26 @@ resource budget 'Microsoft.Consumption/budgets@2023-11-01' = if (!empty(budgetCo
         contactEmails: budgetContactEmails
       }
     }
+  }
+}
+
+// ---------- Locks ----------
+
+resource stLock 'Microsoft.Authorization/locks@2020-05-01' = if (deleteLocks) {
+  name: 'no-delete'
+  scope: st
+  properties: {
+    level: 'CanNotDelete'
+    notes: 'Deleting the account deletes the database backups, soft-deleted ones included.'
+  }
+}
+
+resource rsvLock 'Microsoft.Authorization/locks@2020-05-01' = if (deleteLocks) {
+  name: 'no-delete'
+  scope: rsv
+  properties: {
+    level: 'CanNotDelete'
+    notes: 'Deleting the vault deletes the VM backups.'
   }
 }
 
