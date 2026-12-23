@@ -151,9 +151,16 @@ be revoked on its own and never stands for the account password.
   working after an hour idle or ten hours in total. The portal cookie
   has its own lifetime (`docs/operations/session.md`).
 - Native clients (`qgis-plugin`, `field-app`) request `offline_access`
-  and get Keycloak offline sessions instead, which idle out after 30
-  days. The realm template sets `offlineSessionIdleTimeout` to 2592000
-  and `deploy.sh` pins it on every deploy.
+  and get Keycloak offline sessions instead. By default they idle out
+  after 30 days of not being used and have no hard maximum. An admin
+  changes both in Admin > Security ("Phone and plugin sign-ins"): the
+  idle limit (1 to 365 days) and an optional maximum from the first
+  sign-in (up to 730 days, off by default). The realm template starts
+  new installs at 30 days idle. Deploys no longer reset the value.
+  Keycloak checks these limits when a session is next refreshed, so a
+  shorter limit also applies to sign-ins that already exist. A phone
+  that is offline when its limit passes keeps its queued work and asks
+  for a sign-in when it is next online.
 - `offline_access` is part of the realm's default role, so every user
   can start an offline session, including users created after the
   deploy. `deploy.sh`, `restore-golden.sh` and the NAS bootstrap add it
@@ -174,6 +181,35 @@ be revoked on its own and never stands for the account password.
   dev, so nothing first-party needs an entry. Credentials are never
   allowed, so a cookie cannot ride a cross-origin call even if one
   were ever introduced.
+
+## When an identity provider turns someone off
+
+Sign-in through an external provider (Microsoft Entra, Okta, Google,
+and so on) is brokered: Keycloak sends the person to the provider, then
+keeps its own session and tokens. Keycloak does not ask the provider
+again when it refreshes a token. So disabling the person at the provider
+stops **new** sign-ins through that provider, and nothing else:
+
+| What the person holds | Still works after the provider disables them |
+| --- | --- |
+| Access token (5 minutes) | Until it expires |
+| Web session (Keycloak idle 1 hour, 10 hours total, plus the portal cookie) | Until the idle or total limit, then a new sign-in is needed and the provider refuses it |
+| Phone or plugin sign-in (offline session) | Until the idle limit (30 days by default) or the optional maximum, as long as it is used often enough to keep refreshing |
+| API key | Until the key is revoked or its owner is disabled in GratisGIS |
+
+The immediate cut-off is on the GratisGIS side. In Admin > Users, turn
+the member off. That sets the member's disabled flag, which the API
+checks on every request (within about 10 seconds, the length of the
+user cache), revokes their API keys, and turns off the matching
+Keycloak account so token refreshes fail.
+
+Practical rule for an organization that signs in through a provider:
+when someone leaves, disable them at the provider **and** in Admin >
+Users. If that second step might be forgotten, shorten the phone and
+plugin idle limit, and set a maximum, in Admin > Security. There is no
+automatic sync of provider-side disables yet; it would need group or
+user events from the provider (SCIM or a periodic check) and is not
+built.
 
 ## Offline Auth (field app)
 

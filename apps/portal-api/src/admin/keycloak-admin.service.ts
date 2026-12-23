@@ -110,6 +110,9 @@ export interface KeycloakUserUpdateInput {
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
 
+/** Keycloak's default idle limit for offline sessions, in days. */
+const OFFLINE_IDLE_DEFAULT_DAYS = 30;
+
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(KeycloakAdminService.name);
@@ -1511,6 +1514,62 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!res.ok && res.status !== 404) {
       throw new BadGatewayException(
         `Could not remove the sign-in method (${res.status}).`,
+      );
+    }
+  }
+
+  /**
+   * How long a phone or desktop-plugin sign-in (a Keycloak offline
+   * session) stays valid. `idleDays` is the longest it may go unused;
+   * `maxDays` is a hard limit from the first sign-in, 0 for none.
+   * Keycloak's own defaults are 30 days idle and no maximum.
+   */
+  async getOfflineSessionLimits(): Promise<{ idleDays: number; maxDays: number }> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new BadGatewayException('Could not load sign-in settings.');
+    }
+    const realm = (await res.json()) as {
+      offlineSessionIdleTimeout?: number;
+      offlineSessionMaxLifespanEnabled?: boolean;
+      offlineSessionMaxLifespan?: number;
+    };
+    const idle = realm.offlineSessionIdleTimeout ?? OFFLINE_IDLE_DEFAULT_DAYS * 86_400;
+    const max = realm.offlineSessionMaxLifespanEnabled
+      ? (realm.offlineSessionMaxLifespan ?? 0)
+      : 0;
+    return {
+      idleDays: Math.max(1, Math.round(idle / 86_400)),
+      maxDays: Math.max(0, Math.round(max / 86_400)),
+    };
+  }
+
+  /**
+   * Set the offline session limits. The realm endpoint merges a
+   * partial body, so only these three fields change. Keycloak checks
+   * the limits when a session is next refreshed, so a shorter value
+   * also applies to sign-ins that already exist.
+   */
+  async setOfflineSessionLimits(idleDays: number, maxDays: number): Promise<void> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        offlineSessionIdleTimeout: idleDays * 86_400,
+        offlineSessionMaxLifespanEnabled: maxDays > 0,
+        ...(maxDays > 0 ? { offlineSessionMaxLifespan: maxDays * 86_400 } : {}),
+      }),
+    });
+    if (!res.ok) {
+      throw new BadGatewayException(
+        `Could not update the sign-in lifetime (${res.status}).`,
       );
     }
   }

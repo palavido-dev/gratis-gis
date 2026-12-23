@@ -18,6 +18,7 @@ describe('AdminSecurityController provider-only switch', () => {
     setAccountLinking: jest.fn(),
     accountRoleHolders: jest.fn(async (): Promise<{ users: string[]; groups: string[] }> => ({ users: [], groups: [] })),
     getMfaRequired: jest.fn(async () => false),
+    getOfflineSessionLimits: jest.fn(async () => ({ idleDays: 30, maxDays: 0 })),
   };
   const prisma = {
     organization: { update: jest.fn(), findFirst: jest.fn(async () => ({ breakGlassUserId: null })) },

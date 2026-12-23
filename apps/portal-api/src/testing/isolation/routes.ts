@@ -243,6 +243,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/security/oidc': op(),
   'POST /api/admin/security/oidc/discover': op(),
   'PUT /api/admin/security/mfa': op(),
+  'PUT /api/admin/security/offline-sessions': op(),
   'GET /api/admin/housekeeping/largest-data-layers': op(),
   'GET /api/admin/housekeeping/largest-tables': op(),
   'GET /api/admin/housekeeping/orphaned-uploads': op(),

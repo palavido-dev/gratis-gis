@@ -19,9 +19,12 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import {
@@ -87,6 +90,13 @@ class ProviderOnlyDto {
   /** Username of the local admin who may still use a password. */
   @IsOptional() @IsString() @MaxLength(200) breakGlassUsername?: string | null;
   @IsOptional() @IsArray() @IsString({ each: true }) allowedIps?: string[];
+}
+
+class OfflineSessionsDto {
+  /** Days a phone or plugin sign-in may go unused before it ends. */
+  @IsInt() @Min(1) @Max(365) idleDays!: number;
+  /** Hard limit in days from the first sign-in. 0 means no limit. */
+  @IsInt() @Min(0) @Max(730) maxDays!: number;
 }
 
 class MfaDto {
@@ -167,9 +177,10 @@ export class AdminSecurityController {
 
   @Get()
   async get(@CurrentUser() user: AuthUser) {
-    const [providers, mfaRequired, org] = await Promise.all([
+    const [providers, mfaRequired, offlineSessions, org] = await Promise.all([
       this.keycloak.listIdentityProviders(),
       this.keycloak.getMfaRequired(),
+      this.keycloak.getOfflineSessionLimits(),
       this.prisma.organization.findFirst({
         where: { id: user.orgId },
         select: { idpGroupMappings: true },
@@ -180,6 +191,7 @@ export class AdminSecurityController {
       providers: providers.map((p) => ({ ...p, groupMapping: maps[p.alias] ?? null })),
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
+      offlineSessions,
     };
   }
 
@@ -515,6 +527,41 @@ export class AdminSecurityController {
       detail: { op: 'delete' },
     });
     return { ok: true };
+  }
+
+  /**
+   * How long phone and plugin sign-ins last. Realm-wide, like MFA.
+   * Turning an identity provider's account off does not end these
+   * sign-ins by itself: disable the member here too, or keep the
+   * idle limit short. See docs/auth-model.md.
+   */
+  @Put('offline-sessions')
+  async offlineSessions(@CurrentUser() user: AuthUser, @Body() dto: OfflineSessionsDto) {
+    assertNotLocked();
+    if (dto.maxDays > 0 && dto.maxDays < dto.idleDays) {
+      throw new BadRequestException(
+        'The hard limit cannot be shorter than the idle limit.',
+      );
+    }
+    // Best effort: the audit row records the old values, but a read
+    // failure must not stop the change.
+    const before = await this.keycloak.getOfflineSessionLimits().catch(() => null);
+    await this.keycloak.setOfflineSessionLimits(dto.idleDays, dto.maxDays);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'offline_sessions',
+      targetId: user.orgId,
+      outcome: 'succeeded',
+      detail: {
+        idleDays: dto.idleDays,
+        maxDays: dto.maxDays,
+        previousIdleDays: before?.idleDays ?? null,
+        previousMaxDays: before?.maxDays ?? null,
+      },
+    });
+    return { offlineSessions: { idleDays: dto.idleDays, maxDays: dto.maxDays } };
   }
 
   @Put('mfa')
