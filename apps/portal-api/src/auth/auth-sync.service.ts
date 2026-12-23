@@ -603,17 +603,13 @@ export class AuthSyncService {
     // mirror that here before any upsert writes lastSeenAt or revives
     // profile fields (SEC-jwt-deletedAt).
     if (existing !== null && existing.deletedAt !== null) {
-      throw new UnauthorizedException(
-        'This account is deleted. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is deleted. Contact your organization admin.', code: 'account_deleted' });
     }
     // A disabled account's access token is still valid offline until
     // it expires. The API key path already refuses disabled_at; the
     // JWT path let a just-offboarded user keep working for minutes.
     if (existing !== null && (existing.disabledAt ?? null) !== null) {
-      throw new UnauthorizedException(
-        'This account is disabled. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
     }
     // Multi mode: a token never moves a user to another org. A row
     // that already belongs to a different org is refused and left as
@@ -700,14 +696,10 @@ export class AuthSyncService {
 
     // Defense in depth if a concurrent soft-delete or disable raced the upsert.
     if (user.deletedAt === null && (user.disabledAt ?? null) !== null) {
-      throw new UnauthorizedException(
-        'This account is disabled. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
     }
     if (user.deletedAt !== null) {
-      throw new UnauthorizedException(
-        'This account is deleted. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is deleted. Contact your organization admin.', code: 'account_deleted' });
     }
     // Multi mode, defense in depth: a request that raced this one may
     // have created the row in another org between the read and the
@@ -881,7 +873,7 @@ export class AuthSyncService {
     // anyone else without a row, so a new invitation can bring them back.
     if (member.deletedAt !== null) throw new NotAMemberHereException(host.slug, claims.org, claims);
     if ((member.disabledAt ?? null) !== null) {
-      throw new UnauthorizedException('This account is disabled. Contact your organization admin.');
+      throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
     }
     this.assertOrgUsable(org, member.orgRole);
 
@@ -1396,8 +1388,6 @@ function assertNotAutoDisabled(
     autoDisableAt.getTime() <= Date.now() &&
     orgRole !== 'admin'
   ) {
-    throw new UnauthorizedException(
-      'This account is disabled. Contact your organization admin.',
-    );
+    throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
   }
 }

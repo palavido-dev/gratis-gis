@@ -13,6 +13,8 @@ final class AppModel: ObservableObject {
     @Published var portalUrl: String
     /// True when the organization fixes the portal address: the box is then read-only and links to other portals are refused.
     @Published private(set) var portalLocked = false
+    /// Unsent work held after the portal removed accounts, one entry per account. The sign-in screen shows it until the person is done with it.
+    @Published private(set) var heldWorks: [HeldWork] = []
     /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
     @Published private(set) var pendingSwitch: PendingSwitch?
     struct PendingSwitch: Equatable {
@@ -118,6 +120,8 @@ final class AppModel: ObservableObject {
         portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
         savedPortals = SavedPortals.load(defaults)
+        heldWorks = HeldWork.loadAll(defaults)
+        Task { [weak self] in await auth.setRevocationHandler { await self?.accountRevoked() } }
         if let portal { connect(to: portal) }
         location.attach(external: gnss)
         applyManagedConfig()
@@ -1383,6 +1387,11 @@ final class AppModel: ObservableObject {
             apiBase: { [weak self] in self?.client?.apiBaseUrl })
     }
 
+    /// Only a managed phone whose organization asked for clearing watches for a removed account. Read once per launch.
+    private static func revocationWatch() -> RevocationWatch? {
+        ManagedConfig.current().clearsOnRevoke ? RevocationWatch(store: DefaultsRevocationStore()) : nil
+    }
+
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
     static func live() -> AppModel {
         #if DEBUG
@@ -1393,10 +1402,73 @@ final class AppModel: ObservableObject {
         let store = KeychainTokenStore()
         store.wipeOnFreshInstall()
         do {
-            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), database: try FieldDatabase.openDefault())
+            return AppModel(auth: AuthSession(store: store, revocation: revocationWatch()), web: WebAuthenticator(), database: try FieldDatabase.openDefault())
         } catch {
-            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), storageError: String(describing: error))
+            return AppModel(auth: AuthSession(store: store, revocation: revocationWatch()), web: WebAuthenticator(), storageError: String(describing: error))
         }
+    }
+
+    /// The portal confirmed, twice, that the signed-in account was removed. Runs before the session is signed out so the
+    /// account is still known. It first writes a marker saying which account is being cleared (so a kill halfway is resumed
+    /// at the next launch), then clears this account's downloaded data and holds what was not sent.
+    func accountRevoked() async {
+        guard let scope = await accountScope() else { return }
+        let host = URL(string: portalUrl)?.host ?? portalUrl
+        ClearingMarker.save(ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: host, since: Date(),
+                                           clearUnsent: managed().clearsUnsent), defaults)
+        await resumeClearing()
+    }
+
+    /// Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone.
+    func resumeClearing() async {
+        guard let marker = ClearingMarker.load(defaults), let dir = try? FieldDatabase.supportDirectory() else { return }
+        let found = await RevokeClear(db: database, blobs: blobStore, supportDir: dir)
+            .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
+        downloadModels = [:]
+        LayerVisibility.clearAll()
+        CameraMemory.clearAll()
+        clearSessionCaches()
+        var list = HeldWork.removing(heldWorks, scope: marker.scope)
+        if let found { list = HeldWork.replacing(list, with: found) }
+        saveHeld(list)
+        // The held record is saved before the marker goes, so a kill in between only repeats the clear.
+        ClearingMarker.save(nil, defaults)
+    }
+
+    private func saveHeld(_ list: [HeldWork]) {
+        HeldWork.saveAll(list, defaults)
+        heldWorks = list
+    }
+
+    /// The person is done with one account's held work. Wiped when the organization asked for that, otherwise just hidden.
+    func finishHeld(_ held: HeldWork) async {
+        if held.clearUnsent, let dir = try? FieldDatabase.supportDirectory() {
+            // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
+            if await RevokeClear(db: database, blobs: blobStore, supportDir: dir).clearHeld(held) {
+                saveHeld(HeldWork.removing(heldWorks, scope: held.scope))
+            }
+        } else {
+            var hidden = held
+            hidden.dismissed = true
+            saveHeld(HeldWork.replacing(heldWorks, with: hidden))
+        }
+    }
+
+    /// Held work is dropped when its account is back (enabled again, or signed in as it) so it sends as usual, and wiped
+    /// once its 14 days are up when the organization asked for that.
+    private func settleHeld(subject: String?) async {
+        if let subject, heldWorks.contains(where: { $0.userId == subject }) {
+            saveHeld(heldWorks.filter { $0.userId != subject })
+        }
+        for h in heldWorks where h.clearUnsent && managed().clearsUnsent && Date() >= h.until {
+            await finishHeld(h)
+        }
+    }
+
+    /// The outbox for one account's held work: the rescue file is made under that account even though nobody is signed in.
+    func makeHeldOutboxViewModel(_ held: HeldWork) -> OutboxViewModel {
+        let scope = held.scope
+        return OutboxViewModel(db: database, blobs: blobStore, scope: { scope }, sync: { _ in nil })
     }
 
     /// Read the stored session at launch.
@@ -1405,6 +1477,9 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        // A clear that was cut short by the app being killed finishes first.
+        await resumeClearing()
+        await settleHeld(subject: tokens?.subject)
         // A locked address that differs from the one this session belongs to ends that session.
         applyManagedConfig()
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
@@ -1549,6 +1624,7 @@ final class AppModel: ObservableObject {
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
+            await settleHeld(subject: tokens.subject)
             // Signed in again to the old portal so waiting work can go out: look again whether the switch can happen.
             if managedSwitch != nil { recheckSwitch(reopen: true) }
         } catch SignInError.cancelled {

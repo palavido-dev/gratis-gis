@@ -31,8 +31,8 @@ class ManagedConfigTest {
 
   @Test
   fun aLockSentAsTextStillCounts() {
-    assertTrue(parse("portal_url" to "gis.example.org", "lock_portal_url" to "TRUE").locked)
-    assertFalse(parse("portal_url" to "gis.example.org", "lock_portal_url" to "no").locked)
+    assertTrue(parse("portal_url" to "https://gis.example.org", "lock_portal_url" to "TRUE").locked)
+    assertFalse(parse("portal_url" to "https://gis.example.org", "lock_portal_url" to "no").locked)
   }
 
   @Test
@@ -57,5 +57,15 @@ class ManagedConfigTest {
     assertTrue(c.isManagedPortal("https://gis.example.org"))
     assertTrue(c.isManagedPortal("gis.example.org/"))
     assertFalse(c.isManagedPortal("https://other.example.org"))
+  }
+
+  @Test
+  fun clearingNeedsAManagedAddressAndIsOffByDefault() {
+    assertFalse(parse("portal_url" to "https://gis.example.org").clearsOnRevoke)
+    assertFalse(parse("clear_on_revoke" to true).clearsOnRevoke)
+    assertTrue(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true).clearsOnRevoke)
+    assertFalse(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true).clearsUnsent)
+    assertFalse("unsent work is never cleared on its own", parse("portal_url" to "https://gis.example.org", "clear_unsent_on_revoke" to true).clearsUnsent)
+    assertTrue(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true, "clear_unsent_on_revoke" to "true").clearsUnsent)
   }
 }

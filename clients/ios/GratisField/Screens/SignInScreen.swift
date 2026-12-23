@@ -12,6 +12,7 @@ struct SignInScreen: View {
             Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
             Text("app_name").font(FieldFont.headline).foregroundStyle(Contour.ink)
+            ForEach(model.heldWorks.filter { !$0.dismissed }) { HeldWorkCard(held: $0) }
             if let link = model.pendingLink {
                 // The host is named so a link to a look-alike portal is seen before anyone signs in there.
                 Text(String(format: String(localized: "link_sign_in_first"), URL(string: link.portal)?.host ?? link.portal))
@@ -95,6 +96,41 @@ struct SignInScreen: View {
     }
 }
 
+/// Unsent work kept on the phone after the portal removed the account: counts, a rescue file, and Done.
+private struct HeldWorkCard: View {
+    @EnvironmentObject private var model: AppModel
+    let held: HeldWork
+    @StateObject private var outbox = HeldOutbox()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(String(format: String(localized: "held_title"), held.portalHost)).font(FieldFont.label).foregroundStyle(Contour.ink)
+                .accessibilityIdentifier("held.title")
+            Text(String(format: String(localized: "held_body"), held.edits, held.drafts, held.photos))
+                .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+            if held.clearUnsent {
+                Text("held_will_clear").font(FieldFont.secondary).foregroundStyle(Contour.ink)
+            }
+            Button {
+                Task {
+                    let vm = outbox.model ?? model.makeHeldOutboxViewModel(held)
+                    outbox.model = vm
+                    await vm.saveRescue()
+                    outbox.files = vm.rescueFiles
+                }
+            } label: { Text("held_save") }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("held.save")
+            Button { Task { await model.finishHeld(held) } } label: { Text("held_done") }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("held.done")
+        }
+        .sheet(isPresented: Binding(get: { !outbox.files.isEmpty }, set: { if !$0 { outbox.files = []; outbox.model?.rescueFiles = [] } })) {
+            ShareSheet(items: outbox.files)
+        }
+    }
+}
+
 /// The notice shown while the phone waits to move to the portal device management now requires. Closing it is always
 /// possible; it comes back on the next return to the app. One short message, one main button, and the rest under More options.
 struct ManagedSwitchSheet: View {
@@ -169,6 +205,12 @@ struct ManagedSwitchSheet: View {
             copy.files = vm.rescueFiles
         }
     }
+}
+
+@MainActor
+private final class HeldOutbox: ObservableObject {
+    var model: OutboxViewModel?
+    @Published var files: [URL] = []
 }
 
 @MainActor

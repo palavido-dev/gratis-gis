@@ -21,6 +21,12 @@ interface TokenProvider {
    * [rejected].
    */
   suspend fun refreshAccessToken(rejected: String?): String? = refreshAccessToken()
+
+  /**
+   * Told about every answer from the portal's API (status and the body's `code`, if any), so the session can notice
+   * the portal saying the account was removed. It must be cheap and must not throw. The default ignores it.
+   */
+  fun noteResponse(status: Int, code: String?) {}
 }
 
 object NoTokens : TokenProvider {

@@ -378,6 +378,9 @@ jobs:
       - name: Provider sign-in only against a real Keycloak
         run: bash infra/provider-only.kc.test.sh
 
+      - name: Disabled user refresh text against a real Keycloak
+        run: bash infra/user-disabled.kc.test.sh
+
   # Playwright on every pull request. prod-smoke only runs against the
   # demo once a day, so nothing exercised a browser before merge. This
   # runs portal-web under `next dev` with the UX fixture on, no API

@@ -9,6 +9,11 @@
     <string name="signin_button">Iniciar sesión</string>
     <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>
     <string name="link_managed_other_portal">Tu organización solo permite %1$s en este teléfono.</string>
+    <string name="held_title">Se eliminó tu acceso a %1$s</string>
+    <string name="held_body">Sin enviar: %1$d registros, %2$d borradores, %3$d fotos. Siguen en este teléfono.</string>
+    <string name="held_will_clear">Al tocar Listo, o pasados 14 días, se eliminan de este teléfono. Guárdalos antes en un archivo si los necesitas.</string>
+    <string name="held_save">Guardar un archivo de rescate</string>
+    <string name="held_done">Listo</string>
     <string name="managed_switch_title">Tu organización cambió el portal</string>
     <string name="managed_switch_intro">Tu organización ahora usa %1$s.</string>
     <plurals name="managed_switch_changes">
@@ -427,4 +432,8 @@
     <string name="more_voice_points">Puntos por voz, manos libres</string>
     <string name="voice_points_on">Puntos por voz activados. Diga «point» para colocar uno en su ubicación.</string>
     <string name="voice_points_stop">Detener</string>
+    <string name="managed_clear_title">Borrar datos cuando se retira el acceso</string>
+    <string name="managed_clear_description">Cuando el portal confirma que la cuenta fue desactivada o eliminada, el teléfono borra sus copias de los datos de la cuenta. El trabajo no enviado se conserva.</string>
+    <string name="managed_clear_unsent_title">Borrar también el trabajo no enviado</string>
+    <string name="managed_clear_unsent_description">Después de que la persona lo guarde en un archivo o toque Listo, y como máximo a los 14 días. Requiere el ajuste anterior.</string>
 </resources>

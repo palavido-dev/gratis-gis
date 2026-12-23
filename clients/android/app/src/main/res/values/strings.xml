@@ -13,6 +13,15 @@
     <string name="signin_button">Sign in</string>
     <string name="signin_managed_address">Your organization sets this address: %1$s</string>
     <string name="link_managed_other_portal">Your organization allows only %1$s on this phone.</string>
+    <string name="held_title">Your access to %1$s was removed</string>
+    <string name="held_body">Not sent: %1$d records, %2$d drafts, %3$d photos. They are still on this phone.</string>
+    <string name="held_will_clear">When you tap Done, or after 14 days, they are removed from this phone. Save them to a file first if you need them.</string>
+    <string name="held_save">Save a rescue file</string>
+    <string name="held_done">Done</string>
+    <string name="managed_clear_title">Clear data when access is removed</string>
+    <string name="managed_clear_description">When the portal confirms the account was disabled or deleted, clear this phone\'s copies of its data. Work that was not sent is kept.</string>
+    <string name="managed_clear_unsent_title">Also clear work that was not sent</string>
+    <string name="managed_clear_unsent_description">After the person saves it to a file or taps Done, and at the latest after 14 days. Needs the setting above.</string>
     <string name="managed_switch_title">Your organization changed the portal</string>
     <string name="managed_switch_intro">Your organization now uses %1$s.</string>
     <plurals name="managed_switch_changes">

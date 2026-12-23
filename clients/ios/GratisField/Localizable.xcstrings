@@ -15764,6 +15764,181 @@
         }
       }
     },
+    "held_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sent: %1$lld records, %2$lld drafts, %3$lld photos. They are still on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non envoyés : %1$lld enregistrements, %2$lld brouillons, %3$lld photos. Ils sont toujours sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin enviar: %1$lld registros, %2$lld borradores, %3$lld fotos. Siguen en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gesendet: %1$lld Datensätze, %2$lld Entwürfe, %3$lld Fotos. Sie sind noch auf diesem Telefon."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não enviados: %1$lld registros, %2$lld rascunhos, %3$lld fotos. Eles ainda estão neste telefone."
+          }
+        }
+      }
+    },
+    "held_done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir"
+          }
+        }
+      }
+    },
+    "held_save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a rescue file"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer un fichier de secours"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar un archivo de rescate"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rettungsdatei speichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar um arquivo de resgate"
+          }
+        }
+      }
+    },
+    "held_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your access to %1$@ was removed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre accès à %1$@ a été supprimé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminó tu acceso a %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Zugriff auf %1$@ wurde entfernt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu acesso a %1$@ foi removido"
+          }
+        }
+      }
+    },
+    "held_will_clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you tap Done, or after 14 days, they are removed from this phone. Save them to a file first if you need them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand vous touchez Terminé, ou après 14 jours, ils sont supprimés de ce téléphone. Enregistrez-les d'abord dans un fichier si besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al tocar Listo, o pasados 14 días, se eliminan de este teléfono. Guárdalos antes en un archivo si los necesitas."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie auf Fertig tippen, oder nach 14 Tagen, werden sie von diesem Telefon entfernt. Speichern Sie sie vorher in einer Datei, falls Sie sie brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao tocar em Concluir, ou após 14 dias, eles são removidos deste telefone. Salve em um arquivo antes, se precisar."
+          }
+        }
+      }
+    },
     "inview_back": {
       "extractionState": "manual",
       "localizations": {
@@ -18883,6 +19058,146 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "managed_clear_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the portal confirms the account was disabled or deleted, clear this phone's copies of its data. Work that was not sent is kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque le portail confirme que le compte a été désactivé ou supprimé, le téléphone efface ses copies des données du compte. Le travail non envoyé est conservé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando el portal confirma que la cuenta fue desactivada o eliminada, el teléfono borra sus copias de los datos de la cuenta. El trabajo no enviado se conserva."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn das Portal bestätigt, dass das Konto deaktiviert oder gelöscht wurde, löscht das Telefon seine Kopien der Kontodaten. Nicht gesendete Arbeit bleibt erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o portal confirma que a conta foi desativada ou excluída, o telefone apaga suas cópias dos dados da conta. O trabalho não enviado é mantido."
+          }
+        }
+      }
+    },
+    "managed_clear_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear data when access is removed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les données lorsque l'accès est retiré"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar datos cuando se retira el acceso"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten löschen, wenn der Zugriff entfernt wird"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar dados quando o acesso é removido"
+          }
+        }
+      }
+    },
+    "managed_clear_unsent_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After the person saves it to a file or taps Done, and at the latest after 14 days. Needs the setting above."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Après que la personne l'a enregistré dans un fichier ou a touché Terminé, et au plus tard après 14 jours. Nécessite le réglage ci-dessus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después de que la persona lo guarde en un archivo o toque Listo, y como máximo a los 14 días. Requiere el ajuste anterior."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachdem die Person sie in einer Datei gespeichert oder auf Fertig getippt hat, spätestens nach 14 Tagen. Benötigt die Einstellung oben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois que a pessoa salvar em um arquivo ou tocar em Concluir, e no máximo após 14 dias. Requer a configuração acima."
+          }
+        }
+      }
+    },
+    "managed_clear_unsent_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also clear work that was not sent"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer aussi le travail non envoyé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar también el trabajo no enviado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch nicht gesendete Arbeit löschen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar também o trabalho não enviado"
           }
         }
       }

@@ -9,6 +9,11 @@
     <string name="signin_button">Se connecter</string>
     <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>
     <string name="link_managed_other_portal">Votre organisation n\'autorise que %1$s sur ce téléphone.</string>
+    <string name="held_title">Votre accès à %1$s a été supprimé</string>
+    <string name="held_body">Non envoyés : %1$d enregistrements, %2$d brouillons, %3$d photos. Ils sont toujours sur ce téléphone.</string>
+    <string name="held_will_clear">Quand vous touchez Terminé, ou après 14 jours, ils sont supprimés de ce téléphone. Enregistrez-les d\'abord dans un fichier si besoin.</string>
+    <string name="held_save">Enregistrer un fichier de secours</string>
+    <string name="held_done">Terminé</string>
     <string name="managed_switch_title">Votre organisation a changé de portail</string>
     <string name="managed_switch_intro">Votre organisation utilise désormais %1$s.</string>
     <plurals name="managed_switch_changes">
@@ -427,4 +432,8 @@
     <string name="more_voice_points">Points vocaux mains libres</string>
     <string name="voice_points_on">Points vocaux activés. Dites « point » pour en poser un à votre position.</string>
     <string name="voice_points_stop">Arrêter</string>
+    <string name="managed_clear_title">Effacer les données lorsque l\'accès est retiré</string>
+    <string name="managed_clear_description">Lorsque le portail confirme que le compte a été désactivé ou supprimé, le téléphone efface ses copies des données du compte. Le travail non envoyé est conservé.</string>
+    <string name="managed_clear_unsent_title">Effacer aussi le travail non envoyé</string>
+    <string name="managed_clear_unsent_description">Après que la personne l\'a enregistré dans un fichier ou a touché Terminé, et au plus tard après 14 jours. Nécessite le réglage ci-dessus.</string>
 </resources>

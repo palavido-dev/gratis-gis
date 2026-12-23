@@ -9,6 +9,11 @@
     <string name="signin_button">Entrar</string>
     <string name="signin_managed_address">Sua organização define este endereço: %1$s</string>
     <string name="link_managed_other_portal">Sua organização permite apenas %1$s neste telefone.</string>
+    <string name="held_title">Seu acesso a %1$s foi removido</string>
+    <string name="held_body">Não enviados: %1$d registros, %2$d rascunhos, %3$d fotos. Eles ainda estão neste telefone.</string>
+    <string name="held_will_clear">Ao tocar em Concluir, ou após 14 dias, eles são removidos deste telefone. Salve em um arquivo antes, se precisar.</string>
+    <string name="held_save">Salvar um arquivo de resgate</string>
+    <string name="held_done">Concluir</string>
     <string name="managed_switch_title">Sua organização mudou o portal</string>
     <string name="managed_switch_intro">Sua organização agora usa %1$s.</string>
     <plurals name="managed_switch_changes">
@@ -427,4 +432,8 @@
     <string name="more_voice_points">Pontos por voz, mãos livres</string>
     <string name="voice_points_on">Pontos por voz ativados. Diga “point” para soltar um na sua localização.</string>
     <string name="voice_points_stop">Parar</string>
+    <string name="managed_clear_title">Apagar dados quando o acesso é removido</string>
+    <string name="managed_clear_description">Quando o portal confirma que a conta foi desativada ou excluída, o telefone apaga suas cópias dos dados da conta. O trabalho não enviado é mantido.</string>
+    <string name="managed_clear_unsent_title">Apagar também o trabalho não enviado</string>
+    <string name="managed_clear_unsent_description">Depois que a pessoa salvar em um arquivo ou tocar em Concluir, e no máximo após 14 dias. Requer a configuração acima.</string>
 </resources>
