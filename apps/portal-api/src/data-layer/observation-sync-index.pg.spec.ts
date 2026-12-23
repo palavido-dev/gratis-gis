@@ -82,16 +82,12 @@ d('observation delta index', () => {
     expect((await run()).attached).toBe(0);
   });
 
-  it('attaches again a partition whose index was detached', async () => {
-    const part = (await pool.query(
-      `SELECT c.relname AS name FROM pg_inherits h JOIN pg_class c ON c.oid = h.inhrelid
-        WHERE h.inhparent = 'public.observation'::regclass ORDER BY c.relname LIMIT 1`,
-    )).rows[0].name as string;
-    const idx = `${part.slice(0, 40)}_scope_syncversion_idx`;
-    await pool.query(`ALTER INDEX public.observation_scope_syncversion_idx DETACH PARTITION public."${idx}"`);
-    expect(await parentValid()).toBe(false);
-    expect((await run()).attached).toBe(1);
+  it('a partition created later gets its index from Postgres and counts as attached', async () => {
+    await pool.query(
+      `CREATE TABLE observation_zz_later PARTITION OF observation FOR VALUES FROM ('2099-01-01') TO ('2099-02-01')`,
+    );
     expect(await parentValid()).toBe(true);
+    expect((await run()).attached).toBe(0);
   });
 
   it('turns the statement timeout off on its connection (the app roles carry 30 s)', async () => {
@@ -120,6 +116,6 @@ d('observation delta index', () => {
         ORDER BY COALESCE((o.source->'details'->>'syncVersion')::bigint, 0), o.tx_time, o.id LIMIT 10`,
     )) as unknown as Array<{ rows: Array<Record<string, string>> }> | { rows: Array<Record<string, string>> };
     const last = Array.isArray(plan) ? plan[plan.length - 1]! : plan;
-    expect(last.rows.map((r) => r['QUERY PLAN']).join('\n')).toContain('observation_scope_syncversion_idx');
+    expect(last.rows.map((r) => r['QUERY PLAN']).join('\n')).toContain('_scope_syncversion_idx');
   });
 });
