@@ -148,7 +148,17 @@ Findings and what was done about each:
 2. **Pick lists did not arrive.** The layer reader shared with the organization export dropped each field's pick list or range before the export saw it, so none was sent (the yes/no lists, which are built on the way, did arrive). The reader now keeps them, and a field that uses a shared pick list item gets that list's entries as its pick list (a list that is missing or empty is named in the dry run and not sent). A field that holds several choices as one text is sent without a list, and the dry run says so. Not yet confirmed live.
 3. **Blank web map.** A web map with an empty list of base layers draws nothing, so when the map has no basemap of its own the web map now names ArcGIS's topographic basemap. That alone was not enough: the map still opened blank. Test web maps in the same account showed the cause was the starting view, written as a point and a scale. Map Viewer shows nothing for that. It now writes the starting view as an extent, as Map Viewer itself saves it, and a test web map written that way drew the layer with its colours.
 
-Fix 2 and the full fix 3 are **not yet confirmed in a send from the portal** (the extent view was confirmed on a hand-made test map). Fields that hold several choices carry the list of choices in their field description (also unconfirmed live). Still to check after a run with them: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view, and a long text value over 4000 characters (unlimited text is sent as 4000 characters, so check what happens to a longer one).
+### Third run, with fixes 2 and 3
+
+Same layer item and map, sent from the demo portal after the fixes were merged. It succeeded: 78 features and 19 attachments, nothing failed or skipped.
+
+| Check | Result |
+| --- | --- |
+| Web map | Fixed. It opens in Map Viewer with the Topographic basemap, the trees drawn in colour by condition, and the start view on the town. |
+| Pick lists | Fixed. Species (a shared pick list item, 14 entries), condition, planting site, action needed and the yes/no field arrive as lists. A number range (trunk diameter) arrives as a range. Fields that had no pick list stay plain text. |
+| Multiple choice field | Sent as one text of 4000 characters, with no list. Its choices in a plain text field description did **not** show in the Data tab, which reads "A brief description of the item is not available". The description is now written in the JSON text format Map Viewer keeps; not yet confirmed live. |
+
+Still to check: a pick list of about 5,000 entries and a stored value that is not in its list (what ArcGIS does with each), the JSON field description, the popup fields, and a long text value over 4000 characters. Anyone who can see the ArcGIS layer can see every label in its pick lists.
 
 Not yet run live: uploaded files, groups, sharing, a second run that sends nothing, a deleted service created again, and markup in a text value. The steps for those are the list below, which remains the plan for the next live run.
 

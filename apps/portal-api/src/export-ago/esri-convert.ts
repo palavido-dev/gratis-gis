@@ -151,6 +151,42 @@ export function resolvePickListRefs(
   });
 }
 
+const MAX_FIELD_DESCRIPTION = 1000;
+const MORE_CHOICES = '; and more';
+
+/**
+ * Map Viewer keeps a field's description as a small JSON text with the
+ * words and a value type, and shows nothing for a plain text. Angle
+ * brackets are not allowed in a description, so they become look-alike
+ * single quotation marks (so "<5 cm" keeps its meaning, and the signs
+ * for less or equal and greater or equal pass through as they are).
+ * The whole JSON text stays within the length limit: a long list is cut
+ * at the end of an entry and says so.
+ */
+export function withEsriDescription<T extends { description?: string }>(field: T): T {
+  if (!field.description) return field;
+  const clean = field.description.replace(/</g, '\u2039').replace(/>/g, '\u203a');
+  const wrap = (value: string) => JSON.stringify({ value, fieldValueType: 'typeOrCategory' });
+  let out = wrap(clean);
+  if (out.length > MAX_FIELD_DESCRIPTION) {
+    let value = clean;
+    // Leave room for the cut marker, then shorten at an entry boundary.
+    let cut = clean.length;
+    while (cut > 0) {
+      cut = clean.lastIndexOf('; ', cut - 1);
+      if (cut < 0) {
+        cut = 0;
+        break;
+      }
+      value = clean.slice(0, cut) + MORE_CHOICES;
+      if (wrap(value).length <= MAX_FIELD_DESCRIPTION) break;
+    }
+    if (cut === 0) value = clean.slice(0, MAX_FIELD_DESCRIPTION / 2) + MORE_CHOICES;
+    out = wrap(value);
+  }
+  return { ...field, description: out };
+}
+
 export function planLayer(args: {
   geometryType: 'point' | 'line' | 'polygon' | null;
   fields: FeatureField[];
@@ -203,7 +239,7 @@ export function planLayer(args: {
     const dom = f.domain;
     if (dom?.type === 'coded-value' && f.type === 'multi_select') {
       notes.push(`The pick list of "${f.name}" was not sent: the field holds several choices as one text. Its choices are listed in the field description.`);
-      description = `Choices: ${dom.values.map((v) => `${v.code} = ${v.label}`).join('; ')}`.slice(0, 1000);
+      description = `Choices: ${dom.values.map((v) => `${v.code} = ${v.label}`).join('; ')}`;
     } else if (dom?.type === 'coded-value' && f.type !== 'boolean') {
       const textual = type === 'esriFieldTypeString';
       domain = {
@@ -268,7 +304,7 @@ export function layerDefinition(args: {
       editable: true,
       length: 36,
     },
-    ...plan.fields.map((f) => f.field),
+    ...plan.fields.map((f) => withEsriDescription(f.field)),
   ];
   return {
     type: plan.geometry ? 'Feature Layer' : 'Table',
