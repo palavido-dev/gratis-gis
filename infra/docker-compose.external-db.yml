@@ -1,0 +1,39 @@
+# Use a database that is not part of this stack (Azure Database for
+# PostgreSQL, a database on another VM, a DBA-run cluster).
+#
+#   docker compose -f infra/docker-compose.prod.yml \
+#     -f infra/docker-compose.external-db.yml --env-file infra/.env.prod ...
+#
+# It takes the bundled `postgres` service out of the stack: the service
+# goes into a profile nobody turns on, and the services that waited for
+# it stop waiting. Every service already reaches its database through
+# POSTGRES_HOST, POSTGRES_PORT and POSTGRES_URL_PARAMS in
+# infra/.env.prod (defaults: the bundled container), so set those.
+# Without this file nothing here applies and the stack is unchanged.
+#
+# `!reset` needs Docker Compose 2.24.4 or newer.
+#
+# First-time setup of the server: infra/init-external-db.sh.
+# Guide: docs/cloud/external-database.md.
+
+services:
+  postgres:
+    profiles: ["bundled-db"]
+  keycloak:
+    depends_on:
+      postgres: !reset null
+  portal-migrate:
+    depends_on:
+      postgres: !reset null
+  portal-api:
+    depends_on:
+      postgres: !reset null
+  portal-worker:
+    depends_on:
+      postgres: !reset null
+  script-runner:
+    depends_on:
+      postgres: !reset null
+  pointcloud-worker:
+    depends_on:
+      postgres: !reset null
