@@ -291,6 +291,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/themes/starter-status': list(),
   'POST /api/admin/themes/restore-starters': own(),
   'GET /api/admin/audit': list(),
+  'GET /api/admin/audit/export': list(),
   'GET /api/admin/basemap/probe': skip('no-tenant-data', 'fetches an outside URL; no tenant input'),
   'GET /api/admin/branding': list(),
   'PATCH /api/admin/branding': own({ body: () => ({ landingTitle: 'B landing' }) }),
