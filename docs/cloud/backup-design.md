@@ -1,9 +1,14 @@
 # Continuous backups and point-in-time restore
 
-> **Status: draft. Backup and restore have run only in the local proof
-> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29), never
-> on a server or against a real bucket. Do not rely on this until the
-> staging runs in that plan have passed.**
+> **Status: tested, with gaps.** Backup and restore passed the local proof
+> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29) and then a
+> staging run against a real Backblaze B2 test bucket and a second throwaway
+> server (part C, 2026-12-07 to 12-08). Not yet shown: the missing-objects
+> steps on B2 (run on a local S3 store only), a user signing in on the
+> restored server, a restore of a database holding real data (the staging
+> database was empty, so row counts matched trivially), and the monthly
+> drill (part D) has not run. Results and limits are in
+> [part E of the test plan](pitr-test-plan.md#e-results).
 
 RB-18 stage 1. Nothing here is turned on for any install until the
 owner runs `infra/pitr-setup.sh`.

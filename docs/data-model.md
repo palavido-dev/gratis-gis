@@ -137,7 +137,9 @@ list. For what ships, the Status section in
 [README.md](../README.md) wins. Dashboards are web-app layouts,
 not a `dashboard` item. A `tool` item stores a named action or a
 recipe. An optional workflow graph can live on a recipe. The
-visual graph editor is not built. `report-template` is not built.
+visual graph editor is not built. A `report-template` prints one PDF per
+feature of a data layer; see [reporting.md](reporting.md). Word output is
+not built.
 
 | value | payload in `data_json` | side-car storage |
 | --- | --- | --- |
