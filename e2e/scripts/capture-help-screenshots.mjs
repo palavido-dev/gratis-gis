@@ -413,6 +413,7 @@ const SHOTS = [
     },
   },
   recipeShot('analysis/buffer-analyze-guide.png', 'Buffer'),
+  recipeShot('analysis/filter-analyze-guide.png', 'Filter by expression'),
   recipeShot('analysis/simplify-analyze-guide.png', 'Simplify'),
   recipeShot('analysis/densify-analyze-guide.png', 'Densify'),
   recipeShot('analysis/convex-hull-analyze-guide.png', 'Convex hull'),
