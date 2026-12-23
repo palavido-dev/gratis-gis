@@ -28,10 +28,20 @@ admin_db() { psql "${server}/postgres${query}" -v ON_ERROR_STOP=1 -At "$@"; }
 ADMIN2=gg_admin_ns_test
 APP_ROLE=gg_test_app SYSTEM_ROLE=gg_test_sys
 export APP_ROLE SYSTEM_ROLE
+AZ_GROUP=gg_az_group_test
+# Put template1's public schema back the way PostgreSQL ships it.
+restore_template1() {
+  psql "${server}/template1${query}" -At -q \
+    -c "ALTER SCHEMA public OWNER TO pg_database_owner" \
+    -c "REVOKE ALL ON SCHEMA public FROM PUBLIC" \
+    -c "GRANT USAGE ON SCHEMA public TO PUBLIC" \
+    -c "GRANT CREATE ON SCHEMA public TO pg_database_owner" >/dev/null 2>&1 || true
+}
 cleanup() {
+  restore_template1
   admin_db -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
            -c "DROP ROLE IF EXISTS ${APP_ROLE}" -c "DROP ROLE IF EXISTS ${SYSTEM_ROLE}" \
-           -c "DROP ROLE IF EXISTS ${ADMIN2}" \
+           -c "DROP ROLE IF EXISTS ${ADMIN2}" -c "DROP ROLE IF EXISTS ${AZ_GROUP}" \
            -c "DROP ROLE IF EXISTS ${POSTGRES_USER}" -c "DROP ROLE IF EXISTS keycloak" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -41,9 +51,25 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
   || fail "the server already has a keycloak database; this test needs an empty server"
 cleanup
 
+# Make new databases look like Azure's: public belongs to the administrators'
+# group (here a stand-in role), and everyone else has USAGE only. Without
+# the CREATE grant in init-external-db.sh, the owner login cannot migrate.
+admin_db -c "CREATE ROLE ${AZ_GROUP} NOLOGIN" >/dev/null
+psql "${server}/template1${query}" -v ON_ERROR_STOP=1 -At -q \
+  -c "ALTER SCHEMA public OWNER TO ${AZ_GROUP}" \
+  -c "REVOKE ALL ON SCHEMA public FROM PUBLIC" \
+  -c "GRANT USAGE ON SCHEMA public TO PUBLIC" >/dev/null
+
 "$here/init-external-db.sh" >/dev/null
 "$here/init-external-db.sh" >/dev/null || fail "second run is not idempotent"
 
+[[ "$(psql "${server}/${POSTGRES_DB}${query}" -At -c "select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'public'")" == "${AZ_GROUP}" ]] \
+  || fail "the test database does not have Azure's public schema, so the test proves nothing"
+psql "$owner_url" -v ON_ERROR_STOP=1 -q -c "CREATE TABLE ci_owner_probe (i int); DROP TABLE ci_owner_probe" \
+  || fail "the owner login cannot create tables in public (Azure-style public schema)"
+psql "postgresql://keycloak:${KEYCLOAK_DB_PASSWORD}@${hostpart}/keycloak${query}" -v ON_ERROR_STOP=1 -q \
+  -c "CREATE TABLE ci_kc_probe (i int); DROP TABLE ci_kc_probe" \
+  || fail "the Keycloak login cannot create tables in its public schema"
 [[ "$(psql "$owner_url" -At -c 'select rolsuper from pg_roles where rolname = current_user')" == "f" ]] \
   || fail "the owner is a superuser"
 [[ "$(admin_db -c "select 1 from pg_database where datname = 'keycloak'")" == "1" ]] \

@@ -109,6 +109,13 @@ SQL
 
 echo "[init-external-db] installing extensions and schemas in $DB"
 run_psql "$DB" -v owner="$OWNER" <<'SQL'
+-- On a managed server the public schema can belong to the administrators'
+-- group and give everyone else only USAGE (Azure does this), so a login that
+-- owns the database still cannot create tables there. The migrations run as
+-- the owner and create everything in public, so the owner needs CREATE.
+-- Only the owner: the restricted runtime logins must never get it.
+GRANT CREATE ON SCHEMA public TO :"owner";
+
 -- Needed by the migrations. A failure here stops the script.
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -128,6 +135,37 @@ GRANT EXECUTE ON ALL PROCEDURES IN SCHEMA partman TO :"owner";
 ALTER DEFAULT PRIVILEGES IN SCHEMA partman GRANT ALL ON TABLES TO :"owner";
 
 CREATE SCHEMA IF NOT EXISTS tiles AUTHORIZATION :"owner";
+
+-- The GRANT ... ON ALL FUNCTIONS lines above can print "no privileges were
+-- granted for <function>" when the administrator does not own that function
+-- (a managed server's extension objects belong to its own account). That is
+-- harmless only if the owner can run the function anyway, so check that
+-- instead of trusting the warnings.
+SELECT set_config('gg.owner', :'owner', false) \gset
+DO $check$
+DECLARE missing text;
+  who text := current_setting('gg.owner');
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO missing
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'partman'
+     AND p.prokind IN ('f', 'p')
+     AND NOT has_function_privilege(who, p.oid, 'EXECUTE');
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'the owner login cannot run these partman routines: %', missing;
+  END IF;
+  IF NOT has_schema_privilege(who, 'partman', 'USAGE') THEN
+    RAISE EXCEPTION 'the owner login has no USAGE on schema partman';
+  END IF;
+END
+$check$;
+SQL
+
+# The Keycloak login creates its own tables in its database, with the same
+# restriction on the public schema.
+echo "[init-external-db] preparing the Keycloak database $KC_DB"
+run_psql "$KC_DB" -v kc_user="$KC_USER" <<'SQL'
+GRANT CREATE ON SCHEMA public TO :"kc_user";
 SQL
 
 # Optional: the bundled database has these too, but nothing breaks
