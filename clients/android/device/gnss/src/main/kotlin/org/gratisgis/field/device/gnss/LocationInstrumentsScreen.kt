@@ -157,8 +157,16 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
       }
     }
 
-    // The track log.
-    Card(tag = "instruments.track") {
+    // The track log. When the organization has turned it off, the card says so and offers no switch.
+    val trackAllowed by TrackLogHost.allowed.collectAsState()
+    if (!trackAllowed) {
+      Card(tag = "instruments.track_off") {
+        Column {
+          Text(stringResource(R.string.loc_track_title), style = MaterialTheme.typography.titleMedium)
+          Text(stringResource(R.string.loc_track_off_by_org), color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+        }
+      }
+    } else Card(tag = "instruments.track") {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text(stringResource(R.string.loc_track_title), style = MaterialTheme.typography.titleMedium)

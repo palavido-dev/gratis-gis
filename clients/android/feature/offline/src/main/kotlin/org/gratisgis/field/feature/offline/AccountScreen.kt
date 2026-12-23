@@ -129,6 +129,8 @@ fun AccountScreen(
   onForgetPortal: ((SavedPortal) -> Unit)? = null,
   sendMinutes: Int = SendMode.IMMEDIATE,
   onSendMinutesChange: ((Int) -> Unit)? = null,
+  /** What the portal and the organization allow for voice and track logs; anything below "on" is said in plain words. */
+  fieldPolicy: org.gratisgis.field.core.network.FieldPolicy = org.gratisgis.field.core.network.FieldPolicy.DEFAULT,
   /** Shown just above Sign out: the About row, which the app module supplies (it owns the About screen). */
   aboutRow: @Composable () -> Unit = {},
 ) {
@@ -169,6 +171,17 @@ fun AccountScreen(
             style = MaterialTheme.typography.labelMedium,
             color = Contour.colors.success,
           )
+        }
+      }
+    }
+
+    if (fieldPolicy != org.gratisgis.field.core.network.FieldPolicy.DEFAULT) {
+      Card(Modifier.fillMaxWidth().testTag("account.policy")) {
+        Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+          Text(stringResource(R.string.account_policy_title), style = MaterialTheme.typography.titleSmall)
+          if (!fieldPolicy.voiceAllowed) Text(stringResource(R.string.account_policy_voice_off), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("account.policy.voice"))
+          else if (fieldPolicy.voiceOnDeviceOnly) Text(stringResource(R.string.account_policy_voice_on_device), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("account.policy.voice"))
+          if (!fieldPolicy.trackLogs) Text(stringResource(R.string.account_policy_tracks_off), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("account.policy.tracks"))
         }
       }
     }

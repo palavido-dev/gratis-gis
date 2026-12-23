@@ -11,6 +11,8 @@ package org.gratisgis.field.feature.auth
  *   this phone's copies of that account's data. Unsent work is held, not cleared. Only counts with a [portalUrl].
  * - [KEY_CLEAR_UNSENT_ON_REVOKE] (boolean, default false): also clear the held unsent work, after the person has
  *   had the chance to save it to a file, and at the latest after [RevocationWatch.UNSENT_DAYS] days.
+ * - [KEY_VOICE] (string: `off`, `on_device`, `on`) and [KEY_TRACK_LOGS] (string `on` or `off`, or a boolean): limits
+ *   for voice capture and track logs. They can only make the portal's own setting stricter, never looser.
  *
  * A value that is not a usable address is ignored, so a typo in the management console never leaves a
  * phone with nowhere to sign in.
@@ -20,7 +22,15 @@ data class ManagedConfig(
   val lockPortalUrl: Boolean,
   val clearOnRevoke: Boolean = false,
   val clearUnsentOnRevoke: Boolean = false,
+  /** [KEY_VOICE]: `off`, `on_device` or `on`. Null when not set. */
+  val voice: String? = null,
+  /** [KEY_TRACK_LOGS]: `off` or `on`. Null when not set. */
+  val trackLogs: String? = null,
 ) {
+
+  /** What the organization's device management limits on this phone. It can only make the portal's setting stricter. */
+  val fieldLimits: org.gratisgis.field.core.network.FieldPolicy
+    get() = org.gratisgis.field.core.network.FieldPolicy.fromManaged(voice, trackLogs)
 
   /** True when this phone must only talk to [portalUrl]. A lock without an address means nothing. */
   val locked: Boolean get() = lockPortalUrl && portalUrl != null
@@ -38,6 +48,8 @@ data class ManagedConfig(
   companion object {
     const val KEY_PORTAL_URL = "portal_url"
     const val KEY_LOCK_PORTAL_URL = "lock_portal_url"
+    const val KEY_VOICE = "voice"
+    const val KEY_TRACK_LOGS = "track_logs"
     const val KEY_CLEAR_ON_REVOKE = "clear_on_revoke"
     const val KEY_CLEAR_UNSENT_ON_REVOKE = "clear_unsent_on_revoke"
     val NONE = ManagedConfig(null, false)
@@ -55,7 +67,14 @@ data class ManagedConfig(
         is String -> v.trim().equals("true", ignoreCase = true)
         else -> false
       }
-      return ManagedConfig(url, flag(KEY_LOCK_PORTAL_URL), flag(KEY_CLEAR_ON_REVOKE), flag(KEY_CLEAR_UNSENT_ON_REVOKE))
+      // Voice and track logs are limits, so a word that is not understood is kept and read as the strictest choice.
+      val voice = (get(KEY_VOICE) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+      val tracks = when (val v = get(KEY_TRACK_LOGS)) {
+        is Boolean -> if (v) "on" else "off"
+        is String -> v.trim().takeIf { it.isNotEmpty() }
+        else -> null
+      }
+      return ManagedConfig(url, flag(KEY_LOCK_PORTAL_URL), flag(KEY_CLEAR_ON_REVOKE), flag(KEY_CLEAR_UNSENT_ON_REVOKE), voice, tracks)
     }
   }
 }

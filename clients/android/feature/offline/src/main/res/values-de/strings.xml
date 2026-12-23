@@ -112,4 +112,8 @@
     <string name="account_send_now">Sofort</string>
     <string name="account_send_every">Alle %1$d Minuten</string>
     <string name="account_send_manual">Nur wenn ich auf Jetzt synchronisieren tippe</string>
+    <string name="account_policy_title">Von Ihrer Organisation festgelegt</string>
+    <string name="account_policy_voice_off">Spracheingabe ist ausgeschaltet.</string>
+    <string name="account_policy_voice_on_device">Spracheingabe läuft nur auf diesem Telefon. Kann Ihr Telefon das nicht, wird sie nicht angeboten.</string>
+    <string name="account_policy_tracks_off">Das Aufzeichnen von Tracks ist ausgeschaltet. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten.</string>
 </resources>

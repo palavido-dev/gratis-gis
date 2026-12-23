@@ -436,4 +436,8 @@
     <string name="managed_clear_description">Lorsque le portail confirme que le compte a été désactivé ou supprimé, le téléphone efface ses copies des données du compte. Le travail non envoyé est conservé.</string>
     <string name="managed_clear_unsent_title">Effacer aussi le travail non envoyé</string>
     <string name="managed_clear_unsent_description">Après que la personne l\'a enregistré dans un fichier ou a touché Terminé, et au plus tard après 14 jours. Nécessite le réglage ci-dessus.</string>
+    <string name="managed_voice_title">Saisie vocale</string>
+    <string name="managed_voice_description">Limite la saisie vocale sur ce téléphone. Elle ne peut être que plus stricte que le réglage du portail, jamais plus souple.</string>
+    <string name="managed_track_logs_title">Autoriser les traces</string>
+    <string name="managed_track_logs_description">Si désactivé, l\'enregistrement de nouvelles traces s\'arrête. Les traces déjà enregistrées sont conservées jusqu\'à leur envoi. Uniquement plus strict que le réglage du portail.</string>
 </resources>

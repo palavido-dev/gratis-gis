@@ -432,4 +432,8 @@
     <string name="managed_clear_description">Wenn das Portal bestätigt, dass das Konto deaktiviert oder gelöscht wurde, löscht das Telefon seine Kopien der Kontodaten. Nicht gesendete Arbeit bleibt erhalten.</string>
     <string name="managed_clear_unsent_title">Auch nicht gesendete Arbeit löschen</string>
     <string name="managed_clear_unsent_description">Nachdem die Person sie in einer Datei gespeichert oder auf Fertig getippt hat, spätestens nach 14 Tagen. Benötigt die Einstellung oben.</string>
+    <string name="managed_voice_title">Spracheingabe</string>
+    <string name="managed_voice_description">Begrenzt die Spracheingabe auf diesem Telefon. Sie kann nur strenger als die Einstellung des Portals sein, nie lockerer.</string>
+    <string name="managed_track_logs_title">Track-Aufzeichnung erlauben</string>
+    <string name="managed_track_logs_description">Wenn aus, wird neues Aufzeichnen gestoppt. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten. Nur strenger als die Portal-Einstellung möglich.</string>
 </resources>

@@ -433,4 +433,8 @@
     <string name="more_voice_points">Hands-free voice points</string>
     <string name="voice_points_on">Voice points on. Say point to drop one at your location.</string>
     <string name="voice_points_stop">Stop</string>
+    <string name="managed_voice_title">Voice capture</string>
+    <string name="managed_voice_description">Limits voice capture on this phone. It can only be made stricter than the portal\'s own setting, never looser.</string>
+    <string name="managed_track_logs_title">Allow track logs</string>
+    <string name="managed_track_logs_description">When off, new track logging is stopped. Tracks already recorded are kept until they are sent. It can only be made stricter than the portal\'s own setting.</string>
 </resources>

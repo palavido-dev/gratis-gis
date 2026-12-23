@@ -68,4 +68,19 @@ class ManagedConfigTest {
     assertFalse("unsent work is never cleared on its own", parse("portal_url" to "https://gis.example.org", "clear_unsent_on_revoke" to true).clearsUnsent)
     assertTrue(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true, "clear_unsent_on_revoke" to "true").clearsUnsent)
   }
+
+  @Test
+  fun voiceAndTrackLogsAreLimitsThatNeverLoosenThePortal() {
+    val c = parse("portal_url" to "https://gis.example.org", "voice" to "on_device", "track_logs" to false)
+    assertEquals("on_device", c.voice)
+    assertEquals("off", c.trackLogs)
+    val limited = org.gratisgis.field.core.network.FieldPolicy.DEFAULT.stricterThan(c.fieldLimits)
+    assertEquals(org.gratisgis.field.core.network.VoiceMode.ON_DEVICE, limited.voice)
+    assertFalse(limited.trackLogs)
+    // Not set: no limit at all.
+    assertEquals(org.gratisgis.field.core.network.FieldPolicy.DEFAULT, parse("portal_url" to "https://gis.example.org").fieldLimits)
+    // Words as strings, and a word that is not understood limits.
+    assertEquals("off", parse("track_logs" to "off").trackLogs)
+    assertEquals(org.gratisgis.field.core.network.VoiceMode.OFF, parse("voice" to "ondevice").fieldLimits.voice)
+  }
 }

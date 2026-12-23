@@ -181,7 +181,28 @@ fun rememberVoiceInput(
 /** Where voice works: an English phone with a speech recognizer. */
 object VoiceSupport {
   fun available(context: android.content.Context): Boolean =
-    Locale.getDefault().language == "en" && SpeechRecognizer.isRecognitionAvailable(context)
+    Locale.getDefault().language == "en" && VoicePolicy.allows(context) && SpeechRecognizer.isRecognitionAvailable(context)
+}
+
+/**
+ * What the portal and the organization's device management allow for voice capture. The app sets this whenever the
+ * policy is read (see FieldPolicy in :core:network); the defaults are today's behaviour.
+ *
+ * - Off: voice capture is not offered anywhere and the microphone is never opened for speech.
+ * - On-device only: speech is recognised by the phone's own recognizer. Android can otherwise hand audio to Google's
+ *   network recognizer, so when the phone has no on-device recognizer (Android 13 or later, with the language pack)
+ *   voice is simply not offered.
+ */
+object VoicePolicy {
+  @Volatile var allowed: Boolean = true
+  @Volatile var onDeviceOnly: Boolean = false
+
+  /** True when this phone can recognise speech without sending audio away. Needs Android 13 and a language pack. */
+  fun onDeviceAvailable(context: android.content.Context): Boolean =
+    android.os.Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+  /** Whether voice may be offered on this phone under the current policy. */
+  fun allows(context: android.content.Context): Boolean = allowed && (!onDeviceOnly || onDeviceAvailable(context))
 }
 
 /** The strip under the form's title: the mic button, the read-back switch, what was just heard. */

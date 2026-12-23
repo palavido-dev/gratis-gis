@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="managed_voice_entries">
+    <item>Ein</item>
+    <item>Nur auf diesem Telefon</item>
+    <item>Aus</item>
+  </string-array>
+</resources>

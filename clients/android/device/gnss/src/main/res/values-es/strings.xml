@@ -70,4 +70,5 @@
     <string name="loc_scan">Buscar receptores</string>
     <string name="loc_none_found_ble">No se encontraron receptores Bluetooth LE cerca.</string>
     <string name="loc_receivers_help_ble">Encienda el receptor, acérquelo y busque. En iPhone solo funcionan los receptores Bluetooth LE; los receptores Bluetooth clásico y USB no funcionan.</string>
+    <string name="loc_track_off_by_org">Su organización desactivó el registro de recorridos. Los recorridos ya grabados se conservan hasta que se envíen.</string>
 </resources>
