@@ -311,8 +311,12 @@ does not enforce one.
 Caddy gets certificates from Let's Encrypt for all three names, which
 needs inbound 80 and 443 from the internet and the three A records to
 resolve to the VM's public IP before the install finishes. To use your
-own certificate authority instead, that is a change to the stack's
-Caddy configuration, not a template setting; ask before relying on it.
+own certificate instead, or to put a gateway in front, follow
+[behind-a-waf.md](../operations/behind-a-waf.md): it covers supplied
+certificates (the `infra/caddy-certs/` folder, an internal authority via
+`NODE_EXTRA_CA_CERTS`), the trusted proxy settings and what to allow
+through the firewall. It is not a template setting, and it has not been
+tested with a real Azure Application Gateway or Front Door.
 `webSourcePrefix` can narrow who may reach 80 and 443, but phones on
 cellular and the Let's Encrypt check need the internet.
 
@@ -321,10 +325,29 @@ cellular and the Let's Encrypt check need the internet.
 The full, code-checked list is in [network-requirements.md](../network-requirements.md).
 For this template, also: the Azure instance metadata service
 (169.254.169.254) and `*.vault.azure.net` for secrets, `*.blob.core.windows.net`
-for backups, and the Azure Monitor endpoints for logs. Everything else
-(GitHub, the container registries, Let's Encrypt, map tile and geocoding
-services) is as listed there. A firewall that blocks one of those fails
-during the install or build, not at deploy time.
+for backups, and the Azure Monitor agent endpoints for logs
+(`global.handler.control.monitor.azure.com`,
+`<region>.handler.control.monitor.azure.com` and
+`<workspace-id>.ods.opinsights.azure.com`). Everything else (GitHub, Let's
+Encrypt, map tile and geocoding services) is as listed there, with these
+additions:
+
+- **Release deploys.** Deploying a release tag checks the signed release
+  manifest and then pulls the GratisGIS images by digest. That needs
+  `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`, `ghcr.io` and
+  `pkg-containers.githubusercontent.com` (the image layers), the pinned
+  cosign image from `ghcr.io/sigstore/cosign`, and github.com with its
+  download hosts (the manifest download redirects to
+  `release-assets.githubusercontent.com`, which network-requirements.md
+  lists). See [UPGRADING.md](../UPGRADING.md).
+- **File copy.** The rclone and mc images come from Docker Hub, which
+  needs `registry-1.docker.io`, `auth.docker.io` and
+  `production.cloudflare.docker.com`.
+
+A firewall that blocks the install or build hosts fails during the
+install or build. A firewall that blocks the signature check hosts fails
+at upgrade time, when a release tag is deployed: `deploy.sh` stops before
+pulling anything, so the running version stays up.
 
 ## Logs and monitoring
 
@@ -334,6 +357,14 @@ Syslog (warnings and above for system facilities, informational and
 above for containers) and CPU, memory and disk counters go to the Log
 Analytics workspace, default retention 30 days. Containers log through
 Docker's journald driver, so `docker logs` still works.
+
+Two optional logs for security tools go to the same container output:
+the request log (`REQUEST_LOG=1`, see
+[request-log.md](../operations/request-log.md)), and Keycloak's own
+sign-in and admin events, which are on by default and kept for
+`KEYCLOAK_EVENTS_RETENTION_DAYS` (90). Admin > Audit can be downloaded
+for a date range. Whether these arrive in Log Analytics in a usable shape
+has not been checked on a real subscription.
 
 Check on first deploy: that container logs arrive in the `Syslog` table
 with usable tags. If they do not, the fallback is a text-file collection
@@ -380,7 +411,10 @@ rebuild often, set `keyVaultPurgeProtection` to false in your parameters.
 
 - Native Blob storage for files (see "Files" above).
 - Secrets read without an env file (`_FILE` support).
-- Application Gateway, Front Door or a WAF in front of the portal.
+- Application Gateway, Front Door or a WAF in front of the portal. The
+  settings and steps are in [behind-a-waf.md](../operations/behind-a-waf.md),
+  but they have not been tested with a real Azure Application Gateway or
+  Front Door, and the template does not create one.
 - Private endpoints and a VM with no public IP.
 - Customer-managed encryption keys for the disks and storage.
 - Immutable (WORM) storage for the database backup. pgBackRest deletes its
