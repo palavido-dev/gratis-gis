@@ -9,13 +9,13 @@ import { requestLogEnabled, requestLogMiddleware } from './request-log';
 
 // Real strings of every secret type the portal handles. None may reach a line.
 const SECRETS = {
-  password: 'hunter2-Password!',
-  token: 'tok_9f8e7d6c5b4a',
-  apiKey: 'gk_live_abcdef0123456789',
-  presigned: 'X-Amz-Signature=deadbeefcafebabe0123456789',
-  bearer: 'Bearer eyJhbGciOiJSUzI1NiJ9.payload.sig',
-  cookie: 'next-auth.session-token=sessionsecretvalue',
-  formBody: 'client_secret=shhh-body-secret',
+  password: 'planted-password-one',
+  token: 'planted-token-two',
+  apiKey: 'planted-apikey-three',
+  presigned: 'X-Amz-Signature=planted-signature-four',
+  bearer: 'Bearer planted-bearer-five',
+  cookie: 'session=planted-cookie-six',
+  formBody: 'client_secret=planted-body-seven',
 };
 
 function get(
