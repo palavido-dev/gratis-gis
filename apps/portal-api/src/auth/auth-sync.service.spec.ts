@@ -880,6 +880,15 @@ describe('AuthSyncService.upsertFromClaims unknown role', () => {
     expect(prisma.user.upsert).not.toHaveBeenCalled();
   });
 
+  it('creates no organization row for an unknown role on a first sign-in', async () => {
+    const prisma = makePrisma({ org: null });
+    await expect(
+      svc(prisma).upsertFromClaims(makeClaims({ org_role: 'editor' as never })),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.organization.upsert).not.toHaveBeenCalled();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
   it('still accepts the four known roles', async () => {
     for (const role of ['guest', 'viewer', 'contributor', 'admin'] as const) {
       const prisma = makePrisma({ user: makeUserRow({ orgRole: role }) });

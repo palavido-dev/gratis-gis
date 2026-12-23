@@ -500,6 +500,9 @@ export class AuthSyncService {
       }
     }
     if (!org) {
+      // A brand new organization has no group mappings, so the token's own role is the answer.
+      // Refuse an unknown one before the organization row is made for it.
+      if (!KNOWN_ORG_ROLES.has(normalisedRole)) throw invalidOrgRoleError(String(normalisedRole));
       // Read first, create only on a miss. This used to be an upsert
       // with an empty update, which Prisma still issues as a write
       // (row lock, WAL) on every authenticated request for an org that
