@@ -81,6 +81,16 @@ every Keycloak line JSON, set:
 KEYCLOAK_LOG_CONSOLE_OUTPUT=json
 ```
 
+Keycloak's logging listener writes every event it receives, not only the
+types that are stored, so at info level a busy install also gets lines for
+token refreshes and code exchanges (types such as `REFRESH_TOKEN` and
+`CODE_TO_TOKEN`). This has not been measured on a running stack. If the
+volume is a problem, keep only the lines you want in the collection rule
+(for example `type="LOGIN"`, `type="LOGIN_ERROR"`, `type="LOGOUT"`, and
+the password and two-step types). A `LOGIN_ERROR` line carries the name
+that was typed, and people sometimes type a password there, so treat the
+sign-in log as sensitive.
+
 Keycloak does not have a separate JSON listener for events. In JSON mode
 each event arrives as one JSON line whose `message` field holds
 `type="LOGIN_ERROR", realmId="...", clientId="...", userId="...",

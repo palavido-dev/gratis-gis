@@ -538,10 +538,21 @@ json.dump({"redirectUris": nxt}, sys.stdout)
   GG_EVENTS_DAYS="${KEYCLOAK_EVENTS_RETENTION_DAYS:-90}"
   case "$GG_EVENTS_DAYS" in ''|*[!0-9]*|0) GG_EVENTS_DAYS=90 ;; esac
   [[ "$GG_EVENTS_DAYS" -gt 3650 ]] && GG_EVENTS_DAYS=3650
-  python3 -c "
+  # Keep any listener an operator added: jboss-logging is added to the
+  # current list, never swapped in for it.
+  GG_EVENTS_NOW="$(KC get events/config -r gratis-gis 2>/dev/null || true)"
+  printf '%s' "$GG_EVENTS_NOW" | python3 -c "
 import json, sys
 c = json.load(open(sys.argv[1]))
 c['eventsExpiration'] = int(sys.argv[2]) * 86400
+try:
+    now = json.loads(sys.stdin.read() or '{}')
+except ValueError:
+    now = {}
+listeners = list(now.get('eventsListeners') or [])
+if 'jboss-logging' not in listeners:
+    listeners.append('jboss-logging')
+c['eventsListeners'] = listeners
 json.dump(c, sys.stdout)
 " "infra/keycloak/events-config.json" "$GG_EVENTS_DAYS" > /tmp/gg-events-config.json
   docker cp /tmp/gg-events-config.json "$KEYCLOAK_CONTAINER:/tmp/gg-events-config.json"

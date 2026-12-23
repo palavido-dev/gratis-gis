@@ -6,7 +6,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminGuard } from './admin.guard.js';
-import type { AdminAuditService } from './admin-audit.service.js';
+import { AdminAuditService } from './admin-audit.service.js';
 import {
   AuditRangeError,
   auditExportChunks,
