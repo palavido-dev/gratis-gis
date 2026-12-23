@@ -212,3 +212,4 @@ FEATURE_CURRENT_RECHECK_MS both tuning knob for how often the worker checks a fi
 SCRIPT_NET_CIDR nas the NAS stack has no script network, so there is nothing to guard
 OFFLINE_IMAGERY_CONCURRENCY both tuning knob for parallel imagery requests in an offline map build (default 8, 1 to 16); lower it only if a tile source objects; not an operator setting
 GRATIS_DUCKDB_CHECK both test only; turns on the /dev/duckdb-check page that CI uses, never set on an install
+ISOLATION_MANAGED_ADMIN both test only; builds the isolation test database with non-superuser owner and administrator logins, as a managed server does
