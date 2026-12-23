@@ -45,6 +45,18 @@ gg_sweep_orphans() {
   fi
 }
 
+# Wait until a container reports Running (a recreate returns before the
+# new container has started). GG_CADDY_WAIT_TRIES and GG_CADDY_WAIT_SLEEP
+# tune it for tests.
+gg_wait_container_running() {
+  local container="$1" i
+  for ((i = 0; i < ${GG_CADDY_WAIT_TRIES:-15}; i++)); do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" == "true" ]] && return 0
+    sleep "${GG_CADDY_WAIT_SLEEP:-1}"
+  done
+  return 1
+}
+
 # Make the running Caddy read the Caddyfile that is on disk.
 #
 # The compose file bind-mounts the single file ./Caddyfile. A git
@@ -72,8 +84,18 @@ gg_sync_caddyfile() {
     echo "Caddy is serving the current Caddyfile."
     return 0
   fi
+  # A Caddyfile that does not parse would leave Caddy crash-looping and
+  # every site on the box down. Check the new file with the running
+  # container's own environment (the {$PORTAL_DOMAIN} placeholders and
+  # certificate paths) before touching it; the old Caddy keeps serving.
+  if ! docker exec -i "$container" caddy validate --adapter caddyfile --config /dev/stdin < "$host_file" >/dev/null 2>&1; then
+    echo "WARN: the new Caddyfile ($host_file) does not validate; Caddy keeps serving the old one." >&2
+    docker exec -i "$container" caddy validate --adapter caddyfile --config /dev/stdin < "$host_file" 2>&1 | tail -5 >&2 || true
+    return 1
+  fi
   echo "Caddy is serving an older Caddyfile; restarting it to pick up the new one."
   "$@" restart caddy
+  gg_wait_container_running "$container"
   have="$(docker exec "$container" sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1)"
   if [[ "$have" != "$want" ]]; then
     # The Caddyfile is a single-file bind mount. When a checkout replaces
@@ -82,10 +104,11 @@ gg_sync_caddyfile() {
     # Only a new container mounts the new file.
     echo "Caddy still sees the old Caddyfile after a restart; recreating the container."
     "$@" up -d --force-recreate --no-deps caddy
+    gg_wait_container_running "$container"
     have="$(docker exec "$container" sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1)"
   fi
   if [[ "$have" != "$want" ]]; then
-    echo "WARN: Caddy still sees a different Caddyfile after recreating it. Check the bind mount." >&2
+    echo "WARN: Caddy still sees a different Caddyfile after recreating it (or is not running). Check the bind mount and 'docker logs $container'." >&2
     return 1
   fi
   echo "Caddy now serves the current Caddyfile."
