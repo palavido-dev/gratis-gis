@@ -793,6 +793,15 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     expect(user.orgRole).toBe('contributor');
   });
 
+  it('lets a group mapping decide for an existing organization when the token role is unknown', async () => {
+    const prisma = mapped();
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'editor' as never, idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('contributor');
+    expect(prisma.organization.upsert).not.toHaveBeenCalled();
+  });
+
   it('gives the default role to someone in no mapped group, even if the token says more', async () => {
     const prisma = mapped(makeUserRow({ orgRole: 'contributor' }));
     const user = await svc(prisma).upsertFromClaims(

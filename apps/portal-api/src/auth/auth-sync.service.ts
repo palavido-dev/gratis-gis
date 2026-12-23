@@ -500,24 +500,25 @@ export class AuthSyncService {
       }
     }
     if (!org) {
-      // A brand new organization has no group mappings, so the token's own role is the answer.
-      // Refuse an unknown one before the organization row is made for it.
-      if (!KNOWN_ORG_ROLES.has(normalisedRole)) throw invalidOrgRoleError(String(normalisedRole));
       // Read first, create only on a miss. This used to be an upsert
       // with an empty update, which Prisma still issues as a write
       // (row lock, WAL) on every authenticated request for an org that
       // has existed since install. The create is an upsert so two
       // first-ever requests racing on a brand new org cannot collide
       // on the slug's unique index.
-      org =
-        (await this.prisma.organization.findFirst({
-          where: { slug: orgSlug },
-        })) ??
-        (await this.prisma.organization.upsert({
+      org = await this.prisma.organization.findFirst({
+        where: { slug: orgSlug },
+      });
+      if (!org) {
+        // A brand new organization has no group mappings, so the token's own role is the answer.
+        // Refuse an unknown one before the organization row is made for it.
+        if (!KNOWN_ORG_ROLES.has(normalisedRole)) throw invalidOrgRoleError(String(normalisedRole));
+        org = await this.prisma.organization.upsert({
           where: { slug: orgSlug },
           update: {},
           create: { slug: orgSlug, name: initialOrgName(orgSlug) },
-        }));
+        });
+      }
     }
     // A sign-in through a method whose provider groups are mapped to
     // roles takes its role from those groups, on every sign-in (#1032).
