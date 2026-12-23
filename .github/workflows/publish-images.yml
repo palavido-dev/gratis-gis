@@ -360,6 +360,7 @@ jobs:
   # and the version it asked for must equal manifest.version. Only a
   # tag-triggered run can pass, so a run from a branch cannot.
   # The job is separate so the build jobs keep packages:write only.
+  # After the manifest it also writes an SBOM per image and signs those.
   sign-release:
     name: Sign release manifest
     needs: [gate, build, script-runner, ensure-public]
@@ -436,4 +437,55 @@ jobs:
           done
           gh release view "$REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null
           gh release upload "$REF_NAME" release-manifest.json release-manifest.json.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      # One CycloneDX SBOM per release image, made from the image as it
+      # sits in the registry (the digest in the signed manifest). Each is
+      # attached to its image as a signed cosign attestation, and all of
+      # them are also attached to the release as one archive with its
+      # own signature bundle. These steps come after the manifest is
+      # attached, so a problem here never holds back the release itself.
+      # How to check them: docs/verifying-releases.md.
+      - name: Write one SBOM per image
+        env:
+          SYFT_IMAGE: ghcr.io/anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+        run: |
+          set -euo pipefail
+          mkdir sboms
+          for name in $(jq -r '.images | keys[]' release-manifest.json); do
+            ref="$(jq -r --arg n "$name" '.images[$n]' release-manifest.json)"
+            docker run --rm "$SYFT_IMAGE" "$ref" -o cyclonedx-json > "sboms/sbom-${name}.cdx.json"
+            test -s "sboms/sbom-${name}.cdx.json"
+            jq -e '.bomFormat == "CycloneDX" and (.components | length) > 0' "sboms/sbom-${name}.cdx.json" >/dev/null
+          done
+          ls -l sboms
+
+      - name: Attest each SBOM to its image and sign the archive
+        env:
+          REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for name in $(jq -r '.images | keys[]' release-manifest.json); do
+            ref="$(jq -r --arg n "$name" '.images[$n]' release-manifest.json)"
+            cosign attest --yes --type cyclonedx --predicate "sboms/sbom-${name}.cdx.json" "$ref"
+            # Prove the attestation verifies the way a user will check it.
+            cosign verify-attestation --type cyclonedx \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity-regexp '^https://github\.com/palavido-dev/gratis-gis/\.github/workflows/publish-images\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+              --certificate-github-workflow-repository palavido-dev/gratis-gis \
+              --certificate-github-workflow-ref "refs/tags/${REF_NAME}" \
+              --certificate-github-workflow-sha "${SHA}" \
+              "$ref" >/dev/null
+          done
+          tar -C sboms -czf release-sboms.tar.gz .
+          cosign sign-blob --yes --bundle release-sboms.tar.gz.sigstore.json release-sboms.tar.gz
+
+      - name: Attach the SBOMs to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ needs.gate.outputs.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$REF_NAME" release-sboms.tar.gz release-sboms.tar.gz.sigstore.json \
             --repo "$GITHUB_REPOSITORY" --clobber
