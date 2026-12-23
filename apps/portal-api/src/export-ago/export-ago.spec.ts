@@ -142,10 +142,25 @@ describe('esri conversion', () => {
   });
 
   it('writes a field description the way Map Viewer keeps it', () => {
-    const plain = { name: 'a', description: 'Choices: <r> = Root' };
-    expect(JSON.parse(withEsriDescription(plain).description!)).toEqual({ value: 'Choices: r = Root', fieldValueType: 'typeOrCategory' });
+    const plain = { name: 'a', description: 'Choices: <5 cm = Small; >=30 \u2264 x \u2265 y' };
+    const value = JSON.parse(withEsriDescription(plain).description!) as { value: string; fieldValueType: string };
+    expect(value.fieldValueType).toBe('typeOrCategory');
+    expect(value.value).not.toMatch(/[<>]/);
+    expect(value.value).toBe('Choices: \u20395 cm = Small; \u203a=30 \u2264 x \u2265 y');
     const none: { name: string; description?: string } = { name: 'b' };
     expect(withEsriDescription(none)).toBe(none);
+  });
+
+  it('keeps a long field description valid JSON and within the limit, cut at an entry', () => {
+    const long = { description: 'Choices: ' + Array.from({ length: 400 }, (_, i) => `c${i} = Entry "${i}" with a \\ slash`).join('; ') };
+    const out = withEsriDescription(long).description!;
+    expect(out.length).toBeLessThanOrEqual(1000);
+    const parsed = JSON.parse(out) as { value: string };
+    expect(parsed.value.endsWith('; and more')).toBe(true);
+    expect(parsed.value).toMatch(/slash; and more$/);
+    const one = withEsriDescription({ description: 'x'.repeat(5000) }).description!;
+    expect(one.length).toBeLessThanOrEqual(1000);
+    expect(() => JSON.parse(one)).not.toThrow();
   });
 
   it('lists the choices of a multiple-choice field in its description', () => {
