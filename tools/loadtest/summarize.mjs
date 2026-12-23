@@ -33,6 +33,8 @@ console.log(line('Disk read', 'disk_read_mbps', ' MB/s'));
 console.log(line('Disk write', 'disk_write_mbps', ' MB/s'));
 console.log(line('Postgres connections', 'pg_connections', ''));
 console.log(line('Postgres active queries', 'pg_active', ''));
+console.log(line('Postgres sessions waiting on a lock', 'pg_lock_waiting', ''));
+console.log(line('Postgres sessions idle in a transaction', 'pg_idle_in_txn', ''));
 const hot = {};
 for (const r of rows) if (r.top_container) hot[r.top_container] = (hot[r.top_container] ?? 0) + 1;
 const top = Object.entries(hot).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, c]) => `${n} (${c} samples)`).join(', ');

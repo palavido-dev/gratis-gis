@@ -174,8 +174,14 @@ be revoked on its own and never stands for the account password.
   concern on the API.
 - CORS: portal-api answers cross-origin browsers per route
   (`src/common/cors.ts`). `/api/public/*` and `/health` allow any
-  origin for GET/HEAD/OPTIONS, because the open-data endpoints exist to
-  be loaded into other sites' map pages. Every other route allows only
+  origin for GET/HEAD/OPTIONS by default, because the open-data
+  endpoints exist to be loaded into other sites' map pages. An install
+  that is only reachable inside a company network can narrow that with
+  `PUBLIC_CORS_ORIGINS`: `off` sends no cross-origin headers on those
+  routes, or a comma list of origins (`https://maps.example.org`) lets
+  only those sites read them. Empty or `*` keeps any origin. A value
+  that is none of these stops portal-api at startup with a message.
+  Every other route allows only
   the origins in `CORS_ALLOWED_ORIGINS`, empty by default: the portal
   UI is same-origin behind Caddy in prod and goes through the BFF in
   dev, so nothing first-party needs an entry. Credentials are never

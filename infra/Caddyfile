@@ -357,6 +357,7 @@ www.{$PORTAL_DOMAIN} {
         # in an iframe and that service tries to call window.opener.
         Cross-Origin-Opener-Policy same-origin
         -Server
+        -Via
     }
 }
 
@@ -418,7 +419,12 @@ www.{$PORTAL_DOMAIN} {
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
-        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        # The > sends this after Keycloak answers and replaces its own
+        # HSTS header, so the response carries one, not two.
+        >Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        # reverse_proxy adds "Via: 1.1 Caddy", which tells a scanner
+        # what the proxy is. Remove it.
+        -Via
         # Don't set X-Frame-Options DENY on auth: the login screen
         # is sometimes embedded in an iframe during account-linking
         # flows. Keycloak sets its own conservative defaults.
@@ -435,6 +441,14 @@ www.{$PORTAL_DOMAIN} {
     import /etc/caddy/certs/storage.tls*
     encode gzip zstd
 
+    # The object store serves an old Flash/Silverlight policy file at
+    # these paths that lets any domain read the host. Nothing uses
+    # them, so answer 404.
+    @crossdomain path /crossdomain.xml /clientaccesspolicy.xml
+    handle @crossdomain {
+        respond 404
+    }
+
     # MinIO speaks plain HTTP inside the docker network. The TLS
     # termination is here at Caddy.
     reverse_proxy minio:9000
@@ -449,5 +463,6 @@ www.{$PORTAL_DOMAIN} {
         # Mask the upstream server identity (-Server strips MinIO's
         # "Server: MinIO" header on the way out).
         -Server
+        -Via
     }
 }

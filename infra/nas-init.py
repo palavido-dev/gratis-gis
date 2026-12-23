@@ -1332,6 +1332,7 @@ def caddy_public(portal: str, auth: str, storage: str, email: str) -> str:
 		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), midi=(), magnetometer=(), accelerometer=(), gyroscope=()"
 		Cross-Origin-Opener-Policy same-origin
 		-Server
+		-Via
 	}}
 }}
 
@@ -1346,17 +1347,23 @@ def caddy_public(portal: str, auth: str, storage: str, email: str) -> str:
 	header {{
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
-		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		>Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		-Server
+		-Via
 	}}
 }}
 
 {storage} {{
+	@crossdomain path /crossdomain.xml /clientaccesspolicy.xml
+	handle @crossdomain {{
+		respond 404
+	}}
 	reverse_proxy minio:9000
 	header {{
 		X-Content-Type-Options nosniff
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		-Server
+		-Via
 	}}
 }}
 """

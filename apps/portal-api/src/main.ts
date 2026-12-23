@@ -6,7 +6,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module.js';
-import { corsOptionsFor, parseAllowedOrigins } from './common/cors.js';
+import { corsOptionsFor, parseAllowedOrigins, parsePublicCorsOrigins } from './common/cors.js';
 import { requestIdMiddleware } from './common/public-error.js';
 import { requestAbortMiddleware } from './common/keyed-gate.js';
 import { requestLogEnabled, requestLogMiddleware } from './common/request-log.js';
@@ -106,7 +106,17 @@ async function bootstrap() {
   if (allowedOrigins.length > 0) {
     corsLogger.log(`Cross-origin callers allowed: ${allowedOrigins.join(', ')}`);
   }
-  app.enableCors((req, cb) => cb(null, corsOptionsFor(req, allowedOrigins)));
+  // PUBLIC_CORS_ORIGINS narrows who may read the open-data routes from a
+  // browser. A bad value throws here, before the server listens.
+  const publicCors = parsePublicCorsOrigins(process.env.PUBLIC_CORS_ORIGINS);
+  if (publicCors.origin !== '*') {
+    corsLogger.log(
+      `Open-data routes cross-origin: ${
+        publicCors.origin === false ? 'off' : (publicCors.origin as string[]).join(', ')
+      }`,
+    );
+  }
+  app.enableCors((req, cb) => cb(null, corsOptionsFor(req, allowedOrigins, publicCors)));
   // Don't advertise the Express framework over the wire.  The
   // default `x-powered-by: Express` header is informational only,
   // but it hands an attacker exact version targeting.

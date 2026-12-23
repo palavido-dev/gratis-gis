@@ -41,7 +41,7 @@ tools/loadtest/monitor.sh tools/loadtest/results/users150-server.csv
 node tools/loadtest/summarize.mjs tools/loadtest/results/users150-server.csv
 ```
 
-It samples CPU, load, memory, swap, disk read and write, Postgres connections and the busiest container every 5 seconds. If you have other monitoring or alerting on the server, pause it for the run, since a load test looks like an incident.
+It samples CPU, load, memory, swap, disk read and write, Postgres connections, sessions waiting on a lock, sessions idle in a transaction and the busiest container every 5 seconds. Many lock waiters mean writes to one layer are queuing on its item row, and each of them holds a database connection while it waits. If you have other monitoring or alerting on the server, pause it for the run, since a load test looks like an incident.
 
 ## Settings
 
@@ -51,13 +51,17 @@ Set these in the environment before `run.sh`:
 | --- | --- | --- |
 | `VIEWERS` | a fifth of the phones, at least 5 | Map viewers |
 | `RAMP`, `HOLD` | `2m`, `10m` | Ramp-up and steady state |
-| `PHOTOS_MIN`, `PHOTOS_MAX` | 2, 5 | Photos per point |
+| `PHOTOS_MIN`, `PHOTOS_MAX` | 2, 5 | Photos per point. `0` for both runs without photos |
 | `PHOTO_KB_MIN`, `PHOTO_KB_MAX` | 1200, 3000 | Photo size |
 | `POINTS_MIN`, `POINTS_MAX` | 1, 3 | Points per sync pass |
 | `THINK_MIN`, `THINK_MAX` | 20, 60 | Seconds a phone waits between sync passes |
 | `SCENARIO` | `mixed` | `field`, `viewers` or `mixed` |
 | `USE_COLLECTION` | on | Send the data collection header like the phone apps. `0` turns it off |
 | `LABEL` | `users<N>` | Name for the result files |
+
+For server-side timing that does not include your network link, set these on portal-api for the run and restart it: `REQUEST_LOG=1` (one JSON line per request with `route` and `durationMs`, see `docs/operations/request-log.md`) and `METRICS_TOKEN` (32 or more characters, then read `GET /metrics` with `Authorization: Bearer <token>`, see `docs/operations/metrics.md`). Useful metrics: `gratisgis_db_pool_waiting`, `gratisgis_db_pool_connections` and `nodejs_eventloop_lag_seconds`. Compare the server's `durationMs` for a route with the k6 time for the same step: a large gap is the network, not the server.
+
+To tell a slow link from a slow server, run once with photos and once without (`PHOTOS_MIN=0 PHOTOS_MAX=0`). Photos are almost all of the bytes, so if the no-photo run is fast on the same link, the link was the limit. A single machine running k6 also shares one connection for every virtual phone, so real phones on their own connections will not see the same upload times.
 
 ## Reading the results
 

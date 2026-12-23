@@ -23,19 +23,22 @@ if (KEYS.length === 0) throw new Error('KEYS_FILE has no keys');
 
 const BASE = (STATE.base || '').replace(/\/+$/, '');
 const SCENARIO = __ENV.SCENARIO || 'mixed'; // field | viewers | mixed
+// A number from the environment. Unset or empty gives the default; 0 is a real value
+// (PHOTOS_MAX=0 runs without photos).
+const envNum = (name, dflt) => (__ENV[name] === undefined || __ENV[name] === '' ? dflt : Number(__ENV[name]));
 const FIELD_USERS = Number(__ENV.FIELD_USERS || 50);
 const VIEWERS = Number(__ENV.VIEWERS || Math.max(5, Math.round(FIELD_USERS / 5)));
 const RAMP = __ENV.RAMP || '2m';
 const HOLD = __ENV.HOLD || '10m';
-const PHOTOS_MIN = Number(__ENV.PHOTOS_MIN || 2);
-const PHOTOS_MAX = Number(__ENV.PHOTOS_MAX || 5);
+const PHOTOS_MIN = envNum('PHOTOS_MIN', 2);
+const PHOTOS_MAX = envNum('PHOTOS_MAX', 5);
 const PHOTO_KB_MIN = Number(__ENV.PHOTO_KB_MIN || 1200);
 const PHOTO_KB_MAX = Number(__ENV.PHOTO_KB_MAX || 3000);
-const POINTS_MIN = Number(__ENV.POINTS_MIN || 1);
-const POINTS_MAX = Number(__ENV.POINTS_MAX || 3);
+const POINTS_MIN = envNum('POINTS_MIN', 1);
+const POINTS_MAX = envNum('POINTS_MAX', 3);
 // Pause between one sync pass and the next, per phone, in seconds.
-const THINK_MIN = Number(__ENV.THINK_MIN || 20);
-const THINK_MAX = Number(__ENV.THINK_MAX || 60);
+const THINK_MIN = envNum('THINK_MIN', 20);
+const THINK_MAX = envNum('THINK_MAX', 60);
 const USE_COLLECTION = __ENV.USE_COLLECTION !== '0' && !!STATE.collectionId;
 
 // One buffer of fake photo bytes, made once. A JPEG start and end marker
