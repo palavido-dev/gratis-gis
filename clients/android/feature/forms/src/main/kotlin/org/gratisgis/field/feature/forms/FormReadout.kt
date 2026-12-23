@@ -120,6 +120,9 @@ object FormReadout {
     val shown = when (q.kind) {
       QuestionKind.BOOLEAN -> AnswerCodec.toBoolean(answer)?.let { if (it) words.yes else words.no }
         ?: AnswerCodec.toText(answer)
+      QuestionKind.ACKNOWLEDGE -> if (AnswerCodec.toAcknowledged(answer)) words.yes else words.notSet
+      QuestionKind.NAME -> AnswerCodec.toParts(answer).let { parts -> NAME_ORDER.mapNotNull { parts[it] }.joinToString(" ") }
+      QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
       QuestionKind.SELECT_MANY -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }
         .ifEmpty { AnswerCodec.toText(answer) }
@@ -127,6 +130,10 @@ object FormReadout {
     }
     return shown.ifBlank { words.notSet }
   }
+
+  /** The parts of a name and of an address in the order a person reads them, as the web lays them out. */
+  internal val NAME_ORDER = listOf("prefix", "first", "middle", "last", "suffix")
+  internal val ADDRESS_ORDER = listOf("street1", "street2", "city", "region", "postal", "country")
 
   private fun label(q: FormQuestion, value: String): String =
     q.choices.firstOrNull { it.value == value }?.label ?: value

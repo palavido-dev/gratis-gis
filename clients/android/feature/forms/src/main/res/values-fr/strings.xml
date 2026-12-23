@@ -91,4 +91,16 @@
     <string name="voice_channel_name">Voix mains libres</string>
     <string name="voice_notification_title">Voix mains libres</string>
     <string name="voice_notification_text">À l\'écoute de « point ». Ouvrez l\'app pour poser des points ou arrêter.</string>
+    <string name="form_agree_default">J\'ai lu et j\'accepte.</string>
+    <string name="form_name_prefix">Titre</string>
+    <string name="form_name_first">Prénom</string>
+    <string name="form_name_middle">Deuxième prénom</string>
+    <string name="form_name_last">Nom</string>
+    <string name="form_name_suffix">Suffixe</string>
+    <string name="form_address_street1">Adresse</string>
+    <string name="form_address_street2">Appartement / bureau</string>
+    <string name="form_address_city">Ville</string>
+    <string name="form_address_region">État / région</string>
+    <string name="form_address_postal">Code postal</string>
+    <string name="form_address_country">Pays</string>
 </resources>

@@ -91,4 +91,16 @@
     <string name="voice_channel_name">Freihändige Sprache</string>
     <string name="voice_notification_title">Freihändige Sprache</string>
     <string name="voice_notification_text">Hört auf „Point“. App öffnen, um Punkte zu setzen oder zu beenden.</string>
+    <string name="form_agree_default">Ich habe gelesen und stimme zu.</string>
+    <string name="form_name_prefix">Anrede</string>
+    <string name="form_name_first">Vorname</string>
+    <string name="form_name_middle">Zweiter Vorname</string>
+    <string name="form_name_last">Nachname</string>
+    <string name="form_name_suffix">Namenszusatz</string>
+    <string name="form_address_street1">Straße und Hausnummer</string>
+    <string name="form_address_street2">Wohnung / Zusatz</string>
+    <string name="form_address_city">Ort</string>
+    <string name="form_address_region">Bundesland / Region</string>
+    <string name="form_address_postal">Postleitzahl</string>
+    <string name="form_address_country">Land</string>
 </resources>

@@ -306,6 +306,12 @@ private fun QuestionBody(
       // A question the author set to GPS or typed coordinates only has no map pick.
       onPickOnMap = cb.onPickOnMap?.takeIf { q.capture != "gps" && q.capture != "manual" }?.let { pick -> { pick(path) } },
     ) { cb.onAnswer(path, it, null) }
+    QuestionKind.ACKNOWLEDGE -> AcknowledgeQuestion(q, path, label, AnswerCodec.toAcknowledged(value), AnswerCodec.acknowledgedAt(value), enabled) {
+      cb.onAnswer(path, AnswerCodec.acknowledge(it), null)
+    }
+    QuestionKind.NAME, QuestionKind.ADDRESS -> PartsQuestion(q, path, label, AnswerCodec.toParts(value), enabled) {
+      cb.onAnswer(path, AnswerCodec.fromParts(it), null)
+    }
     QuestionKind.SLIDER -> SliderQuestion(q, path, label, AnswerCodec.toNumber(value), enabled) { cb.onAnswer(path, AnswerCodec.fromNumber(it), null) }
     QuestionKind.RATING -> RatingQuestion(q, path, label, AnswerCodec.toNumber(value), enabled) { cb.onAnswer(path, AnswerCodec.fromNumber(it), null) }
     QuestionKind.LIKERT, QuestionKind.NPS ->

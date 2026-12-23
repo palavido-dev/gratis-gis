@@ -88,4 +88,23 @@ final class AnswerCodecTests: XCTestCase {
         XCTAssertFalse(c.dragging)
         XCTAssertEqual(c.moved(to: 35), 35)
     }
+
+    func testConsentStoresWhenItWasTicked() {
+        let now = Date(timeIntervalSince1970: 1_766_512_800.123456)
+        let ticked = AnswerCodec.acknowledge(true, now: now)
+        XCTAssertTrue(AnswerCodec.toAcknowledged(ticked))
+        XCTAssertEqual(AnswerCodec.acknowledgedAt(ticked)?.hasSuffix("Z"), true)
+        XCTAssertEqual(AnswerCodec.acknowledgedAt(ticked)?.count, 24, "ISO instant to the millisecond, like the web")
+        XCTAssertFalse(AnswerCodec.toAcknowledged(AnswerCodec.acknowledge(false)))
+        XCTAssertNil(AnswerCodec.acknowledgedAt(AnswerCodec.acknowledge(false)))
+        XCTAssertFalse(AnswerCodec.toAcknowledged(nil))
+    }
+
+    func testNameAndAddressPartsLeaveEmptyOnesOut() {
+        let answer = AnswerCodec.fromParts(["first": "Ana", "middle": "", "last": "Ruiz"])
+        XCTAssertEqual(AnswerCodec.toParts(answer), ["first": "Ana", "last": "Ruiz"])
+        XCTAssertNil(AnswerCodec.fromParts(["first": "", "last": ""]))
+        XCTAssertNil(AnswerCodec.fromParts([:]))
+        XCTAssertEqual(AnswerCodec.toParts(nil), [:])
+    }
 }

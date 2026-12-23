@@ -71,6 +71,16 @@ struct QuestionBody: View {
                 controller.answer(path, $0)
             }
             .id(path)
+        case .acknowledge:
+            AcknowledgeQuestionView(question: q, path: path, label: label, checked: AnswerCodec.toAcknowledged(value),
+                                    at: AnswerCodec.acknowledgedAt(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.acknowledge($0))
+            }
+        case .name, .address:
+            PartsQuestionView(question: q, path: path, label: label, value: AnswerCodec.toParts(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromParts($0))
+            }
+            .id(path)
         case .slider:
             SliderQuestionView(question: q, path: path, label: label, value: AnswerCodec.toNumber(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromNumber($0))
