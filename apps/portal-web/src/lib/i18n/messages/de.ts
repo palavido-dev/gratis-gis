@@ -4901,6 +4901,10 @@ export const de: Partial<CatalogShape> = {
   /** Addresses that belong to one organization each. */
   orgAddress: {
     switchTitle: 'Ihre Organisationen',
+    roleTitle:
+      'Ihr Konto hat eine unbekannte Rolle',
+    roleBody:
+      'Ihr Konto hat eine Rolle, die dieses Portal nicht kennt, und kann deshalb noch nicht verwendet werden. Bitten Sie die Administration Ihrer Organisation, die Rolle auf Betrachter (viewer), Mitwirkende (contributor) oder Administrator (admin) zu setzen.',
     mismatchTitle:
       'Sie sind kein Mitglied dieser Organisation',
     mismatchBody:

@@ -172,6 +172,17 @@ export function isMasterAdminAccount(
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
 
+const KNOWN_ORG_ROLES: ReadonlySet<string> = new Set(['guest', 'viewer', 'contributor', 'admin']);
+
+/** The sign-in answer for an account whose role is not one the portal knows. It grants nothing. */
+export function invalidOrgRoleError(role: string): UnauthorizedException {
+  const shown = role.length > 40 ? `${role.slice(0, 40)}...` : role;
+  return new UnauthorizedException({
+    message: `This account has a role the portal does not know ("${shown}"). Ask your organization admin to set it to viewer, contributor or admin.`,
+    code: 'invalid_org_role',
+  });
+}
+
 /**
  * A signed-in login with no member row in the organization at this
  * address. It is its own type because the guard must refuse it on a
@@ -516,6 +527,9 @@ export class AuthSyncService {
     if (mapping !== undefined) {
       normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
     }
+    // A role the portal does not know is refused with a plain sentence, before anything is
+    // written for it (a group mapping above always yields a known role).
+    if (!KNOWN_ORG_ROLES.has(normalisedRole)) throw invalidOrgRoleError(String(normalisedRole));
     if (multi) this.assertOrgUsable(org, normalisedRole);
 
     // We key on `username` rather than Keycloak's `sub`. The local user.id is

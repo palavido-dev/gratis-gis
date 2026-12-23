@@ -5198,6 +5198,10 @@ export const en = {
   /** Addresses that belong to one organization each. */
   orgAddress: {
     switchTitle: 'Your organizations',
+    roleTitle:
+      'Your account has an unknown role',
+    roleBody:
+      'Your account is set up with a role this portal does not know, so it cannot be used yet. Ask your organization admin to set the role to viewer, contributor or admin.',
     mismatchTitle:
       'You are not a member of this organization',
     mismatchBody:

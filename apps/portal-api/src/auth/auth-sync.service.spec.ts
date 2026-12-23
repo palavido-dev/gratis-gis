@@ -862,3 +862,29 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     expect(user.orgRole).toBe('admin');
   });
 });
+
+describe('AuthSyncService.upsertFromClaims unknown role', () => {
+  it('refuses a role the portal does not know with a plain 401 and writes nothing for the user', async () => {
+    const prisma = makePrisma();
+    const err = await svc(prisma)
+      .upsertFromClaims(makeClaims({ org_role: 'editor' as never }))
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+    expect(err).toBeInstanceOf(UnauthorizedException);
+    const body = (err as UnauthorizedException).getResponse() as { message: string; code: string };
+    expect(body.code).toBe('invalid_org_role');
+    expect(body.message).toMatch(/"editor"/);
+    expect(body.message).toMatch(/viewer, contributor or admin/);
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('still accepts the four known roles', async () => {
+    for (const role of ['guest', 'viewer', 'contributor', 'admin'] as const) {
+      const prisma = makePrisma({ user: makeUserRow({ orgRole: role }) });
+      const p = await svc(prisma).upsertFromClaims(makeClaims({ org_role: role }));
+      expect(p.orgRole).toBe(role);
+    }
+  });
+});
