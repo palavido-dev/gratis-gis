@@ -39,7 +39,11 @@ Both switches are off unless you turn them on in the managed configuration, and 
 Only the portal itself saying the account is gone, seen twice at least ten minutes apart:
 
 - an API answer with the code `account_disabled` or `account_deleted`, or
-- the sign-in server refusing a refresh because the user is disabled.
+- the sign-in server refusing a refresh with exactly `User disabled`.
+
+Both sightings must be about the same account. A sighting is forgotten when that person signs out, when anyone signs in, when the address changes, and when the portal answers normally again, so an old sighting can never let one later answer confirm at once.
+
+A deleted person does not show up through the sign-in server: once their account is gone Keycloak says "Offline user session not found", which the app treats like any other ended session and clears nothing. Deletion clears a phone only through an API answer with `account_deleted`, which the portal gives while the person's access token is still valid. If you need a deleted account's phone cleaned for certain, disable the account first, give the phone a chance to connect, then delete it.
 
 Nothing else counts. An expired or idled-out sign-in, a session signed out everywhere, no network, a timeout, a server error (5xx), a rate limit (429), a 401 without the code, or a changed portal address never clears anything. A person who was offline for weeks comes back with everything intact. If the account is switched back on between the two looks, the first sighting is forgotten.
 
@@ -47,7 +51,9 @@ Nothing else counts. An expired or idled-out sign-in, a session signed out every
 
 With `clear_on_revoke` on, the phone clears the downloaded layers, records, offline maps, previews and caches of that one account on that one portal. Other accounts and portals on the same phone are not touched.
 
-Work that was not sent (records, drafts and photos) is held, not cleared. The sign-in screen says how many records, drafts and photos are being held, and offers Save a rescue file and Done. If the account is enabled again and the person signs in, the held work sends normally.
+If the app is stopped partway through, for example by the phone running out of battery, it finishes the clear the next time it opens, before anything else. Nothing is left half done and nothing unsent is lost.
+
+Work that was not sent (records, drafts and photos) is held, not cleared. When several people used the phone and more than one account is removed, each account's held work has its own entry on the sign-in screen. The sign-in screen says how many records, drafts and photos are being held, and offers Save a rescue file and Done. If the account is enabled again and the person signs in, the held work sends normally.
 
 With `clear_unsent_on_revoke` also on, the held work is removed when the person taps Done, or after 14 days if they do not.
 

@@ -13,7 +13,7 @@ private final class OfflineProtocol: URLProtocol {
 final class RevocationTests: XCTestCase {
     private let issuer = "https://auth.example.org/realms/gratis"
 
-    private final class Mem: RevocationStore { var firstSeenAt: Date? }
+    private final class Mem: RevocationStore { var sighting: Sighting? }
     private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
     private final class Count: @unchecked Sendable { var n = 0 }
 
@@ -53,6 +53,14 @@ final class RevocationTests: XCTestCase {
         XCTAssertTrue(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "User disabled"))
         XCTAssertFalse(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "Session not active"), "an idled-out or revoked session")
         XCTAssertFalse(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: nil))
+        // Keycloak 26.8.2: only a real disable says "User disabled"; a deleted user, a signed-out-everywhere session and
+        // an idle session each say something else.
+        XCTAssertFalse(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "Offline user session not found"))
+        XCTAssertFalse(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "Stale token"))
+        XCTAssertFalse(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "Token is not active"))
+        XCTAssertFalse(RevocationSignal.fromRefresh(status: 401, error: "invalid_client", description: "Invalid client or Invalid client credentials"))
+        XCTAssertFalse(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "User disabled by an admin, see the log"))
+        XCTAssertTrue(RevocationSignal.fromRefresh(status: 400, error: "invalid_grant", description: "user disabled"))
         XCTAssertFalse(RevocationSignal.fromRefresh(status: 503, error: "invalid_grant", description: "User disabled"))
         XCTAssertFalse(RevocationSignal.fromRefresh(status: 429, error: nil, description: nil))
     }
@@ -60,20 +68,78 @@ final class RevocationTests: XCTestCase {
     func testASignalMustBeSeenTwiceTenMinutesApart() {
         let clock = Clock()
         let watch = RevocationWatch(store: Mem(), clock: { clock.now })
-        XCTAssertEqual(watch.signal(), .first)
+        XCTAssertEqual(watch.signal(account: "u1|a"), .first)
         clock.now.addTimeInterval(9 * 60)
-        XCTAssertEqual(watch.signal(), .waiting)
+        XCTAssertEqual(watch.signal(account: "u1|a"), .waiting)
         clock.now.addTimeInterval(2 * 60)
-        XCTAssertEqual(watch.signal(), .confirmed)
+        XCTAssertEqual(watch.signal(account: "u1|a"), .confirmed)
+    }
+
+    func testASightingOfOneAccountNeverConfirmsAnother() {
+        let clock = Clock()
+        let watch = RevocationWatch(store: Mem(), clock: { clock.now })
+        XCTAssertEqual(watch.signal(account: "u1|a"), .first)
+        clock.now.addTimeInterval(3600)
+        XCTAssertEqual(watch.signal(account: "u2|a"), .first, "a different account starts over")
+        clock.now.addTimeInterval(11 * 60)
+        XCTAssertEqual(watch.signal(account: "u2|a"), .confirmed)
+    }
+
+    func testAClockThatWentBackStartsOver() {
+        let clock = Clock()
+        let watch = RevocationWatch(store: Mem(), clock: { clock.now })
+        _ = watch.signal(account: "u1|a")
+        clock.now.addTimeInterval(-3600)
+        XCTAssertEqual(watch.signal(account: "u1|a"), .first)
+    }
+
+    func testSigningOutForgetsTheFirstSighting() async {
+        let clock = Clock(), count = Count(), mem = Mem()
+        let (auth, _) = await make(clock: clock, mem: mem, count: count) { _ in .init(status: 500) }
+        await auth.noteResponse(status: 401, code: "account_disabled")
+        XCTAssertEqual(mem.sighting?.account, "u1|\(issuer)")
+        await auth.signOut()
+        XCTAssertNil(mem.sighting)
+        // Months later the same person is signed in again and a single signal arrives: a first sighting, not a confirmation.
+        clock.now.addTimeInterval(90 * 86_400)
+        let (again, _) = await make(clock: clock, mem: mem, count: count) { _ in .init(status: 500) }
+        await again.noteResponse(status: 401, code: "account_disabled")
+        XCTAssertEqual(count.n, 0)
+        XCTAssertNotNil(mem.sighting)
+    }
+
+    func testTwoRevokedAccountsAreBothHeld() {
+        func held(_ user: String, edits: Int = 1) -> HeldWork {
+            HeldWork(userId: user, portal: "p", portalHost: "gis.example.org", since: Date(timeIntervalSince1970: 1), edits: edits, drafts: 0, photos: 0, clearUnsent: false)
+        }
+        var list = HeldWork.replacing([], with: held("u1"))
+        list = HeldWork.replacing(list, with: held("u2"))
+        XCTAssertEqual(list.map(\.userId), ["u1", "u2"])
+        list = HeldWork.replacing(list, with: held("u1", edits: 5))
+        XCTAssertEqual(list.count, 2)
+        XCTAssertEqual(list.first { $0.userId == "u1" }?.edits, 5)
+        XCTAssertEqual(HeldWork.removing(list, scope: AccountScope(userId: "u1", portal: "p")).map(\.userId), ["u2"])
+    }
+
+    func testTheClearingMarkerAndHeldListSurviveBeingSaved() {
+        let defaults = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let marker = ClearingMarker(userId: "u1", portal: "p", portalHost: "gis.example.org", since: Date(timeIntervalSince1970: 5), clearUnsent: true)
+        ClearingMarker.save(marker, defaults)
+        XCTAssertEqual(ClearingMarker.load(defaults), marker)
+        ClearingMarker.save(nil, defaults)
+        XCTAssertNil(ClearingMarker.load(defaults))
+        let list = [HeldWork(userId: "u1", portal: "p", portalHost: "h", since: Date(timeIntervalSince1970: 1), edits: 2, drafts: 1, photos: 0, clearUnsent: false)]
+        HeldWork.saveAll(list, defaults)
+        XCTAssertEqual(HeldWork.loadAll(defaults), list)
     }
 
     func testAnAccountThatIsFineAgainIsForgotten() {
         let clock = Clock()
         let watch = RevocationWatch(store: Mem(), clock: { clock.now })
-        _ = watch.signal()
+        _ = watch.signal(account: "u1|a")
         watch.clear()
         clock.now.addTimeInterval(3600)
-        XCTAssertEqual(watch.signal(), .first, "the clock starts again")
+        XCTAssertEqual(watch.signal(account: "u1|a"), .first, "the clock starts again")
     }
 
     // The session.
@@ -110,7 +176,7 @@ final class RevocationTests: XCTestCase {
             let (auth, _) = await make(clock: clock, mem: mem, count: count) { _ in .json(["error": "invalid_grant", "error_description": "User disabled"], status: status) }
             _ = await auth.accessToken()
             XCTAssertEqual(count.n, 0, "status \(status)")
-            XCTAssertNil(mem.firstSeenAt, "status \(status)")
+            XCTAssertNil(mem.sighting, "status \(status)")
             let signedIn = await auth.isSignedIn
             XCTAssertTrue(signedIn, "status \(status)")
         }
@@ -127,7 +193,7 @@ final class RevocationTests: XCTestCase {
         await auth.setRevocationHandler { count.n += 1 }
         _ = await auth.accessToken()
         XCTAssertEqual(count.n, 0)
-        XCTAssertNil(mem.firstSeenAt)
+        XCTAssertNil(mem.sighting)
         let signedIn = await auth.isSignedIn
         XCTAssertTrue(signedIn)
     }

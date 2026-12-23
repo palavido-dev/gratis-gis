@@ -12,7 +12,7 @@ struct SignInScreen: View {
             Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
             Text("app_name").font(FieldFont.headline).foregroundStyle(Contour.ink)
-            if let held = model.heldWork, !held.dismissed { HeldWorkCard(held: held) }
+            ForEach(model.heldWorks.filter { !$0.dismissed }) { HeldWorkCard(held: $0) }
             if let link = model.pendingLink {
                 // The host is named so a link to a look-alike portal is seen before anyone signs in there.
                 Text(String(format: String(localized: "link_sign_in_first"), URL(string: link.portal)?.host ?? link.portal))
@@ -113,7 +113,7 @@ private struct HeldWorkCard: View {
             }
             Button {
                 Task {
-                    let vm = outbox.model ?? model.makeHeldOutboxViewModel()
+                    let vm = outbox.model ?? model.makeHeldOutboxViewModel(held)
                     outbox.model = vm
                     await vm.saveRescue()
                     outbox.files = vm.rescueFiles
@@ -121,7 +121,7 @@ private struct HeldWorkCard: View {
             } label: { Text("held_save") }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("held.save")
-            Button { Task { await model.finishHeld() } } label: { Text("held_done") }
+            Button { Task { await model.finishHeld(held) } } label: { Text("held_done") }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("held.done")
         }

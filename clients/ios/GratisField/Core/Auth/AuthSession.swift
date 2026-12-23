@@ -137,6 +137,7 @@ actor AuthSession {
         guard let issued = set.issuer, issued.trimmingTrailingSlashes() == pending.issuer.trimmingTrailingSlashes() else {
             throw SignInError.failed(String(localized: "msg_signin_mismatch"))
         }
+        revocation?.clear()
         store.save(set)
         tokens = set
         changeContinuation.yield(true)
@@ -146,6 +147,8 @@ actor AuthSession {
     /// Forget the session locally. The Keycloak offline session stays revocable
     /// server-side; ending it from the device is later work.
     func signOut() {
+        // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
+        revocation?.clear()
         store.clear()
         store.savePending(nil)
         tokens = nil
@@ -159,8 +162,15 @@ actor AuthSession {
         if (200..<300).contains(status) {
             revocation.clear()
         } else if RevocationSignal.fromApi(status: status, code: code) {
-            await confirmed(revocation.signal())
+            guard let account = accountKey() else { return }
+            await confirmed(revocation.signal(account: account))
         }
+    }
+
+    /// Who the signed-in session belongs to: the person and the sign-in server, so a sighting is only ever counted for them.
+    private func accountKey() -> String? {
+        guard let sub = tokens?.subject, let iss = tokens?.issuer else { return nil }
+        return "\(sub)|\(iss.trimmingTrailingSlashes())"
     }
 
     private func confirmed(_ outcome: RevocationWatch.Outcome) async {
@@ -211,8 +221,8 @@ actor AuthSession {
         ]) else { return nil }
         if let revocation, RevocationSignal.fromRefresh(status: status, error: Self.oauthError(data), description: Self.oauthDescription(data)) {
             // The sign-in server says the user is disabled. Look twice before acting; the tokens stay until then.
-            guard tokens == current else { return nil }
-            await confirmed(revocation.signal())
+            guard tokens == current, let account = accountKey() else { return nil }
+            await confirmed(revocation.signal(account: account))
             return nil
         }
         if status == 401 || (status == 400 && Self.oauthError(data) == "invalid_grant") {

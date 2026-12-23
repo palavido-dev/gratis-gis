@@ -13,29 +13,47 @@ enum RevocationSignal {
         (status == 401 || status == 403) && code.map(codes.contains) == true
     }
 
-    /// The token endpoint's refusal. The description must say the user is disabled; "session not active" and the like are not.
+    /// The sign-in server's text for a disabled user (Keycloak 26.8.2).
+    static let userDisabled = "User disabled"
+
+    /// The token endpoint's refusal. Keycloak says exactly `User disabled` for a real disable. Everything else it can say
+    /// (an idle or revoked session, "Stale token", a missing offline session) is not a signal. If an upgrade changes the
+    /// text this fails safe: nothing is cleared, and a CI check on the real Keycloak catches the change. A deleted person
+    /// never shows up here ("Offline user session not found"); deletion is only seen through an API answer carrying
+    /// `account_deleted`.
     static func fromRefresh(status: Int, error: String?, description: String?) -> Bool {
-        (status == 400 || status == 401) && error == "invalid_grant" && (description?.lowercased().contains("disabled") ?? false)
+        (status == 400 || status == 401) && error == "invalid_grant" &&
+            description?.trimmingCharacters(in: .whitespaces).lowercased() == userDisabled.lowercased()
     }
+}
+
+/// The first time the portal said an account was removed, and whose account it was.
+struct Sighting: Codable, Equatable {
+    let at: Date
+    let account: String
 }
 
 /// Where the first sighting is kept, so it survives the app being closed.
 protocol RevocationStore: AnyObject {
-    var firstSeenAt: Date? { get set }
+    var sighting: Sighting? { get set }
 }
 
 final class DefaultsRevocationStore: RevocationStore {
     private let defaults: UserDefaults
-    private let key = "app.revocationFirstSeen"
+    private let key = "app.revocationSighting"
     init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
-    var firstSeenAt: Date? {
-        get { defaults.object(forKey: key) as? Date }
-        set { if let newValue { defaults.set(newValue, forKey: key) } else { defaults.removeObject(forKey: key) } }
+    var sighting: Sighting? {
+        get { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Sighting.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
     }
 }
 
-/// A signal must be seen twice, at least ten minutes apart, before the phone acts. The first sighting only records the
-/// time. Anything that shows the account is fine again (`clear`) forgets it. Mirrors Android `RevocationWatch`.
+/// A signal must be seen twice for the same account, at least ten minutes apart, before the phone acts. The first
+/// sighting only records the time and the account. A sighting for another account starts over, and anything that shows
+/// the account is fine again, or ends the session (`clear`), forgets it, so a stale sighting can never let a later single
+/// signal confirm at once. Mirrors Android `RevocationWatch`.
 final class RevocationWatch: @unchecked Sendable {
     enum Outcome: Equatable { case first, waiting, confirmed }
 
@@ -50,25 +68,25 @@ final class RevocationWatch: @unchecked Sendable {
         self.clock = clock
     }
 
-    var pending: Bool { store.firstSeenAt != nil }
-
-    func signal() -> Outcome {
-        guard let first = store.firstSeenAt else {
-            store.firstSeenAt = clock()
+    func signal(account: String) -> Outcome {
+        let now = clock()
+        // A different account, or a clock that went back, starts a fresh first sighting.
+        guard let seen = store.sighting, seen.account == account, now >= seen.at else {
+            store.sighting = Sighting(at: now, account: account)
             return .first
         }
-        return clock().timeIntervalSince(first) >= Self.minGap ? .confirmed : .waiting
+        return now.timeIntervalSince(seen.at) >= Self.minGap ? .confirmed : .waiting
     }
 
     func clear() {
-        if store.firstSeenAt != nil { store.firstSeenAt = nil }
+        if store.sighting != nil { store.sighting = nil }
     }
 }
 
 /// Unsent work kept on the phone after the portal removed an account, counted for the person. `clearUnsent` is the
 /// organization's second switch: when set, the work is wiped once the person had the chance to save it to a file, and at
 /// the latest 14 days after `since`.
-struct HeldWork: Codable, Equatable {
+struct HeldWork: Codable, Equatable, Identifiable {
     let userId: String
     let portal: String
     let portalHost: String
@@ -79,16 +97,43 @@ struct HeldWork: Codable, Equatable {
     let clearUnsent: Bool
     var dismissed = false
 
+    var id: String { "\(userId)|\(portal)" }
     var any: Bool { edits + drafts + photos > 0 }
     var scope: AccountScope { AccountScope(userId: userId, portal: portal) }
     var until: Date { since.addingTimeInterval(TimeInterval(RevocationWatch.unsentDays) * 86_400) }
 
-    static let key = "app.heldWork"
-    static func load(_ defaults: UserDefaults) -> HeldWork? {
-        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(HeldWork.self, from: $0) }
+    /// Every account's held work on this phone, one entry per account and portal.
+    static let key = "app.heldWorkList"
+    static func loadAll(_ defaults: UserDefaults) -> [HeldWork] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([HeldWork].self, from: $0) } ?? []
     }
-    static func save(_ held: HeldWork?, _ defaults: UserDefaults) {
-        if let held, let data = try? JSONEncoder().encode(held) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+    static func saveAll(_ list: [HeldWork], _ defaults: UserDefaults) {
+        if !list.isEmpty, let data = try? JSONEncoder().encode(list) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+    /// The list with `held` in place of any earlier entry for the same account and portal.
+    static func replacing(_ list: [HeldWork], with held: HeldWork) -> [HeldWork] { list.filter { $0.scope != held.scope } + [held] }
+    static func removing(_ list: [HeldWork], scope: AccountScope) -> [HeldWork] { list.filter { $0.scope != scope } }
+}
+
+/// Written before anything is deleted, and removed once the clear and the held record are saved. If the app is killed in
+/// between, the next launch finds this and runs the clear again, which is safe to repeat. Without it a kill would leave
+/// part of the data on the phone and the unsent work with no screen. Mirrors Android `ClearingMarker`.
+struct ClearingMarker: Codable, Equatable {
+    let userId: String
+    let portal: String
+    let portalHost: String
+    let since: Date
+    let clearUnsent: Bool
+
+    var scope: AccountScope { AccountScope(userId: userId, portal: portal) }
+
+    static let key = "app.clearing"
+    static func load(_ defaults: UserDefaults) -> ClearingMarker? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ClearingMarker.self, from: $0) }
+    }
+    static func save(_ marker: ClearingMarker?, _ defaults: UserDefaults) {
+        if let marker, let data = try? JSONEncoder().encode(marker) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+        defaults.synchronize()
     }
 }
 
@@ -127,9 +172,13 @@ struct RevokeClear {
     }
 
     /// Wipe the held work too (the organization's second switch), after the person saved it or chose Done, or after 14 days.
-    func clearHeld(_ held: HeldWork) async {
+    /// Returns false when a send was under way for one of the collections: that one is kept, and the caller keeps the held
+    /// record so the next launch tries again.
+    func clearHeld(_ held: HeldWork) async -> Bool {
+        var all = true
         for c in (try? await db.allCollections()) ?? [] where held.scope.ownsCollection(c) {
-            _ = try? await removal.remove(scope: held.scope, collectionId: c.id)
+            if (try? await removal.remove(scope: held.scope, collectionId: c.id)) != true { all = false }
         }
+        return all
     }
 }
