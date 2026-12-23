@@ -245,6 +245,12 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+      # Sign-in and admin events go to this container's output. Successful
+      # sign-ins are logged at debug by default, so raise them to info.
+      # KEYCLOAK_LOG_CONSOLE_OUTPUT=json makes every line JSON for a log
+      # shipper. docs/operations/request-log.md.
+      KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
+      KC_LOG_CONSOLE_OUTPUT: ${KEYCLOAK_LOG_CONSOLE_OUTPUT:-default}
       # Keycloak feature list; admin-api is already on by default. Add
       # admin-fine-grained-authz:v1 to scope the narrow
       # provisioning account (infra/keycloak/provisioner-account.py).
@@ -817,6 +823,11 @@ services:
       # At least 32 characters: openssl rand -hex 32.
       # See docs/operations/metrics.md.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # One JSON line per request on stdout, for a log shipper. Off unless
+      # REQUEST_LOG=1. REQUEST_LOG_TILES=off leaves tile requests out.
+      # See docs/operations/request-log.md.
+      REQUEST_LOG: ${REQUEST_LOG:-}
+      REQUEST_LOG_TILES: ${REQUEST_LOG_TILES:-}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-}
       GRATIS_OPERATOR_ORG_ID: ${GRATIS_OPERATOR_ORG_ID:-}
       GRATIS_ADMIN_AUDIT_RETENTION_DAYS: ${GRATIS_ADMIN_AUDIT_RETENTION_DAYS:-}

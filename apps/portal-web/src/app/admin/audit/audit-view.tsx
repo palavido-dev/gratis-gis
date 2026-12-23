@@ -23,6 +23,16 @@ export function AuditView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const [exportFrom, setExportFrom] = useState('');
+  const [exportTo, setExportTo] = useState('');
+  const [exportFormat, setExportFormat] = useState<'csv' | 'json'>('csv');
+  const exportHref = (() => {
+    const qs = new URLSearchParams({ format: exportFormat });
+    if (exportFrom) qs.set('from', exportFrom);
+    if (exportTo) qs.set('to', exportTo);
+    return `/api/portal/admin/audit/export?${qs.toString()}`;
+  })();
+
   async function load(before?: string) {
     setLoading(true);
     setError(null);
@@ -56,6 +66,48 @@ export function AuditView() {
       >
         {loading ? t('adminAudit.loading') : t('adminAudit.refresh')}
       </button>
+      <section className="mt-8 max-w-2xl rounded-md border border-border p-4">
+        <h2 className="text-sm font-semibold text-ink-0">{t('adminAudit.exportTitle')}</h2>
+        <div className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="text-ink-1">{t('adminAudit.exportFrom')}</span>
+            <input
+              type="date"
+              className="rounded-md border border-border bg-surface px-2 py-1"
+              value={exportFrom}
+              onChange={(e) => setExportFrom(e.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-ink-1">{t('adminAudit.exportTo')}</span>
+            <input
+              type="date"
+              className="rounded-md border border-border bg-surface px-2 py-1"
+              value={exportTo}
+              onChange={(e) => setExportTo(e.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-ink-1">{t('adminAudit.exportFormat')}</span>
+            <select
+              className="rounded-md border border-border bg-surface px-2 py-1"
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value === 'json' ? 'json' : 'csv')}
+            >
+              <option value="csv">{t('adminAudit.exportCsv')}</option>
+              <option value="json">{t('adminAudit.exportJson')}</option>
+            </select>
+          </label>
+          <a
+            href={exportHref}
+            download
+            className="rounded-md border border-border px-3 py-2 text-sm"
+          >
+            {t('adminAudit.exportButton')}
+          </a>
+        </div>
+        <p className="mt-2 text-xs text-ink-1">{t('adminAudit.exportNote')}</p>
+      </section>
       {error ? (
         <p className="mt-4 text-sm text-red-700" role="alert">
           {error}

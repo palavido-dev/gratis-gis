@@ -374,6 +374,11 @@ __NAS_INIT_BODY__
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
       RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # One JSON line per request on stdout, for a log shipper. Off unless
+      # REQUEST_LOG=1. REQUEST_LOG_TILES=off leaves tile requests out.
+      # See docs/operations/request-log.md.
+      REQUEST_LOG: ${REQUEST_LOG:-}
+      REQUEST_LOG_TILES: ${REQUEST_LOG_TILES:-}
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
       # Adds the arcgis-pro-addin client to the default JWT_ALLOWED_AZP. Off unless set to 1.
       ENABLE_ARCGIS_PRO_ADDIN: ${ENABLE_ARCGIS_PRO_ADDIN:-}
