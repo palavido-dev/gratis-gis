@@ -36,7 +36,7 @@ Each finished request writes one line like this:
 | `authKind` | How the caller proved who they are: `jwt` (a browser or app sign-in), `api_key`, `esri_token`, `custom_session`, `mcp_call`, `ai_call`, `print_read`, or `anonymous`. |
 | `method`, `route` | The HTTP method and the **route pattern**, such as `/api/items/:id`. A request that matched no route is logged as `unmatched`. |
 | `status`, `durationMs` | The response status and how long it took. |
-| `clientIp` | The caller's address, the same one the rate limits use. Behind a proxy it follows the trusted-proxy setting. |
+| `clientIp` | The caller's address, the same one the rate limits use. Behind a gateway it follows `TRUSTED_PROXY_HOPS` (see `docs/operations/behind-a-waf.md`), including addresses that carry a port. |
 | `userAgent` | The caller's user agent, cut to 200 characters. |
 
 ### What is never in it

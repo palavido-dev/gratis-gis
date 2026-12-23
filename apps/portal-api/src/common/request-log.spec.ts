@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 import express from 'express';
 
+import { normalizeForwardedFor, trustProxySetting } from './client-address';
 import { requestIdMiddleware } from './public-error';
 import { requestLogEnabled, requestLogMiddleware } from './request-log';
 
@@ -99,6 +100,37 @@ describe('request log', () => {
       expect(typeof row.durationMs).toBe('number');
       expect(new Date(row.time as string).toISOString()).toBe(row.time);
     });
+  });
+
+  it('logs the real client behind extra proxies, ports and a forged left entry', async () => {
+    const saved = process.env.TRUSTED_PROXY_HOPS;
+    process.env.TRUSTED_PROXY_HOPS = '1';
+    try {
+      const lines: string[] = [];
+      const app = express();
+      // Same wiring as main.ts when TRUSTED_PROXY_HOPS is set.
+      app.set('trust proxy', trustProxySetting());
+      app.use(requestIdMiddleware);
+      app.use(requestLogMiddleware({ write: (l) => lines.push(l) }));
+      app.use(normalizeForwardedFor());
+      app.get('/api/items/:id', (_req, res) => void res.json({ ok: true }));
+      const server = app.listen(0);
+      try {
+        const port = (server.address() as AddressInfo).port;
+        // forged, real client (gateway wrote it with a port), then the
+        // gateway itself as Caddy saw it.
+        await get(port, '/api/items/1', {
+          headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.7:51234, 10.0.0.4' },
+        });
+        await settle();
+        expect((JSON.parse(lines[0]!) as { clientIp: string }).clientIp).toBe('203.0.113.7');
+      } finally {
+        await new Promise((r) => server.close(r));
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = saved;
+    }
   });
 
   it('records the auth kind and marks signed-out calls anonymous', async () => {
