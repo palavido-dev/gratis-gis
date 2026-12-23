@@ -51,7 +51,10 @@ case "$EVENT" in
     sha="$GITHUB_SHA"; ref_type=tag; ref_name="$GITHUB_REF_NAME"
     edge=false
     ;;
-  workflow_dispatch)
+  # A weekly run counts as a manual run on main: it republishes the tip of
+  # main so the Chromium image picks up Debian security updates in a week
+  # with no merges.
+  workflow_dispatch|schedule)
     case "$GITHUB_REF" in
       refs/heads/main) ref_type=branch; ref_name=main; edge=true ;;
       refs/tags/v[0-9]*.[0-9]*.[0-9]*) ref_type=tag; ref_name="$GITHUB_REF_NAME"; edge=false ;;
@@ -148,6 +151,16 @@ if [ "$ref_type" = tag ]; then
   # This tag counts even if the tags API has not listed it yet.
   top="$(printf '%s\n%s\n' "$top" "$ref_name" | sort -V | tail -1)"
   if [ "$top" = "$ref_name" ]; then latest=true; else echo "::notice::$ref_name is not the highest stable tag ($top); :latest stays where it is."; fi
+fi
+# The waits above can take hours, so look at the tip of main once more:
+# if main moved on while this run waited, publish only the sha tag and
+# leave edge on the newer commit.
+if [ "$edge" = true ]; then
+  tip_now="$(gh api "repos/$repo/commits/main" --jq .sha)"
+  if [ "$sha" != "$tip_now" ]; then
+    edge=false
+    echo "::notice::main moved to $tip_now while waiting; publishing the sha tag of $sha only, edge stays on the newer commit."
+  fi
 fi
 {
   echo "publish=true"
