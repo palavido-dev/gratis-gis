@@ -77,3 +77,10 @@ export function confirmHost(base, confirm, what) {
     process.exit(2);
   }
 }
+
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** An item id from the server, accepted only if it is a UUID, since it ends up in a URL path and a file. */
+export function itemId(value) {
+  if (typeof value !== 'string' || !ID_RE.test(value)) throw new Error('The server returned an item id that is not a UUID.');
+  return value.toLowerCase();
+}

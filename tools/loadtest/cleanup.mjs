@@ -5,7 +5,7 @@
 //   node tools/loadtest/cleanup.mjs --key-file ./admin.key [--state path]
 
 import { readFileSync } from 'node:fs';
-import { Api, confirmHost, parseArgs, readKeys } from './lib.mjs';
+import { Api, confirmHost, itemId, parseArgs, readKeys } from './lib.mjs';
 
 const opts = parseArgs(process.argv.slice(2), {
   keyFile: { default: process.env.LOADTEST_ADMIN_KEY_FILE },
@@ -21,7 +21,8 @@ confirmHost(state.base, opts.confirmHost, 'Cleanup');
 const api = new Api({ base: state.base, key: readKeys(opts.keyFile)[0] });
 let failed = 0;
 // Newest first: the collection, then the map, then the layer.
-for (const id of [...state.created].reverse()) {
+for (const raw of [...state.created].reverse()) {
+  const id = itemId(raw);
   try {
     await api.del(`/items/${id}`);
   } catch (e) {

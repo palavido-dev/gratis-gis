@@ -13,7 +13,7 @@
 
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { Api, confirmHost, parseArgs, readKeys, uuid } from './lib.mjs';
+import { Api, confirmHost, itemId, parseArgs, readKeys, uuid } from './lib.mjs';
 
 const opts = parseArgs(process.argv.slice(2), {
   base: { default: process.env.LOADTEST_BASE },
@@ -71,6 +71,7 @@ async function main() {
     type: 'data_layer', title, description: 'Created by tools/loadtest. Safe to delete.', tags: ['loadtest'],
     access: opts.access, data: { version: 3, storageType: 'postgis', layers: [layer] },
   });
+  dl.id = itemId(dl.id);
   created.push(dl.id);
   console.log(`data layer ${dl.id}`);
 
@@ -82,6 +83,7 @@ async function main() {
       search: { enabled: false, geocoding: false },
     },
   });
+  map.id = itemId(map.id);
   created.push(map.id);
   console.log(`map ${map.id}`);
 
@@ -91,8 +93,8 @@ async function main() {
       type: 'data_collection', title, description: 'Created by tools/loadtest.', tags: ['loadtest'], access: opts.access,
       data: { version: 1, mapId: map.id, formBindings: {}, collectorAccess: { actions: 'add-edit', rows: 'all' } },
     });
-    collectionId = c.id;
-    created.push(c.id);
+    collectionId = itemId(c.id);
+    created.push(collectionId);
     console.log(`collection ${c.id}`);
   }
 
