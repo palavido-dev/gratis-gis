@@ -339,7 +339,7 @@ def main() -> int:
     lock_linking(True)
     check("3c switch on: a password session holds no linking role", link_roles_held() == [], str(link_roles_held()))
     where = idp_link_reaches_provider()
-    check("3c switch on: the idp_link action no longer reaches the provider", where != "provider" and not where.startswith("no password session"), where)
+    check("3c switch on: the idp_link action no longer reaches the provider", where != "provider" and not where.startswith("no password session") and " then " not in where, where)
     check("3c switch on: nothing was linked", linked_identities() == [], str(linked_identities()))
 
     # 3d. First sign-in: a new person is created, an existing local account is never linked.
