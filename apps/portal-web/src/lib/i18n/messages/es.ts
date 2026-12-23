@@ -257,6 +257,7 @@ export const es: Partial<CatalogShape> = {
     nasCompose: 'Copy the new compose file for this channel:',
     nasComposePaste: 'In TrueNAS, edit the app and paste the file, then Save. In Dockge, open the stack, paste the file, and Save. Keep GRATIS_HTTP_PORT if you changed it.',
     nasImages: 'The compose file is current. In TrueNAS, Stop the app and then Start it, or use Update. In Dockge, click Update. The stack pulls the new edge or latest images.',
+    vpsVerify: 'Release images are signature-checked on this server. It needs Docker and Python 3 (both already required) and reaches tuf-repo-cdn.sigstore.dev, rekor.sigstore.dev and github.com. The check pulls a pinned cosign image the first time.',
     dev: 'Pull the newest checkout and restart pnpm dev.',
   },
   shell: {

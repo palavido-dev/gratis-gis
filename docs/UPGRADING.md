@@ -89,6 +89,40 @@ GG_REF=main ./infra/deploy.sh     # old behavior: track main
 - If the repository has no release tags yet, the script warns and
   falls back to `main`.
 
+Signed releases: every release tag has a signed manifest of its image
+digests (`release-manifest.json` and its `.sigstore.json` bundle, both
+on the GitHub release). For a release tag, `deploy.sh` downloads them,
+checks the signature with `cosign` (it must come from this repository's
+publish workflow for that exact tag and commit), and pulls the images
+by the digests in the manifest. If the check fails, it stops before
+pulling anything, and puts the checkout back on the commit the running
+stack came from. A commit that is not a release (for example
+`GG_REF=main`) has no manifest and is pulled by its `sha-` tag as
+before. The database image is built on the server and is not covered.
+
+What the check needs from the server, nothing to install by hand:
+
+- Docker and Python 3, which the installer already requires. If the
+  server has no `cosign` of its own, the check runs a cosign image
+  pinned by digest (`ghcr.io/sigstore/cosign/cosign`), pulled the
+  first time.
+- Outbound HTTPS to `github.com` (the release files),
+  `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev` (the signature
+  services), and `ghcr.io`. A firewall that blocks the signature
+  services makes the check fail with cosign's own error shown.
+
+Settings:
+
+- `GG_VERIFY_RELEASE=0` skips the check and pulls by tag, for an
+  install that cannot reach the signature services.
+- `GG_IMAGE_REGISTRY` points the pull at a mirror. The digests stay
+  the same, so the mirror must keep them (for example `skopeo copy`
+  or registry replication) and the signature is still checked.
+- `GG_MANIFEST_DIR` reads the two manifest files from a directory
+  instead of downloading them, for an install with no route to GitHub.
+- `GG_COSIGN_IMAGE` replaces the pinned cosign image, for example with
+  one in a mirrored registry.
+
 To see which releases exist, check the GitHub releases page, or run
 `git fetch origin` followed by `git tag -l 'v*'` in the checkout.
 
