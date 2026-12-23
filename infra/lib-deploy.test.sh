@@ -310,5 +310,71 @@ rc=0
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
 check "a pull that keeps failing gives up after three tries" "$rc" "1"
 
+# --- signed release manifest -------------------------------------
+
+D1="sha256:$(printf 'a%.0s' $(seq 64))"
+D2="sha256:$(printf 'b%.0s' $(seq 64))"
+COMMIT="$(printf 'c%.0s' $(seq 40))"
+mkdir -p "$work/fakecosign"
+cat > "$work/fakecosign/cosign" <<'COSIGN'
+#!/usr/bin/env bash
+echo "cosign $*" >> "$FAKE/calls"
+[[ -f "$FAKE/cosign_fail" ]] && exit 1
+exit 0
+COSIGN
+chmod +x "$work/fakecosign/cosign"
+write_manifest() { # <dir> <tag> <commit>
+  mkdir -p "$1"
+  jq -n --arg t "$2" --arg c "$3" --arg a "ghcr.io/o/gratis-gis/portal-api@${D1}" \
+    '{schema:1, version:($t|ltrimstr("v")), tag:$t, commit:$c,
+      images:{"portal-api":$a, "portal-web":("ghcr.io/o/gratis-gis/portal-web@'"$D2"'"),
+              "pointcloud-worker":("ghcr.io/o/gratis-gis/pointcloud-worker@'"$D2"'")}}' > "$1/release-manifest.json"
+  echo '{}' > "$1/release-manifest.json.sigstore.json"
+}
+verify() { # <tag> <commit> <manifest dir>; prints exit code
+  local rc=0
+  GG_MANIFEST_DIR="$3" PATH="$work/fakecosign:$PATH" gg_verify_release_manifest "$1" "$2" "$work/out" >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+
+fresh
+write_manifest "$work/m1" v2.6.0 "$COMMIT"
+check "a verified manifest for the tag and commit is accepted" "$(verify v2.6.0 "$COMMIT" "$work/m1")" "0"
+check "cosign is asked for this tag's workflow ref" "$(grep -c -- "--certificate-github-workflow-ref refs/tags/v2.6.0" "$FAKE/calls")" "1"
+check "cosign is asked for this commit" "$(grep -c -- "--certificate-github-workflow-sha ${COMMIT}" "$FAKE/calls")" "1"
+check "cosign is pinned to the publish workflow" "$(grep -c -- 'publish-images' "$FAKE/calls")" "1"
+
+fresh
+touch "$FAKE/cosign_fail"
+check "a bad signature is refused" "$(verify v2.6.0 "$COMMIT" "$work/m1")" "1"
+
+fresh
+check "a manifest for another tag is refused" "$(verify v2.7.0 "$COMMIT" "$work/m1")" "1"
+check "a manifest for another commit is refused" "$(verify v2.6.0 "$(printf 'd%.0s' $(seq 40))" "$work/m1")" "1"
+check "a missing manifest is refused" "$(verify v2.6.0 "$COMMIT" "$work/nope")" "1"
+
+fresh
+rc=0
+( PATH="/usr/bin:/bin" GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out2" ) >/dev/null 2>&1 || rc=$?
+check "a missing cosign is refused, not skipped" "$rc" "1"
+
+# Pull by digest from the verified manifest.
+export GG_RELEASE_MANIFEST="$work/m1/release-manifest.json"
+check "an image ref uses the manifest digest" "$(gg_image_ref ghcr.io/o/gratis-gis portal-api v2.6.0)" "ghcr.io/o/gratis-gis/portal-api@${D1}"
+check "a mirror keeps the digest" "$(gg_image_ref registry.example/mirror portal-web v2.6.0)" "registry.example/mirror/portal-web@${D2}"
+rc=0; gg_image_ref ghcr.io/o/gratis-gis routing v2.6.0 >/dev/null 2>&1 || rc=$?
+check "an image missing from the manifest fails" "$rc" "1"
+fresh
+rc=0; gg_pull_images ghcr.io/o/gratis-gis v2.6.0 portal-web 0 >/dev/null 2>&1 || rc=$?
+check "pull by digest works" "$rc" "0"
+check "pull uses the digest, not the tag" "$(grep -c "^pull --quiet ghcr.io/o/gratis-gis/portal-api@${D1}" "$FAKE/calls")" "1"
+check "no pull uses the tag" "$(grep '^pull' "$FAKE/calls" | grep -c ':v2.6.0')" "0"
+check "the digest pull is tagged for compose" "$(grep -c "tag ghcr.io/o/gratis-gis/portal-api@${D1} gratis-gis/portal-api:latest" "$FAKE/calls")" "1"
+fresh
+rc=0; gg_check_images ghcr.io/o/gratis-gis v2.6.0 portal-web 0 1 >/dev/null 2>&1 || rc=$?
+check "an image the manifest lacks stops the check" "$rc" "1"
+unset GG_RELEASE_MANIFEST
+check "without a manifest the ref is the tag" "$(gg_image_ref ghcr.io/o/gratis-gis portal-api sha-abc)" "ghcr.io/o/gratis-gis/portal-api:sha-abc"
+
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

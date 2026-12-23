@@ -6,6 +6,9 @@
 #   ./infra/deploy.sh                  deploy the newest release tag
 #   GG_REF=v0.9.0 ./infra/deploy.sh    deploy a specific tag, branch, or sha
 #   GG_BUILD_ON_BOX=1 ./infra/deploy.sh   build the images here, not pull
+#   GG_VERIFY_RELEASE=0 ./infra/deploy.sh   skip the signature check of a
+#                                      release tag and pull by tag
+#                                      (see docs/UPGRADING.md)
 #
 # What it does:
 #   1. Sanity-checks that infra/.env.prod exists.
@@ -155,8 +158,31 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
     echo "  Fix .env.prod, or build everything here with GG_BUILD_ON_BOX=1." >&2
     exit 1
   fi
+  # A release tag has a signed manifest of image digests. Verify it and
+  # pull by those digests, so the images are the ones CI signed. A
+  # commit that is not a release (the demo deploys main this way) has
+  # none and is pulled by its sha tag as before. GG_VERIFY_RELEASE=0
+  # skips the check, for a mirrored registry or an offline install that
+  # cannot reach the signature services.
+  unset GG_RELEASE_MANIFEST
+  GG_MANIFEST_TMP=""
+  if [[ "$GG_DEPLOY_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if [[ "${GG_VERIFY_RELEASE:-1}" == "0" ]]; then
+      echo "WARN: GG_VERIFY_RELEASE=0, so the signature of ${GG_DEPLOY_REF} is not checked and images are pulled by tag." >&2
+    elif declare -F gg_verify_release_manifest >/dev/null; then
+      echo "=== Verifying the signed release manifest for ${GG_DEPLOY_REF} ==="
+      GG_MANIFEST_TMP="$(mktemp -d)"
+      gg_verify_release_manifest "$GG_DEPLOY_REF" "$GG_DEPLOY_COMMIT" "$GG_MANIFEST_TMP" || { rm -rf "$GG_MANIFEST_TMP"; exit 1; }
+      export GG_RELEASE_MANIFEST="${GG_MANIFEST_TMP}/release-manifest.json"
+      echo "Signature verified. Images will be pulled by the digests in the manifest."
+    else
+      echo "WARN: ${GG_DEPLOY_REF} predates signature checks in deploy.sh; images are pulled by tag." >&2
+    fi
+  else
+    echo "Not a release tag (${GG_DEPLOY_REF}): images are pulled by their sha tag, not signature-checked."
+  fi
   echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
-  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || exit 1
+  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || { [[ -z "$GG_MANIFEST_TMP" ]] || rm -rf "$GG_MANIFEST_TMP"; exit 1; }
 fi
 
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
@@ -168,6 +194,8 @@ git reset --hard "$GG_DEPLOY_COMMIT"
 if [[ -z "${GG_DEPLOY_REEXEC:-}" ]] \
     && [[ "$(git hash-object infra/deploy.sh)" != "$GG_SELF_BEFORE" ]]; then
   echo "deploy.sh changed in ${GG_DEPLOY_REF}; restarting with the new copy."
+  [[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"
+  unset GG_RELEASE_MANIFEST
   GG_DEPLOY_REEXEC=1 GG_REF="$GG_DEPLOY_REF" exec bash infra/deploy.sh
 fi
 echo "Deploying ref ${GG_DEPLOY_REF} at commit:"
@@ -292,6 +320,8 @@ else
     echo "=== Building on this server: ${GG_BUILD_SERVICES[*]} ==="
     "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
   fi
+  [[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"
+  unset GG_RELEASE_MANIFEST
 fi
 
 echo "=== Bringing up stack ==="

@@ -3,9 +3,9 @@
 # Write release-manifest.json for a release tag: the version, the exact
 # commit the tag points at, and the digest of every image published for
 # it. publish-images.yml signs this file (cosign, keyless) and attaches
-# it to the GitHub release. The updater (admin Updates page) trusts only
-# a manifest whose signature matches this repository's publish workflow,
-# and pulls images by the digests in it.
+# it to the GitHub release. infra/deploy.sh verifies that signature for
+# a release tag (gg_verify_release_manifest in infra/lib-deploy.sh) and
+# pulls the images by the digests in the file.
 #
 #   VERSION=2.5.0 SHA=<commit> OWNER=palavido-dev infra/release-manifest.sh > release-manifest.json
 #

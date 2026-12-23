@@ -89,6 +89,24 @@ GG_REF=main ./infra/deploy.sh     # old behavior: track main
 - If the repository has no release tags yet, the script warns and
   falls back to `main`.
 
+Signed releases: every release tag has a signed manifest of its image
+digests (`release-manifest.json` and its `.sigstore.json` bundle, both
+on the GitHub release). For a release tag, `deploy.sh` downloads them,
+checks the signature with `cosign` (it must come from this repository's
+publish workflow for that exact tag and commit), and pulls the images
+by the digests in the manifest. It stops before changing anything if
+the check fails, or if `cosign` or `jq` is not installed. A commit
+that is not a release (for example `GG_REF=main`) has no manifest and
+is pulled by its `sha-` tag as before. Settings:
+
+- `GG_VERIFY_RELEASE=0` skips the check and pulls by tag, for an
+  install that cannot reach the signature services.
+- `GG_IMAGE_REGISTRY` points the pull at a mirror. The digests stay
+  the same, so the mirror must keep them (for example `skopeo copy`
+  or registry replication) and the signature is still checked.
+- `GG_MANIFEST_DIR` reads the two manifest files from a directory
+  instead of downloading them, for an install with no route to GitHub.
+
 To see which releases exist, check the GitHub releases page, or run
 `git fetch origin` followed by `git tag -l 'v*'` in the checkout.
 

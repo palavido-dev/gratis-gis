@@ -236,6 +236,96 @@ gg_web_image() {
   return 1
 }
 
+# Verify the signed release manifest of a release tag and leave a copy
+# of it in <dest dir>. publish-images.yml signs release-manifest.json
+# (cosign, keyless) and attaches it, with its bundle, to the GitHub
+# release. This runs the same check the workflow runs after signing:
+# the signature must come from this repository's publish workflow run
+# for exactly this tag and commit, and the manifest must name the same
+# tag and commit. Once it passes, the digests inside are trustworthy,
+# and gg_image_ref pulls by them.
+#
+# Environment:
+#   GG_MANIFEST_DIR   a directory holding release-manifest.json and
+#                     release-manifest.json.sigstore.json, instead of
+#                     downloading them (offline or mirrored installs)
+#   GG_RELEASE_REPO   owner/name of the repository that published the
+#                     release (default palavido-dev/gratis-gis)
+#
+# Usage: gg_verify_release_manifest <tag> <commit> <dest dir>
+gg_verify_release_manifest() {
+  local tag="$1" commit="$2" dest="$3"
+  local repo="${GG_RELEASE_REPO:-palavido-dev/gratis-gis}"
+  local src="${GG_MANIFEST_DIR:-}" m b tool
+  for tool in cosign jq; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "FATAL: ${tool} is needed to verify the signed release ${tag} and is not installed." >&2
+      echo "  Install it (cosign: https://docs.sigstore.dev/cosign/system_config/installation/)," >&2
+      echo "  or skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+      return 1
+    fi
+  done
+  mkdir -p "$dest"
+  m="${dest}/release-manifest.json"
+  b="${dest}/release-manifest.json.sigstore.json"
+  if [[ -n "$src" ]]; then
+    cp "${src}/release-manifest.json" "$m" 2>/dev/null \
+      && cp "${src}/release-manifest.json.sigstore.json" "$b" 2>/dev/null \
+      || { echo "FATAL: no release manifest and bundle in GG_MANIFEST_DIR=${src}." >&2; return 1; }
+  else
+    local base="https://github.com/${repo}/releases/download/${tag}"
+    if ! { curl -fsSL --retry 3 -o "$m" "${base}/release-manifest.json" \
+        && curl -fsSL --retry 3 -o "$b" "${base}/release-manifest.json.sigstore.json"; }; then
+      echo "FATAL: could not download the signed release manifest for ${tag} from ${base}/." >&2
+      echo "  Releases before the signed manifest was introduced have none. Check the network," >&2
+      echo "  or skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+      return 1
+    fi
+  fi
+  if ! cosign verify-blob --bundle "$b" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish-images\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+\$" \
+      --certificate-github-workflow-repository "$repo" \
+      --certificate-github-workflow-ref "refs/tags/${tag}" \
+      --certificate-github-workflow-sha "$commit" \
+      "$m" >/dev/null 2>&1; then
+    echo "FATAL: the signature on the release manifest for ${tag} does not verify." >&2
+    echo "  It must come from ${repo}'s publish workflow for this tag and commit (${commit:0:12})." >&2
+    echo "  Nothing on this server was changed." >&2
+    return 1
+  fi
+  if ! jq -e --arg t "$tag" --arg c "$commit" \
+      '.schema == 1 and .tag == $t and .version == ($t | ltrimstr("v")) and .commit == $c and (.images | type == "object" and length > 0)' \
+      "$m" >/dev/null 2>&1; then
+    echo "FATAL: the release manifest does not describe ${tag} at commit ${commit:0:12}." >&2
+    return 1
+  fi
+}
+
+# The image reference one deploy pulls for an image name. Without a
+# manifest it is the registry tag, as before. With GG_RELEASE_MANIFEST
+# set (a manifest gg_verify_release_manifest accepted), it is the
+# registry path plus the digest the signed manifest lists, so the bytes
+# are the ones that were signed even if the tag moves. A mirror that
+# keeps digests (skopeo copy, registry replication) works with the same
+# digests, because only the registry prefix is replaced.
+# Prints nothing and fails when the manifest has no usable digest.
+# Usage: gg_image_ref <registry path> <image name> <tag>
+gg_image_ref() {
+  local registry="$1" name="$2" tag="$3" ref digest
+  if [[ -z "${GG_RELEASE_MANIFEST:-}" ]]; then
+    printf '%s/%s:%s\n' "$registry" "$name" "$tag"
+    return 0
+  fi
+  ref="$(jq -r --arg n "$name" '.images[$n] // empty' "$GG_RELEASE_MANIFEST")"
+  digest="${ref##*@}"
+  if [[ "$ref" != *@* || ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "FATAL: the signed release manifest has no digest for ${name}." >&2
+    return 1
+  fi
+  printf '%s/%s@%s\n' "$registry" "$name" "$digest"
+}
+
 # The "<image name>:<local name>" pairs one deploy needs.
 # Usage: gg_image_pairs <web image> <with scripts 0|1> [with routing 0|1]
 gg_image_pairs() {
@@ -251,10 +341,11 @@ gg_image_pairs() {
 # run ahead of `git reset --hard`.
 # Usage: gg_check_images <registry path> <tag> <web image> <with scripts> [with routing]
 gg_check_images() {
-  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair missing=0
+  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair missing=0 ref
   while IFS= read -r pair; do
-    if ! docker manifest inspect "${registry}/${pair%%:*}:${tag}" >/dev/null 2>&1; then
-      echo "FATAL: ${registry}/${pair%%:*}:${tag} is not in the registry." >&2
+    ref="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
+    if ! docker manifest inspect "$ref" >/dev/null 2>&1; then
+      echo "FATAL: ${ref} is not in the registry." >&2
       missing=1
     fi
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
@@ -274,7 +365,7 @@ gg_check_images() {
 gg_pull_images() {
   local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair remote
   while IFS= read -r pair; do
-    remote="${registry}/${pair%%:*}:${tag}"
+    remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
     # A dropped connection to the registry is the usual cause of a
     # failed pull, so try again a couple of times before giving up.
     local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
@@ -291,7 +382,7 @@ gg_pull_images() {
     done
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
   while IFS= read -r pair; do
-    remote="${registry}/${pair%%:*}:${tag}"
+    remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
     docker tag "$remote" "gratis-gis/${pair##*:}:latest"
     docker rmi "$remote" >/dev/null 2>&1 || true
     echo "  ${pair%%:*} ${tag} -> gratis-gis/${pair##*:}:latest"
