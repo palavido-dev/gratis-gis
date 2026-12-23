@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Added: a load test for sizing a server (`tools/loadtest/`). It uses k6 to run phones syncing points with photos and people viewing a map, with a seed and cleanup script and a server monitor that records CPU, memory, disk and database connections. See the README there. It changes nothing in the portal.
+- Azure: a reference template (Bicep) and guide for running a self-hosted install on one Azure VM, with a data disk, Key Vault for the install's secrets, a Blob container for database backups, logging, VM backup, and Bastion for admin access. Draft until it has been deployed and measured on a real subscription. See docs/cloud/azure.md.
 - Improved: deploying a release tag with `infra/deploy.sh` now verifies the signed release manifest (cosign) and pulls every image except the database image by the digest in it. If the check fails it stops before pulling anything and leaves the checkout on the running commit. It needs Docker (it runs a pinned cosign image when the server has no cosign) and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev. A commit that is not a release is pulled by its sha tag as before. `GG_VERIFY_RELEASE=0` skips the check for mirrored or offline installs. See docs/UPGRADING.md.
 
 ## [2.6.0] - 2026-12-22

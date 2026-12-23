@@ -1,0 +1,13 @@
+[Unit]
+Description=Block Docker containers from the Azure metadata service, before Docker starts
+Documentation=https://github.com/palavido-dev/gratis-gis/blob/main/docs/cloud/azure.md
+Before=docker.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/gg-imds-guard --early
+
+[Install]
+WantedBy=multi-user.target
