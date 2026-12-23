@@ -425,9 +425,11 @@ for a test that ran a VM backup it fails until you do these steps in order.
    after the VM backup is gone.
 4. **File copy policy.** The files container has a time-based retention
    policy (`filesRetentionDays`, 30 by default, created unlocked). For a
-   test, deploy with `filesRetentionDays` set to 0. Otherwise delete the
-   policy before deleting the account. Check in the first drill whether it
-   blocks deleting the account while files are inside it.
+   test, deploy with `filesRetentionDays` set to 1 (unlocked, never lock
+   it on a test) and delete the policy before deleting the account
+   (`az storage container immutability-policy delete`, with the policy's
+   etag), or wait a day. Check in the first drill whether it blocks
+   deleting the account while files are inside it.
 5. **Delete the group** (`az group delete`), then the snapshot group.
 6. **Key Vault** has purge protection: its name stays reserved for 90 days
    after deletion, and a redeploy with the same names can then fail. For a
