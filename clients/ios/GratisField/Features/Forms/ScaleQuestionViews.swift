@@ -1,6 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
+/// When a slider's answer is stored. A finger drags the thumb (`onEditingChanged` brackets the drag) and the answer is
+/// stored when it lifts. VoiceOver's swipe up or down changes the value without any `onEditingChanged`, so a change
+/// that no finger is making is stored at once.
+struct SliderCommit: Equatable {
+    private(set) var touching = false
+    /// True while a finger is down and has moved the thumb.
+    private(set) var dragging = false
+
+    /// The value changed to `value`. Returns what to store now, or nil to wait for the finger to lift.
+    mutating func moved(to value: Double) -> Double? {
+        if touching { dragging = true; return nil }
+        return value
+    }
+
+    /// The finger went down (`true`) or lifted (`false`). Returns what to store on lift.
+    mutating func editing(_ on: Bool, position: Double) -> Double? {
+        touching = on
+        if on { return nil }
+        dragging = false
+        return position
+    }
+}
+
 /// A range slider (the portal's `slider`). It shows no value until it is touched, so an unanswered question is not
 /// mistaken for an answer of the minimum. The value snaps to the author's step (Android `SliderQuestion`).
 struct SliderQuestionView: View {
@@ -12,12 +35,12 @@ struct SliderQuestionView: View {
     let onChange: (Double?) -> Void
     /// What the thumb shows while it is dragged; the answer is stored when the finger lifts.
     @State private var position: Double = 0
-    @State private var dragging = false
+    @State private var commit = SliderCommit()
 
     private var lo: Double { question.min ?? 0 }
     private var hi: Double { let h = question.max ?? 100; return h > lo ? h : lo + 1 }
     private var step: Double { let s = question.step ?? 1; return s > 0 ? s : 1 }
-    private var shown: Bool { value != nil || dragging }
+    private var shown: Bool { value != nil || commit.dragging }
 
     /// The nearest step from the minimum, kept inside the range and free of floating point dust.
     static func snap(_ v: Double, lo: Double, hi: Double, step: Double) -> Double {
@@ -35,14 +58,14 @@ struct SliderQuestionView: View {
             Slider(
                 value: Binding(
                     get: { position },
-                    set: { position = Self.snap($0, lo: lo, hi: hi, step: step); dragging = true }
+                    set: {
+                        position = Self.snap($0, lo: lo, hi: hi, step: step)
+                        if let stored = commit.moved(to: position) { onChange(stored) }
+                    }
                 ),
                 in: lo...hi,
                 onEditingChanged: { editing in
-                    if !editing {
-                        dragging = false
-                        onChange(position)
-                    }
+                    if let stored = commit.editing(editing, position: position) { onChange(stored) }
                 }
             )
             .tint(Contour.accent)
@@ -59,7 +82,7 @@ struct SliderQuestionView: View {
             if value != nil && enabled { Button("form_clear") { onChange(nil) } }
         }
         .onAppear { position = value ?? lo }
-        .onChange(of: value) { next in if !dragging { position = next ?? lo } }
+        .onChange(of: value) { next in if !commit.dragging { position = next ?? lo } }
     }
 }
 
