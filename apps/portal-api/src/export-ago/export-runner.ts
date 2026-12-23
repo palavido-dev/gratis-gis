@@ -10,6 +10,7 @@ import {
   layerDefinition,
   newConvertStats,
   planLayer,
+  resolvePickListRefs,
   statNotes,
   esriServiceName,
   toEsriFeature,
@@ -179,7 +180,7 @@ async function passLayer(
   def: ReturnType<typeof layerDefs>[number],
   send?: (features: FeatureRecord[], plan: LayerPlan, stats: ConvertStats) => Promise<void>,
 ): Promise<LayerPass> {
-  const plan = planLayer({ geometryType: def.geometryType, fields: def.fields });
+  const plan = planLayer({ geometryType: def.geometryType, fields: resolvePickListRefs(def.fields, source.items) });
   const schemaHash = sha([def.id, def.name, JSON.stringify(plan.fields.map((f) => f.field)), plan.geometry ?? 'table']);
   const stats = newConvertStats();
   const data = createHash('sha256');

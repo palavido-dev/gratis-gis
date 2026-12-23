@@ -123,6 +123,34 @@ export function geometryKind(g: 'point' | 'line' | 'polygon' | null): EsriGeomet
 }
 
 /** Build the field list of one layer. */
+/**
+ * A field whose pick list is a shared list item becomes a plain pick list
+ * on that item's entries, so it is sent like one written on the field.
+ * A list that is not in the organization (or has no entries) is left as
+ * a reference, and planLayer says it was not sent.
+ */
+const MANY_LIST_ENTRIES = 1000;
+
+export function resolvePickListRefs(
+  fields: FeatureField[],
+  items: ReadonlyArray<{ id: string; type: string; data: unknown }>,
+): FeatureField[] {
+  return fields.map((f) => {
+    const dom = f.domain;
+    if (dom?.type !== 'coded-value-ref') return f;
+    const list = items.find((i) => i.id === dom.pickListItemId && i.type === 'pick_list');
+    const entries = (list?.data as { entries?: unknown } | null | undefined)?.entries;
+    if (!Array.isArray(entries)) return f;
+    const values = entries.flatMap((e) => {
+      if (!e || typeof e !== 'object') return [];
+      const v = e as { code?: unknown; label?: unknown };
+      if (typeof v.code !== 'string' && typeof v.code !== 'number') return [];
+      return [{ code: v.code, label: typeof v.label === 'string' && v.label !== '' ? v.label : String(v.code) }];
+    });
+    return values.length > 0 ? { ...f, domain: { type: 'coded-value' as const, values } } : f;
+  });
+}
+
 export function planLayer(args: {
   geometryType: 'point' | 'line' | 'polygon' | null;
   fields: FeatureField[];
@@ -189,6 +217,11 @@ export function planLayer(args: {
       if (!textual && dom.values.some((v) => !Number.isFinite(Number(v.code)))) {
         domain = undefined;
         notes.push(`The pick list of "${f.name}" has codes that are not numbers, so it was not sent.`);
+      } else if (integer && dom.values.some((v) => !Number.isInteger(Number(v.code)))) {
+        domain = undefined;
+        notes.push(`The pick list of "${f.name}" has codes that are not whole numbers, and the field holds whole numbers, so it was not sent.`);
+      } else if (dom.values.length > MANY_LIST_ENTRIES) {
+        notes.push(`The pick list of "${f.name}" has ${dom.values.length} entries. ArcGIS may refuse or slow down with a list that long.`);
       }
     } else if (dom?.type === 'range' && (type === 'esriFieldTypeDouble' || type === 'esriFieldTypeInteger')) {
       domain = { type: 'range', name: `${target}_range`.slice(0, 60), range: [dom.min, dom.max] };
@@ -340,12 +373,14 @@ export interface ConvertStats {
   truncated: Map<string, number>;
   /** Numbers that did not fit a whole-number column, per target field. */
   outOfRange: Map<string, number>;
+  /** Stored values missing from the field's pick list, per target field. */
+  notInList: Map<string, number>;
   noGeometry: number;
   geometryNotes: Set<string>;
 }
 
 export function newConvertStats(): ConvertStats {
-  return { truncated: new Map(), outOfRange: new Map(), noGeometry: 0, geometryNotes: new Set() };
+  return { truncated: new Map(), outOfRange: new Map(), notInList: new Map(), noGeometry: 0, geometryNotes: new Set() };
 }
 
 function bump(m: Map<string, number>, k: string): void {
@@ -360,6 +395,19 @@ function dateMs(v: unknown): number | null {
     return Number.isNaN(t) ? null : t;
   }
   return null;
+}
+
+const listCodes = new WeakMap<object, Set<string | number>>();
+
+function inPickList(domain: unknown, value: unknown): boolean {
+  const d = domain as { type?: string; codedValues?: Array<{ code: string | number }> } | undefined;
+  if (!d || d.type !== 'codedValue' || !Array.isArray(d.codedValues)) return true;
+  let set = listCodes.get(d);
+  if (!set) {
+    set = new Set(d.codedValues.map((c) => c.code));
+    listCodes.set(d, set);
+  }
+  return set.has(value as string | number);
 }
 
 /** One feature in the shape `addFeatures` takes. */
@@ -407,6 +455,11 @@ export function toEsriFeature(
       }
     }
   }
+  for (const fp of plan.fields) {
+    const v = attributes[fp.target];
+    // The yes/no list is built here, so every value fits it.
+    if (v !== null && v !== undefined && fp.kind !== 'boolean' && !inPickList(fp.field.domain, v)) bump(stats.notInList, fp.target);
+  }
   const out: { geometry?: Record<string, unknown>; attributes: Record<string, unknown> } = { attributes };
   if (plan.geometry) {
     const geom = toEsriGeometry(f.geometry, plan.geometry, (m) => stats.geometryNotes.add(m));
@@ -421,6 +474,7 @@ export function statNotes(stats: ConvertStats, labelOf: (target: string) => stri
   const out: string[] = [];
   for (const [t, n] of stats.truncated) out.push(`${n} value(s) of "${labelOf(t)}" were longer than the field width and were cut.`);
   for (const [t, n] of stats.outOfRange) out.push(`${n} value(s) of "${labelOf(t)}" are not whole numbers in range and were left empty.`);
+  for (const [t, n] of stats.notInList) out.push(`${n} value(s) of "${labelOf(t)}" are not in its pick list. They are sent as they are, and ArcGIS may show them as invalid.`);
   if (stats.noGeometry > 0) out.push(`${stats.noGeometry} feature(s) have no usable location and were sent without one.`);
   out.push(...stats.geometryNotes);
   return out;
