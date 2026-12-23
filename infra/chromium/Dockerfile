@@ -10,8 +10,10 @@
 # Same Node base as portal-api, so one base to scan and bump.
 FROM node:24.22.3-bookworm-slim
 
-# Fonts: Latin, CJK, Thai, Arabic and emoji coverage, so a printed
-# label in any script draws a glyph instead of a box. tini reaps the
+# Fonts: the families the previous image shipped (Latin, Roboto, Open
+# Sans, Ubuntu, Calibri-metric Carlito, CJK, Thai, Arabic, the Indic
+# scripts, emoji), so a printed label in any script draws a glyph
+# instead of a box and an existing template lays out the same. tini reaps the
 # helper processes Chromium leaves behind.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -29,6 +31,41 @@ RUN apt-get update \
       fonts-wqy-zenhei \
       fonts-thai-tlwg \
       fonts-kacst \
+      fonts-roboto \
+      fonts-open-sans \
+      fonts-ubuntu \
+      fonts-crosextra-carlito \
+      fonts-indic \
+      fonts-smc \
+      fonts-lohit-beng-assamese \
+      fonts-lohit-beng-bengali \
+      fonts-lohit-deva \
+      fonts-lohit-gujr \
+      fonts-lohit-guru \
+      fonts-lohit-knda \
+      fonts-lohit-mlym \
+      fonts-lohit-orya \
+      fonts-lohit-taml \
+      fonts-lohit-taml-classical \
+      fonts-lohit-telu \
+      fonts-unifont \
+      fonts-sil-annapurna \
+      fonts-gargi \
+      fonts-telu \
+      fonts-teluguvijayam \
+      fonts-navilu \
+      fonts-nakula \
+      fonts-sahadeva \
+      fonts-samyak \
+      fonts-samyak-deva \
+      fonts-samyak-gujr \
+      fonts-samyak-mlym \
+      fonts-samyak-taml \
+      fonts-gfs-neohellenic \
+      fonts-pagul \
+      fonts-sarai \
+      fonts-lklug-sinhala \
+      fonts-yrsa-rasa \
  && fc-cache -f \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
