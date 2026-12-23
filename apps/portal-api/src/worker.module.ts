@@ -11,6 +11,7 @@ import { AnalysisBridgeModule } from './analysis/analysis-bridge.module.js';
 import { ScriptsModule } from './scripts/scripts.module.js';
 import { SearchIndexWorkerModule } from './data-layer/search-index-worker.module.js';
 import { FeatureCurrentWorkerModule } from './data-layer/feature-current-worker.module.js';
+import { ObservationSyncIndexWorkerModule } from './data-layer/observation-sync-index-worker.module.js';
 import { GeocoderWorkerModule } from './geocoder/geocoder-worker.module.js';
 import { RoutingWorkerModule } from './routing/routing-worker.module.js';
 import { TravelTimeJobsWorkerModule } from './travel-time-jobs/travel-time-jobs-worker.module.js';
@@ -61,6 +62,7 @@ import { AssistantEditWorkerModule } from './assistant-edit/assistant-edit-worke
     // API queues, so index builds never run inside an HTTP request.
     SearchIndexWorkerModule,
     FeatureCurrentWorkerModule,
+    ObservationSyncIndexWorkerModule,
     GeocoderWorkerModule,
     RoutingWorkerModule,
     // #1359: draws the areas of travel time batches in the background.
