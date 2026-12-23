@@ -90,7 +90,7 @@ class PortalClient(
     }
     HttpResponseValidator {
       validateResponse { response ->
-        val apiAnswer = isApiUrl(apiBaseUrl, response.request.url)
+        val apiAnswer = isApiUrl(apiBaseUrl, response.call.request.url)
         if (apiAnswer && response.status.value < 400) tokens.noteResponse(response.status.value, null)
         if (response.status.value >= 400) {
           val text = runCatching { response.bodyAsText() }.getOrDefault("")

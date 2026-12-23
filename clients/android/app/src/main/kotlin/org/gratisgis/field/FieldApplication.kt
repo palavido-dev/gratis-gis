@@ -311,7 +311,7 @@ class FieldApplication : Application() {
   }
 
   /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
-  private suspend fun resumeClearing() = clearMutex.withLock {
+  private suspend fun resumeClearing() { clearMutex.withLock {
     val marker = org.gratisgis.field.feature.offline.ClearingMarker.decode(settings.clearingJson) ?: return@withLock
     val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
     clearSessionCaches()
@@ -323,7 +323,7 @@ class FieldApplication : Application() {
     saveHeld(list)
     // The held record is saved before the marker goes, so a kill in between only repeats the clear.
     settings.clearingJson = null
-  }
+  } }
 
   private fun saveHeld(list: List<org.gratisgis.field.feature.offline.HeldWork>) {
     settings.heldWorkJson = if (list.isEmpty()) null else org.gratisgis.field.feature.offline.HeldWork.encodeAll(list)
@@ -348,14 +348,14 @@ class FieldApplication : Application() {
   }
 
   /** The person finished with one account's held work. Wiped when the organization asked for that, otherwise just hidden. */
-  suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) = clearMutex.withLock {
+  suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) { clearMutex.withLock {
     if (held.clearUnsent) {
       // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
       if (revokeClear.clearHeld(held)) saveHeld(org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, held.scope))
     } else {
       saveHeld(org.gratisgis.field.feature.offline.HeldWork.replace(heldWork.value, held.copy(dismissed = true)))
     }
-  }
+  } }
 
   /** What the Outbox screen and its tab badge need. */
   val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
