@@ -139,8 +139,8 @@ run.
 | Hosted feature service | Created. The layer has 34 features and the table 44, as sent. |
 | Field types | Right: text, integer, double, date, object id, global id, and the `gratis_id` field. A field with several choices arrives as one comma separated text, as the dry run said. |
 | Attachments | All 19 accepted by ArcGIS. |
-| Pick lists | **Lost** on the first run (finding 2). |
-| Web map | Created, but opened as a blank map with no basemap (finding 3). |
+| Pick lists | **Lost** on the first run (finding 2). The fix is not yet confirmed live. |
+| Web map | Created, but opened as a blank map with no basemap (finding 3). The fix is not yet confirmed live. |
 
 Findings and what was done about each:
 
@@ -148,7 +148,7 @@ Findings and what was done about each:
 2. **Pick lists did not arrive.** The layer definition carried the coded value lists, but the hosted layer came back with none (ArcGIS did not keep a domain given while the layer was added). They are now set in a second call (`updateDefinition`) once the layer exists, and a failure there is named in the run result instead of dropped.
 3. **Blank web map.** A web map with an empty list of base layers draws nothing. When the map has no basemap of its own, the web map now names ArcGIS's topographic basemap.
 
-Still to check after a run with these fixes: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view.
+Fixes 2 and 3 are **not yet confirmed live**. Still to check after a run with them: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view, and a long text value over 4000 characters (unlimited text is sent as 4000 characters, so check what happens to a longer one).
 
 Not yet run live: uploaded files, groups, sharing, a second run that sends nothing, a deleted service created again, and markup in a text value. The steps for those are the list below, which remains the plan for the next live run.
 

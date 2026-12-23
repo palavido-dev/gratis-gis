@@ -314,7 +314,7 @@ export class AgoWriteClient {
    * Put pick lists and ranges on fields. Hosted layers ignore a domain given
    * in addToDefinition, so it is set afterwards, field by field.
    */
-  async setFieldDomains(serviceUrl: string, layerIndex: number, fields: Array<{ name: string; domain: unknown }>): Promise<void> {
+  async setFieldDomains(serviceUrl: string, layerIndex: number, fields: Array<{ name: string; domain?: unknown }>): Promise<void> {
     const r = await this.call<{ success?: boolean }>(
       `${this.adminUrl(serviceUrl)}/${layerIndex}/updateDefinition`,
       { updateDefinition: { fields } },

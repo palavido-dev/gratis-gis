@@ -536,7 +536,7 @@ async function sendLayerItem(a: {
     ordered.forEach((p, i) => layerIndex.set(p.layerId, added[i]?.id ?? i));
     // ArcGIS drops a pick list given while the layer is added, so each one is set now.
     for (const p of ordered) {
-      const withDomain = p.plan.fields.filter((f) => f.field.domain).map((f) => ({ name: f.field.name, domain: f.field.domain }));
+      const withDomain = p.plan.fields.filter((f) => f.field.domain).map((f) => f.field);
       if (withDomain.length === 0) continue;
       try {
         await client.setFieldDomains(serviceUrl, layerIndex.get(p.layerId) ?? 0, withDomain);
