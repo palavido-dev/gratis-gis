@@ -48,6 +48,16 @@ export async function forwardedForHeader(): Promise<Record<string, string>> {
   }
 }
 
+/** True when a 401 says the account's role is not one the portal knows. */
+async function isInvalidRoleAnswer(res: Response): Promise<boolean> {
+  try {
+    const body = (await res.clone().json()) as { code?: unknown };
+    return body.code === 'invalid_org_role';
+  } catch {
+    return false;
+  }
+}
+
 /** True when a 401 says the login has no member row at this address. */
 async function isNotAMemberAnswer(res: Response): Promise<boolean> {
   try {
@@ -129,6 +139,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       refused = false;
     }
     if (refused) redirect('/signin');
+  }
+  if (res.status === 401 && (await isInvalidRoleAnswer(res))) {
+    // Signed in, but the account's role is not one the portal knows.
+    redirect('/account-role');
   }
   if (res.status === 401 && (await isNotAMemberAnswer(res))) {
     // Signed in, but not a member of the organization at this address:

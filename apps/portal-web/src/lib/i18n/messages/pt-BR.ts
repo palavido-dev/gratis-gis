@@ -4878,6 +4878,10 @@ export const ptBR: Partial<CatalogShape> = {
   /** Addresses that belong to one organization each. */
   orgAddress: {
     switchTitle: 'Suas organizações',
+    roleTitle:
+      'Sua conta tem uma função desconhecida',
+    roleBody:
+      'Sua conta tem uma função que este portal não reconhece, por isso ainda não pode ser usada. Peça ao administrador da sua organização para definir a função como viewer, contributor ou admin.',
     mismatchTitle:
       'Você não é membro desta organização',
     mismatchBody:
