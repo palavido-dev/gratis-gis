@@ -18,3 +18,7 @@ b772465b2d4bddba2f0436c7bf856e2698a9c3c6:.github/workflows/ci.yml:generic-api-ke
 d6243e2b23be9bc44ce5480c976e95d3870f7955:infra/reset-portal-password.sh:generic-api-key:15
 ef36199440ce729abca69ed7b016e916b29c5a9f:infra/reset-portal-password.sh:generic-api-key:15
 f76ad8ce250e533f1b865ccab39f86974140d3db:apps/portal-api/src/storage/storage-inline-pdf.spec.ts:generic-api-key:10
+# Request log test (#2024): strings the test plants to prove they never reach the log.
+# Replaced by obviously fake values in the next commit; the first commit stays in history.
+8cd2f70bacac1895b5b4d17244985755b4e0f2cf:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:13
+8cd2f70bacac1895b5b4d17244985755b4e0f2cf:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:14
