@@ -27,13 +27,15 @@ dotnet test tests/GratisGIS.Client.Tests
 
 ## Build and load the add-in
 
-Needs Windows, ArcGIS Pro 3.3 or newer, Visual Studio 2022 17.13 or newer with the ArcGIS Pro SDK extension.
+Needs Windows, ArcGIS Pro 3.3 or newer, and Visual Studio 2022 17.13 or newer with the **.NET desktop development** workload and the ArcGIS Pro SDK extension.
 
-1. Open `GratisGIS.ArcGISPro.sln` and build `GratisGIS.ProAddIn` (x64).
+Build with Visual Studio's MSBuild, not `dotnet build`. The Esri packaging step needs it, and `dotnet build` stops with error MSB4801. From a Developer Command Prompt: `msbuild src\GratisGIS.ProAddIn /p:Configuration=Release /p:Platform=x64 /restore`.
+
+1. Open `GratisGIS.ArcGISPro.sln` and build `GratisGIS.ProAddIn` (x64). The build fails if no `.esriAddinX` is written.
 2. The build produces `GratisGIS.ProAddIn.esriAddinX`. Double click it, or copy it to `Documents\ArcGIS\AddIns\ArcGISPro\` (Pro loads that folder).
 3. In Pro, Project > Add-In Manager should list **GratisGIS**. If Pro refuses it, set Add-In Manager security to "Load all add-ins" while testing; the build is not signed.
 
-The add-in project has not been compiled yet. It was written without Pro available; expect a round of fixes on first build (DAML ids, a few SDK signatures).
+The add-in compiles with 0 errors on Pro 3.8 and the 65 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
 
 ## Server side
 

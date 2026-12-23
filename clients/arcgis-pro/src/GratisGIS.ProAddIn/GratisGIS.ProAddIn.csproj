@@ -38,8 +38,19 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AddInContent Include="Config.daml" />
-    <AddInContent Include="Images\*.png" />
+    <!-- Esri.ArcGISPro.Extensions30 packages only Content items. AddInContent builds
+         without error and writes no .esriAddinX. -->
+    <Content Include="Config.daml" />
+    <Content Include="Images\*.png" />
   </ItemGroup>
+
+  <!-- Fail loudly when the Esri packaging step wrote nothing, instead of reporting success. -->
+  <Target Name="RequireAddInPackage" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <ItemGroup>
+      <_AddInPackage Include="$(OutDir)*.esriAddinX" />
+    </ItemGroup>
+    <Error Condition="'@(_AddInPackage)' == ''"
+           Text="No .esriAddinX was written to $(OutDir). Build with Visual Studio's MSBuild (not dotnet build) and check that the Esri.ArcGISPro.Extensions30 package is restored." />
+  </Target>
 
 </Project>
