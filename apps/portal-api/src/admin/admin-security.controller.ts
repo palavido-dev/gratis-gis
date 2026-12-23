@@ -243,6 +243,11 @@ export class AdminSecurityController {
    */
   @Get('provider-only/unlinked/:alias')
   async unlinked(@Param('alias') alias: string) {
+    // The list is realm-wide: on an install that serves several organizations
+    // it would show people from all of them.
+    if (isMultiTenant()) {
+      throw new BadRequestException('This setting is for installs that serve one organization.');
+    }
     const target = assertAlias(alias);
     const known = await this.keycloak.listIdentityProviders();
     if (!known.some((p) => p.alias === target)) {
@@ -297,9 +302,7 @@ export class AdminSecurityController {
       });
       this.providerOnly.invalidate();
       await this.keycloak.setResetPasswordAllowed(true);
-      for (const p of await this.keycloak.listIdentityProviders()) {
-        await this.keycloak.setAccountLinking(p.alias, false);
-      }
+      await this.keycloak.releaseAccountLinking();
       this.record(user, 'provider-only-off', { alias: '' });
       return this.providerOnlyState(user.orgId);
     }
@@ -348,7 +351,7 @@ export class AdminSecurityController {
           '.',
       );
     }
-    await this.keycloak.setAccountLinking(alias, true);
+    await this.keycloak.setAccountLinking(alias);
     await this.keycloak.setResetPasswordAllowed(false);
     await this.prisma.organization.update({
       where: { id: user.orgId },
