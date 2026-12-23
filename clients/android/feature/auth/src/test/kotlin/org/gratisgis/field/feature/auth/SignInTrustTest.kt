@@ -73,4 +73,14 @@ class SignInAddressTest {
     assertFalse(SignInAddress.isAllowed("http://10.example.org"))
     assertFalse(SignInAddress.isAllowed("ftp://portal.example.org"))
   }
+
+  @Test
+  fun textWithASpaceOrNoHostIsNotAnAddress() {
+    assertFalse(SignInAddress.looksLikeAddress(SignInAddress.normalize("not a url")))
+    assertFalse(SignInAddress.looksLikeAddress("https://"))
+    assertFalse(SignInAddress.looksLikeAddress("https://:8080"))
+    assertTrue(SignInAddress.looksLikeAddress(SignInAddress.normalize("nosuchportal.example.org")))
+    assertTrue(SignInAddress.looksLikeAddress("http://10.0.0.5:3000"))
+    assertTrue(SignInAddress.looksLikeAddress("https://portal.example.org/path"))
+  }
 }

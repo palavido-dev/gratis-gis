@@ -4,6 +4,10 @@
     <string name="form_yes">Ja</string>
     <string name="form_no">Nein</string>
     <string name="form_clear">Löschen</string>
+    <string name="form_slider_unanswered">Zum Antworten schieben</string>
+    <string name="form_scale_point">%1$d von %2$d</string>
+    <string name="form_nps_low">Überhaupt nicht wahrscheinlich</string>
+    <string name="form_nps_high">Äußerst wahrscheinlich</string>
     <string name="form_choose">Auswählen</string>
     <string name="form_search">Suchen</string>
     <string name="form_decrease">Verringern</string>

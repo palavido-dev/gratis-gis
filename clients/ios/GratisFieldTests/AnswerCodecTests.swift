@@ -56,4 +56,36 @@ final class AnswerCodecTests: XCTestCase {
         XCTAssertEqual(AnswerCodec.removingStored(text, at: 0), nil)
         XCTAssertEqual(AnswerCodec.storedDescriptors(nil), [])
     }
+
+    func testAPickedNumberIsStoredAndReadBack() {
+        XCTAssertEqual(AnswerCodec.fromNumber(4), .number(4))
+        XCTAssertEqual(AnswerCodec.fromNumber(2.5), .number(2.5))
+        XCTAssertNil(AnswerCodec.fromNumber(nil))
+        XCTAssertNil(AnswerCodec.fromNumber(.nan))
+        XCTAssertEqual(AnswerCodec.toNumber(.number(4)), 4)
+        XCTAssertNil(AnswerCodec.toNumber(nil))
+        XCTAssertNil(AnswerCodec.toNumber(.string("abc")))
+        XCTAssertEqual(AnswerCodec.toText(AnswerCodec.fromNumber(4)), "4", "a whole answer reads as 4, not 4.0")
+    }
+
+    func testASliderSnapsToItsStepInsideItsRange() {
+        XCTAssertEqual(SliderQuestionView.snap(47, lo: 0, hi: 100, step: 5), 45)
+        XCTAssertEqual(SliderQuestionView.snap(48, lo: 0, hi: 100, step: 5), 50)
+        XCTAssertEqual(SliderQuestionView.snap(130, lo: 0, hi: 100, step: 5), 100)
+        XCTAssertEqual(SliderQuestionView.snap(0.31, lo: 0, hi: 1, step: 0.1), 0.3)
+    }
+
+    func testASliderStoresAFingerDragOnLiftAndAVoiceOverAdjustAtOnce() {
+        var c = SliderCommit()
+        // A finger: nothing is stored while it drags, the position is stored when it lifts.
+        XCTAssertNil(c.editing(true, position: 0))
+        XCTAssertNil(c.moved(to: 20))
+        XCTAssertTrue(c.dragging)
+        XCTAssertEqual(c.editing(false, position: 25), 25)
+        XCTAssertFalse(c.dragging)
+        // VoiceOver's swipe up or down moves the value with no finger down and no editing callbacks.
+        XCTAssertEqual(c.moved(to: 30), 30)
+        XCTAssertFalse(c.dragging)
+        XCTAssertEqual(c.moved(to: 35), 35)
+    }
 }

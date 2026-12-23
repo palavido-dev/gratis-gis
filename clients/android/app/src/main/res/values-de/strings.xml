@@ -5,6 +5,10 @@
     <string name="signin_confirm_body">Sie melden sich bei %1$s an. Die Anmeldung läuft über %2$s. Fahren Sie nur fort, wenn Sie beide Adressen kennen.</string>
     <string name="signin_confirm_api">Ihre Datensätze werden an %1$s gesendet.</string>
     <string name="signin_https_only">Für die Anmeldung ist eine sichere Adresse (https) nötig.</string>
+    <string name="signin_bad_address">Das sieht nicht wie eine Portaladresse aus. Versuchen Sie zum Beispiel portal.example.org.</string>
+    <string name="signin_host_unknown">Dieses Portal wurde nicht gefunden. Prüfen Sie die Adresse auf Tippfehler.</string>
+    <string name="signin_unreachable">Das Portal ist nicht erreichbar. Prüfen Sie die Adresse und Ihre Verbindung.</string>
+    <string name="signin_tls_failed">Die sichere Verbindung zum Portal konnte nicht überprüft werden. Prüfen Sie die Adresse.</string>
     <string name="signin_confirm_continue">Weiter</string>
     <string name="signin_button">Anmelden</string>
     <string name="signin_managed_address">Ihre Organisation legt diese Adresse fest: %1$s</string>

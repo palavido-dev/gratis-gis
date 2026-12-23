@@ -1610,6 +1610,10 @@ final class AppModel: ObservableObject {
         applyManagedConfig(reopen: false)
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
+        guard SignInTrust.looksLikeAddress(url) else {
+            error = String(localized: "signin_bad_address")
+            return
+        }
         guard SignInTrust.isAllowedAddress(url) else {
             error = String(localized: "signin_https_only")
             return
@@ -1623,7 +1627,7 @@ final class AppModel: ObservableObject {
             config = try await auth.discover(issuer: info.auth.issuer)
         } catch {
             // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
-            if case PortalError.notFound = error { self.error = String(localized: "error_no_portal_here") } else { self.error = Self.friendly(error) }
+            self.error = Self.discoveryFailure(error)
             busy = false
             return
         }
@@ -1696,6 +1700,37 @@ final class AppModel: ObservableObject {
         case let e as URLError where [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .timedOut, .networkConnectionLost].contains(e.code):
             return String(localized: "error_no_connection")
         default: return describe(error)
+        }
+    }
+
+    /// What the person is told when finding the portal at a typed address fails: a plain sentence for the few causes they can
+    /// act on, never the system's own wording (Android `SignInProblems`). The portal's own refusals and the sign-in checks'
+    /// sentences are shown as they are.
+    nonisolated static func discoveryFailure(_ error: Error) -> String {
+        switch error {
+        case PortalError.notFound:
+            return String(localized: "error_no_portal_here")
+        case let e as URLError:
+            switch e.code {
+            case .cannotFindHost, .dnsLookupFailed:
+                return String(localized: "signin_host_unknown")
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+                 .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:
+                return String(localized: "signin_tls_failed")
+            case .appTransportSecurityRequiresSecureConnection:
+                return String(localized: "signin_https_only")
+            case .badURL, .unsupportedURL:
+                return String(localized: "signin_bad_address")
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+                return String(localized: "error_no_connection")
+            default:
+                return String(localized: "signin_unreachable")
+            }
+        case is DecodingError:
+            // An answer the app cannot read: a web page, not the portal's JSON.
+            return String(localized: "error_no_portal_here")
+        default:
+            return friendly(error)
         }
     }
 

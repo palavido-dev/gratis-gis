@@ -27,6 +27,19 @@ enum AnswerCodec {
         return d
     }
 
+    /// A number picked on a slider, a rating, a likert or an NPS scale. A whole value reads as a whole number in the
+    /// answer (`4`, not `4.0`). Nil clears the answer.
+    static func fromNumber(_ value: Double?) -> JSONValue? {
+        guard let value, value.isFinite else { return nil }
+        return .number(value)
+    }
+
+    /// A stored number answer, or nil when there is none (or it is not a number).
+    static func toNumber(_ value: JSONValue?) -> Double? {
+        if case .number(let n)? = value, n.isFinite { return n }
+        return nil
+    }
+
     static func fromBoolean(_ value: Bool?) -> JSONValue? { value.map { .bool($0) } }
 
     static func fromChoice(_ value: String?) -> JSONValue? { value.map { .string($0) } }
@@ -83,7 +96,7 @@ enum AnswerCodec {
     }
 
     /// 3 not 3.0, so an integer answer reads as typed.
-    private static func numberText(_ n: Double) -> String {
+    static func numberText(_ n: Double) -> String {
         if n == n.rounded(), abs(n) < 1e15 { return String(Int64(n)) }
         return String(n)
     }

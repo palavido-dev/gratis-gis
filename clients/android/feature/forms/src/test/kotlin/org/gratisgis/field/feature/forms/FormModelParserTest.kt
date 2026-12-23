@@ -23,6 +23,28 @@ class FormModelParserTest {
   }
 
   @Test
+  fun aScaleQuestionKeepsItsRangeAndWords() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"s","type":"slider","label":"S","min":0,"max":100,"step":5},
+        {"id":"r","type":"rating","label":"R","max":7,"shape":"heart"},
+        {"id":"l","type":"likert","label":"L","points":7,"leftLabel":"No","centerLabel":"Maybe","rightLabel":"Yes"},
+        {"id":"n","type":"nps","label":"N","caption":"How likely?"}]}""",
+    )
+    val (s, r, l, n) = m.questions
+    assertEquals(5.0, s.step!!, 0.0)
+    assertEquals(0.0, s.min!!, 0.0)
+    assertEquals(100.0, s.max!!, 0.0)
+    assertEquals(7.0, r.max!!, 0.0)
+    assertEquals("heart", r.shape)
+    assertEquals(7, l.points)
+    assertEquals("No", l.leftLabel)
+    assertEquals("Maybe", l.centerLabel)
+    assertEquals("Yes", l.rightLabel)
+    assertEquals("How likely?", n.caption)
+  }
+
+  @Test
   fun everySupportedTypeGetsAKind() {
     val kinds = mapOf(
       "text" to QuestionKind.TEXT,
@@ -45,6 +67,10 @@ class FormModelParserTest {
       "barcode" to QuestionKind.BARCODE,
       "audio" to QuestionKind.AUDIO,
       "file" to QuestionKind.FILE,
+      "slider" to QuestionKind.SLIDER,
+      "rating" to QuestionKind.RATING,
+      "likert" to QuestionKind.LIKERT,
+      "nps" to QuestionKind.NPS,
       "matrix-single" to QuestionKind.UNSUPPORTED,
       "video" to QuestionKind.UNSUPPORTED,
       "page" to QuestionKind.PAGE,

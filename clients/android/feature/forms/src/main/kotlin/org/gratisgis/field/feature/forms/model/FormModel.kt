@@ -40,6 +40,18 @@ enum class QuestionKind {
   AUDIO,
   FILE,
 
+  /** A range slider: a number between the author's min and max, in steps. */
+  SLIDER,
+
+  /** A row of stars, hearts or thumbs; the answer is how many are lit. */
+  RATING,
+
+  /** A single row of numbered points with a label at each end. */
+  LIKERT,
+
+  /** Net Promoter Score: 0 to 10. */
+  NPS,
+
   /** A page break (form mode). Not drawn; it splits [FormModel.pages]. */
   PAGE,
 
@@ -90,6 +102,18 @@ data class FormQuestion(
   val capture: String? = null,
   /** The question has a `calculate` expression, so the engine fills it and a person does not. */
   val calculated: Boolean = false,
+  /** A slider's step; null reads as 1. */
+  val step: Double? = null,
+  /** A likert question's number of points; null reads as 5. */
+  val points: Int? = null,
+  /** A rating's icon: star, heart or thumb (null reads as star). */
+  val shape: String? = null,
+  /** The words at the left end, the middle and the right end of a likert scale. */
+  val leftLabel: String? = null,
+  val centerLabel: String? = null,
+  val rightLabel: String? = null,
+  /** The line an NPS question shows above its scale. */
+  val caption: String? = null,
 )
 
 /** One screen of a form in form mode: a title and the questions up to the next page break. */
@@ -206,6 +230,13 @@ object FormModelParser {
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
       calculated = calculated,
+      step = (q["step"] as? JsonPrimitive)?.doubleOrNull,
+      points = (q["points"] as? JsonPrimitive)?.intOrNull,
+      shape = q.str("shape"),
+      leftLabel = q.str("leftLabel"),
+      centerLabel = q.str("centerLabel"),
+      rightLabel = q.str("rightLabel"),
+      caption = q.str("caption"),
       formats = (q["formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
     )
   }
@@ -243,6 +274,10 @@ object FormModelParser {
       "file" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
       "barcode" -> QuestionKind.BARCODE
+      "slider" -> QuestionKind.SLIDER
+      "rating" -> QuestionKind.RATING
+      "likert" -> QuestionKind.LIKERT
+      "nps" -> QuestionKind.NPS
       "group" -> if (repeat) QuestionKind.REPEAT else QuestionKind.GROUP
       "page" -> if (insideRepeat) QuestionKind.SKIPPED else QuestionKind.PAGE
       "hidden", "image-display" -> QuestionKind.SKIPPED

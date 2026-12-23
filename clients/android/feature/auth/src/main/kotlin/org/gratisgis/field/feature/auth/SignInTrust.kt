@@ -57,6 +57,18 @@ object SignInAddress {
   }
 
   /**
+   * Whether [url] (as [normalize] made it) names a host at all. Text with a space in it, or nothing after the
+   * scheme, is not an address; it is told apart from a real address that simply is not reachable.
+   */
+  fun looksLikeAddress(url: String): Boolean {
+    val t = url.trim()
+    if (t.any { it.isWhitespace() }) return false
+    val u = runCatching { URI(t) }.getOrNull() ?: return false
+    if (u.scheme == null) return false
+    return !u.host.isNullOrEmpty()
+  }
+
+  /**
    * The apps sign in over https. Plain http is for a test server on this machine or the local network only,
    * where there is nothing to intercept it on the way.
    */

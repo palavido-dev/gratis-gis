@@ -129,6 +129,8 @@ comment and not a failure.
 | GPS accuracy requirement, warning and review flag | yes | yes | |
 | Fix averaging | yes | yes | |
 | Forms with all question types, repeats and signature | yes | yes | |
+| Slider, star rating, likert and NPS questions answered on the phone | yes | yes | |
+| A wrong or unknown portal address gets a plain sentence, not the system's error text | yes | yes | |
 | Date and time questions that name the question to a screen reader and store nothing until picked | yes | yes | |
 | Photo capture with an open camera that stays open between shots, flash, and Retake for the last shot | yes | yes | |
 | Photo from the gallery (up to 50 at a time), viewer, delete and "other photos" | yes | yes | |

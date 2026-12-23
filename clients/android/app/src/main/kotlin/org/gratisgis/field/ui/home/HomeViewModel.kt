@@ -399,8 +399,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     applyManagedConfig(reopen = false)
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
+    if (!SignInAddress.looksLikeAddress(url)) {
+      _state.update { it.copy(error = problemText(SignInProblem.BAD_ADDRESS)) }
+      return
+    }
     if (!SignInAddress.isAllowed(url)) {
-      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_https_only)) }
+      _state.update { it.copy(error = problemText(SignInProblem.HTTPS_ONLY)) }
       return
     }
     viewModelScope.launch {
@@ -417,7 +421,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
       } catch (t: Throwable) {
         // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
-        val message = if (t is PortalError.NotFound) app.getString(org.gratisgis.field.R.string.error_no_portal_here) else describe(t)
+        val message = when {
+          t is PortalError.NotFound -> problemText(SignInProblem.NOT_A_PORTAL)
+          else -> SignInProblems.of(t)?.let { problemText(it) } ?: describe(t)
+        }
         _state.update { it.copy(error = message) }
       } finally {
         _state.update { it.copy(busy = false) }
@@ -748,6 +755,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
     return out.values.sortedBy { it.title.lowercase() }
   }
+
+  /** The plain sentence for a sign-in problem on the portal address screen. */
+  private fun problemText(p: SignInProblem): String = app.getString(
+    when (p) {
+      SignInProblem.BAD_ADDRESS -> org.gratisgis.field.R.string.signin_bad_address
+      SignInProblem.HTTPS_ONLY -> org.gratisgis.field.R.string.signin_https_only
+      SignInProblem.UNKNOWN_HOST -> org.gratisgis.field.R.string.signin_host_unknown
+      SignInProblem.UNREACHABLE -> org.gratisgis.field.R.string.signin_unreachable
+      SignInProblem.TLS -> org.gratisgis.field.R.string.signin_tls_failed
+      SignInProblem.NOT_A_PORTAL -> org.gratisgis.field.R.string.error_no_portal_here
+    },
+  )
 
   /** What the person is told: plain words for the usual refusals and a lost connection, the server's own message otherwise. */
   private fun describe(t: Throwable): String {

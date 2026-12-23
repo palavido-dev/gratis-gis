@@ -454,4 +454,19 @@ final class AuthTests: XCTestCase {
         XCTAssertEqual(AppModel.normalized("http://10.0.0.5:3000"), "http://10.0.0.5:3000")
         XCTAssertEqual(AppModel.normalized("  "), "")
     }
+
+    func testTextWithASpaceOrNoHostIsNotAnAddress() {
+        XCTAssertFalse(SignInTrust.looksLikeAddress(AppModel.normalized("not a url")))
+        XCTAssertFalse(SignInTrust.looksLikeAddress("https://"))
+        XCTAssertTrue(SignInTrust.looksLikeAddress(AppModel.normalized("nosuchportal.example.org")))
+        XCTAssertTrue(SignInTrust.looksLikeAddress("http://10.0.0.5:3000"))
+    }
+
+    func testAFailedLookupIsToldInPlainWords() {
+        XCTAssertEqual(AppModel.discoveryFailure(URLError(.cannotFindHost)), String(localized: "signin_host_unknown"))
+        XCTAssertEqual(AppModel.discoveryFailure(URLError(.timedOut)), String(localized: "signin_unreachable"))
+        XCTAssertEqual(AppModel.discoveryFailure(URLError(.serverCertificateUntrusted)), String(localized: "signin_tls_failed"))
+        XCTAssertEqual(AppModel.discoveryFailure(URLError(.notConnectedToInternet)), String(localized: "error_no_connection"))
+        XCTAssertEqual(AppModel.discoveryFailure(URLError(.appTransportSecurityRequiresSecureConnection)), String(localized: "signin_https_only"))
+    }
 }
