@@ -3,6 +3,7 @@ import { UnauthorizedException } from '@nestjs/common';
 
 import {
   DEFAULT_JWT_ALLOWED_AZP,
+  addinAzpWarning,
   arcgisProAddinEnabled,
   assertAllowedAzp,
   parseJwtAllowedAzp,
@@ -51,5 +52,16 @@ describe('jwt-allowed-azp', () => {
     expect(() =>
       assertAllowedAzp('portal-web', new Set(['field-app'])),
     ).toThrow(UnauthorizedException);
+  });
+
+  it('warns when the add-in is on but an explicit list leaves it out', () => {
+    expect(addinAzpWarning('portal-web,field-app', true)).toContain('arcgis-pro-addin');
+  });
+
+  it('does not warn when the flag is off, the list is empty, or it names the add-in', () => {
+    expect(addinAzpWarning('portal-web', false)).toBeNull();
+    expect(addinAzpWarning('', true)).toBeNull();
+    expect(addinAzpWarning(undefined, true)).toBeNull();
+    expect(addinAzpWarning('portal-web, arcgis-pro-addin', true)).toBeNull();
   });
 });

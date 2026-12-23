@@ -1,0 +1,12 @@
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/bin/Debug/net8.0/GratisGIS.Client.deps.json
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/bin/Debug/net8.0/GratisGIS.Client.dll
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/bin/Debug/net8.0/GratisGIS.Client.pdb
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.GeneratedMSBuildEditorConfig.editorconfig
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.AssemblyInfoInputs.cache
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.AssemblyInfo.cs
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.csproj.CoreCompileInputs.cache
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.sourcelink.json
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.dll
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/refint/GratisGIS.Client.dll
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/GratisGIS.Client.pdb
+/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/obj/Debug/net8.0/ref/GratisGIS.Client.dll

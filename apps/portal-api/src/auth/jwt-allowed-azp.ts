@@ -52,6 +52,26 @@ export function parseJwtAllowedAzp(
 }
 
 /**
+ * A warning for the operator when `ENABLE_ARCGIS_PRO_ADDIN` is on but an
+ * explicit `JWT_ALLOWED_AZP` list leaves the add-in client out, which
+ * makes the portal refuse every add-in token with a 401. An explicit
+ * list is a deliberate restriction, so it is never widened for you:
+ * the fix is to add the client to the list. Null when nothing is wrong.
+ */
+export function addinAzpWarning(
+  raw: string | undefined = process.env.JWT_ALLOWED_AZP,
+  addin: boolean = arcgisProAddinEnabled(),
+): string | null {
+  if (!addin) return null;
+  if (parseJwtAllowedAzp(raw, addin).has(ARCGIS_PRO_ADDIN_AZP)) return null;
+  return (
+    `ENABLE_ARCGIS_PRO_ADDIN is on, but JWT_ALLOWED_AZP does not list ` +
+    `${ARCGIS_PRO_ADDIN_AZP}, so the ArcGIS Pro add-in will get 401 on every call. ` +
+    `Add ${ARCGIS_PRO_ADDIN_AZP} to JWT_ALLOWED_AZP, or leave it empty to use the defaults.`
+  );
+}
+
+/**
  * Refuse tokens whose `azp` is missing or not on the allowlist.
  * A token from an unknown realm client (or a leaked client that is
  * not one of the portal fronts) must not authenticate to the API.
