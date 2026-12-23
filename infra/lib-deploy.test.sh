@@ -18,7 +18,10 @@ mkdir -p "$work/bin"
 #   ps              what `docker ps -a ...` prints (tab separated)
 #   running         what `docker inspect` prints for .State.Running
 #   inside          the Caddyfile digest the container sees; a
-#                   `compose restart caddy` copies inside_after over it
+#                   `compose restart caddy` copies inside_after over it,
+#                   and a recreate copies inside_after_recreate
+#   recreate_stops  when present, a recreate leaves the container stopped
+#   validate_fail   when present, `caddy validate` of the new file fails
 #   health          what `docker inspect` prints for .State.Health.Status
 #   stamp           the theme digest Keycloak recorded; absent = none
 #   cache           present while Keycloak holds a gzip cache
@@ -32,6 +35,9 @@ case "$1" in
       cat "$FAKE/services"
     elif [[ " $* " == *" restart caddy"* ]]; then
       cp "$FAKE/inside_after" "$FAKE/inside"
+    elif [[ " $* " == *" up -d --force-recreate --no-deps caddy"* ]]; then
+      cp "${FAKE}/inside_after_recreate" "$FAKE/inside"
+      [[ -f "$FAKE/recreate_stops" ]] && echo false > "$FAKE/running"
     fi
     ;;
   ps) cat "$FAKE/ps" ;;
@@ -48,8 +54,13 @@ case "$1" in
     if [[ " $* " == *"Health.Status"* ]]; then cat "$FAKE/health"; else cat "$FAKE/running"; fi
     ;;
   exec)
+    if [[ " $* " == *" caddy validate "* ]]; then
+      cat > /dev/null
+      [[ -f "$FAKE/validate_fail" ]] && { echo "Error: adapting config using caddyfile: unrecognized directive" >&2; exit 1; }
+      exit 0
+    fi
     case "$3" in
-      sha256sum) echo "$(cat "$FAKE/inside")  /etc/caddy/Caddyfile" ;;
+      sha256sum) [[ "$(cat "$FAKE/running")" == "true" ]] || exit 1; echo "$(cat "$FAKE/inside")  /etc/caddy/Caddyfile" ;;
       cat) [[ -f "$FAKE/stamp" ]] || exit 1; cat "$FAKE/stamp" ;;
       test) [[ -e "$FAKE/cache" ]] ;;
       rm) rm -f "$FAKE/cache" ;;
@@ -85,6 +96,7 @@ fresh() {
   : > "$FAKE/calls"
 }
 removed() { grep '^rm ' "$FAKE/calls" | sed 's/^rm -f //' | sort | tr '\n' ' ' | sed 's/ $//'; }
+export GG_CADDY_WAIT_SLEEP=0 GG_CADDY_WAIT_TRIES=3
 COMPOSE=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod)
 T=$'\t'
 
@@ -167,9 +179,49 @@ fresh
 echo true > "$FAKE/running"
 echo stale > "$FAKE/inside"
 echo stale > "$FAKE/inside_after"
+echo stale > "$FAKE/inside_after_recreate"
 rc=0
 gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
 check "a restart that does not fix it fails" "$rc" "1"
+check "it then recreates Caddy through compose" \
+  "$(grep -c '^compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d --force-recreate --no-deps caddy$' "$FAKE/calls")" "1"
+
+# A single-file bind mount keeps the old inode through a restart; only a
+# new container sees the new file.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo stale > "$FAKE/inside_after"
+echo "$want" > "$FAKE/inside_after_recreate"
+rc=0
+gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
+check "a restart that keeps the old file is followed by a recreate" "$(grep -c 'force-recreate' "$FAKE/calls")" "1"
+check "a recreate that fixes it succeeds" "$rc" "0"
+
+# A Caddyfile that does not validate must not reach Caddy: the old one
+# keeps serving and nothing is restarted or recreated.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo "$want" > "$FAKE/inside_after"
+touch "$FAKE/validate_fail"
+rc=0
+gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
+check "a Caddyfile that does not validate fails the sync" "$rc" "1"
+check "a Caddyfile that does not validate is never restarted or recreated" \
+  "$(grep -c -e 'restart caddy' -e 'force-recreate' "$FAKE/calls")" "0"
+
+# A recreate that leaves Caddy stopped is reported, not misread as a mount problem.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo stale > "$FAKE/inside_after"
+echo "$want" > "$FAKE/inside_after_recreate"
+touch "$FAKE/recreate_stops"
+rc=0
+out="$(gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" 2>&1)" || rc=$?
+check "a recreate that leaves Caddy stopped fails" "$rc" "1"
+check "the failure points at Caddy's logs" "$([[ "$out" == *"docker logs"* ]] && echo yes)" "yes"
 
 fresh
 echo false > "$FAKE/running"
@@ -184,6 +236,7 @@ echo '<svg>teal</svg>' > "$themes/portal/login/resources/img/logo.v2.svg"
 echo 'parent=keycloak.v2' > "$themes/portal/login/theme.properties"
 theme_digest="$(cd "$themes" && find . -type f -print0 | LC_ALL=C sort -z \
   | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"
+export GG_CADDY_WAIT_SLEEP=0 GG_CADDY_WAIT_TRIES=3
 export GG_KC_HEALTH_SLEEP=0 GG_KC_HEALTH_TRIES=3
 kc_restarts() { grep -c 'restart keycloak' "$FAKE/calls" || true; }
 

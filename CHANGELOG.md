@@ -39,6 +39,7 @@ Logs and security checks
 - Added: optional Azure settings, all off by default: a choice of operating system image (for a hardened one), an Azure Container Registry the VM can pull from with its identity, platform patching, and a route table for the VM subnet. A new guide, docs/cloud/azure-hardening.md, covers them with notes on outbound traffic, Defender and scanning.
 - Fixed: on the Azure template, Keycloak sign-in events and the request log now reach Log Analytics (the data collection rule took the wrong facility and level). A daily cap on log volume (`logDailyCapGb`, 2 GB by default) emails at 80 percent and when it is hit, and `logTransformKql` and `collectContainerLogs` limit what is stored. Starter queries in docs/operations/request-log.md now use the `Syslog` table.
 - Fixed: the object store's host no longer serves a `crossdomain.xml` that allows any domain (it answers 404, in every Caddyfile), the sign-in host sends the HSTS header once instead of twice, and the proxy no longer adds a `Via: 1.1 Caddy` header.
+- Fixed: `infra/deploy.sh` now recreates Caddy when it still serves an old Caddyfile after a restart. A restart does not pick up a replaced Caddyfile, so an upgrade could leave the proxy on its old configuration (and miss its security fixes) with only a warning.
 
 Phones
 
