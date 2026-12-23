@@ -87,8 +87,10 @@ verifies it. To check the server's identity everywhere:
 `verify-full` also checks that the host name matches the certificate, so
 `POSTGRES_HOST` must be the server's own name, not an IP address.
 
-`deploy.sh` stops if `POSTGRES_CA_FILE` is missing or empty, and both
-`deploy.sh` and `doctor.sh` warn when the mode is anything but `verify-full`.
+`deploy.sh` stops if `POSTGRES_CA_FILE` is missing or empty, or if you use
+`verify-full` (or a certificate) without the migration line above, and prints
+the line to add. Both `deploy.sh` and `doctor.sh` warn when the mode is
+anything but `verify-full`.
 `infra/external-db-tls.test.sh` checks these settings against a server with a
 private CA: for psql, the portal's Node driver, Keycloak's JDBC driver and
 Prisma, the right CA connects and a different CA, no CA and a wrong host

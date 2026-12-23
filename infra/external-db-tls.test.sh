@@ -67,12 +67,15 @@ JS
   node_try() { node "$d/n.cjs" "postgresql://$user:$PGPASSWORD@$1:$port/$db?$2"; }
   jdbc_try() { java -cp "$d:$jar" J "jdbc:postgresql://$1:$port/$db?$2" "$user" "$PGPASSWORD" 2>/dev/null | tail -1; }
   prisma_try() {
-    # `migrate status` prints P1011 (or P1001, P1010) when it cannot open
-    # the connection; any other outcome means it connected.
+    # `migrate status` lists the migrations once it is connected. P1011,
+    # P1001 and P1010 mean it could not open the connection (TLS refused).
+    # Anything else (a wrong password, say) is neither: the test stops.
     local out
     out="$(cd "$repo/apps/portal-api" && DATABASE_URL="postgresql://$user:$PGPASSWORD@$1:$port/$db?$2" \
       npx --no-install prisma migrate status 2>&1 || true)"
-    if grep -q 'P1011\|P1001\|P1010' <<<"$out"; then echo refused; else echo connected; fi
+    if grep -q 'migrations found in\|Database schema is up to date' <<<"$out"; then echo connected
+    elif grep -q 'P1011\|P1001\|P1010' <<<"$out"; then echo refused
+    else echo "unexpected: $(tail -1 <<<"$out")"; fi
   }
 
   local ca="$d/ca.crt" other="$d/other.crt"

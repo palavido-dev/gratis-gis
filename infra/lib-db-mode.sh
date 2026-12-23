@@ -60,7 +60,12 @@ gg_db_tls_problems() {
       echo "WARN sslmode is '${mode:-not set}': the connection is not verified against the server's identity (private network only). See docs/cloud/external-database.md."
     fi
   fi
-  if [[ "$mode" == "verify-full" && -z "$migrate" ]]; then
-    echo "WARN POSTGRES_MIGRATE_URL_PARAMS is not set: the migration tool ignores sslrootcert and would not verify the server. Set it as shown in infra/.env.prod.example."
+  if [[ "$mode" == "verify-full" || -n "$ca" ]]; then
+    local want='POSTGRES_MIGRATE_URL_PARAMS=?sslmode=require&sslaccept=strict&sslcert=/etc/gratisgis/db-ca.crt'
+    if [[ -z "$migrate" ]]; then
+      echo "FAIL POSTGRES_MIGRATE_URL_PARAMS is not set. The migration tool ignores sslrootcert and would accept any certificate. Add this line to infra/.env.prod: $want"
+    elif [[ "$migrate" != *sslaccept=strict* || "$migrate" != *sslcert=* ]]; then
+      echo "FAIL POSTGRES_MIGRATE_URL_PARAMS ($migrate) lacks sslaccept=strict or sslcert=, so migrations would not verify the server. Use: $want"
+    fi
   fi
 }
