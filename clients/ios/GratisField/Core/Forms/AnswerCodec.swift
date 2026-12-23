@@ -42,12 +42,16 @@ enum AnswerCodec {
 
     /// A ticked consent box: `{ acknowledged: true, at }` with the moment it was ticked as an ISO instant to the
     /// millisecond, as the web stores it. Unticked is `{ acknowledged: false }`.
-    static func acknowledge(_ checked: Bool, now: Date = Date()) -> JSONValue {
+    static func acknowledge(_ checked: Bool, body: String? = nil, agreeLabel: String? = nil, now: Date = Date()) -> JSONValue {
         guard checked else { return .object(["acknowledged": .bool(false)]) }
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         f.timeZone = TimeZone(identifier: "UTC")
-        return .object(["acknowledged": .bool(true), "at": .string(f.string(from: now))])
+        var out: [String: JSONValue] = ["acknowledged": .bool(true), "at": .string(f.string(from: now))]
+        // The words that were on screen, kept with the stamp so a later edit of the text cannot change what was agreed to.
+        if let body { out["body"] = .string(body) }
+        if let agreeLabel { out["agreeLabel"] = .string(agreeLabel) }
+        return .object(out)
     }
 
     /// Whether a stored consent answer is ticked.

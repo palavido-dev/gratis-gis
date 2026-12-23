@@ -91,8 +91,12 @@ final class AnswerCodecTests: XCTestCase {
 
     func testConsentStoresWhenItWasTicked() {
         let now = Date(timeIntervalSince1970: 1_766_512_800.123456)
-        let ticked = AnswerCodec.acknowledge(true, now: now)
+        let ticked = AnswerCodec.acknowledge(true, body: "I consent", agreeLabel: "I agree", now: now)
         XCTAssertTrue(AnswerCodec.toAcknowledged(ticked))
+        if case .object(let o) = ticked {
+            XCTAssertEqual(o["body"], .string("I consent"))
+            XCTAssertEqual(o["agreeLabel"], .string("I agree"))
+        } else { XCTFail("not an object") }
         XCTAssertEqual(AnswerCodec.acknowledgedAt(ticked)?.hasSuffix("Z"), true)
         XCTAssertEqual(AnswerCodec.acknowledgedAt(ticked)?.count, 24, "ISO instant to the millisecond, like the web")
         XCTAssertFalse(AnswerCodec.toAcknowledged(AnswerCodec.acknowledge(false)))

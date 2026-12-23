@@ -73,8 +73,8 @@ struct QuestionBody: View {
             .id(path)
         case .acknowledge:
             AcknowledgeQuestionView(question: q, path: path, label: label, checked: AnswerCodec.toAcknowledged(value),
-                                    at: AnswerCodec.acknowledgedAt(value), enabled: enabled) {
-                controller.answer(path, AnswerCodec.acknowledge($0))
+                                    at: AnswerCodec.acknowledgedAt(value), enabled: enabled) { checked, body, agree in
+                controller.answer(path, AnswerCodec.acknowledge(checked, body: body, agreeLabel: agree))
             }
         case .name, .address:
             PartsQuestionView(question: q, path: path, label: label, value: AnswerCodec.toParts(value), enabled: enabled) {

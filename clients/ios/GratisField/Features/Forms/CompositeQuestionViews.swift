@@ -11,7 +11,14 @@ struct AcknowledgeQuestionView: View {
     let checked: Bool
     let at: String?
     let enabled: Bool
-    let onChange: (Bool) -> Void
+    /// The new state, and the words that were on screen: the author's text and the words beside the box.
+    let onChange: (Bool, String?, String) -> Void
+
+    /// The words beside the box.
+    private var agreeShown: String {
+        if let agree = question.agreeLabel, !agree.trimmingCharacters(in: .whitespaces).isEmpty { return agree }
+        return String(localized: "form_agree_default")
+    }
 
     /// When the box was ticked, in the phone's own time zone and language (the stored text is UTC). Unreadable text is
     /// shown as stored.
@@ -37,7 +44,7 @@ struct AcknowledgeQuestionView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("form.ack.body.\(path)")
             }
-            Button { onChange(!checked) } label: {
+            Button { onChange(!checked, question.body, agreeShown) } label: {
                 HStack(alignment: .center, spacing: Spacing.s8) {
                     Image(systemName: checked ? "checkmark.square.fill" : "square")
                         .font(.system(size: 26))

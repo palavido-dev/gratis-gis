@@ -51,13 +51,21 @@ object AnswerCodec {
    * A ticked consent box: `{ acknowledged: true, at }` with the moment it was ticked as an ISO instant, as
    * the web stores it. Unticked is `{ acknowledged: false }`.
    */
-  fun acknowledge(checked: Boolean, now: java.time.Instant = java.time.Instant.now()): JsonElement =
+  fun acknowledge(
+    checked: Boolean,
+    /** The words shown with the box, kept with the stamp so a later edit of the text cannot change what was agreed to. */
+    body: String? = null,
+    agreeLabel: String? = null,
+    now: java.time.Instant = java.time.Instant.now(),
+  ): JsonElement =
     if (checked) {
       kotlinx.serialization.json.JsonObject(
-        mapOf(
-          "acknowledged" to JsonPrimitive(true),
-          "at" to JsonPrimitive(now.truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString()),
-        ),
+        buildMap {
+          put("acknowledged", JsonPrimitive(true))
+          put("at", JsonPrimitive(now.truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString()))
+          if (body != null) put("body", JsonPrimitive(body))
+          if (agreeLabel != null) put("agreeLabel", JsonPrimitive(agreeLabel))
+        },
       )
     } else {
       kotlinx.serialization.json.JsonObject(mapOf("acknowledged" to JsonPrimitive(false)))

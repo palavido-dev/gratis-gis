@@ -48,7 +48,8 @@ internal fun AcknowledgeQuestion(
   checked: Boolean,
   at: String?,
   enabled: Boolean,
-  onChange: (Boolean) -> Unit,
+  /** The new state, and the words that were on screen: the author's text and the words beside the box. */
+  onChange: (Boolean, String?, String) -> Unit,
 ) {
   val agree = q.agreeLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.form_agree_default)
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -58,7 +59,7 @@ internal fun AcknowledgeQuestion(
       modifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 56.dp)
-        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onChange(it, q.body, agree) })
         .testTag("form.input.$path"),
       verticalAlignment = Alignment.CenterVertically,
     ) {

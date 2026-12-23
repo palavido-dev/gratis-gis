@@ -123,9 +123,11 @@ class AnswerCodecTest {
   @Test
   fun consentStoresWhenItWasTicked() {
     val now = java.time.Instant.parse("2026-12-23T18:00:00.123456Z")
-    val ticked = AnswerCodec.acknowledge(true, now) as kotlinx.serialization.json.JsonObject
+    val ticked = AnswerCodec.acknowledge(true, "I consent", "I agree", now) as kotlinx.serialization.json.JsonObject
     assertEquals(JsonPrimitive(true), ticked["acknowledged"])
     assertEquals(JsonPrimitive("2026-12-23T18:00:00.123Z"), ticked["at"])
+    assertEquals(JsonPrimitive("I consent"), ticked["body"])
+    assertEquals(JsonPrimitive("I agree"), ticked["agreeLabel"])
     assertEquals(true, AnswerCodec.toAcknowledged(ticked))
     assertEquals("2026-12-23T18:00:00.123Z", AnswerCodec.acknowledgedAt(ticked))
     val unticked = AnswerCodec.acknowledge(false)
