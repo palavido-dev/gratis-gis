@@ -512,7 +512,7 @@ export GRATIS_S3_PORT=18901
 export GRATIS_BASE_URL="http://127.0.0.1:18081"
 export GRATIS_S3_URL="http://127.0.0.1:18901"
 OFF="${PROJECT}-off"
-docker compose -p "$OFF" -f "$COMPOSE" up -d --remove-orphans
+docker compose -p "$OFF" -f "$COMPOSE" up -d --remove-orphans "${PULL_ARGS[@]}"
 python3 - "$OFF" "$COMPOSE" <<'PY'
 import json, subprocess, sys, time
 project, compose = sys.argv[1], sys.argv[2]
