@@ -9,6 +9,9 @@
 > database was empty, so row counts matched trivially), and the monthly
 > drill (part D) has not run. Results and limits are in
 > [part E of the test plan](pitr-test-plan.md#e-results).
+>
+> **Do not rely on this for production data until the open items in part E
+> have passed.**
 
 RB-18 stage 1. Design: [backup-design.md](backup-design.md).
 

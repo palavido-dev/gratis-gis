@@ -768,17 +768,19 @@ most likely to surprise.
 
 ### Speech recognition and the network
 
-Voice entry and the hands-free session on Android use the phone's own
-`SpeechRecognizer`. On Android 13 and later the app asks for the on-device
-recognizer when the phone has one (`isOnDeviceRecognitionAvailable`) and
-sets `EXTRA_PREFER_OFFLINE`. On older phones, or when no on-device
-language pack is installed, Android falls back to the system recognizer,
-which can send the audio to the speech service of the phone's
-vendor. The app cannot turn that off. Where audio must stay on the phone,
-install the offline speech pack for the language (Settings, then the
-speech service) and use Android 13 or later. iOS already requires
-on-device recognition. There is no organization setting to force
-on-device only yet.
+Voice entry and the hands-free session work on phones whose language is
+English and that have a speech recognizer. The app asks for the on-device
+recognizer on Android 13 and later when the phone has one
+(`isOnDeviceRecognitionAvailable`), and sets `EXTRA_PREFER_OFFLINE` on
+every Android version. If the on-device recognizer exists but its language
+pack is not installed, listening stops with a "language pack needed"
+message (recognizer errors 12 and 13); the app does not fall back. The
+app uses the system recognizer only when no on-device recognizer is
+available, or on Android 12 and older. That recognizer is the phone
+vendor's speech service, and it can send the audio over the network. Where
+audio must stay on the phone, use Android 13 or later with the offline
+speech pack for the language installed. iOS requires on-device
+recognition. There is no organization setting to force on-device only yet.
 
 **Decided 2026-09-13: Play is the last step, not a parallel track.**
 Everything before it is tested without the store: the Android Studio
