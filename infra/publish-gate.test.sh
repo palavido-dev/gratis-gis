@@ -105,6 +105,9 @@ run "manual run on main with red Security is refused" 1 false EVENT=workflow_dis
 run "weekly run on main with green CI publishes edge" 0 true EVENT=schedule \
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA"
 grep -q '^edge=true$' "$work/out" || { echo "FAIL weekly run does not move edge"; fails=$((fails + 1)); }
+run "manual or weekly run on a commit that is no longer the tip keeps edge" 0 true EVENT=schedule \
+  GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$OLD"
+grep -q '^edge=false$' "$work/out" || { echo "FAIL stale weekly run moves edge"; fails=$((fails + 1)); }
 run "weekly run with red Security is refused" 1 false EVENT=schedule \
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA" FAKE_SEC="completed failure"
 run "release tag with green CI publishes" 0 true EVENT=push \
