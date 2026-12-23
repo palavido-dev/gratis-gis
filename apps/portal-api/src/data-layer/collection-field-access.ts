@@ -96,7 +96,9 @@ function rememberForThisCall(deps: FieldAccessDeps): FieldAccessDeps {
   const prisma: FieldAccessDeps['prisma'] = {
     item: {
       findFirst: ((args: Parameters<typeof realItem.findFirst>[0]) =>
-        once(`find:${JSON.stringify(args)}`, () => realItem.findFirst(args))) as typeof realItem.findFirst,
+        // A pass-through: the where clause was written, and checked for undefined
+        // values, at its literal call site in linkedDataCollection.
+        once(`find:${JSON.stringify(args)}`, () => Reflect.apply(realItem.findFirst, realItem, [args]))) as typeof realItem.findFirst,
     },
   };
   return {
