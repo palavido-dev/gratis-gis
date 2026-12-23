@@ -134,6 +134,8 @@ var unitB64 = loadFileAsBase64('gratisgis-secrets.service')
 var guardScriptB64 = loadFileAsBase64('scripts/gg-imds-guard.sh')
 var guardUnitB64 = loadFileAsBase64('gratisgis-imds-guard.service')
 var guardTimerB64 = loadFileAsBase64('gratisgis-imds-guard.timer')
+var guardEarlyB64 = loadFileAsBase64('gratisgis-imds-guard-early.service')
+var guardWatchB64 = loadFileAsBase64('gratisgis-imds-watch.service')
 var cloudInitTemplate = loadTextContent('cloud-init.yaml')
 var cloudInitTokens = [
   { token: '__KEY_VAULT_NAME__', value: kvName }
@@ -143,6 +145,8 @@ var cloudInitTokens = [
   { token: '__GUARD_SCRIPT_B64__', value: guardScriptB64 }
   { token: '__GUARD_UNIT_B64__', value: guardUnitB64 }
   { token: '__GUARD_TIMER_B64__', value: guardTimerB64 }
+  { token: '__GUARD_EARLY_B64__', value: guardEarlyB64 }
+  { token: '__GUARD_WATCH_B64__', value: guardWatchB64 }
 ]
 var cloudInit = reduce(cloudInitTokens, cloudInitTemplate, (acc, t) => replace(string(acc), t.token, t.value))
 

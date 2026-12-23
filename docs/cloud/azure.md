@@ -86,15 +86,28 @@ is a different project, not a parameter.
   metadata address 169.254.169.254 gives out tokens for the VM's
   identity, which can read every secret in Key Vault and write the
   backups. Code running inside any container (a dependency, the render
-  service) could ask for them. `gratisgis-imds-guard.timer` runs
-  `gg-imds-guard` every minute and drops traffic from every Docker network
-  to that address, except from the postgres container, which pgBackRest
-  needs for its sign-in to the backup container. Host processes are not
-  affected. The rule comes back by itself within a minute of a Docker
-  restart or a recreated postgres container (backup pushes retry in the
-  meantime). Check on first deploy: from a container
+  service) could ask for them. `gg-imds-guard` drops traffic from every
+  Docker network to that address, except from the postgres container,
+  which pgBackRest needs for its sign-in to the backup container. Host
+  processes are not affected. How it stays in place:
+  - at boot, `gratisgis-imds-guard-early.service` runs before Docker and
+    creates the drop rule, so containers Docker restarts at boot never
+    have an open path;
+  - a watcher (`gratisgis-imds-watch.service`) adds the postgres exception
+    when that container starts, so a recreated container is covered at
+    once, and removes the old address;
+  - a timer re-runs it every minute as a backstop, and it never empties
+    the rule set while doing so.
+  After the first install, run `sudo systemctl restart gratisgis-imds-watch`
+  (it starts by itself from the next boot).
+  Residual risk: the exception is by address. Containers that keep the
+  NET_RAW capability (keycloak, minio, caddy) share a network with postgres
+  and could forge its address. Closing that means dropping that capability
+  from those services in the Compose files, which this template does not do.
+  Check on first deploy: from a container
   `curl -m 3 http://169.254.169.254/metadata/instance?api-version=2021-02-01 -H Metadata:true`
-  must time out, and `pgbackrest info` from postgres must still work.
+  must time out after a reboot too, and `pgbackrest info` from postgres must
+  still work.
 - **User scripts:** the script network firewall is not optional on a cloud
   VM ([scripts.md](../scripts.md)). Install it as described there after the
   stack is up (`gg-script-firewall.service` and `.timer`).

@@ -49,6 +49,14 @@ write_files:
     permissions: "0644"
     encoding: b64
     content: __GUARD_UNIT_B64__
+  - path: /etc/systemd/system/gratisgis-imds-guard-early.service
+    permissions: "0644"
+    encoding: b64
+    content: __GUARD_EARLY_B64__
+  - path: /etc/systemd/system/gratisgis-imds-watch.service
+    permissions: "0644"
+    encoding: b64
+    content: __GUARD_WATCH_B64__
   - path: /etc/systemd/system/gratisgis-imds-guard.timer
     permissions: "0644"
     encoding: b64
@@ -62,4 +70,6 @@ runcmd:
   - mkdir -p /var/lib/docker
   - systemctl daemon-reload
   - systemctl enable gratisgis-secrets.service
+  - systemctl enable gratisgis-imds-guard-early.service gratisgis-imds-guard.service gratisgis-imds-watch.service
   - systemctl enable --now gratisgis-imds-guard.timer
+  - systemctl start gratisgis-imds-guard-early.service
