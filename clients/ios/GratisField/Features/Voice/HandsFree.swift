@@ -7,11 +7,13 @@ import UIKit
 
 /// Why a hands-free session could not start or had to stop. Each one is said to the person in plain words, with what to do.
 enum VoiceProblem: Equatable {
-    case noPermission, unavailable, noLanguagePack, noPointLayer
+    case noPermission, noMicrophone, restricted, unavailable, noLanguagePack, noPointLayer
 
     var message: LocalizedStringKey {
         switch self {
-        case .noPermission: return "voice_problem_no_permission"
+        case .noPermission: return "voice_problem_no_permission_ios"
+        case .noMicrophone: return "voice_problem_no_permission"
+        case .restricted: return "voice_problem_restricted"
         case .unavailable: return "voice_problem_unavailable"
         case .noLanguagePack: return "voice_problem_no_language_ios"
         case .noPointLayer: return "voice_problem_no_point_layer"
@@ -19,7 +21,7 @@ enum VoiceProblem: Equatable {
     }
 
     /// The fix is in the iPhone's Settings app.
-    var opensSettings: Bool { self == .noPermission }
+    var opensSettings: Bool { self == .noPermission || self == .noMicrophone }
 
     /// What the phone already knows without asking: a refused microphone or speech permission, or a recognizer that cannot
     /// run on the phone. Nil means nothing known stands in the way, so the session may start (and ask, the first time).
@@ -29,17 +31,19 @@ enum VoiceProblem: Equatable {
         if UITestSeam.isActive {
             switch ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] {
             case "denied": return .noPermission
+            case "nomic": return .noMicrophone
             case "unavailable": return .unavailable
             case "nolanguage": return .noLanguagePack
             default: return nil
             }
         }
         let speech = SFSpeechRecognizer.authorizationStatus()
-        if speech == .denied || speech == .restricted { return .noPermission }
+        if speech == .restricted { return .restricted }
+        if speech == .denied { return .noPermission }
         if #available(iOS 17, *) {
-            if AVAudioApplication.shared.recordPermission == .denied { return .noPermission }
+            if AVAudioApplication.shared.recordPermission == .denied { return .noMicrophone }
         } else if AVAudioSession.sharedInstance().recordPermission == .denied {
-            return .noPermission
+            return .noMicrophone
         }
         if !VoiceSupport.available { return .noLanguagePack }
         return nil
@@ -76,6 +80,8 @@ final class HandsFreeState: ObservableObject {
     @Published private(set) var dropping = false
     /// Set when the session could not start or had to stop; the map shows it as a message and clears it.
     @Published var problem: VoiceProblem?
+    /// The session was on and stopped by itself (as against one that never started): the message says "stopped".
+    private(set) var problemIsStop = false
 
     /// Set by a form that was told "point": the next point is dropped once that form has closed.
     private var wantPoint = false
@@ -95,6 +101,10 @@ final class HandsFreeState: ObservableObject {
     var formOpen = false {
         didSet {
             if formOpen {
+                // UI tests: the microphone gives out while the point's form is open.
+                if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form" {
+                    DispatchQueue.main.async { [weak self] in self?.micStopped(.unavailable) }
+                }
                 dropping = false
                 mic.clearMapHandler()
             } else {
@@ -121,9 +131,18 @@ final class HandsFreeState: ObservableObject {
 
     /// The microphone reported a status. One that means it cannot listen ends the session and says why.
     func micStopped(_ status: SpeechStatus) {
-        guard on, let why = VoiceProblem.from(status) else { return }
+        guard on, var why = VoiceProblem.from(status) else { return }
+        if why == .noPermission && mic.micRefused { why = .noMicrophone }
+        let seen = visible
         end()
+        problemIsStop = true
+        // Over an open form the person is talking to the form: it shows that listening stopped, and the map says it
+        // again once the form is closed. With the screen off nobody can read it, so it is said aloud if the phone can.
+        mic.stopped = why
         problem = why
+        if !seen {
+            mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "voice points stopped, open the app", line: "Voice stopped"))
+        }
     }
 
     /// Wire the session to the map's capture flow.
@@ -136,6 +155,7 @@ final class HandsFreeState: ObservableObject {
 
     func begin(_ chosen: CaptureTemplate) {
         template = chosen
+        mic.stopped = nil
         awaitingPick = false
         mic.paused = false
         mic.carry = nil
@@ -162,11 +182,14 @@ final class HandsFreeState: ObservableObject {
     func request(points: [CaptureTemplate], capture: CaptureModel) {
         // What the phone already knows is said before anything starts, so no bar flashes up and goes away again.
         if let why = VoiceProblem.preflight() {
+            problemIsStop = false
             problem = why
             return
         }
         switch points.count {
-        case 0: problem = .noPointLayer
+        case 0:
+            problemIsStop = false
+            problem = .noPointLayer
         case 1: begin(points[0])
         default:
             awaitingPick = true
@@ -377,6 +400,14 @@ struct HandsFreeHooks: ViewModifier {
     let covered: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown: VoiceProblem?
+    @State private var shownIsStop = false
+
+    private func takeProblem() {
+        guard !covered, let p = state.problem else { return }
+        shown = p
+        shownIsStop = state.problemIsStop
+        state.problem = nil
+    }
 
     func body(content: Content) -> some View {
         content
@@ -386,8 +417,10 @@ struct HandsFreeHooks: ViewModifier {
             // point's form or the scanner is on top of the map.
             .onDisappear { if !covered { state.end() } }
             // Whatever stopped the session is said in words, with the way to Settings when that is the fix.
-            .onReceive(state.$problem) { if let p = $0 { shown = p; state.problem = nil } }
-            .alert(String(localized: "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
+            // An alert cannot be shown from the map while the form covers it, so it waits there until the form is closed.
+            .onReceive(state.$problem) { _ in takeProblem() }
+            .onChange(of: covered) { _ in takeProblem() }
+            .alert(String(localized: shownIsStop ? "voice_problem_stopped_title" : "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
                 if shown?.opensSettings == true {
                     Button(String(localized: "capture_settings_open")) {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

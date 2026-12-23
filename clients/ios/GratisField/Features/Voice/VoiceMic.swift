@@ -20,6 +20,10 @@ enum VoiceSupport {
 final class VoiceMic: ObservableObject {
     @Published private(set) var active = false
     @Published private(set) var status: SpeechStatus?
+    /// Which permission was refused when `status` is `noPermission`: the microphone, else speech recognition.
+    private(set) var micRefused = false
+    /// Why a hands-free session stopped listening, shown on the open form until a new session starts.
+    @Published var stopped: VoiceProblem?
     /// The last few things heard and what was done with them, newest first.
     @Published private(set) var lines: [String] = []
 
@@ -80,10 +84,15 @@ final class VoiceMic: ObservableObject {
         if released || loop != nil || starting { return }
         starting = true
         Task {
-            let allowed = await VoicePermissions.request()
+            let answer = await VoicePermissions.request()
             starting = false
             if released { return }
-            if allowed { begin() } else { status = .noPermission }
+            if answer == .allowed {
+                begin()
+            } else {
+                micRefused = answer == .microphoneRefused
+                status = .noPermission
+            }
         }
     }
 
@@ -149,14 +158,23 @@ final class VoiceMic: ObservableObject {
 }
 
 enum VoicePermissions {
-    /// True when both the microphone and speech recognition are allowed (asking the person the first time).
-    static func request() async -> Bool {
+    enum Answer { case allowed, speechRefused, microphoneRefused }
+
+    /// Allowed when both the microphone and speech recognition are allowed (asking the person the first time).
+    /// Speech is asked first; the microphone is only asked once speech is allowed.
+    static func request() async -> Answer {
         let speech: Bool = await withCheckedContinuation { cont in
             SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0 == .authorized) }
         }
-        if !speech { return false }
-        return await withCheckedContinuation { cont in
-            AVAudioSession.sharedInstance().requestRecordPermission { cont.resume(returning: $0) }
+        if !speech { return .speechRefused }
+        let mic: Bool = await withCheckedContinuation { cont in
+            // iOS 17 moved the microphone question to AVAudioApplication; the old call is deprecated.
+            if #available(iOS 17, *) {
+                AVAudioApplication.requestRecordPermission { cont.resume(returning: $0) }
+            } else {
+                AVAudioSession.sharedInstance().requestRecordPermission { cont.resume(returning: $0) }
+            }
         }
+        return mic ? .allowed : .microphoneRefused
     }
 }

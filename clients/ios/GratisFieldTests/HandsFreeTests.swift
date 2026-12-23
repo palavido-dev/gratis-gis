@@ -71,6 +71,19 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertTrue(VoiceProblem.noPermission.opensSettings)
     }
 
+    func testARestrictedSpeechPermissionHasNoSettingsButton() async {
+        XCTAssertFalse(VoiceProblem.restricted.opensSettings, "Screen Time or a device policy cannot be fixed in the app's Settings")
+        XCTAssertTrue(VoiceProblem.noMicrophone.opensSettings)
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        let saved = VoiceProblem.preflight
+        defer { VoiceProblem.preflight = saved }
+        VoiceProblem.preflight = { .restricted }
+        hands.request(points: [layer], capture: capture)
+        XCTAssertEqual(hands.problem, .restricted)
+        XCTAssertFalse(hands.problemIsStop, "a session that never started did not stop")
+    }
+
     func testAMicrophoneThatCannotListenEndsTheSessionAndSaysWhy() async {
         for (status, why) in [(SpeechStatus.noPermission, VoiceProblem.noPermission), (.unavailable, .unavailable), (.noLanguagePack, .noLanguagePack)] {
             let (hands, _, _, _) = await makeSession()
@@ -80,6 +93,8 @@ final class HandsFreeTests: XCTestCase {
             hands.micStopped(status)
             XCTAssertFalse(hands.on, "\(status) left the session on with nothing listening")
             XCTAssertEqual(hands.problem, why)
+            XCTAssertTrue(hands.problemIsStop, "a session that was on says it stopped")
+            XCTAssertEqual(hands.mic.stopped, why, "the open form shows why it stopped listening")
         }
     }
 

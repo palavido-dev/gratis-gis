@@ -760,7 +760,7 @@ private fun MapTab(
         {
           val points = captureVm.state.value.templates.filter { it.kind == GeometryKind.Point }
           when {
-            points.isEmpty() -> { handsFree.problem = org.gratisgis.field.ui.voice.VoiceProblem.NoPointLayer }
+            points.isEmpty() -> { handsFree.problemIsStop = false; handsFree.problem = org.gratisgis.field.ui.voice.VoiceProblem.NoPointLayer }
             points.size == 1 -> handsFree.begin(points.first())
             else -> {
               handsFree.awaitingPick = true

@@ -433,12 +433,16 @@
     <string name="voice_points_on">Points vocaux activés. Dites « point » pour en poser un à votre position.</string>
     <string name="voice_points_stop">Arrêter</string>
     <string name="voice_problem_title">Les points vocaux n’ont pas démarré</string>
-    <string name="voice_problem_no_permission">La voix mains libres a besoin du micro et de la reconnaissance vocale. Autorisez les deux dans les Réglages, puis réessayez.</string>
+    <string name="voice_problem_no_permission">La voix mains libres a besoin du micro. Autorisez-le dans les Réglages, puis réessayez.</string>
     <string name="voice_problem_unavailable">Ce téléphone ne peut pas écouter pour le moment. Fermez tout ce qui utilise le micro, comme un appel, puis réessayez.</string>
     <string name="voice_problem_no_language">La voix mains libres a besoin de la reconnaissance vocale hors ligne en anglais. Installez le pack vocal hors ligne dans les réglages de l’application Google, puis réessayez.</string>
     <string name="voice_problem_no_language_ios">La voix mains libres a besoin de la reconnaissance vocale hors ligne en anglais, que cet iPhone n’a pas. Activez la dictée dans Réglages, Général, Clavier, attendez le téléchargement, puis réessayez.</string>
     <string name="voice_problem_no_point_layer">Cette collection n’a pas de couche de points, et la voix mains libres ne pose que des points.</string>
     <string name="voice_problem_close">Fermer</string>
+    <string name="voice_problem_no_permission_ios">La voix mains libres a besoin de la reconnaissance vocale. Autorisez-la dans les Réglages, puis réessayez.</string>
+    <string name="voice_problem_restricted">La reconnaissance vocale est désactivée sur cet iPhone par Temps d’écran ou une politique de l’appareil. Demandez à la personne qui gère le téléphone, puis réessayez.</string>
+    <string name="voice_problem_stopped_title">Les points vocaux se sont arrêtés</string>
+    <string name="voice_problem_needs_signal">La voix a besoin d’un signal, ou du pack vocal hors ligne. Installez le pack dans les réglages de l’application Google, ou réessayez avec un signal.</string>
     <string name="managed_clear_title">Effacer les données lorsque l\'accès est retiré</string>
     <string name="managed_clear_description">Lorsque le portail confirme que le compte a été désactivé ou supprimé, le téléphone efface ses copies des données du compte. Le travail non envoyé est conservé.</string>
     <string name="managed_clear_unsent_title">Effacer aussi le travail non envoyé</string>

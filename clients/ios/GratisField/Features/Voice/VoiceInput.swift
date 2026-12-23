@@ -134,6 +134,10 @@ struct VoiceBar: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
             }
             .accessibilityIdentifier("form.voice.toggle")
+            if let stopped = mic.stopped {
+                Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
+                    .accessibilityIdentifier("voice.stopped")
+            }
             if let status = mic.status {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")

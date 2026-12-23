@@ -429,12 +429,16 @@
     <string name="voice_points_on">Sprachpunkte an. Sagen Sie „Point“, um einen Punkt an Ihrem Standort zu setzen.</string>
     <string name="voice_points_stop">Stopp</string>
     <string name="voice_problem_title">Sprachpunkte wurden nicht gestartet</string>
-    <string name="voice_problem_no_permission">Freihändige Sprache braucht das Mikrofon und die Spracherkennung. Erlauben Sie beides in den Einstellungen und versuchen Sie es erneut.</string>
+    <string name="voice_problem_no_permission">Freihändige Sprache braucht das Mikrofon. Erlauben Sie es in den Einstellungen und versuchen Sie es erneut.</string>
     <string name="voice_problem_unavailable">Dieses Telefon kann gerade nicht zuhören. Schließen Sie alles, was das Mikrofon nutzt, etwa einen Anruf, und versuchen Sie es erneut.</string>
     <string name="voice_problem_no_language">Freihändige Sprache braucht Offline-Spracherkennung auf Englisch. Installieren Sie das Offline-Sprachpaket in den Einstellungen der Google-App und versuchen Sie es erneut.</string>
     <string name="voice_problem_no_language_ios">Freihändige Sprache braucht Offline-Spracherkennung auf Englisch, die dieses iPhone nicht hat. Schalten Sie das Diktieren unter Einstellungen, Allgemein, Tastatur ein, warten Sie den Download ab und versuchen Sie es erneut.</string>
     <string name="voice_problem_no_point_layer">Diese Sammlung hat keine Punktebene, und freihändige Sprache setzt nur Punkte.</string>
     <string name="voice_problem_close">Schließen</string>
+    <string name="voice_problem_no_permission_ios">Freihändige Sprache braucht die Spracherkennung. Erlauben Sie sie in den Einstellungen und versuchen Sie es erneut.</string>
+    <string name="voice_problem_restricted">Die Spracherkennung ist auf diesem iPhone durch Bildschirmzeit oder eine Geräterichtlinie ausgeschaltet. Fragen Sie, wer das Telefon verwaltet, und versuchen Sie es erneut.</string>
+    <string name="voice_problem_stopped_title">Sprachpunkte wurden gestoppt</string>
+    <string name="voice_problem_needs_signal">Sprache braucht ein Signal oder das Offline-Sprachpaket. Installieren Sie das Paket in den Einstellungen der Google-App oder versuchen Sie es mit Signal erneut.</string>
     <string name="managed_clear_title">Daten löschen, wenn der Zugriff entfernt wird</string>
     <string name="managed_clear_description">Wenn das Portal bestätigt, dass das Konto deaktiviert oder gelöscht wurde, löscht das Telefon seine Kopien der Kontodaten. Nicht gesendete Arbeit bleibt erhalten.</string>
     <string name="managed_clear_unsent_title">Auch nicht gesendete Arbeit löschen</string>

@@ -15,11 +15,13 @@ class VoiceProblemTest {
     assertEquals(VoiceProblem.NoPermission, VoiceProblem.from(SpeechStatus.NoPermission))
     assertEquals(VoiceProblem.Unavailable, VoiceProblem.from(SpeechStatus.Unavailable))
     assertEquals(VoiceProblem.NoLanguagePack, VoiceProblem.from(SpeechStatus.NoLanguagePack))
+    // No signal and no offline pack: the loop stops after three network errors, and that is said, not left silent.
+    assertEquals(VoiceProblem.NeedsSignal, VoiceProblem.from(SpeechStatus.NeedsSignal))
   }
 
   @Test
   fun aMicrophoneThatIsListeningIsNotAProblem() {
-    for (s in listOf(SpeechStatus.Listening, SpeechStatus.Hearing, SpeechStatus.Working, SpeechStatus.NeedsSignal, null)) {
+    for (s in listOf(SpeechStatus.Listening, SpeechStatus.Hearing, SpeechStatus.Working, null)) {
       assertNull("$s is not a stop", VoiceProblem.from(s))
     }
   }

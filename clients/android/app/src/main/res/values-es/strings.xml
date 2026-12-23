@@ -433,12 +433,16 @@
     <string name="voice_points_on">Puntos por voz activados. Diga «point» para colocar uno en su ubicación.</string>
     <string name="voice_points_stop">Detener</string>
     <string name="voice_problem_title">Los puntos por voz no se iniciaron</string>
-    <string name="voice_problem_no_permission">La voz manos libres necesita el micrófono y el reconocimiento de voz. Permita ambos en Ajustes y vuelva a intentarlo.</string>
+    <string name="voice_problem_no_permission">La voz manos libres necesita el micrófono. Permítalo en Ajustes y vuelva a intentarlo.</string>
     <string name="voice_problem_unavailable">Este teléfono no puede escuchar ahora. Cierre cualquier cosa que use el micrófono, como una llamada, y vuelva a intentarlo.</string>
     <string name="voice_problem_no_language">La voz manos libres necesita reconocimiento de voz sin conexión en inglés. Instale el paquete de voz sin conexión en los ajustes de la app de Google y vuelva a intentarlo.</string>
     <string name="voice_problem_no_language_ios">La voz manos libres necesita reconocimiento de voz sin conexión en inglés, que este iPhone no tiene. Active el dictado en Ajustes, General, Teclado, espere la descarga y vuelva a intentarlo.</string>
     <string name="voice_problem_no_point_layer">Esta colección no tiene capa de puntos, y la voz manos libres solo coloca puntos.</string>
     <string name="voice_problem_close">Cerrar</string>
+    <string name="voice_problem_no_permission_ios">La voz manos libres necesita el reconocimiento de voz. Permítalo en Ajustes y vuelva a intentarlo.</string>
+    <string name="voice_problem_restricted">El reconocimiento de voz está desactivado en este iPhone por Tiempo de uso o una política del dispositivo. Pregunte a quien administra el teléfono y vuelva a intentarlo.</string>
+    <string name="voice_problem_stopped_title">Los puntos por voz se detuvieron</string>
+    <string name="voice_problem_needs_signal">La voz necesita señal o el paquete de voz sin conexión. Instale el paquete en los ajustes de la app de Google, o vuelva a intentarlo con señal.</string>
     <string name="managed_clear_title">Borrar datos cuando se retira el acceso</string>
     <string name="managed_clear_description">Cuando el portal confirma que la cuenta fue desactivada o eliminada, el teléfono borra sus copias de los datos de la cuenta. El trabajo no enviado se conserva.</string>
     <string name="managed_clear_unsent_title">Borrar también el trabajo no enviado</string>

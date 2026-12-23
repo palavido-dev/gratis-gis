@@ -152,6 +152,30 @@ final class FieldFlowTests: FieldUITestCase {
         }
     }
 
+    /// The microphone gives out while a point's form is open: the form says listening stopped, and the map says it
+    /// again, as an alert, once the form is closed (an alert cannot show from the map while the form covers it).
+    func testHandsFreeStopWhileTheFormIsOpenIsSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_in_form"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        startPointForm()
+        XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
+        app.buttons["Submit"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 30), "the stop was not said on the map once the form closed")
+        XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+        XCTAssertFalse(element("voice.points.bar").exists, "the session stayed on with nothing listening")
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)

@@ -67,6 +67,7 @@ enum class VoiceProblem(val message: Int) {
   NoPermission(R.string.voice_problem_no_permission),
   Unavailable(R.string.voice_problem_unavailable),
   NoLanguagePack(R.string.voice_problem_no_language),
+  NeedsSignal(R.string.voice_problem_needs_signal),
   NoPointLayer(R.string.voice_problem_no_point_layer),
   ;
 
@@ -79,6 +80,7 @@ enum class VoiceProblem(val message: Int) {
       SpeechStatus.NoPermission -> NoPermission
       SpeechStatus.Unavailable -> Unavailable
       SpeechStatus.NoLanguagePack -> NoLanguagePack
+      SpeechStatus.NeedsSignal -> NeedsSignal
       else -> null
     }
   }
@@ -138,12 +140,21 @@ class HandsFreeState(val mic: VoiceMic) {
   /** Set when the session could not start or had to stop; the dialog shows it and clears it. */
   var problem by mutableStateOf<VoiceProblem?>(null)
 
+  /** The session was on and stopped by itself, as against one that never started: the title says "stopped". */
+  var problemIsStop by mutableStateOf(false)
+
   /** The microphone reported a status. One that means it cannot listen ends the session and says why. */
   fun micStopped(status: SpeechStatus?) {
     val why = VoiceProblem.from(status) ?: return
     if (!on) return
+    val seen = visible
     end()
+    problemIsStop = true
     problem = why
+    // With the screen off nobody can read it: say it aloud, if the phone still lets the app speak.
+    if (!seen) {
+      mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "voice points stopped, open the app", "Voice stopped"))
+    }
   }
 
   /** The keep-alive service is running: listening carries on with the app off screen. Points still wait for the screen. */
@@ -208,6 +219,7 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
       startListening()
     } else {
       state.end()
+      state.problemIsStop = false
       state.problem = VoiceProblem.NoPermission
     }
   }
@@ -431,7 +443,7 @@ fun HandsFreeProblemDialog(state: HandsFreeState) {
   val context = LocalContext.current
   androidx.compose.material3.AlertDialog(
     onDismissRequest = { state.problem = null },
-    title = { Text(stringResource(R.string.voice_problem_title)) },
+    title = { Text(stringResource(if (state.problemIsStop) R.string.voice_problem_stopped_title else R.string.voice_problem_title)) },
     text = { Text(stringResource(why.message), modifier = Modifier.testTag("voice.problem.message")) },
     confirmButton = {
       if (why.opensSettings) {

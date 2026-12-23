@@ -32783,6 +32783,41 @@
         }
       }
     },
+    "voice_problem_needs_signal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice needs a phone signal, or the offline speech pack. Install the pack in the Google app settings, or try again with a signal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix a besoin d’un signal, ou du pack vocal hors ligne. Installez le pack dans les réglages de l’application Google, ou réessayez avec un signal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz necesita señal o el paquete de voz sin conexión. Instale el paquete en los ajustes de la app de Google, o vuelva a intentarlo con señal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache braucht ein Signal oder das Offline-Sprachpaket. Installieren Sie das Paket in den Einstellungen der Google-App oder versuchen Sie es mit Signal erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz precisa de sinal ou do pacote de voz offline. Instale o pacote nas configurações do app Google ou tente de novo com sinal."
+          }
+        }
+      }
+    },
     "voice_problem_no_language": {
       "extractionState": "manual",
       "localizations": {
@@ -32859,31 +32894,66 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hands-free voice needs the microphone and speech recognition. Allow both in Settings, then try again."
+            "value": "Hands-free voice needs the microphone. Allow it in Settings, then try again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La voix mains libres a besoin du micro et de la reconnaissance vocale. Autorisez les deux dans les Réglages, puis réessayez."
+            "value": "La voix mains libres a besoin du micro. Autorisez-le dans les Réglages, puis réessayez."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La voz manos libres necesita el micrófono y el reconocimiento de voz. Permita ambos en Ajustes y vuelva a intentarlo."
+            "value": "La voz manos libres necesita el micrófono. Permítalo en Ajustes y vuelva a intentarlo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Freihändige Sprache braucht das Mikrofon und die Spracherkennung. Erlauben Sie beides in den Einstellungen und versuchen Sie es erneut."
+            "value": "Freihändige Sprache braucht das Mikrofon. Erlauben Sie es in den Einstellungen und versuchen Sie es erneut."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voz mãos livres precisa do microfone e do reconhecimento de fala. Permita os dois em Ajustes e tente de novo."
+            "value": "A voz mãos livres precisa do microfone. Permita em Ajustes e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_permission_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs speech recognition. Allow it in Settings, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin de la reconnaissance vocale. Autorisez-la dans les Réglages, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita el reconocimiento de voz. Permítalo en Ajustes y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht die Spracherkennung. Erlauben Sie sie in den Einstellungen und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa do reconhecimento de fala. Permita em Ajustes e tente de novo."
           }
         }
       }
@@ -32919,6 +32989,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta coleção não tem camada de pontos, e a voz mãos livres só solta pontos."
+          }
+        }
+      }
+    },
+    "voice_problem_restricted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition is turned off on this iPhone by Screen Time or a device policy. Ask whoever manages the phone, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reconnaissance vocale est désactivée sur cet iPhone par Temps d’écran ou une politique de l’appareil. Demandez à la personne qui gère le téléphone, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El reconocimiento de voz está desactivado en este iPhone por Tiempo de uso o una política del dispositivo. Pregunte a quien administra el teléfono y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Spracherkennung ist auf diesem iPhone durch Bildschirmzeit oder eine Geräterichtlinie ausgeschaltet. Fragen Sie, wer das Telefon verwaltet, und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de fala está desativado neste iPhone pelo Tempo de Uso ou por uma política do aparelho. Pergunte a quem administra o telefone e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_stopped_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice points stopped"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les points vocaux se sont arrêtés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos por voz se detuvieron"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachpunkte wurden gestoppt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos por voz pararam"
           }
         }
       }
