@@ -67,13 +67,36 @@ extensions above before the first step, or `CREATE EXTENSION` is refused.
 
 ## Encryption: read this first
 
-With `sslmode=require` the connection is encrypted, but in this part most
-clients do not check who they are talking to. Keycloak (its JDBC driver),
-`pg_dump`/`pg_restore` and the migrations accept any certificate; only the
-portal's own Node driver verifies it. Until the TLS part lands (it adds the
-server's root certificate and a verified mode), **use this only on a
-private network** (a private endpoint or a delegated subnet), never across
-the internet.
+With `sslmode=require` the connection is encrypted, but most clients do not
+check who they are talking to. Keycloak (its JDBC driver), `pg_dump` and
+`pg_restore` accept any certificate; only the portal's own Node driver
+verifies it. To check the server's identity everywhere:
+
+1. Save the server's root certificate chain on this host (for Azure
+   Database for PostgreSQL, the root certificates Microsoft publishes for
+   the service, as one PEM file) and set `POSTGRES_CA_FILE` in
+   `infra/.env.prod` to its path.
+2. Set `POSTGRES_URL_PARAMS=?sslmode=verify-full&sslrootcert=/etc/gratisgis/db-ca.crt`.
+   The file shows up at that path inside every container, so the same
+   setting serves the portal, Keycloak and the backup tools.
+3. Set `POSTGRES_MIGRATE_URL_PARAMS=?sslmode=require&sslaccept=strict&sslcert=/etc/gratisgis/db-ca.crt`.
+   The migration tool (Prisma) ignores `sslrootcert` and `verify-full` and
+   would accept any certificate; these are its own names for the same
+   check. Do not skip this line.
+
+`verify-full` also checks that the host name matches the certificate, so
+`POSTGRES_HOST` must be the server's own name, not an IP address.
+
+`deploy.sh` stops if `POSTGRES_CA_FILE` is missing or empty, or if you use
+`verify-full` (or a certificate) without the migration line above, and prints
+the line to add. Both `deploy.sh` and `doctor.sh` warn when the mode is
+anything but `verify-full`.
+`infra/external-db-tls.test.sh` checks these settings against a server with a
+private CA: for psql, the portal's Node driver, Keycloak's JDBC driver and
+Prisma, the right CA connects and a different CA, no CA and a wrong host
+name are refused. What is not covered is Azure's own certificate chain
+(its root certificates change over time); that is part of the trial on a
+real server. Keycloak is tested through its driver, not the full container.
 
 ## Passwords and server logs
 
@@ -98,8 +121,13 @@ integration runs all migrations and partition maintenance this way
 
 ## Limits (this part)
 
-- `deploy.sh`, `upgrade.sh`, `doctor.sh` and `maintenance.sh` still look for
-  the bundled container. Use compose directly for now.
+- `deploy.sh` and `doctor.sh` work with an external database: they use the
+  override file, skip the database image, check that the server is
+  reachable, and run their database checks through the portal container.
+  `deploy.sh` refuses to run if `infra/.env.pitr` exists. `upgrade.sh`,
+  `maintenance.sh` and the restore scripts still look for the bundled
+  container (and `upgrade.sh` copies its data volume); use compose directly
+  for those for now.
 - The continuous backup overlay (`pitr`) belongs to the bundled container
   and is not used. On a managed server, use its own point-in-time restore.
   On your own VM, run the overlay on that VM.

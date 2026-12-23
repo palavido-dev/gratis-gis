@@ -169,6 +169,35 @@ SELECT EXISTS (
   DO $$ BEGIN RAISE EXCEPTION 'the app or system login is a member of another role'; END $$;
 \endif
 
+-- Neither login may own anything. The owner of a table skips row-level
+-- security and can switch it off, so a login that owns even one table (or
+-- the schema or database) makes the lock meaningless for the whole
+-- database. Typical cause: the app login was used to run migrations.
+SELECT EXISTS (
+  SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
+   WHERE r.rolname IN (:'app', :'sys')
+     AND c.relnamespace NOT IN (SELECT oid FROM pg_namespace WHERE nspname LIKE 'pg\_%' OR nspname = 'information_schema')
+  UNION ALL
+  SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+   WHERE r.rolname IN (:'app', :'sys')
+     AND p.pronamespace NOT IN (SELECT oid FROM pg_namespace WHERE nspname LIKE 'pg\_%' OR nspname = 'information_schema')
+  UNION ALL
+  SELECT 1 FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner
+   WHERE r.rolname IN (:'app', :'sys')
+  UNION ALL
+  SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+   WHERE r.rolname IN (:'app', :'sys') AND d.datname = :'db'
+) AS owns_objects \gset
+\if :owns_objects
+  \echo 'FATAL: the app or system login owns objects in this database, which would let it skip the organization lock. Change the owner (ALTER ... OWNER TO <table owner>) and run this again:'
+  SELECT format('  %s owns %s', pg_get_userbyid(c.relowner), c.oid::regclass)
+    FROM pg_class c
+   WHERE pg_get_userbyid(c.relowner) IN (:'app', :'sys')
+     AND c.relnamespace NOT IN (SELECT oid FROM pg_namespace WHERE nspname LIKE 'pg\_%' OR nspname = 'information_schema')
+   LIMIT 20;
+  DO $$ BEGIN RAISE EXCEPTION 'the app or system login owns objects'; END $$;
+\endif
+
 GRANT CONNECT ON DATABASE :"db" TO :"app", :"sys";
 GRANT USAGE ON SCHEMA public TO :"app", :"sys";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app", :"sys";

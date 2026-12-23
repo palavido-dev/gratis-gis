@@ -337,6 +337,30 @@ class ExternalDatabaseTests(unittest.TestCase):
         self.assertEqual(text.count("${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}"), 6)
         self.assertIn("jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/keycloak${POSTGRES_URL_PARAMS:-}", text)
 
+    def test_override_mounts_the_server_certificate_where_the_database_is_used(self):
+        for name in self.services_waiting_for_postgres():
+            self.assertRegex(
+                self.OVERRIDE,
+                rf"(?m)^  {re.escape(name)}:\n    depends_on:\n      postgres: !reset null\n    volumes:\n      - \$\{{POSTGRES_CA_FILE:-/dev/null\}}:/etc/gratisgis/db-ca.crt:ro\n",
+                f"{name} does not get the database certificate",
+            )
+
+    def test_deploy_and_doctor_know_the_external_mode(self):
+        deploy = (INFRA / "deploy.sh").read_text(encoding="utf-8")
+        doctor = (INFRA / "doctor.sh").read_text(encoding="utf-8")
+        self.assertIn("-f infra/docker-compose.external-db.yml", deploy)
+        self.assertIn("if gg_db_external_in infra/.env.prod; then", deploy)
+        self.assertIn("-f \"${SCRIPT_DIR}/docker-compose.external-db.yml\"", doctor)
+        # No probe goes straight into a container named postgres any more.
+        self.assertNotIn('"$PG_CTR" \\\n      psql', doctor)
+
+    def test_migration_tool_can_have_its_own_connection_parameters(self):
+        text = uncommented(PROD)
+        self.assertEqual(text.count("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}"), 1)
+        # Only the migrate service: every other client takes the shared one.
+        block = service_block("portal-migrate")
+        self.assertIn("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}", block)
+
 
 if __name__ == "__main__":
     unittest.main()
