@@ -19,3 +19,8 @@ d6243e2b23be9bc44ce5480c976e95d3870f7955:infra/reset-portal-password.sh:generic-
 ef36199440ce729abca69ed7b016e916b29c5a9f:infra/reset-portal-password.sh:generic-api-key:15
 f76ad8ce250e533f1b865ccab39f86974140d3db:apps/portal-api/src/storage/storage-inline-pdf.spec.ts:generic-api-key:10
 ec7f247c2797c010d49d96d3325289ec3ba1426b:apps/portal-api/src/auth/esri-provider-only.spec.ts:generic-api-key:10
+# 2026-12-23: Azure built-in role definition IDs in infra/azure/main.bicep.
+# They are public, identical in every tenant (Key Vault Secrets Officer and
+# Storage Blob Data Contributor), and grant nothing by themselves.
+347452c0ec35e2ace302978514b66c2567d03d74:infra/azure/main.bicep:generic-api-key:125
+347452c0ec35e2ace302978514b66c2567d03d74:infra/azure/main.bicep:generic-api-key:126
