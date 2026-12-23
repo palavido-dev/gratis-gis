@@ -36,7 +36,7 @@ expect() { # NAME ACTUAL EXPECTED
 # The account name and key every Azurite instance has. They are public
 # and only open the emulator.
 ACCOUNT=devstoreaccount1
-KEY=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+KEY=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw== # gitleaks:allow
 AZURITE_IMAGE="${AZURITE_IMAGE:-mcr.microsoft.com/azure-storage/azurite@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec}"
 AZURITE_PORT="${AZURITE_PORT:-10000}"
 NET=gratis-gis-prod_gratis-net
