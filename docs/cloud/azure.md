@@ -44,7 +44,7 @@ already have a way in.
 | --- | --- | --- |
 | Data disk, `/var/lib/docker` | Postgres (the portal and Keycloak databases), uploaded files (photos, attachments) in the bundled storage service, other Docker volumes | Continuous database backup to Blob storage (primary), daily VM backup (second layer) |
 | OS disk | Ubuntu, the Git checkout in `/opt/gratis-gis`, `infra/.env.prod` and `infra/.env.pitr` | Rebuilt from the template and Key Vault. The VM backup covers it too. |
-| Blob container `pgbackrest` | Encrypted database backups and the write-ahead log | Soft delete, versioning, lifecycle rule |
+| Blob container `pgbackrest` | Encrypted database backups and the write-ahead log | Soft delete, versioning, lifecycle rule, a VM role that cannot delete the container |
 | Key Vault | Secrets, one per variable | Soft delete (90 days), purge protection, access by role |
 
 ### Files: stored on the data disk (decision, AZ-5)
@@ -60,6 +60,22 @@ Native Blob storage for files would need a new storage mode in the
 portal and in both phone apps' upload paths. It is not built. If your
 policy forbids data on VM disks, say so before deploying, because that
 is a different project, not a parameter.
+
+### Who can destroy the backups
+
+- The VM's identity gets a custom role on the backup container only. It
+  can read, write and delete blobs, which pgBackRest needs to expire its
+  own old files. It cannot delete the container, and it is not Storage
+  Blob Data Owner or Contributor, which can.
+- Blob soft delete (default 14 days), container soft delete and
+  versioning are on, so a deleted or overwritten backup file can be
+  recovered for that long. The lifecycle rule only trims old versions
+  after 30 days.
+- Storage account keys are switched off, so the only way in is an Entra
+  identity with a role. No storage key exists to leak.
+- A resource lock on the account would not help: it stops deleting the
+  account, not the files in it. Anyone with Owner on the resource group
+  can still change the roles, so keep that group small.
 
 ## Why two backup layers
 

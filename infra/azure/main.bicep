@@ -124,7 +124,6 @@ var createBastion = bastionMode != 'none'
 // Built-in role definition IDs.
 var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0f2c66ed7f09'
 var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2d9f0ccd'
-var roleStorageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
 var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
@@ -534,13 +533,42 @@ resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05
   dependsOn: [backupContainer]
 }
 
+// A custom role instead of Storage Blob Data Contributor. That built-in
+// role can also delete containers, and Owner can too, so whoever takes
+// over the VM could remove the whole backup container. This role reads,
+// writes and deletes blobs (pgBackRest expires its own old files) and
+// nothing else. Soft delete and versioning cover deleted blobs.
+resource backupWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'gratisgis-backup-writer')
+  properties: {
+    roleName: '${namePrefix} backup writer (${uniq})'
+    description: 'Read, write and delete blobs in the backup container. Cannot delete the container.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: []
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/move/action'
+        ]
+      }
+    ]
+    assignableScopes: [resourceGroup().id]
+  }
+}
+
+// Assigned on the backup container only, not the whole account.
 resource stVmWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(st.id, vm.id, roleStorageBlobDataContributor)
-  scope: st
+  name: guid(backupContainer.id, vm.id, backupWriterRole.id)
+  scope: backupContainer
   properties: {
     principalId: vm.identity.principalId
     principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleStorageBlobDataContributor)
+    roleDefinitionId: backupWriterRole.id
   }
 }
 
