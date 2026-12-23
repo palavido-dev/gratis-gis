@@ -126,6 +126,35 @@ GG_DEPLOY_COMMIT="$(
   echo "FATAL: cannot resolve '${GG_DEPLOY_REF}' to a commit. Check GG_REF." >&2
   exit 1
 }
+# Stop a deploy that cannot go on before any image is pulled. On a
+# first pass nothing has moved. On the restarted pass (GG_DEPLOY_REEXEC)
+# an older deploy.sh has already reset the checkout to the new ref, which
+# would leave the compose files, Caddyfile and realm ahead of the
+# running images; put the checkout back on the commit the running
+# portal-api was started from, so a failed check leaves the server as it
+# was. The failure text was already printed by the caller.
+gg_abort_before_pull() {
+  if [[ -n "${GG_DEPLOY_REEXEC:-}" ]]; then
+    local cid prev=""
+    cid="$(docker ps -q --filter label=com.docker.compose.project=gratis-gis-prod \
+      --filter label=com.docker.compose.service=portal-api 2>/dev/null | head -n 1)"
+    if [[ -n "$cid" ]]; then
+      prev="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null \
+        | sed -n 's/^GIT_SHA=//p' | head -n 1)"
+    fi
+    if [[ -n "$prev" ]] && git cat-file -e "${prev}^{commit}" 2>/dev/null \
+        && git reset --hard "$prev" >/dev/null 2>&1; then
+      echo "The checkout is back on ${prev:0:12}, the commit the running stack came from. Nothing else was changed." >&2
+    else
+      echo "NOTE: the checkout was already moved to ${GG_DEPLOY_REF}. The running containers were not touched." >&2
+      echo "  To put the checkout back, run: git reset --hard <the commit you were running before>" >&2
+    fi
+  else
+    echo "Nothing on this server was changed." >&2
+  fi
+  exit 1
+}
+
 # Check that the images exist before anything moves: the checkout and
 # the realm file must never get ahead of the images. The helpers come
 # from the target commit's own lib-deploy.sh, since this checkout may
@@ -172,7 +201,8 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
     elif declare -F gg_verify_release_manifest >/dev/null; then
       echo "=== Verifying the signed release manifest for ${GG_DEPLOY_REF} ==="
       GG_MANIFEST_TMP="$(mktemp -d)"
-      gg_verify_release_manifest "$GG_DEPLOY_REF" "$GG_DEPLOY_COMMIT" "$GG_MANIFEST_TMP" || { rm -rf "$GG_MANIFEST_TMP"; exit 1; }
+      trap '[[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"' EXIT
+      gg_verify_release_manifest "$GG_DEPLOY_REF" "$GG_DEPLOY_COMMIT" "$GG_MANIFEST_TMP" || gg_abort_before_pull
       export GG_RELEASE_MANIFEST="${GG_MANIFEST_TMP}/release-manifest.json"
       echo "Signature verified. Images will be pulled by the digests in the manifest."
     else
@@ -182,7 +212,7 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
     echo "Not a release tag (${GG_DEPLOY_REF}): images are pulled by their sha tag, not signature-checked."
   fi
   echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
-  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || { [[ -z "$GG_MANIFEST_TMP" ]] || rm -rf "$GG_MANIFEST_TMP"; exit 1; }
+  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || gg_abort_before_pull
 fi
 
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
@@ -320,7 +350,6 @@ else
     echo "=== Building on this server: ${GG_BUILD_SERVICES[*]} ==="
     "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
   fi
-  [[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"
   unset GG_RELEASE_MANIFEST
 fi
 

@@ -236,6 +236,12 @@ gg_web_image() {
   return 1
 }
 
+# The cosign image used when the host has no cosign of its own. Pinned
+# by digest, so what checks the signatures is itself fixed. Docker is
+# always present on a deploy host, which is why this is the fallback
+# and not a requirement to install cosign.
+GG_COSIGN_IMAGE_DEFAULT="ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
+
 # Verify the signed release manifest of a release tag and leave a copy
 # of it in <dest dir>. publish-images.yml signs release-manifest.json
 # (cosign, keyless) and attaches it, with its bundle, to the GitHub
@@ -243,7 +249,13 @@ gg_web_image() {
 # the signature must come from this repository's publish workflow run
 # for exactly this tag and commit, and the manifest must name the same
 # tag and commit. Once it passes, the digests inside are trustworthy,
-# and gg_image_ref pulls by them.
+# and gg_image_ref pulls by them. The postgres image is built on the
+# server and is not covered.
+#
+# Needs python3 (the installer already requires it), curl, and either
+# cosign on PATH or Docker, which runs the pinned cosign image. The
+# check reaches github.com (the release files) and, for the signature,
+# tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev.
 #
 # Environment:
 #   GG_MANIFEST_DIR   a directory holding release-manifest.json and
@@ -251,21 +263,26 @@ gg_web_image() {
 #                     downloading them (offline or mirrored installs)
 #   GG_RELEASE_REPO   owner/name of the repository that published the
 #                     release (default palavido-dev/gratis-gis)
+#   GG_COSIGN_IMAGE   cosign image to run when there is no cosign on PATH
 #
 # Usage: gg_verify_release_manifest <tag> <commit> <dest dir>
 gg_verify_release_manifest() {
   local tag="$1" commit="$2" dest="$3"
   local repo="${GG_RELEASE_REPO:-palavido-dev/gratis-gis}"
-  local src="${GG_MANIFEST_DIR:-}" m b tool
-  for tool in cosign jq; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-      echo "FATAL: ${tool} is needed to verify the signed release ${tag} and is not installed." >&2
-      echo "  Install it (cosign: https://docs.sigstore.dev/cosign/system_config/installation/)," >&2
-      echo "  or skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
-      return 1
-    fi
-  done
+  local src="${GG_MANIFEST_DIR:-}" m b err
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "FATAL: python3 is needed to verify the signed release ${tag} and is not installed." >&2
+    echo "  Install it, or skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+    return 1
+  fi
+  if ! command -v cosign >/dev/null 2>&1 && ! command -v docker >/dev/null 2>&1; then
+    echo "FATAL: neither cosign nor docker is available to verify the signed release ${tag}." >&2
+    echo "  Skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+    return 1
+  fi
   mkdir -p "$dest"
+  # World-readable on purpose: the cosign container runs as another user.
+  chmod 755 "$dest"
   m="${dest}/release-manifest.json"
   b="${dest}/release-manifest.json.sigstore.json"
   if [[ -n "$src" ]]; then
@@ -282,21 +299,44 @@ gg_verify_release_manifest() {
       return 1
     fi
   fi
-  if ! cosign verify-blob --bundle "$b" \
-      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-      --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish-images\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+\$" \
-      --certificate-github-workflow-repository "$repo" \
-      --certificate-github-workflow-ref "refs/tags/${tag}" \
-      --certificate-github-workflow-sha "$commit" \
-      "$m" >/dev/null 2>&1; then
-    echo "FATAL: the signature on the release manifest for ${tag} does not verify." >&2
+  chmod 644 "$m" "$b"
+  local identity="^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish-images\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+\$"
+  local -a args=(verify-blob
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+    --certificate-identity-regexp "$identity"
+    --certificate-github-workflow-repository "$repo"
+    --certificate-github-workflow-ref "refs/tags/${tag}"
+    --certificate-github-workflow-sha "$commit")
+  local rc=0
+  if command -v cosign >/dev/null 2>&1; then
+    err="$(cosign "${args[@]}" --bundle "$b" "$m" 2>&1 >/dev/null)" || rc=$?
+  else
+    err="$(docker run --rm -v "${dest}:/gg-manifest:ro" "${GG_COSIGN_IMAGE:-$GG_COSIGN_IMAGE_DEFAULT}" \
+      "${args[@]}" --bundle /gg-manifest/release-manifest.json.sigstore.json \
+      /gg-manifest/release-manifest.json 2>&1 >/dev/null)" || rc=$?
+  fi
+  if [[ "$rc" -ne 0 ]]; then
+    echo "FATAL: the signature on the release manifest for ${tag} did not verify." >&2
     echo "  It must come from ${repo}'s publish workflow for this tag and commit (${commit:0:12})." >&2
-    echo "  Nothing on this server was changed." >&2
+    echo "  A forged manifest fails this way, and so does a server that cannot reach" >&2
+    echo "  tuf-repo-cdn.sigstore.dev or rekor.sigstore.dev, or cannot pull the cosign image." >&2
+    echo "  What cosign said:" >&2
+    printf '%s\n' "$err" | tail -n 5 | sed 's/^/    /' >&2
     return 1
   fi
-  if ! jq -e --arg t "$tag" --arg c "$commit" \
-      '.schema == 1 and .tag == $t and .version == ($t | ltrimstr("v")) and .commit == $c and (.images | type == "object" and length > 0)' \
-      "$m" >/dev/null 2>&1; then
+  if ! python3 -I - "$m" "$tag" "$commit" <<'PY'
+import json, sys
+path, tag, commit = sys.argv[1:4]
+try:
+    d = json.load(open(path))
+    ok = (d.get("schema") == 1 and d.get("tag") == tag
+          and d.get("version") == tag.lstrip("v") and d.get("commit") == commit
+          and isinstance(d.get("images"), dict) and len(d["images"]) > 0)
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+PY
+  then
     echo "FATAL: the release manifest does not describe ${tag} at commit ${commit:0:12}." >&2
     return 1
   fi
@@ -312,14 +352,22 @@ gg_verify_release_manifest() {
 # Prints nothing and fails when the manifest has no usable digest.
 # Usage: gg_image_ref <registry path> <image name> <tag>
 gg_image_ref() {
-  local registry="$1" name="$2" tag="$3" ref digest
+  local registry="$1" name="$2" tag="$3" digest
   if [[ -z "${GG_RELEASE_MANIFEST:-}" ]]; then
     printf '%s/%s:%s\n' "$registry" "$name" "$tag"
     return 0
   fi
-  ref="$(jq -r --arg n "$name" '.images[$n] // empty' "$GG_RELEASE_MANIFEST")"
-  digest="${ref##*@}"
-  if [[ "$ref" != *@* || ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  digest="$(python3 -I - "$GG_RELEASE_MANIFEST" "$name" <<'PY'
+import json, re, sys
+try:
+    ref = json.load(open(sys.argv[1]))["images"].get(sys.argv[2], "")
+    d = ref.rsplit("@", 1)[1] if "@" in ref else ""
+    print(d if re.fullmatch(r"sha256:[0-9a-f]{64}", d) else "")
+except Exception:
+    print("")
+PY
+)"
+  if [[ -z "$digest" ]]; then
     echo "FATAL: the signed release manifest has no digest for ${name}." >&2
     return 1
   fi

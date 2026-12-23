@@ -42,6 +42,7 @@ case "$1" in
     fi
     [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
   manifest) [[ -f "$FAKE/manifest_missing" ]] && [[ "$*" == *"$(cat "$FAKE/manifest_missing")"* ]] && exit 1; exit 0 ;;
+  run) [[ -f "$FAKE/cosign_fail" ]] && { echo "tuf: connection refused" >&2; exit 1; }; exit 0 ;;
   tag|rmi|image) ;;
   inspect)
     if [[ " $* " == *"Health.Status"* ]]; then cat "$FAKE/health"; else cat "$FAKE/running"; fi
@@ -353,10 +354,25 @@ check "a manifest for another tag is refused" "$(verify v2.7.0 "$COMMIT" "$work/
 check "a manifest for another commit is refused" "$(verify v2.6.0 "$(printf 'd%.0s' $(seq 40))" "$work/m1")" "1"
 check "a missing manifest is refused" "$(verify v2.6.0 "$COMMIT" "$work/nope")" "1"
 
+# No cosign on PATH: the pinned cosign image runs under Docker instead.
+fresh
+rc=0
+GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out3" >/dev/null 2>&1 || rc=$?
+check "without host cosign the pinned container verifies" "$rc" "0"
+check "the container is pinned by digest" "$(grep -c '^run --rm .*cosign:v[0-9.]*@sha256:[0-9a-f]\{64\} verify-blob' "$FAKE/calls")" "1"
+check "the container is asked for this tag and commit" "$(grep '^run' "$FAKE/calls" | grep -c "refs/tags/v2.6.0 --certificate-github-workflow-sha ${COMMIT}")" "1"
+fresh
+touch "$FAKE/cosign_fail"
+rc=0
+out="$(GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out4" 2>&1)" || rc=$?
+check "a failing container check is refused" "$rc" "1"
+check "cosign's own error is shown" "$(grep -c 'tuf: connection refused' <<<"$out")" "1"
+check "a network block is named as a possible cause" "$(grep -c 'tuf-repo-cdn' <<<"$out")" "1"
+
 fresh
 rc=0
 ( PATH="/usr/bin:/bin" GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out2" ) >/dev/null 2>&1 || rc=$?
-check "a missing cosign is refused, not skipped" "$rc" "1"
+check "neither cosign nor docker is refused, not skipped" "$rc" "1"
 
 # Pull by digest from the verified manifest.
 export GG_RELEASE_MANIFEST="$work/m1/release-manifest.json"
