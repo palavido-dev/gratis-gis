@@ -87,8 +87,8 @@ jobs:
   test:
     name: Unit tests on a simulator
     needs: engine
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -425,7 +425,8 @@ jobs:
   testflight:
     name: Sign and upload to TestFlight
     needs: [engine, test]
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.upload)
+    # TRIAL BRANCH: never sign or upload.
+    if: false
     runs-on: macos-latest
     timeout-minutes: 45
     # Protected environment: main and ios-v* tags only. The signing secrets
