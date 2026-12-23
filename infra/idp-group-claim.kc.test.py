@@ -114,6 +114,22 @@ def sign_in_via_corp(
                 cookies[(name.strip(), cpath)] = parts[0]
         return resp.status if hasattr(resp, "status") else resp.code, resp.headers, resp.read().decode("utf-8", "replace")
 
+    def finish(url: str) -> dict:
+        code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code"][0]
+        _, _, tok = form_post(
+            f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+            {
+                "client_id": "portal-web",
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT,
+            },
+        )
+        out = json.loads(tok)
+        # The browser session, for tests that need to act as this person.
+        out["_fetch"] = fetch
+        return out
+
     url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
         {
             "client_id": "portal-web",
@@ -132,20 +148,7 @@ def sign_in_via_corp(
         if status in (301, 302, 303, 307):
             url = urllib.parse.urljoin(url, headers.get("Location"))
             if url.startswith(REDIRECT):
-                code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code"][0]
-                _, _, tok = form_post(
-                    f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
-                    {
-                        "client_id": "portal-web",
-                        "grant_type": "authorization_code",
-                        "code": code,
-                        "redirect_uri": REDIRECT,
-                    },
-                )
-                out = json.loads(tok)
-                # The browser session, for tests that need to act as this person.
-                out["_fetch"] = fetch
-                return out
+                return finish(url)
             continue
         m = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', body)
         if status == 200 and m and not posted:
@@ -157,6 +160,8 @@ def sign_in_via_corp(
             trace.append(f"posted login -> {status}")
             if status in (301, 302, 303, 307):
                 url = urllib.parse.urljoin(action, headers.get("Location"))
+                if url.startswith(REDIRECT):
+                    return finish(url)
                 continue
         msg = re.search(r'id="kc-error-message"[^>]*>(.*?)</div>', body, re.S)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", msg.group(1) if msg else body))[:400]
