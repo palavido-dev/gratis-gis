@@ -295,9 +295,9 @@ that serves several organizations does not offer it.
    `203.0.113.7` or `10.0.0.0/8`).
 4. Choose **Turn on**.
 
-The switch refuses to turn on unless it cannot lock you out: either you
-have just signed in through the method yourself, or an emergency admin is
-named. The method you chose cannot be removed while the switch is on.
+The switch refuses to turn on unless you have just signed in through the
+chosen method yourself, which proves it works for you, so you cannot lock
+yourself out. The method you chose cannot be removed while the switch is on.
 
 ### What changes
 
@@ -316,9 +316,16 @@ named. The method you chose cannot be removed while the switch is on.
   working as the password, as it always did for people who sign in through
   a provider. An ArcGIS token made from a password before the switch was
   turned on stops working when the switch does.
-- **API keys.** Keys can only be created by someone signed in through the
-  provider. Keys that exist already keep working until they expire or are
-  revoked; review them (a person's keys stop when the person is disabled).
+- **API keys and assistant connections.** Only someone signed in through
+  the provider can create a key or approve an assistant connection, so a
+  password session cannot leave a credential that skips the provider. Keys
+  and connections that already exist keep working until they expire or are
+  revoked. The panel shows how many there are and has **Revoke them all**.
+- **Account linking is closed.** While the switch is on, people cannot link
+  their own provider identity to an account from the Keycloak account page,
+  and the chosen method creates a new account for a new person but never
+  attaches itself to an existing account after a password is typed. Turning
+  the switch off puts both back.
 - **Emergency admin.** It is the only account that can use a password.
   Every request it makes is written to **Admin -> Audit**, and if you gave
   it a list of addresses, requests from anywhere else are refused. It is
@@ -331,17 +338,24 @@ named. The method you chose cannot be removed while the switch is on.
 An operator can force the setting with environment variables on the
 `portal-api` service, which also stops admins changing it in the app:
 
-- `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>` of the method everyone must use.
+- `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>` of the method everyone must use, or `off` to force the requirement off.
 - `GRATIS_BREAK_GLASS_USER=<username>` of the emergency admin (optional).
 - `GRATIS_BREAK_GLASS_IPS=<address or range>,<address or range>` limiting
   that account (optional).
 
 ### Turning it off
 
-Choose **Turn off** in the same place. If your provider is the problem,
-sign in as the emergency admin, or ask the server operator to remove
-`GRATIS_SIGN_IN_PROVIDER_ONLY`. Turning it off also brings the "forgot
-password" link back.
+Choose **Turn off** in the same place. Turning it off also brings the
+"forgot password" link and account linking back.
+
+If your provider is down and the emergency admin cannot get in either, the
+server operator can force the requirement off without the app: set
+`GRATIS_SIGN_IN_PROVIDER_ONLY=off` on the `portal-api` service and restart
+it. This beats whatever is saved in the app. Everyone can then use any
+sign-in method, so turn the setting back on from the app (or remove the
+variable and set it again) once the provider works. The "forgot password"
+link and account linking are not restored by this override; turning the
+setting off in the app does that.
 
 ## If something goes wrong
 

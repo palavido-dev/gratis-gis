@@ -15,9 +15,13 @@ describe('AdminSecurityController provider-only switch', () => {
     ensureAliasClaim: jest.fn(),
     setResetPasswordAllowed: jest.fn(),
     deleteIdentityProvider: jest.fn(),
+    setAccountLinking: jest.fn(),
+    getMfaRequired: jest.fn(async () => false),
   };
   const prisma = {
     organization: { update: jest.fn(), findFirst: jest.fn(async () => ({ breakGlassUserId: null })) },
+    apiKey: { count: jest.fn(async () => 3), updateMany: jest.fn(async () => ({ count: 3 })) },
+    oauthGrant: { count: jest.fn(async () => 2), updateMany: jest.fn(async () => ({ count: 2 })) },
     user: {
       findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
         users.find((u) => u.username === where.username || u.id === where.id) ?? null,
@@ -60,6 +64,7 @@ describe('AdminSecurityController provider-only switch', () => {
   it('turns on for an admin who came through the provider', async () => {
     await ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' });
     expect(kc.setResetPasswordAllowed).toHaveBeenCalledWith(false);
+    expect(kc.setAccountLinking).toHaveBeenCalledWith('entra', true);
     expect(prisma.organization.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ signInProviderOnly: 'entra', breakGlassUserId: null }) }),
     );
@@ -67,8 +72,14 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'admin.security', targetType: 'provider_only' }));
   });
 
-  it('turns on without a provider sign-in when a break-glass admin is named', async () => {
-    await ctrl.putProviderOnly(admin(null), {
+  it('still needs the provider sign-in when a break-glass admin is named', async () => {
+    await expect(
+      ctrl.putProviderOnly(admin(null), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('saves the break-glass admin and address list', async () => {
+    await ctrl.putProviderOnly(admin('entra'), {
       enabled: true,
       alias: 'entra',
       breakGlassUsername: 'rescue',
@@ -106,6 +117,7 @@ describe('AdminSecurityController provider-only switch', () => {
   it('turning it off clears the setting and allows password reset again', async () => {
     await ctrl.putProviderOnly(admin('entra'), { enabled: false });
     expect(kc.setResetPasswordAllowed).toHaveBeenCalledWith(true);
+    expect(kc.setAccountLinking).toHaveBeenCalledWith('entra', false);
     expect(prisma.organization.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ signInProviderOnly: null, breakGlassUserId: null }) }),
     );
@@ -126,5 +138,25 @@ describe('AdminSecurityController provider-only switch', () => {
     policy = { alias: 'entra', breakGlassUserId: null, allowedIps: [], source: 'org' };
     await expect(ctrl.remove(admin('entra'), 'entra')).rejects.toThrow(BadRequestException);
     expect(kc.deleteIdentityProvider).not.toHaveBeenCalled();
+  });
+
+  it('cannot be changed in the app while the operator forces it off', async () => {
+    process.env.GRATIS_SIGN_IN_PROVIDER_ONLY = 'off';
+    await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).rejects.toThrow(ForbiddenException);
+  });
+
+  it('revokes keys and connections only for someone signed in through the provider', async () => {
+    policy = { alias: 'entra', breakGlassUserId: 'bg', allowedIps: [], source: 'org' };
+    await expect(ctrl.revokeCredentials(admin(null))).rejects.toThrow(ForbiddenException);
+    expect(prisma.apiKey.updateMany).not.toHaveBeenCalled();
+    await ctrl.revokeCredentials(admin('entra'));
+    expect(prisma.apiKey.updateMany).toHaveBeenCalled();
+    expect(prisma.oauthGrant.updateMany).toHaveBeenCalled();
+  });
+
+  it('reports how many long-lived credentials exist while on', async () => {
+    policy = { alias: 'entra', breakGlassUserId: null, allowedIps: [], source: 'org' };
+    const state = await ctrl.get(admin('entra'));
+    expect(state.providerOnly).toMatchObject({ enabled: true, credentials: { apiKeys: 3, connections: 2 } });
   });
 });

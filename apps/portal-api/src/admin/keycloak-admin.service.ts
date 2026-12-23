@@ -1257,6 +1257,89 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Close the two ways to put a provider identity on someone else's
+   * portal account, which would give a token that carries the required
+   * method without the account's own provider sign-in:
+   *   1. the account console's "linked accounts" (manage-account-links),
+   *   2. the first-broker-login path that links a new provider identity
+   *      to an existing user after typing that user's password.
+   * `lock` true removes manage-account-links from the manage-account
+   * role and points the method at a flow that only creates new users (it
+   * fails when the user already exists). `lock` false puts both back.
+   * Safe to repeat.
+   */
+  async setAccountLinking(alias: string, lock: boolean): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    await this.setLinksRole(lock, headers);
+    const flow = lock ? PROVIDER_ONLY_FLOW : 'first broker login';
+    if (lock) await this.ensureCreateOnlyFlow(headers);
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
+    const got = await fetch(url, { headers });
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const idp = (await got.json()) as Record<string, unknown>;
+    if (idp.firstBrokerLoginFlowAlias === flow) return;
+    const put = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: flow }) });
+    if (!put.ok) throw new BadGatewayException(`Could not update the sign-in method (${put.status}).`);
+  }
+
+  private async setLinksRole(lock: boolean, headers: Record<string, string>): Promise<void> {
+    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
+    const client = ((await found.json()) as Array<{ id?: string }>)[0];
+    if (!client?.id) return;
+    const links = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account-links`), { headers });
+    const manage = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account`), { headers });
+    if (!links.ok || !manage.ok) throw new BadGatewayException('Could not read the account roles.');
+    const linksRole = (await links.json()) as { id?: string };
+    const manageRole = (await manage.json()) as { id?: string };
+    if (!linksRole.id || !manageRole.id) return;
+    const res = await fetch(this.adminUrl(`/roles-by-id/${manageRole.id}/composites`), {
+      method: lock ? 'DELETE' : 'POST',
+      headers,
+      body: JSON.stringify([linksRole]),
+    });
+    if (!res.ok && res.status !== 404 && res.status !== 409) {
+      throw new BadGatewayException(`Could not update account linking (${res.status}).`);
+    }
+  }
+
+  /** A first-broker-login flow that creates a new user or fails, and never links. */
+  private async ensureCreateOnlyFlow(headers: Record<string, string>): Promise<void> {
+    const flowUrl = this.adminUrl(`/authentication/flows/${encodeURIComponent(PROVIDER_ONLY_FLOW)}`);
+    const exists = await fetch(`${flowUrl}/executions`, { headers });
+    if (exists.ok) return;
+    const made = await fetch(this.adminUrl('/authentication/flows'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        alias: PROVIDER_ONLY_FLOW,
+        description: 'Create a user for a new provider sign-in. Never links to an existing user.',
+        providerId: 'basic-flow',
+        topLevel: true,
+        builtIn: false,
+      }),
+    });
+    if (!made.ok && made.status !== 409) throw new BadGatewayException(`Could not create the sign-in flow (${made.status}).`);
+    const add = await fetch(`${flowUrl}/executions/execution`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ provider: 'idp-create-user-if-unique' }),
+    });
+    if (!add.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${add.status}).`);
+    const list = await fetch(`${flowUrl}/executions`, { headers });
+    const rows = (await list.json()) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const put = await fetch(`${flowUrl}/executions`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ ...row, requirement: 'ALTERNATIVE' }),
+      });
+      if (!put.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${put.status}).`);
+    }
+  }
+
+  /**
    * Make every client's token say which sign-in method the person used
    * (`idp_alias`). Provider-only sign-in depends on it. Safe to repeat.
    * Tokens already issued do not change: people sign in again to get it.
@@ -1501,6 +1584,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Name of the first-broker-login flow provider-only sign-in switches to. */
+const PROVIDER_ONLY_FLOW = 'gratis provider-only first login';
 
 /** Portal clients whose tokens carry org and org_role; the group claims join them. */
 const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin', 'arcgis-pro-addin'];

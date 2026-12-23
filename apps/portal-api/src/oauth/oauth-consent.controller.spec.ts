@@ -24,7 +24,7 @@ function make(ctx: typeof CTX | null = CTX) {
   };
   const audit = { record: jest.fn(async () => undefined) };
   const notifications = { notify: jest.fn(async () => undefined) };
-  const c = new OauthConsentController(oauth as never, audit as never, notifications as never);
+  const c = new OauthConsentController(oauth as never, audit as never, notifications as never, { policyFor: async () => null } as never);
   return { c, oauth, audit, notifications };
 }
 const req = {} as never;
@@ -38,6 +38,16 @@ describe('OauthConsentController', () => {
     }
     expect(m.oauth.approve).not.toHaveBeenCalled();
     await expect(m.c.mine(req, person({ authKind: 'custom_session' }))).resolves.toEqual([]);
+  });
+  it('refuses to approve a connection from a password session while provider-only sign-in is on', async () => {
+    const m = make();
+    const policy = { alias: 'entra', breakGlassUserId: 'u1', allowedIps: [], source: 'org' };
+    const c = new OauthConsentController(m.oauth as never, m.audit as never, m.notifications as never, { policyFor: async () => policy } as never);
+    await expect(c.consent(req, person({ signedInVia: null } as never), { request: 'r', decision: 'approve' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(m.oauth.approve).not.toHaveBeenCalled();
+    await expect(c.consent(req, person({ signedInVia: 'entra' } as never), { request: 'r', decision: 'approve' })).resolves.toBeDefined();
+    // Saying no is always allowed.
+    await expect(c.consent(req, person({ signedInVia: null } as never), { request: 'r', decision: 'deny' })).resolves.toBeDefined();
   });
   it('shows the connector address only to a person signed in the usual way', async () => {
     const m = make();

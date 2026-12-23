@@ -33,6 +33,7 @@ for _ in $(seq 1 90); do
 done
 [[ "$ready" -eq 1 ]] || { echo "FAIL: keycloak did not become ready" >&2; docker logs "$NAME" 2>&1 | tail -20 >&2; exit 1; }
 
+KC_TEST_CONTAINER="$NAME" \
 KC_BASE="http://127.0.0.1:${PORT}" \
 KC_ADMIN_PASSWORD=bootstrap-test-secret \
 GG_REPO_ROOT="$ROOT" \

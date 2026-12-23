@@ -14,8 +14,8 @@ describe('ProviderOnlyService', () => {
   const prisma = {
     organization: { findFirst: jest.fn(async () => org) },
     user: {
-      findFirst: jest.fn(async ({ where }: { where: { username: string } }) =>
-        users.find((u) => u.username === where.username) ?? null,
+      findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
+        users.find((u) => u.username === where.username || u.id === where.id) ?? null,
       ),
     },
   };
@@ -28,7 +28,7 @@ describe('ProviderOnlyService', () => {
     }
     resetTenancyModeForTests();
     org = { signInProviderOnly: null, breakGlassUserId: null, breakGlassAllowedIps: null };
-    users = [];
+    users = [{ id: 'bg', username: 'rescue', orgRole: 'admin', deletedAt: null, disabledAt: null }];
     audit.record.mockClear();
     prisma.organization.findFirst.mockClear();
   });
@@ -72,6 +72,20 @@ describe('ProviderOnlyService', () => {
   it('does not widen access when the stored address list is damaged', async () => {
     org = { signInProviderOnly: 'entra', breakGlassUserId: 'bg', breakGlassAllowedIps: 'garbage' };
     await expect(make().enforce({ id: 'bg', orgId: 'o' }, null, req)).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('lets the operator force it off whatever the app saved', async () => {
+    org = { signInProviderOnly: 'entra', breakGlassUserId: null, breakGlassAllowedIps: null };
+    process.env.GRATIS_SIGN_IN_PROVIDER_ONLY = 'off';
+    await expect(make().enforce({ id: 'u', orgId: 'o' }, null, req)).resolves.toBeUndefined();
+  });
+
+  it('drops the exemption of an emergency account that is no longer an active admin', async () => {
+    org = { signInProviderOnly: 'entra', breakGlassUserId: 'bg', breakGlassAllowedIps: null };
+    users = [{ id: 'bg', username: 'rescue', orgRole: 'viewer', deletedAt: null, disabledAt: null }];
+    await expect(make().enforce({ id: 'bg', orgId: 'o' }, null, req)).rejects.toThrow(UnauthorizedException);
+    users = [{ id: 'bg', username: 'rescue', orgRole: 'admin', deletedAt: null, disabledAt: null }];
+    await expect(make().enforce({ id: 'bg', orgId: 'o' }, null, req)).resolves.toBeUndefined();
   });
 
   it('is off on an install that serves many organizations', async () => {

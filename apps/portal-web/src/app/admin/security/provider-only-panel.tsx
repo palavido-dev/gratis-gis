@@ -14,6 +14,8 @@ export type ProviderOnlyState =
       lockedByOperator: boolean;
       breakGlassUsername: string | null;
       allowedIps: string[];
+      forcedOff?: boolean;
+      credentials?: { apiKeys: number; connections: number } | null;
     };
 
 /**
@@ -36,6 +38,7 @@ export function ProviderOnlyPanel({
   );
   const [ips, setIps] = useState(initial.available ? initial.allowedIps.join('\n') : '');
   const [busy, setBusy] = useState(false);
+  const [revoked, setRevoked] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!state.available) return null;
@@ -72,6 +75,19 @@ export function ProviderOnlyPanel({
     setState((await res.json()) as ProviderOnlyState);
   }
 
+  async function revokeAll() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch('/api/portal/admin/security/provider-only/revoke-credentials', { method: 'POST' }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      setError(t('adminSecurity.poErr'));
+      return;
+    }
+    setState((await res.json()) as ProviderOnlyState);
+    setRevoked(true);
+  }
+
   const on = state.enabled;
   const name = usable.find((p) => p.alias === state.alias)?.displayName ?? state.alias ?? '';
 
@@ -83,7 +99,9 @@ export function ProviderOnlyPanel({
         {on ? t('adminSecurity.poOnNow', { name }) : t('adminSecurity.poOffNow')}
       </p>
       {state.lockedByOperator ? (
-        <p className="mt-2 text-sm text-ink-1">{t('adminSecurity.poLocked')}</p>
+        <p className="mt-2 text-sm text-ink-1">
+          {state.forcedOff ? t('adminSecurity.poLockedOff') : t('adminSecurity.poLocked')}
+        </p>
       ) : usable.length === 0 && !on ? (
         <p className="mt-2 text-sm text-ink-1">{t('adminSecurity.poNoMethods')}</p>
       ) : (
@@ -130,6 +148,27 @@ export function ProviderOnlyPanel({
           </button>
         </>
       )}
+      {on && state.credentials ? (
+        <div className="mt-3 text-sm text-ink-1">
+          <p>
+            {t('adminSecurity.poCredentials', {
+              keys: state.credentials.apiKeys,
+              connections: state.credentials.connections,
+            })}
+          </p>
+          {state.credentials.apiKeys + state.credentials.connections > 0 ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void revokeAll()}
+              className="mt-2 rounded-md border border-border px-3 py-1.5 text-sm text-ink-0 disabled:opacity-50"
+            >
+              {t('adminSecurity.poRevoke')}
+            </button>
+          ) : null}
+          {revoked ? <p className="mt-2">{t('adminSecurity.poRevoked')}</p> : null}
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-2 text-sm text-ink-0">
           {error}

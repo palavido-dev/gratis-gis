@@ -61,6 +61,53 @@ def judge(claims: dict, user_id: str, break_glass: str | None, ips: list[str], i
     return out.stdout.strip()
 
 
+def lock_linking(lock: bool) -> None:
+    """The REST calls behind setAccountLinking in keycloak-admin.service.ts."""
+    acc = api("GET", "/gratis-gis/clients?clientId=account")[1][0]["id"]
+    links = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account-links")[1]
+    manage = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account")[1]
+    api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
+    flow = "gratis provider-only first login"
+    if lock:
+        api("POST", "/gratis-gis/authentication/flows", {
+            "alias": flow, "description": "create only", "providerId": "basic-flow", "topLevel": True, "builtIn": False,
+        }, expect=(200, 201, 409))
+        api("POST", f"/gratis-gis/authentication/flows/{urllib.parse.quote(flow)}/executions/execution", {"provider": "idp-create-user-if-unique"})
+        rows = api("GET", f"/gratis-gis/authentication/flows/{urllib.parse.quote(flow)}/executions")[1]
+        for row in rows:
+            api("PUT", f"/gratis-gis/authentication/flows/{urllib.parse.quote(flow)}/executions", {**row, "requirement": "ALTERNATIVE"})
+    idp = api("GET", "/gratis-gis/identity-provider/instances/corp")[1]
+    api("PUT", "/gratis-gis/identity-provider/instances/corp", {**idp, "firstBrokerLoginFlowAlias": flow if lock else "first broker login"})
+
+
+def account_link_status() -> int:
+    """HTTP status when a password-signed-in person asks the account console to link `corp`."""
+    _, _, body = form_post(
+        f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+        {"client_id": "account-console", "grant_type": "password", "username": "rescue", "password": "rescue-pass"},
+    )
+    tok = json.loads(body)["access_token"]
+    req = urllib.request.Request(
+        f"{BASE}/realms/gratis-gis/account/linked-accounts/corp?redirectUri=" + urllib.parse.quote(gc.REDIRECT),
+        headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
+    )
+    status, _, _ = gc._open(gc.PLAIN, req)
+    return status
+
+
+def restart_keycloak() -> None:
+    name = os.environ["KC_TEST_CONTAINER"]
+    subprocess.run(["docker", "restart", name], check=True, capture_output=True)
+    import time
+    for _ in range(90):
+        try:
+            urllib.request.urlopen(f"{BASE}/realms/master", timeout=3).read()
+            return
+        except Exception:
+            time.sleep(2)
+    raise SystemExit("keycloak did not come back after restart")
+
+
 def login_page() -> str:
     url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
         {"client_id": "portal-web", "response_type": "code", "scope": "openid", "redirect_uri": gc.REDIRECT}
@@ -194,6 +241,53 @@ def main() -> int:
     )
     check("3 no emergency account named: password refused for everyone", judge(password_claims, "u-rescue", None, [], "203.0.113.7") == "refused")
 
+    # 3b. The method survives a refresh and an offline-token refresh, a restart included.
+    tok = gc.sign_in_via_corp("openid offline_access")
+    token_url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/token"
+    _, _, body = form_post(token_url, {"client_id": "portal-web", "grant_type": "refresh_token", "refresh_token": tok["refresh_token"]})
+    again = json.loads(body)
+    check("3b refresh keeps idp_alias", claims_of(again["access_token"]).get("idp_alias") == "corp")
+    restart_keycloak()
+    _, _, body = form_post(token_url, {"client_id": "portal-web", "grant_type": "refresh_token", "refresh_token": again["refresh_token"]})
+    after = json.loads(body)
+    check(
+        "3b offline refresh after a Keycloak restart keeps idp_alias",
+        "access_token" in after and claims_of(after["access_token"]).get("idp_alias") == "corp",
+        body[:120],
+    )
+
+    # 3c. Account linking: a password session may link its own provider identity
+    # to the account only while the switch is off. This is the way round the switch.
+    api("PUT", "/gratis-gis/clients/" + api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]["id"],
+        {**api("GET", "/gratis-gis/clients?clientId=account-console")[1][0], "directAccessGrantsEnabled": True})
+    check("3c before: the account console offers linking", account_link_status() == 200, str(account_link_status()))
+    lock_linking(True)
+    check("3c switch on: account console refuses linking", account_link_status() == 403, str(account_link_status()))
+
+    # 3d. First sign-in: a new person is created, an existing local account is never linked.
+    api("POST", "/upstream/users", {
+        "username": "dave", "enabled": True, "email": "dave@example.test", "emailVerified": True,
+        "firstName": "Dave", "lastName": "New", "credentials": [{"type": "password", "value": "dave-pass", "temporary": False}],
+    })
+    dave = claims_of(gc.sign_in_via_corp(username="dave", password="dave-pass")["access_token"])
+    check("3d new provider user signs in under the create-only flow", dave.get("idp_alias") == "corp", str(dave.get("idp_alias")))
+    api("POST", "/gratis-gis/users", {
+        "username": "carol", "enabled": True, "email": "carol@example.test", "emailVerified": True,
+        "firstName": "Carol", "lastName": "Local", "credentials": [{"type": "password", "value": "carol-pass", "temporary": False}],
+    })
+    api("POST", "/upstream/users", {
+        "username": "carol-up", "enabled": True, "email": "carol@example.test", "emailVerified": True,
+        "firstName": "Carol", "lastName": "Up", "credentials": [{"type": "password", "value": "carol-up-pass", "temporary": False}],
+    })
+    try:
+        gc.sign_in_via_corp(username="carol-up", password="carol-up-pass")
+        linked_in = True
+    except SystemExit:
+        linked_in = False
+    carol_id = api("GET", "/gratis-gis/users?username=carol&exact=true")[1][0]["id"]
+    identities = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1]
+    check("3d provider sign-in cannot take over an existing local account", not linked_in and not identities, f"signed in {linked_in}, links {identities}")
+
     # 4. "Forgot password" follows the switch.
     reset_marker = "login-actions/reset-credentials"
     check("4 before: sign-in page offers password reset", reset_marker in login_page())
@@ -201,6 +295,8 @@ def main() -> int:
     check("4 switch on: realm reports resetPasswordAllowed false", api("GET", "/gratis-gis")[1].get("resetPasswordAllowed") is False)
     check("4 switch on: sign-in page offers no password reset", reset_marker not in login_page())
     api("PUT", "/gratis-gis", {"resetPasswordAllowed": True})
+    lock_linking(False)
+    check("4 switch off: account console offers linking again", account_link_status() == 200, str(account_link_status()))
     check("4 switch off: password reset is back", reset_marker in login_page())
 
     failed = [n for n, ok, _ in gc.results if not ok]

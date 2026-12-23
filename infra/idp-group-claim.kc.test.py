@@ -80,7 +80,7 @@ def claims_of(token: str) -> dict:
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
 
 
-def sign_in_via_corp(scope: str = "openid") -> dict:
+def sign_in_via_corp(scope: str = "openid", username: str = "alice", password: str = "alice-pass") -> dict:
     """Authorization code login on portal-web through the corp broker.
 
     Cookies are kept by hand, by name and path, whatever their domain or
@@ -146,7 +146,7 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
         if status == 200 and m and not posted:
             action = html.unescape(m.group(1))
             status, headers, body = fetch(
-                action, {"username": "alice", "password": "alice-pass", "credentialId": ""}
+                action, {"username": username, "password": password, "credentialId": ""}
             )
             posted = True
             trace.append(f"posted login -> {status}")

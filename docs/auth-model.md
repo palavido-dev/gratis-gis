@@ -207,14 +207,22 @@ every client at once:
 - `/api/geoservices/tokens/generateToken` refuses a password for everyone
   but that account. An API key as the password is unaffected. A token made
   from a password earlier is refused when it is read back.
-- API keys can be created only by a person who signed in through the
-  provider, so a password session cannot leave a credential that skips it.
-  Keys that already exist keep working until revoked or expired.
+- API keys can be created, and assistant connections approved, only by a
+  person who signed in through the provider, so a password session cannot
+  leave a credential that skips it. Ones that already exist keep working
+  until revoked or expired; the Admin panel counts them and can revoke them.
+- The exemption of the emergency account holds only while it is still an
+  active admin (checked when the policy is read, not only when saved).
+- Keycloak's own routes to a provider identity are closed while on:
+  `manage-account-links` is taken out of the `manage-account` role, and the
+  method's first-login flow is replaced by one that only creates new users
+  (it fails for an existing user instead of linking after a password).
 - Turning it on also sets the realm's `resetPasswordAllowed` to false and
   the portal's sign-in page sends `kc_idp_hint=<alias>` (from
   `portal-info` `auth.providerOnly`). It never changes the realm's browser
-  flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY`,
-  `GRATIS_BREAK_GLASS_USER` and `GRATIS_BREAK_GLASS_IPS`.
+  flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>`,
+  `GRATIS_BREAK_GLASS_USER` and `GRATIS_BREAK_GLASS_IPS`, or force it off
+  with `GRATIS_SIGN_IN_PROVIDER_ONLY=off`.
 - With `GRATIS_TENANCY=multi` the check is off and the setting is not
   offered; hosted sign-in is routed by address instead.
 

@@ -19,7 +19,16 @@ const ALIAS_RE = /^[a-z][a-z0-9_-]{0,39}$/;
 /** The alias an operator forces on, or null. Read each time so tests can set it. */
 export function envProviderAlias(env: NodeJS.ProcessEnv = process.env): string | null {
   const v = env.GRATIS_SIGN_IN_PROVIDER_ONLY?.trim().toLowerCase() ?? '';
-  return ALIAS_RE.test(v) ? v : null;
+  return v !== 'off' && ALIAS_RE.test(v) ? v : null;
+}
+
+/**
+ * True when the operator set GRATIS_SIGN_IN_PROVIDER_ONLY=off. That forces
+ * the requirement off whatever the app says, so an operator can get back in
+ * when the setting saved in the app locked every admin out.
+ */
+export function envProviderForcedOff(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.GRATIS_SIGN_IN_PROVIDER_ONLY?.trim().toLowerCase() === 'off';
 }
 
 /**
@@ -48,7 +57,7 @@ export class ProviderOnlyService {
    * (this control is for one-organization installs) or the switch is off.
    */
   async policyFor(orgId: string): Promise<ProviderOnlyPolicy | null> {
-    if (isMultiTenant()) return null;
+    if (isMultiTenant() || envProviderForcedOff()) return null;
     const hit = this.cache.get(orgId);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.policy;
     const policy = await this.load(orgId);
@@ -79,15 +88,22 @@ export class ProviderOnlyService {
       allowedIps = ['0.0.0.0/32'];
     }
     const envUser = process.env.GRATIS_BREAK_GLASS_USER?.trim();
-    if (envAlias !== null && envUser) {
+    const activeAdmin = async (where: { id: string } | { username: string }): Promise<string | null> => {
       const row = await runAsSystem('auth-sync', () =>
         this.prisma.user.findFirst({
-          where: { orgId, username: envUser },
+          where: { orgId, ...where },
           select: { id: true, orgRole: true, deletedAt: true, disabledAt: true },
         }),
       );
-      breakGlassUserId =
-        row && row.orgRole === 'admin' && row.deletedAt === null && row.disabledAt === null ? row.id : null;
+      return row && row.orgRole === 'admin' && row.deletedAt === null && row.disabledAt === null ? row.id : null;
+    };
+    // The exemption holds only while the account is still an active admin,
+    // whichever way it was named: a demoted or disabled account loses it.
+    if (breakGlassUserId !== null && !(envAlias !== null && envUser)) {
+      breakGlassUserId = await activeAdmin({ id: breakGlassUserId });
+    }
+    if (envAlias !== null && envUser) {
+      breakGlassUserId = await activeAdmin({ username: envUser });
       const envIps = process.env.GRATIS_BREAK_GLASS_IPS?.trim();
       if (envIps) {
         try {

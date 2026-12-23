@@ -49,7 +49,7 @@ import {
 } from '../auth/idp-group-roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
-import { envProviderAlias, ProviderOnlyService } from '../auth/provider-only.service.js';
+import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException } from '@nestjs/common';
 
@@ -199,10 +199,49 @@ export class AdminSecurityController {
       available: true as const,
       enabled: policy !== null,
       alias: policy?.alias ?? null,
-      lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null,
+      lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null || envProviderForcedOff(),
+      forcedOff: envProviderForcedOff(),
       breakGlassUsername: bg?.username ?? null,
       allowedIps: policy?.allowedIps ?? [],
+      // Credentials made before the switch went on keep working until revoked.
+      credentials: policy === null ? null : await this.countLongLived(orgId),
     };
+  }
+
+  private async countLongLived(orgId: string): Promise<{ apiKeys: number; connections: number }> {
+    const now = new Date();
+    const [apiKeys, connections] = await Promise.all([
+      this.prisma.apiKey.count({
+        where: { revokedAt: null, user: { orgId }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      }),
+      this.prisma.oauthGrant.count({ where: { orgId, revokedAt: null } }),
+    ]);
+    return { apiKeys, connections };
+  }
+
+  /**
+   * Revoke every personal API key and assistant connection in the org, so
+   * only credentials made through the provider remain possible. People make
+   * new ones after signing in through it. Only while the requirement is on.
+   */
+  @Post('provider-only/revoke-credentials')
+  async revokeCredentials(@CurrentUser() user: AuthUser) {
+    assertNotLocked();
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    if (policy === null || user.signedInVia !== policy.alias) {
+      throw new ForbiddenException('Turn the requirement on and sign in through the provider first.');
+    }
+    const now = new Date();
+    const keys = await this.prisma.apiKey.updateMany({
+      where: { revokedAt: null, user: { orgId: user.orgId } },
+      data: { revokedAt: now },
+    });
+    const grants = await this.prisma.oauthGrant.updateMany({
+      where: { orgId: user.orgId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    this.record(user, 'provider-only-revoke', { apiKeys: keys.count, connections: grants.count });
+    return this.providerOnlyState(user.orgId);
   }
 
   /**
@@ -218,7 +257,7 @@ export class AdminSecurityController {
     if (isMultiTenant()) {
       throw new BadRequestException('This setting is for installs that serve one organization.');
     }
-    if (envProviderAlias() !== null) {
+    if (envProviderAlias() !== null || envProviderForcedOff()) {
       throw new ForbiddenException(
         'The server operator set this with GRATIS_SIGN_IN_PROVIDER_ONLY. Change it there.',
       );
@@ -230,6 +269,9 @@ export class AdminSecurityController {
       });
       this.providerOnly.invalidate();
       await this.keycloak.setResetPasswordAllowed(true);
+      for (const p of await this.keycloak.listIdentityProviders()) {
+        await this.keycloak.setAccountLinking(p.alias, false);
+      }
       this.record(user, 'provider-only-off', { alias: '' });
       return this.providerOnlyState(user.orgId);
     }
@@ -261,13 +303,15 @@ export class AdminSecurityController {
     }
     // Tokens carry the sign-in method only once every client reports it.
     await this.keycloak.ensureAliasClaim();
-    if (breakGlassId === null && user.signedInVia !== alias) {
+    // Always require proof that the method works for this admin, so a wrong
+    // setting cannot lock everyone out. The emergency admin is extra.
+    if (user.signedInVia !== alias) {
       throw new ConflictException(
         `Sign out and sign in again with ${provider.displayName}, then turn this on. ` +
-          'That proves the method works for you, so you cannot lock yourself out. ' +
-          'Or name an emergency admin account who can still use a password.',
+          'That proves the method works for you, so you cannot lock yourself out.',
       );
     }
+    await this.keycloak.setAccountLinking(alias, true);
     await this.keycloak.setResetPasswordAllowed(false);
     await this.prisma.organization.update({
       where: { id: user.orgId },
