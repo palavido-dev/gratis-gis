@@ -69,3 +69,16 @@ gg_db_tls_problems() {
     fi
   fi
 }
+
+# gg_db_refuse_external FILE WHAT ALTERNATIVE: stop the calling script
+# when FILE names an external database. For tools that drop and recreate
+# the database, copy its volume or use the bundled backup tool: they need
+# a server administrator (a managed server's owner login cannot create or
+# drop databases) or a container that is not there.
+gg_db_refuse_external() {
+  if gg_db_external_in "$1"; then
+    echo "FATAL: $2 only works with the database that comes with this stack. POSTGRES_HOST in $1 points at a database outside it." >&2
+    echo "  $3" >&2
+    exit 1
+  fi
+}

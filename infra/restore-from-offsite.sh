@@ -392,6 +392,10 @@ ggo_main() {
   fi
   ggo_check_secret_files
 
+  # shellcheck source=infra/lib-db-mode.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/lib-db-mode.sh"
+  gg_db_refuse_external "$ENV_FILE" "restore-from-offsite.sh" \
+    "It drops and recreates the database, which a managed server's owner login cannot do. Restore the database server to a point in time instead, or restore the dump from the archive by hand as the server administrator."
   PG_USER="$(ggo_env_value "$ENV_FILE" POSTGRES_USER)"
   PG_USER="${PG_USER:-gratisgis}"
   PG_DB="$(ggo_env_value "$ENV_FILE" POSTGRES_DB)"

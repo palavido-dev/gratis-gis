@@ -17,6 +17,24 @@
 
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=infra/lib-db-mode.sh
+. "$here/lib-db-mode.sh"
+# A database outside the stack: run psql in the portal-api container, which
+# carries the client, with the connection in PG* variables.
+GG_DB_EXTERNAL=0
+PG_ENV=()
+if gg_db_external_in "$here/.env.prod"; then
+  GG_DB_EXTERNAL=1
+  PG_ENV=(-e "PGHOST=$(gg_env_file_value "$here/.env.prod" POSTGRES_HOST)"
+          -e "PGPORT=$(gg_env_file_value "$here/.env.prod" POSTGRES_PORT)")
+  [[ -n "$(gg_env_file_value "$here/.env.prod" POSTGRES_PORT)" ]] || PG_ENV[3]="PGPORT=5432"
+  _sm="$(gg_db_sslmode_in "$here/.env.prod")"
+  [[ -z "$_sm" ]] || PG_ENV+=(-e "PGSSLMODE=$_sm")
+  _rc="$(gg_db_param_in "$here/.env.prod" sslrootcert)"
+  [[ -z "$_rc" ]] || PG_ENV+=(-e "PGSSLROOTCERT=$_rc")
+fi
+
 PGUSER="${GG_POSTGRES_USER:-gratisgis}"
 PGDB="${GG_POSTGRES_DB:-gratisgis}"
 
@@ -31,21 +49,25 @@ pick_container() {
     return
   fi
   local names count
-  names="$(docker ps --filter 'name=postgres' --format '{{.Names}}' | sort)"
+  if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+    names="$(docker ps --filter 'name=gratis-gis' --format '{{.Names}}' | grep portal-api | grep -v worker | sort || true)"
+  else
+    names="$(docker ps --filter 'name=postgres' --format '{{.Names}}' | sort)"
+  fi
   count="$(printf '%s\n' "$names" | sed '/^$/d' | wc -l | tr -d ' ')"
   if [[ "$count" -eq 1 ]]; then
     printf '%s\n' "$names"
     return
   fi
   if [[ "$count" -eq 0 ]]; then
-    die "no running container with 'postgres' in its name. Set GG_POSTGRES_CONTAINER."
+    die "no running container with 'postgres' in its name (with an external database: the portal-api container). Set GG_POSTGRES_CONTAINER."
   fi
   echo "$names" >&2
   die "more than one Postgres container. Set GG_POSTGRES_CONTAINER."
 }
 
 psql_c() {
-  docker exec -e "PGPASSWORD=${GG_POSTGRES_PASSWORD:-}" "$1" \
+  PGPASSWORD="${GG_POSTGRES_PASSWORD:-}" docker exec ${PG_ENV[@]+"${PG_ENV[@]}"} -e PGPASSWORD "$1" \
     psql -v ON_ERROR_STOP=1 -U "$PGUSER" -d "$PGDB" -Atc "$2"
 }
 

@@ -57,6 +57,20 @@ GG_SNAPSHOT_ROOT="${GG_SNAPSHOT_DIR:-/var/backups/gratisgis}"
 # volumes are skipped on purpose: deleting them only costs a rebuild.
 GG_KEEP_VOLUMES=(pgdata miniodata portal-api-backups caddy-data)
 
+# An image with tar and sh that is on this server, to copy volumes with.
+# The bundled database image is used when there is one; with a database
+# outside the stack there is none, so use the image the portal runs.
+gg_pick_helper_image() {
+  if [[ "${GG_DB_EXTERNAL:-0}" == "1" ]]; then
+    local ctr img
+    ctr="$("${COMPOSE[@]}" ps -q portal-api 2>/dev/null | head -n 1)"
+    [[ -n "$ctr" ]] && img="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
+    gg_helper_image "${img:-}"
+  else
+    gg_helper_image gratis-gis-postgres:prod
+  fi
+}
+
 # State shared with the exit handler.
 GG_PHASE=""        # copy, deploy, manual, or empty (nothing to undo)
 GG_DIR=""          # the safety copy folder of this run
@@ -493,6 +507,19 @@ main() {
   ROOT="$(gg_find_root)" || die "cannot find a GratisGIS install. Run this from the install folder, or set GRATIS_DIR=/path/to/gratis-gis."
   cd "$ROOT"
   COMPOSE=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod)
+  # A database outside this stack (docs/cloud/external-database.md). An
+  # older checkout has no such mode, so only look when the helper exists.
+  GG_DB_EXTERNAL=0
+  if [[ -f infra/lib-db-mode.sh ]]; then
+    # shellcheck source=infra/lib-db-mode.sh
+    . infra/lib-db-mode.sh
+    if gg_db_external_in infra/.env.prod; then
+      GG_DB_EXTERNAL=1
+      COMPOSE=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.external-db.yml --env-file infra/.env.prod)
+      # There is no pgdata volume to copy: the database is somewhere else.
+      GG_KEEP_VOLUMES=(miniodata portal-api-backups caddy-data)
+    fi
+  fi
   GG_OWNER="$(stat -c %U "$ROOT" 2>/dev/null || true)"
   # Run from inside a safety copy: its parent folder is where copies live.
   if [[ -n "$SCRIPT_SRC" && "$(basename "$(dirname "$SCRIPT_SRC")")" == pre-upgrade-* && "$ROLLBACK" == "1" && -z "${GG_SNAPSHOT_DIR:-}" ]]; then
@@ -564,11 +591,16 @@ EOF
     [[ "$phase" == "copy" ]] && restore=0
     GG_DIR="$ROLLBACK_DIR"
     GG_LOG="$GG_DIR/rollback.log"
-    HELPER_IMAGE="$(gg_helper_image gratis-gis-postgres:prod)" || die "the database image is missing, so the copy cannot be unpacked."
+    HELPER_IMAGE="$(gg_pick_helper_image)" || die "the helper image is missing, so the copy cannot be unpacked."
     local back_to made
     back_to="$(sed -n 's/^FROM_REF=//p' "$ROLLBACK_DIR/STATE")"
     made="$(sed -n 's/^CREATED=//p' "$ROLLBACK_DIR/STATE")"
     say "Going back to $back_to using the safety copy made $made in $ROLLBACK_DIR"
+    if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+      say "Your database is outside this server, so this does NOT put it back. If the upgrade changed"
+      say "its tables, the old version may not run on them. To undo that, restore the database"
+      say "server to a point in time just before the upgrade (the time is printed when it starts)."
+    fi
     if [[ "$restore" == "1" ]]; then
       say "Anything saved since that copy was made is lost, except the backup archives in Admin, Backup: those are kept."
     else
@@ -637,8 +669,19 @@ EOF
   say "  Upgrading to: $to_ref"
 
   gg_load_lib
-  HELPER_IMAGE="$(gg_helper_image gratis-gis-postgres:prod)" \
-    || die "the database image (gratis-gis-postgres:prod) is not on this server, so a safety copy cannot be made. Run ./infra/deploy.sh once, then try again."
+  HELPER_IMAGE="$(gg_pick_helper_image)" \
+    || die "the image used to copy volumes is not on this server, so a safety copy cannot be made. Run ./infra/deploy.sh once, then try again."
+  if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+    say ""
+    say "  Your database is outside this server. The safety copy covers files, backups and"
+    say "  certificates, but NOT the database, and a rollback does not undo the upgrade's"
+    say "  changes to it. Before going on, check that the database server's own point-in-time"
+    say "  backups are on and recent."
+    if [[ "${GG_EXTERNAL_DB_BACKUP_OK:-0}" != "1" ]]; then
+      die "stopped. When the server's backups are confirmed, run this again as: GG_EXTERNAL_DB_BACKUP_OK=1 ./infra/upgrade.sh"
+    fi
+    say "  Upgrade starts at $(date -u '+%Y-%m-%d %H:%M:%S') UTC. To undo database changes, restore the server to just before this time."
+  fi
 
   # 2.0 reads the credential key more strictly than 1.7 did. Say so now,
   # while nothing has changed. Never printed or changed here.

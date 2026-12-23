@@ -121,13 +121,21 @@ integration runs all migrations and partition maintenance this way
 
 ## Limits (this part)
 
-- `deploy.sh` and `doctor.sh` work with an external database: they use the
-  override file, skip the database image, check that the server is
-  reachable, and run their database checks through the portal container.
-  `deploy.sh` refuses to run if `infra/.env.pitr` exists. `upgrade.sh`,
-  `maintenance.sh` and the restore scripts still look for the bundled
-  container (and `upgrade.sh` copies its data volume); use compose directly
-  for those for now.
+- `deploy.sh`, `doctor.sh`, `upgrade.sh` and `restore-maintenance.sh` work
+  with an external database. `deploy.sh` and `doctor.sh` use the override
+  file, skip the database image, check that the server is reachable, and
+  run their database checks through the portal container. `deploy.sh`
+  refuses to run if `infra/.env.pitr` exists.
+- `upgrade.sh` copies files, backups and certificates but cannot copy the
+  database. It stops until you confirm the server's own backups are on
+  (`GG_EXTERNAL_DB_BACKUP_OK=1`), prints the time it starts, and its
+  `--rollback` does not put the database back. To undo an upgrade's
+  database changes, restore the server to just before that time.
+- `restore-from-offsite.sh`, `pitr-restore.sh`, `restore-golden.sh` and
+  `snapshot-golden.sh` refuse to run: they drop and recreate the database
+  or use the bundled container, and a managed server's owner login cannot
+  do either. Use the server's point-in-time restore, or restore a dump by
+  hand as the server administrator.
 - The continuous backup overlay (`pitr`) belongs to the bundled container
   and is not used. On a managed server, use its own point-in-time restore.
   On your own VM, run the overlay on that VM.

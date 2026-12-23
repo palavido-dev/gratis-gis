@@ -41,6 +41,10 @@ COMPOSE_PROJECT="gratis-gis-prod"
 COMPOSE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/docker-compose.prod.yml"
 ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.env.prod"
 LOG_FILE="/var/log/gg-reset-demo.log"
+# shellcheck source=infra/lib-db-mode.sh
+. "$(dirname "$COMPOSE_FILE")/lib-db-mode.sh"
+gg_db_refuse_external "$ENV_FILE" "restore-golden.sh" \
+  "It replaces the demo databases inside the bundled container. A database outside the stack is restored from the server's own backups."
 
 # Mirror stdout + stderr into a rolling log; systemd-journal also
 # captures the unit's output, but the file is the durable record

@@ -361,6 +361,17 @@ class ExternalDatabaseTests(unittest.TestCase):
         block = service_block("portal-migrate")
         self.assertIn("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}", block)
 
+    def test_tools_that_need_the_bundled_database_refuse_an_external_one(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            self.assertIn("gg_db_refuse_external", text, f"{name} would try to use a database container that is not there")
+
+    def test_upgrade_does_not_copy_a_volume_that_is_not_there(self):
+        text = (INFRA / "upgrade.sh").read_text(encoding="utf-8")
+        self.assertIn("GG_KEEP_VOLUMES=(miniodata portal-api-backups caddy-data)", text)
+        self.assertIn("GG_EXTERNAL_DB_BACKUP_OK", text)
+        self.assertIn("-f infra/docker-compose.external-db.yml", text)
+
 
 if __name__ == "__main__":
     unittest.main()
