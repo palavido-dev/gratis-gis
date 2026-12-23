@@ -111,6 +111,9 @@ What the check needs from the server, nothing to install by hand:
   services), and `ghcr.io`. A firewall that blocks the signature
   services makes the check fail with cosign's own error shown.
 
+How to check a release by hand, and to download its SBOMs, is in
+[verifying-releases.md](./verifying-releases.md).
+
 Settings:
 
 - `GG_VERIFY_RELEASE=0` skips the check and pulls by tag, for an
