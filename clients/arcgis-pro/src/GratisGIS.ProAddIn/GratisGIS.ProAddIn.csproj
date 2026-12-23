@@ -45,7 +45,7 @@
   </ItemGroup>
 
   <!-- Fail loudly when the Esri packaging step wrote nothing, instead of reporting success. -->
-  <Target Name="RequireAddInPackage" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+  <Target Name="RequireAddInPackage" AfterTargets="PackageArcGISContents" Condition="'$(OS)' == 'Windows_NT'">
     <ItemGroup>
       <_AddInPackage Include="$(OutDir)*.esriAddinX" />
     </ItemGroup>
