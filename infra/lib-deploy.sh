@@ -76,7 +76,16 @@ gg_sync_caddyfile() {
   "$@" restart caddy
   have="$(docker exec "$container" sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1)"
   if [[ "$have" != "$want" ]]; then
-    echo "WARN: Caddy still sees a different Caddyfile after the restart. Check the bind mount." >&2
+    # The Caddyfile is a single-file bind mount. When a checkout replaces
+    # the file (a new inode), the container keeps the old one for as long
+    # as it lives, and a restart or `caddy reload` does not change that.
+    # Only a new container mounts the new file.
+    echo "Caddy still sees the old Caddyfile after a restart; recreating the container."
+    "$@" up -d --force-recreate --no-deps caddy
+    have="$(docker exec "$container" sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1)"
+  fi
+  if [[ "$have" != "$want" ]]; then
+    echo "WARN: Caddy still sees a different Caddyfile after recreating it. Check the bind mount." >&2
     return 1
   fi
   echo "Caddy now serves the current Caddyfile."

@@ -18,7 +18,8 @@ mkdir -p "$work/bin"
 #   ps              what `docker ps -a ...` prints (tab separated)
 #   running         what `docker inspect` prints for .State.Running
 #   inside          the Caddyfile digest the container sees; a
-#                   `compose restart caddy` copies inside_after over it
+#                   `compose restart caddy` copies inside_after over it,
+#                   and a recreate copies inside_after_recreate
 #   health          what `docker inspect` prints for .State.Health.Status
 #   stamp           the theme digest Keycloak recorded; absent = none
 #   cache           present while Keycloak holds a gzip cache
@@ -32,6 +33,8 @@ case "$1" in
       cat "$FAKE/services"
     elif [[ " $* " == *" restart caddy"* ]]; then
       cp "$FAKE/inside_after" "$FAKE/inside"
+    elif [[ " $* " == *" up -d --force-recreate --no-deps caddy"* ]]; then
+      cp "${FAKE}/inside_after_recreate" "$FAKE/inside"
     fi
     ;;
   ps) cat "$FAKE/ps" ;;
@@ -167,9 +170,24 @@ fresh
 echo true > "$FAKE/running"
 echo stale > "$FAKE/inside"
 echo stale > "$FAKE/inside_after"
+echo stale > "$FAKE/inside_after_recreate"
 rc=0
 gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
 check "a restart that does not fix it fails" "$rc" "1"
+check "it then recreates Caddy through compose" \
+  "$(grep -c '^compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d --force-recreate --no-deps caddy$' "$FAKE/calls")" "1"
+
+# A single-file bind mount keeps the old inode through a restart; only a
+# new container sees the new file.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo stale > "$FAKE/inside_after"
+echo "$want" > "$FAKE/inside_after_recreate"
+rc=0
+gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
+check "a restart that keeps the old file is followed by a recreate" "$(grep -c 'force-recreate' "$FAKE/calls")" "1"
+check "a recreate that fixes it succeeds" "$rc" "0"
 
 fresh
 echo false > "$FAKE/running"

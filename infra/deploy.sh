@@ -21,7 +21,8 @@
 #      when COMPOSE_PROFILES in infra/.env.prod names that profile.
 #   3b. Removes containers whose service left the compose file
 #      (pg_tileserv), since --remove-orphans alone did not on Compose
-#      v5.3.1, restarts Caddy if it still serves an older Caddyfile,
+#      v5.3.1, restarts Caddy (and recreates it if a restart is not
+#      enough) if it still serves an older Caddyfile,
 #      and restarts Keycloak (dropping its gzip cache) when the login
 #      theme files changed (see infra/lib-deploy.sh).
 #   4. Tails recent logs so you can see whether the boot was clean.

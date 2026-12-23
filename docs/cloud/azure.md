@@ -364,6 +364,16 @@ root from a systemd unit. That keeps the metadata guard above exactly as it
 is: no container on a Docker network gets the VM's identity, and no extra
 exception is added for it.
 
+## Changing the proxy configuration
+
+Caddy reads its Caddyfile from a single-file bind mount. When a checkout
+replaces that file, a running Caddy keeps the old one, and neither
+`caddy reload` nor a container restart picks up the new file; only a new
+container does. `infra/deploy.sh` checks which file Caddy is serving and
+recreates the container when it differs, so a normal upgrade picks up proxy
+changes. If you edit the Caddyfile by hand, recreate it yourself:
+`docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d --force-recreate --no-deps caddy`.
+
 ## Rotating a secret
 
 Change the secret in Key Vault (a new version of the same secret), then
