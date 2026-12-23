@@ -120,6 +120,7 @@ import {
 } from './feature-paging.js';
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
+import { compositeExportColumns, linkedFormQuestions } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
@@ -1591,6 +1592,16 @@ export class DataLayerFeaturesController {
     const isPoint =
       (layer as { geometryType?: string } | undefined)?.geometryType ===
       'point';
+    // Consent, name, address and grid answers have no declared field;
+    // columns for them come from the form(s) that write to this layer, so
+    // records already collected export too.
+    try {
+      const questions = await linkedFormQuestions(this.prisma, item.orgId, itemId, layerId);
+      const extra = compositeExportColumns(questions, fields.map((f) => f.name));
+      if (extra.length > 0) csvOpts.extraColumns = extra;
+    } catch {
+      // The export itself must not fail because the form lookup did.
+    }
     const plan = csvColumnPlan(fields, csvOpts, isPoint);
 
     // Pull the first page BEFORE any header is sent, as
