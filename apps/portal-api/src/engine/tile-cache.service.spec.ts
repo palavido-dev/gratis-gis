@@ -525,6 +525,7 @@ describe('TileCacheService', () => {
     });
 
     it('runs an exempt compute outside the tile cap and outside any lane', async () => {
+      process.env.TILE_CACHE_SLOT_WAIT_MS = '0';
       const prev = process.env.TILE_CACHE_MAX_CONCURRENT;
       process.env.TILE_CACHE_MAX_CONCURRENT = '1';
       try {
@@ -622,7 +623,130 @@ describe('TileCacheService', () => {
     });
   });
 
+  describe('waiting for a compute slot', () => {
+    const withEnv = async (env: Record<string, string>, run: () => Promise<void>) => {
+      const prev: Record<string, string | undefined> = {};
+      for (const [k, v] of Object.entries(env)) {
+        prev[k] = process.env[k];
+        process.env[k] = v;
+      }
+      try {
+        await run();
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    };
+
+    it('serves a burst of cold tiles from several people past the cap, never running more than the cap at once', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '3', TILE_CACHE_SLOT_WAIT_MS: '2000' }, async () => {
+        const cache = new TileCacheService();
+        let running = 0;
+        let peak = 0;
+        const compute = (n: string) => async () => {
+          running += 1;
+          peak = Math.max(peak, running);
+          await new Promise((r) => setTimeout(r, 20));
+          running -= 1;
+          return Buffer.from(n);
+        };
+        // Four people each open a map that asks for six different tiles at once.
+        const calls: Array<Promise<{ buf: Buffer }>> = [];
+        for (const person of ['a', 'b', 'c', 'd']) {
+          for (let t = 0; t < 6; t++) {
+            calls.push(cache.getOrCompute(`${person}|map|${t}`, compute(`${person}${t}`)));
+          }
+        }
+        const results = await Promise.all(calls);
+        expect(results).toHaveLength(24);
+        expect(peak).toBeLessThanOrEqual(3);
+        expect(cache.getStats().rejectedOverload).toBe(0);
+        expect(cache.getStats().activeComputes).toBe(0);
+      });
+    });
+
+    it('still turns a tile away once the wait runs out, and counts it', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '40' }, async () => {
+        const cache = new TileCacheService();
+        let release!: (b: Buffer) => void;
+        const pinned = cache.getOrCompute('t|0', () => new Promise<Buffer>((r) => (release = r)));
+        const started = Date.now();
+        await expect(cache.getOrCompute('t|1', async () => Buffer.from('x'))).rejects.toBeInstanceOf(
+          TileCacheOverloadError,
+        );
+        expect(Date.now() - started).toBeGreaterThanOrEqual(35);
+        expect(cache.getStats().rejectedOverload).toBe(1);
+        expect(cache.getStats().inFlight).toBe(1);
+        release(Buffer.from('t'));
+        await pinned;
+        expect(cache.getStats().activeComputes).toBe(0);
+      });
+    });
+
+    it('turns a tile away at once when the waiting list is already full', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '5000' }, async () => {
+        const cache = new TileCacheService();
+        let release!: (b: Buffer) => void;
+        const pinned = cache.getOrCompute('t|0', () => new Promise<Buffer>((r) => (release = r)));
+        // The list holds eight times the cap.
+        const waiting = Array.from({ length: 8 }, (_, i) =>
+          cache.getOrCompute(`t|w${i}`, async () => Buffer.from('w')),
+        );
+        const started = Date.now();
+        await expect(cache.getOrCompute('t|extra', async () => Buffer.from('x'))).rejects.toBeInstanceOf(
+          TileCacheOverloadError,
+        );
+        expect(Date.now() - started).toBeLessThan(500);
+        release(Buffer.from('t'));
+        await pinned;
+        await Promise.all(waiting);
+        expect(cache.getStats().activeComputes).toBe(0);
+      });
+    });
+
+    it('lets a tile that gave up waiting leave without taking a slot', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '2000' }, async () => {
+        const cache = new TileCacheService();
+        let release!: (b: Buffer) => void;
+        const pinned = cache.getOrCompute('t|0', () => new Promise<Buffer>((r) => (release = r)));
+        const ac = new AbortController();
+        const compute = jest.fn(async () => Buffer.from('x'));
+        const waiting = cache.getOrCompute('t|1', compute, { signal: ac.signal });
+        await new Promise((r) => setTimeout(r, 10));
+        ac.abort();
+        await expect(waiting).rejects.toBeInstanceOf(TileCacheAbortedError);
+        release(Buffer.from('t'));
+        await pinned;
+        expect(compute).not.toHaveBeenCalled();
+        expect(cache.getStats().activeComputes).toBe(0);
+        expect(cache.getStats().inFlight).toBe(0);
+      });
+    });
+
+    it('lets a second request for a waiting tile join it instead of waiting separately', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '2000' }, async () => {
+        const cache = new TileCacheService();
+        let release!: (b: Buffer) => void;
+        const pinned = cache.getOrCompute('t|0', () => new Promise<Buffer>((r) => (release = r)));
+        const compute = jest.fn(async () => Buffer.from('shared'));
+        const first = cache.getOrCompute('t|1', compute);
+        const second = cache.getOrCompute('t|1', compute);
+        release(Buffer.from('t'));
+        await pinned;
+        const [a, b] = await Promise.all([first, second]);
+        expect(a.buf.toString()).toBe('shared');
+        expect(b.buf.toString()).toBe('shared');
+        expect(compute).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
   describe('concurrency cap', () => {
+    beforeEach(() => { process.env.TILE_CACHE_SLOT_WAIT_MS = '0'; });
+    afterEach(() => { delete process.env.TILE_CACHE_SLOT_WAIT_MS; });
+
     it('rejects new computes when the cap is at saturation', async () => {
       const prev = process.env.TILE_CACHE_MAX_CONCURRENT;
       process.env.TILE_CACHE_MAX_CONCURRENT = '2';
