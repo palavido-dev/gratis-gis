@@ -243,6 +243,11 @@ export class AdminSecurityController {
    */
   @Get('provider-only/unlinked/:alias')
   async unlinked(@Param('alias') alias: string) {
+    // The list is realm-wide: on an install that serves several organizations
+    // it would show people from all of them.
+    if (isMultiTenant()) {
+      throw new BadRequestException('This setting is for installs that serve one organization.');
+    }
     const target = assertAlias(alias);
     const known = await this.keycloak.listIdentityProviders();
     if (!known.some((p) => p.alias === target)) {

@@ -180,4 +180,18 @@ describe('AdminSecurityController unlinked members', () => {
     await expect(ctrl.unlinked('entra')).resolves.toEqual({ count: 2, names: ['ann', 'bob'], checked: 5, partial: false });
     await expect(ctrl.unlinked('nope')).rejects.toThrow(BadRequestException);
   });
+
+  it('is not available on a multi-organization install, where the list would cross organizations', async () => {
+    const kc = { listIdentityProviders: jest.fn(), unlinkedMembers: jest.fn() };
+    const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never);
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+    try {
+      await expect(ctrl.unlinked('entra')).rejects.toThrow(BadRequestException);
+      expect(kc.unlinkedMembers).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.GRATIS_TENANCY;
+      resetTenancyModeForTests();
+    }
+  });
 });
