@@ -29,6 +29,7 @@ export interface EsriField {
   name: string;
   type: string;
   alias: string;
+  description?: string;
   nullable: boolean;
   editable: boolean;
   length?: number;
@@ -136,6 +137,7 @@ export function planLayer(args: {
     let integer = false;
     let length: number | undefined;
     let domain: unknown;
+    let description: string | undefined;
     switch (f.type) {
       case 'number':
         if (f.storage?.numberKind === 'integer') {
@@ -172,7 +174,8 @@ export function planLayer(args: {
     }
     const dom = f.domain;
     if (dom?.type === 'coded-value' && f.type === 'multi_select') {
-      notes.push(`The pick list of "${f.name}" was not sent: the field holds several choices as one text.`);
+      notes.push(`The pick list of "${f.name}" was not sent: the field holds several choices as one text. Its choices are listed in the field description.`);
+      description = `Choices: ${dom.values.map((v) => `${v.code} = ${v.label}`).join('; ')}`.slice(0, 1000);
     } else if (dom?.type === 'coded-value' && f.type !== 'boolean') {
       const textual = type === 'esriFieldTypeString';
       domain = {
@@ -203,6 +206,7 @@ export function planLayer(args: {
         name: target,
         type,
         alias: f.label || f.name,
+        ...(description ? { description } : {}),
         nullable: f.nullable,
         editable: true,
         ...(length ? { length } : {}),

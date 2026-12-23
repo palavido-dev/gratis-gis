@@ -77,6 +77,9 @@ function toMercator(lng: number, lat: number): { x: number; y: number } {
   };
 }
 
+const VIEW_WIDTH_PX = 1000;
+const VIEW_HEIGHT_PX = 700;
+
 export function zoomToScale(zoom: number): number {
   return Math.round(WORLD_SCALE / 2 ** zoom);
 }
@@ -379,14 +382,27 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
   if (!bm) notes.push('The web map has no basemap of its own; ArcGIS\'s Topographic basemap is used.');
 
   const center = data.center;
+  // ArcGIS's Map Viewer opens a blank page for a point camera, so the start view is an extent
+  // (what Map Viewer itself saves) sized for an ordinary window at the scale of the zoom.
   const view =
     Array.isArray(center) && center.length === 2 && typeof center[0] === 'number' && typeof center[1] === 'number'
-      ? {
-          viewpoint: {
-            scale: zoomToScale(typeof data.zoom === 'number' ? data.zoom : 2),
-            targetGeometry: { ...toMercator(center[0], center[1]), spatialReference: { wkid: 102100, latestWkid: 3857 } },
-          },
-        }
+      ? (() => {
+          const c = toMercator(center[0], center[1]);
+          const metresPerPixel = (zoomToScale(typeof data.zoom === 'number' ? data.zoom : 2) * 0.0254) / 96;
+          const halfW = VIEW_WIDTH_PX * 0.5 * metresPerPixel;
+          const halfH = VIEW_HEIGHT_PX * 0.5 * metresPerPixel;
+          return {
+            viewpoint: {
+              targetGeometry: {
+                xmin: c.x - halfW,
+                ymin: c.y - halfH,
+                xmax: c.x + halfW,
+                ymax: c.y + halfH,
+                spatialReference: { wkid: 102100, latestWkid: 3857 },
+              },
+            },
+          };
+        })()
       : null;
 
   const webMap: Record<string, unknown> = {

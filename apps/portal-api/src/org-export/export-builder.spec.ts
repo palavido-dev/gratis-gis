@@ -197,7 +197,7 @@ describe('layerDefs', () => {
       ],
     });
     const f = defs[0]!.fields;
-    expect(f[0]!.domain).toEqual({ type: 'coded-value', values: [{ code: 'g', label: 'Good' }] });
+    expect(f[0]!.domain).toEqual({ type: 'coded-value', values: [{ code: 'g', label: 'Good' }, { code: 1, label: '1' }] });
     expect(f[1]!.domain).toEqual({ type: 'range', min: 0, max: 100 });
     expect(f[2]!.domain).toBeUndefined();
     expect(f[3]!.domain).toBeUndefined();

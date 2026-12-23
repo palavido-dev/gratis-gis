@@ -98,6 +98,25 @@ describe('esri conversion', () => {
     expect(esriFieldName('1abc', new Set())).toBe('f_1abc');
   });
 
+  it('lists the choices of a multiple-choice field in its description', () => {
+    const plan = planLayer({
+      geometryType: 'point',
+      fields: [
+        {
+          name: 'issues',
+          label: 'Issues',
+          type: 'multi_select',
+          nullable: true,
+          domain: { type: 'coded-value', values: [{ code: 'r', label: 'Root damage' }, { code: 'b', label: 'Broken limb' }] },
+        },
+      ],
+    });
+    const f = plan.fields[0]!.field;
+    expect(f.domain).toBeUndefined();
+    expect(f.description).toBe('Choices: r = Root damage; b = Broken limb');
+    expect(plan.notes.join(' ')).toMatch(/listed in the field description/);
+  });
+
   it('cuts long text and blanks out-of-range integers, and counts both', () => {
     const plan = planLayer({
       geometryType: null,
@@ -796,7 +815,8 @@ describe('web maps, groups and sharing', () => {
     expect(hydrants.popupInfo.fieldInfos).toEqual([{ fieldName: 'name', label: 'name', visible: true }]);
     expect(hydrants.minScale).toBe(Math.round(591657550.5 / 8));
     expect(made.doc.baseMap.baseMapLayers[0].templateUrl).toBe('https://tiles.example/{level}/{col}/{row}.png');
-    expect(made.doc.initialState.viewpoint.scale).toBe(Math.round(591657550.5 / 32));
+    const sg = made.doc.initialState.viewpoint.targetGeometry;
+    expect((sg.xmax - sg.xmin) / 1000).toBeCloseTo((Math.round(591657550.5 / 32) * 0.0254) / 96, 6);
     // Labels are named as not carried over.
     expect(r.notes.join(' ')).toMatch(/Hydrants: labels not carried over/);
     expect(r.sent.map((s) => s.kind).sort()).toEqual(['feature_layer', 'file', 'group', 'web_map']);

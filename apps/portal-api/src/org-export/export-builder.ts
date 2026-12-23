@@ -206,7 +206,9 @@ function fieldDomain(raw: unknown): FeatureField['domain'] | undefined {
     const values = d.values.flatMap((v) => {
       if (!v || typeof v !== 'object') return [];
       const e = v as { code?: unknown; label?: unknown };
-      return (typeof e.code === 'string' || typeof e.code === 'number') && typeof e.label === 'string' ? [{ code: e.code, label: e.label }] : [];
+      if (typeof e.code !== 'string' && typeof e.code !== 'number') return [];
+      // An entry with no label shows its code.
+      return [{ code: e.code, label: typeof e.label === 'string' && e.label !== '' ? e.label : String(e.code) }];
     });
     return values.length > 0 ? { type: 'coded-value', values } : undefined;
   }
