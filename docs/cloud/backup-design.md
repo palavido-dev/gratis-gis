@@ -368,15 +368,18 @@ permission passes `check`, but `backup` and `expire` then fail with
 HTTP 403.
 
 So the protection sits on the storage account, where the server's
-identity cannot change it:
+identity should not be able to change it:
 
-- **Soft delete for blobs and containers, 14 days.** A deleted blob can
-  be undeleted for 14 days.
+- **Soft delete for blobs and containers, 14 days.** A deleted blob or
+  container can be undeleted for 14 days. Container soft delete matters
+  because a role that can delete blobs can usually also delete the
+  container.
 - **Blob versioning on.** An overwritten blob keeps its earlier
   version. A lifecycle management rule deletes previous versions after
   14 days, so storage does not grow forever.
-- **A delete lock (`CanNotDelete`) on the storage account** in Azure
-  resource management, so the account itself is not deleted by mistake.
+- **A delete lock (`CanNotDelete`) on the storage account.** This only
+  stops the account itself from being deleted by mistake. It does not
+  protect any blob or container inside it, so it is not data protection.
 - **Not recommended yet: immutable storage (version-level WORM).** A
   locked version cannot be deleted by anyone until its time is up, which
   is the closest match to B2 object lock. But pgBackRest deletes during
@@ -386,6 +389,28 @@ identity cannot change it:
   turning it on; a policy that blocks `expire` or `archive-push` is worse
   than none, because archiving then fails and WAL piles up on the disk
   (see "Emergency: archive stuck and disk filling").
+
+**What the credential can undo.** These protections only hold against
+a credential that cannot switch them off.
+
+- **`shared` (account key): weakest.** Whoever takes over the server
+  can use the account key to turn off blob soft delete (Set Blob Service
+  Properties), delete versions and delete the container, and so destroy
+  every backup. Use `auto` for anything that matters.
+- **`auto` (managed identity): recommended.** Give the identity the role
+  Storage Blob Data Contributor on the container, or a custom role
+  without `containers/delete`. Contributor cannot delete blob versions,
+  but it can delete the container, so container soft delete has to be
+  on. Never use Storage Blob Data Owner (its `blobs/*` includes
+  deleting versions). Give the VM identity no management-plane role
+  (Contributor, Owner, Storage Account Contributor) on the account.
+- **`sas`:** a service SAS on the container with `racwdl` only, never
+  `x` (permanent delete of versions), and never an account SAS.
+
+The 14-day windows are the time an operator has to notice. What tells
+them is the backup status alert (`infra/pitr-status.sh`, see
+"Monitoring"): a stopped or failing backup or archive shows up there
+before the windows run out. Check it is wired to someone who reads it.
 
 How `expire` behaves: it deletes expired backups and WAL for real. With
 soft delete and versioning on, the deleted blobs stay recoverable for
