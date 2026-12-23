@@ -56,6 +56,40 @@ d(
       expect(await seedCoverageProblems(state.pool, [...t.allTables], state.fx)).toEqual([]);
     });
 
+    // Only meaningful on the managed-style run, where nobody is a superuser.
+    (process.env.ISOLATION_MANAGED_ADMIN === '1' ? it : it.skip)(
+      'managed: tables belong to an ordinary owner and the two logins hold no more than they should',
+      async () => {
+        const lock = state.lock!;
+        const q = async (sql: string, args: unknown[] = []) => (await state.pool.query(sql, args)).rows;
+        const owners = await q(
+          `SELECT DISTINCT r.rolname, r.rolsuper FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             JOIN pg_roles r ON r.oid = c.relowner
+            WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
+              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')`,
+        );
+        expect(owners).toHaveLength(1);
+        expect(owners[0].rolsuper).toBe(false);
+        // Neither login owns anything in the database.
+        const owned = await q(
+          `SELECT count(*)::int AS n FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
+            WHERE r.rolname = ANY($1) AND c.relnamespace NOT IN (SELECT oid FROM pg_namespace WHERE nspname LIKE 'pg_%')`,
+          [[lock.appRole, lock.systemRole]],
+        );
+        expect(owned[0].n).toBe(0);
+        const logins = await q(
+          `SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = ANY($1)`,
+          [[lock.appRole, lock.systemRole]],
+        );
+        for (const r of logins) {
+          expect(r.rolsuper).toBe(false);
+          expect(r.rolcreaterole).toBe(false);
+          expect(r.rolcreatedb).toBe(false);
+          expect(r.rolbypassrls).toBe(r.rolname === lock.systemRole);
+        }
+      },
+    );
+
     lockIt('lock: every table is locked or listed with the reason it is not', async () => {
       expect(await catalogProblems(state.pool)).toEqual([]);
     });

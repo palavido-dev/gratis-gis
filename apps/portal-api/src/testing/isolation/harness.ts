@@ -197,6 +197,14 @@ export function createLockLogins(baseUrl: string, name: string): LockLogins {
   const systemRole = `${name}_sys`.slice(0, 40);
   const appPw = randomUUID().replaceAll('-', '');
   const sysPw = randomUUID().replaceAll('-', '');
+  // With the managed flag on, never fall back to the superuser setup: a
+  // renamed database would otherwise pass without testing what it claims.
+  if (MANAGED_ADMIN && !managedLogins.has(name)) {
+    throw new Error(
+      `ISOLATION_MANAGED_ADMIN=1 but ${name} was not built with the managed logins; ` +
+        'the managed run would silently test the superuser setup.',
+    );
+  }
   const script = join(__dirname, '../../../../../infra/postgres/create-db-roles.sh');
   const result = spawnSync('bash', [script], {
     encoding: 'utf8',
