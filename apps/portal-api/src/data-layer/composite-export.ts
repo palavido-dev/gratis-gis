@@ -11,6 +11,8 @@
 // anyone re-entering it, and they change nothing that is stored.
 
 export interface ExtraColumn {
+  /** The question the column comes from, added to the header when two headers would match. */
+  questionId: string;
   header: string;
   /** The cell's value for one feature's properties; null for no answer. */
   get: (props: Record<string, unknown>) => string | number | boolean | null;
@@ -71,7 +73,7 @@ function columnLabels(q: QuestionLike): Map<string, string> {
   return m;
 }
 
-function columnsFor(q: QuestionLike, taken: Set<string>): ExtraColumn[] {
+function columnsFor(q: QuestionLike, taken: Set<string>): Array<Omit<ExtraColumn, 'questionId'>> {
   const id = typeof q.id === 'string' ? q.id : null;
   if (!id || taken.has(id)) return [];
   const label = typeof q.label === 'string' && q.label !== '' ? q.label : id;
@@ -84,7 +86,7 @@ function columnsFor(q: QuestionLike, taken: Set<string>): ExtraColumn[] {
           get: (p) => (isObject(p[id]) ? (p[id] as Record<string, unknown>).acknowledged === true : null),
         },
         {
-          header: `${label} (agreed at)`,
+          header: `${label} (agreed at, UTC)`,
           get: (p) => {
             const v = p[id];
             return isObject(v) && typeof v.at === 'string' ? v.at : null;
@@ -155,10 +157,19 @@ function columnsFor(q: QuestionLike, taken: Set<string>): ExtraColumn[] {
  * The extra export columns for a form's questions, in form order.
  * `declared` is the layer's own field names: a question whose id is
  * already a declared field keeps that column and gets no second one.
- * Repeating groups are left out (their answers are a list of entries).
+ * `reservedHeaders` are the headers already in the file (declared
+ * fields and the geometry columns); a header that matches one, or an
+ * earlier extra column, gets ` [<question id>]` added so every header
+ * in the file is unique. Repeating groups are left out (their answers
+ * are a list of entries).
  */
-export function compositeExportColumns(questions: unknown, declared: Iterable<string> = []): ExtraColumn[] {
+export function compositeExportColumns(
+  questions: unknown,
+  declared: Iterable<string> = [],
+  reservedHeaders: Iterable<string> = [],
+): ExtraColumn[] {
   const taken = new Set<string>(declared);
+  const used = new Set<string>([...reservedHeaders].map((h) => h.toLowerCase()));
   const out: ExtraColumn[] = [];
   const walk = (list: unknown): void => {
     if (!Array.isArray(list)) return;
@@ -169,68 +180,161 @@ export function compositeExportColumns(questions: unknown, declared: Iterable<st
         if (!q.repeat) walk(q.children);
         continue;
       }
-      for (const c of columnsFor(q, taken)) out.push(c);
-      if (typeof q.id === 'string') taken.add(q.id);
+      const id = typeof q.id === 'string' ? q.id : '';
+      for (const c of columnsFor(q, taken)) {
+        let header = c.header;
+        if (used.has(header.toLowerCase())) header = `${c.header} [${id}]`;
+        for (let n = 2; used.has(header.toLowerCase()); n++) header = `${c.header} [${id}] ${n}`;
+        used.add(header.toLowerCase());
+        out.push({ ...c, header, questionId: id });
+      }
+      if (id) taken.add(id);
     }
   };
   walk(questions);
   return out;
 }
 
+const NAME_PARTS = new Set(['prefix', 'first', 'middle', 'last', 'suffix']);
+const ADDRESS_PARTS = new Set(['street1', 'street2', 'city', 'region', 'postal', 'country']);
+
+/**
+ * Questions for answers that are stored but whose question is no longer
+ * on any form (the question was removed, or the form deleted): a consent
+ * record must stay exportable. Read from the properties of the rows given
+ * (the first page of the export): an undeclared key whose value has the
+ * shape of a consent, name or address answer gets an id-named question.
+ */
+export function orphanAnswerQuestions(
+  rows: Array<{ properties?: unknown }>,
+  knownIds: Iterable<string>,
+  declared: Iterable<string>,
+): Array<Record<string, unknown>> {
+  const skip = new Set<string>([...knownIds, ...declared]);
+  const found = new Map<string, string>();
+  for (const row of rows) {
+    const props = row.properties;
+    if (!isObject(props)) continue;
+    for (const [key, value] of Object.entries(props)) {
+      if (skip.has(key) || key.startsWith('_') || found.has(key) || !isObject(value)) continue;
+      const keys = Object.keys(value);
+      if (keys.length === 0) continue;
+      if (typeof value.acknowledged === 'boolean') found.set(key, 'acknowledge');
+      else if (keys.every((k) => NAME_PARTS.has(k))) found.set(key, 'name');
+      else if (keys.every((k) => ADDRESS_PARTS.has(k))) found.set(key, 'address');
+    }
+  }
+  return [...found.keys()]
+    .sort()
+    .map((id) => ({ id, type: found.get(id), label: id }));
+}
+
 /** The part of Prisma the lookup uses. */
 export interface FormFinder {
-  item: { findMany(args: unknown): Promise<Array<{ data: unknown }>> };
+  item: {
+    findMany(args: unknown): Promise<Array<{ id: string; data: unknown }>>;
+    findFirst(args: unknown): Promise<{ data: unknown } | null>;
+  };
+}
+
+const ORDER = [{ createdAt: 'asc' }, { id: 'asc' }];
+
+/**
+ * Whether a data collection writes to this layer: through its map (the
+ * map draws the item) or, for a form-first collection, its target list.
+ * The same test as `linkedDataCollection`, without a user, since this
+ * only decides which form labels name the columns.
+ */
+async function collectionWritesLayer(
+  prisma: FormFinder,
+  orgId: string,
+  data: unknown,
+  itemId: string,
+  mapItemIds: (mapData: unknown) => string[],
+): Promise<boolean> {
+  const d = data as { mapId?: unknown; targets?: unknown } | null;
+  if (typeof d?.mapId === 'string' && d.mapId.length > 0) {
+    const map = await prisma.item.findFirst({
+      where: { id: d.mapId, orgId, type: 'map', deletedAt: null },
+      select: { data: true },
+    });
+    if (!map) return false;
+    return mapItemIds(map.data).includes(itemId);
+  }
+  const targets = Array.isArray(d?.targets) ? d.targets : [];
+  return targets.some((t) => (t as { dataLayerId?: unknown } | null)?.dataLayerId === itemId);
 }
 
 /**
  * The questions of the forms that write to this layer: forms paired to it
- * (`linkedLayerId`) and forms a data collection binds to it
- * (`formBindings[layerKey].formItemId`). Questions repeat across forms
- * under one id only once.
+ * (`linkedLayerId`, and `linkedLayerKey` when the form names one) and
+ * forms a data collection binds to it (`formBindings[layerKey]`, kept
+ * only when that collection writes to this item). A deleted form still
+ * counts, since its answers are still stored. Questions repeat across
+ * forms under one id only once, the first form (oldest) winning, and a
+ * second form giving the same id another type is logged.
  */
 export async function linkedFormQuestions(
   prisma: FormFinder,
   orgId: string,
   itemId: string,
   layerKey: string,
+  /** The item ids a map draws (the dependency extractor), passed in so this file stays free of the app's modules. */
+  mapItemIds: (mapData: unknown) => string[],
+  log: (message: string) => void = () => undefined,
 ): Promise<unknown[]> {
   const paired = await prisma.item.findMany({
-    where: { orgId, type: 'form', deletedAt: null, data: { path: ['linkedLayerId'], equals: itemId } },
-    select: { data: true },
-    take: 20,
+    where: { orgId, type: 'form', data: { path: ['linkedLayerId'], equals: itemId } },
+    select: { id: true, data: true },
+    orderBy: ORDER,
   });
+  const pairedHere = paired.filter((f) => {
+    const key = (f.data as { linkedLayerKey?: unknown } | null)?.linkedLayerKey;
+    return typeof key !== 'string' || key === layerKey;
+  });
+  // Only collections that bind a form for this sublayer key; the id
+  // check below then drops the ones that write to another layer.
   const collections = await prisma.item.findMany({
     where: {
       orgId,
       type: 'data_collection',
-      deletedAt: null,
+      data: { path: ['formBindings', layerKey, 'formItemId'], string_contains: '-' },
     },
-    select: { data: true },
-    take: 500,
+    select: { id: true, data: true },
+    orderBy: ORDER,
   });
   const formIds: string[] = [];
   for (const c of collections) {
+    if (!(await collectionWritesLayer(prisma, orgId, c.data, itemId, mapItemIds))) continue;
     const id = (c.data as { formBindings?: Record<string, { formItemId?: unknown }> } | null)?.formBindings?.[layerKey]
       ?.formItemId;
-    if (typeof id === 'string') formIds.push(id);
+    if (typeof id === 'string' && !formIds.includes(id)) formIds.push(id);
   }
   const bound = formIds.length
     ? await prisma.item.findMany({
-        where: { orgId, type: 'form', deletedAt: null, id: { in: formIds } },
-        select: { data: true },
-        take: 20,
+        where: { orgId, type: 'form', id: { in: formIds } },
+        select: { id: true, data: true },
+        orderBy: ORDER,
       })
     : [];
   const out: unknown[] = [];
-  const seen = new Set<string>();
-  for (const f of [...paired, ...bound]) {
+  const seen = new Map<string, string>();
+  const done = new Set<string>();
+  for (const f of [...pairedHere, ...bound]) {
+    if (done.has(f.id)) continue;
+    done.add(f.id);
     const qs = (f.data as { questions?: unknown } | null)?.questions;
     if (!Array.isArray(qs)) continue;
     for (const q of qs) {
       const id = (q as { id?: unknown } | null)?.id;
+      const type = (q as { type?: unknown } | null)?.type;
       if (typeof id === 'string') {
-        if (seen.has(id)) continue;
-        seen.add(id);
+        const first = seen.get(id);
+        if (first !== undefined) {
+          if (first !== String(type)) log(`question ${id} is ${first} on one form and ${String(type)} on another; using ${first}`);
+          continue;
+        }
+        seen.set(id, String(type));
       }
       out.push(q);
     }
