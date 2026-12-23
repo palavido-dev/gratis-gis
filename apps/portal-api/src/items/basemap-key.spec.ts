@@ -269,3 +269,53 @@ describe('ItemsService.update for keyed basemaps', () => {
     expect(written).not.toContain('resolvedTileUrl');
   });
 });
+
+describe('imageryMaxZoom on raster basemaps', () => {
+  const USGS =
+    'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
+  const plain = (data: Record<string, unknown>) => ({
+    id: A,
+    orgId: 'org-1',
+    type: 'basemap',
+    access: 'org',
+    data: { version: 1, kind: 'tile-url', ...data },
+  });
+
+  it('sends the deepest level USGS imagery holds', async () => {
+    const { r } = resolver({});
+    const [out] = await r.resolveRows([plain({ tileUrl: USGS })], 'org-1');
+    expect((out!.data as Record<string, unknown>).imageryMaxZoom).toBe(16);
+  });
+
+  it('uses the lower of the stated level and the provider level', async () => {
+    const { r } = resolver({});
+    const [a] = await r.resolveRows([plain({ tileUrl: USGS, maxZoom: 14 })], 'org-1');
+    expect((a!.data as Record<string, unknown>).imageryMaxZoom).toBe(14);
+    const [b] = await r.resolveRows(
+      [plain({ tileUrl: 'https://tiles.example.org/{z}/{x}/{y}.png', maxZoom: 18 })],
+      'org-1',
+    );
+    expect((b!.data as Record<string, unknown>).imageryMaxZoom).toBe(18);
+  });
+
+  it('sends nothing when the deepest level is not known, and drops a value a client put there', async () => {
+    const { r } = resolver({});
+    const src = plain({ tileUrl: 'https://tiles.example.org/{z}/{x}/{y}.png' });
+    const [a] = await r.resolveRows([src], 'org-1');
+    expect(a).toBe(src);
+    const [b] = await r.resolveRows(
+      [plain({ tileUrl: 'https://tiles.example.org/{z}/{x}/{y}.png', imageryMaxZoom: 3 })],
+      'org-1',
+    );
+    expect('imageryMaxZoom' in (b!.data as Record<string, unknown>)).toBe(false);
+  });
+
+  it('leaves other item types alone and still resolves a keyed basemap', async () => {
+    const { r } = resolver({ [A]: 'secret' });
+    const map = { id: 'm', orgId: 'org-1', type: 'map', access: 'org', data: { kind: 'tile-url', tileUrl: USGS } };
+    const [m, k] = await r.resolveRows([map, row(A, 'org-1', 'org', { maxZoom: 17 })], 'org-1');
+    expect(m).toBe(map);
+    expect((k!.data as Record<string, unknown>).imageryMaxZoom).toBe(17);
+    expect((k!.data as Record<string, unknown>).keyConfigured).toBe(true);
+  });
+});
