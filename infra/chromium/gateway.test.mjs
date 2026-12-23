@@ -91,6 +91,24 @@ test('queue is bounded', async () => {
   }
 });
 
+test('a Chromium that cannot start gives the slot back', async () => {
+  // No writable temp folder, as on a full /tmp: the profile folder cannot be made.
+  const { gw, port } = await start({ cfg: { concurrent: 1, queued: 0 } });
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = '/nonexistent-dir-for-test';
+  try {
+    for (let i = 0; i < 3; i += 1) {
+      const r = await upgrade(port, `?token=${TOKEN}`);
+      assert.equal(r.status, 'HTTP/1.1 503 Service Unavailable');
+      assert.deepEqual(gw.stats(), { active: 0, waiting: 0 });
+    }
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+    gw.close();
+  }
+});
+
 test('a real Chromium session renders a PDF through puppeteer', async (t) => {
   let puppeteer;
   try {

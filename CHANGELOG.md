@@ -21,7 +21,7 @@ Self-hosted installs on Azure and on company networks
 
 Printing
 
-- Changed: printing, reports and map books now run in Chromium from Debian with a small program of our own in front of it (`infra/chromium`), in place of a third-party Chromium wrapper image whose licence (SSPL) many organizations cannot accept. The access token, the limit of three sessions at once per container and the six-hour session limit work as before, and `CHROMIUM_WS_ENDPOINTS` does not change. The container now drops every Linux capability and has a read-only filesystem. Upgrade: `./infra/deploy.sh` pulls the new `chromium` image like the other images. On TrueNAS or Dockge, paste the new `docker-compose.nas.yml`; until you do, the old container keeps working.
+- Changed: printing, reports and map books now run in Chromium from Debian with a small program of our own in front of it (`infra/chromium`), in place of a third-party Chromium wrapper image whose licence (SSPL) many organizations cannot accept. The access token, the limit of three sessions at once per container and the six-hour session limit work as before, and `CHROMIUM_WS_ENDPOINTS` does not change. The container now drops every Linux capability and has a read-only filesystem. Upgrade: `./infra/deploy.sh` pulls the new `chromium` image like the other images. On TrueNAS or Dockge, paste the new `docker-compose.nas.yml` and update the image tag (`GG_IMAGE_TAG`) in the same step; until you do, the old container keeps working. The image is rebuilt with Debian's current Chromium in the first publish of each week.
 
 Backups
 

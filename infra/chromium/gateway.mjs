@@ -107,6 +107,10 @@ export function chromeArgs(launchParam, userDataDir) {
   return args;
 }
 
+function log(line) {
+  console.log(`${new Date().toISOString()} ${line}`);
+}
+
 function reject(socket, code, text) {
   if (socket.destroyed) return;
   socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -218,7 +222,20 @@ export function createGateway(cfg) {
       return;
     }
 
-    const { child, kill, endpoint } = startChrome(url.searchParams.get('launch'));
+    let started;
+    try {
+      started = startChrome(url.searchParams.get('launch'));
+    } catch (e) {
+      // For example a full /tmp: no profile folder, so no Chromium. The
+      // slot taken above must go back, or three of these lock the service.
+      log(`session refused: could not start Chromium (${e.code || e.message})`);
+      release();
+      reject(socket, 503, 'Service Unavailable');
+      return;
+    }
+    const { child, kill, endpoint } = started;
+    const began = Date.now();
+    log(`session start (${active} of ${cfg.concurrent} slots, ${waiting.length} waiting)`);
     let upstream = null;
     let done = false;
     const session = { socket };
@@ -227,6 +244,7 @@ export function createGateway(cfg) {
     function finish() {
       if (done) return;
       done = true;
+      log(`session end after ${Math.round((Date.now() - began) / 1000)}s`);
       clearTimeout(timer);
       sessions.delete(session);
       socket.destroy();

@@ -219,6 +219,11 @@ jobs:
               echo "NEXT_PUBLIC_GITHUB_REPO=${GITHUB_REPOSITORY}"
               echo "NEXT_PUBLIC_GG_VERSION=${{ steps.tags.outputs.described }}"
             fi
+            if [ "${{ matrix.name }}" = "chromium" ]; then
+              # New ISO week, new package layer: Debian's chromium security
+              # updates must not wait behind the build cache.
+              echo "APT_REFRESH=$(date -u +%G-%V)"
+            fi
             if [ "${{ matrix.demo }}" = "true" ]; then
               echo "NEXT_PUBLIC_PROJECT_LANDING=1"
               echo "NEXT_PUBLIC_PUBLIC_TESTING=1"

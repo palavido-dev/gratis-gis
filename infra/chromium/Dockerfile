@@ -10,12 +10,18 @@
 # Same Node base as portal-api, so one base to scan and bump.
 FROM node:24.22.3-bookworm-slim
 
+# Bumped by the publish workflow once a week. A cached build would
+# otherwise keep the Chromium of the first build for ever, and the
+# security updates Debian ships for it would never arrive.
+ARG APT_REFRESH=0
+
 # Fonts: the families the previous image shipped (Latin, Roboto, Open
 # Sans, Calibri-metric Carlito, CJK, Thai, Arabic, the Indic
 # scripts, emoji), so a printed label in any script draws a glyph
 # instead of a box and an existing template lays out the same. tini reaps the
 # helper processes Chromium leaves behind.
-RUN apt-get update \
+RUN echo "package refresh: ${APT_REFRESH}" \
+ && apt-get update \
  && apt-get install -y --no-install-recommends \
       chromium \
       tini \
