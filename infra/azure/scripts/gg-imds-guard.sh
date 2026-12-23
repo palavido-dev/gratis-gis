@@ -28,10 +28,9 @@
 #             the postgres container starts (a new address).
 # The timer also runs the default mode every minute, as a backstop.
 #
-# Residual risk: the exception is by address. Containers that keep the
-# NET_RAW capability (keycloak, minio, caddy) share a bridge with
-# postgres and could in theory forge its address. Closing that means
-# dropping NET_RAW from those services in the Compose files.
+# The exception is by address, so no other container may hold NET_RAW
+# (it could forge postgres's address). The Compose file drops it on the
+# services that would otherwise keep it.
 #
 # For tests, GG_PG_CONTAINER, and fake iptables and docker on PATH.
 set -euo pipefail
