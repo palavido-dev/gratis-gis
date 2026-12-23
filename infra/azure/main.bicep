@@ -888,7 +888,11 @@ resource backupAlerts 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for
     evaluationFrequency: r.every
     windowSize: r.window
     scopes: [law.id]
-    autoMitigate: false
+    // Resolve the alert when the condition clears, and send at most one
+    // email every six hours while it lasts. Without these the rule is
+    // stateless and mails on every evaluation, every 5 to 10 minutes.
+    autoMitigate: true
+    muteActionsDuration: 'PT6H'
     criteria: {
       allOf: [
         {
