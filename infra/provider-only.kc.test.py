@@ -67,6 +67,8 @@ def lock_linking(lock: bool) -> None:
     links = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account-links")[1]
     manage = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account")[1]
     api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
+    default = api("GET", "/gratis-gis/roles/default-roles-gratis-gis")[1]
+    api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{default['id']}/composites", [manage], expect=(200, 201, 204, 404, 409))
     flow = "gratis provider-only first login"
     if lock:
         api("POST", "/gratis-gis/authentication/flows", {
@@ -93,6 +95,30 @@ def account_link_status() -> int:
     )
     status, _, _ = gc._open(gc.PLAIN, req)
     return status
+
+
+def legacy_link_allowed() -> bool:
+    """Keycloak's client-initiated linking address, as a person signed in with a password.
+
+    The link is accepted when the browser session belongs to the person and the
+    hash is base64url(sha256(nonce + session_state + client_id + provider)).
+    It is allowed when Keycloak answers by sending the person to the provider.
+    """
+    import base64
+    import hashlib
+
+    tok = gc.sign_in_via_corp(hint=None, username="rescue", password="rescue-pass")
+    state = claims_of(tok["access_token"]).get("sid") or claims_of(tok["access_token"]).get("session_state", "")
+    nonce = "n-" + state[:8]
+    digest = hashlib.sha256((nonce + state + "portal-web" + "corp").encode()).digest()
+    h = base64.urlsafe_b64encode(digest).decode().rstrip("=")
+    url = (
+        f"{BASE}/realms/gratis-gis/broker/corp/link?"
+        + urllib.parse.urlencode({"client_id": "portal-web", "redirect_uri": gc.REDIRECT, "nonce": nonce, "hash": h})
+    )
+    status, headers, _ = tok["_fetch"](url)
+    location = headers.get("Location") or ""
+    return status in (301, 302, 303, 307) and "/realms/upstream/" in location
 
 
 def restart_keycloak() -> None:
@@ -261,7 +287,9 @@ def main() -> int:
     api("PUT", "/gratis-gis/clients/" + api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]["id"],
         {**api("GET", "/gratis-gis/clients?clientId=account-console")[1][0], "directAccessGrantsEnabled": True})
     check("3c before: the account console offers linking", account_link_status() == 200, str(account_link_status()))
+    check("3c before: client-initiated linking is open to a password session", legacy_link_allowed())
     lock_linking(True)
+    check("3c switch on: client-initiated linking is refused", not legacy_link_allowed())
     check("3c switch on: account console refuses linking", account_link_status() == 403, str(account_link_status()))
 
     # 3d. First sign-in: a new person is created, an existing local account is never linked.

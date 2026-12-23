@@ -11,6 +11,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { isMultiTenant } from '../common/tenancy.js';
+import { envProviderAlias } from '../auth/provider-only.service.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { isAdminAuthError, startStartupTask } from './startup-retry.js';
 import { SystemSettingsService } from '../notifications/system-settings.service.js';
@@ -226,6 +228,19 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       failed(err,
         `Could not update the qgis-plugin redirect URIs: ${String(err)}.`,
       );
+    }
+    // An operator who forces provider-only sign-in with the environment gets
+    // the same Keycloak side as an admin who turns it on in the app: no
+    // password reset link, and no way to link a provider identity to an
+    // existing account. Idempotent.
+    const forced = isMultiTenant() ? null : envProviderAlias();
+    if (forced !== null) {
+      try {
+        await this.setResetPasswordAllowed(false);
+        await this.setAccountLinking(forced, true);
+      } catch (err) {
+        failed(err, `Could not close account linking for provider-only sign-in: ${String(err)}.`);
+      }
     }
     // Skip the sync when SMTP isn't configured yet (no DB row, no
     // env). The admin can configure SMTP via /admin/notifications
@@ -1257,6 +1272,38 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * People with a sign-in here who have never signed in through the given
+   * method (no linked identity). Checks up to `limit` accounts, skipping
+   * service accounts and disabled ones. `checked` below the realm's size
+   * means the answer is partial.
+   */
+  async unlinkedMembers(
+    alias: string,
+    limit = 500,
+  ): Promise<{ unlinked: string[]; checked: number; partial: boolean }> {
+    const serviceAccounts = await this.listServiceAccountUsernames();
+    const token = await this.getAccessToken();
+    const unlinked: string[] = [];
+    let checked = 0;
+    const PAGE = 100;
+    for (let first = 0; first < limit; first += PAGE) {
+      const page = await this.listUsers({ first, max: Math.min(PAGE, limit - first) });
+      for (const u of page) {
+        if (!u.enabled || serviceAccounts.has(u.username.toLowerCase())) continue;
+        checked += 1;
+        const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new BadGatewayException(`Could not read linked sign-ins (${res.status}).`);
+        const links = (await res.json()) as Array<{ identityProvider?: string }>;
+        if (!links.some((l) => l.identityProvider === alias)) unlinked.push(u.username);
+      }
+      if (page.length < PAGE) return { unlinked, checked, partial: false };
+    }
+    return { unlinked, checked, partial: true };
+  }
+
+  /**
    * Close the two ways to put a provider identity on someone else's
    * portal account, which would give a token that carries the required
    * method without the account's own provider sign-in:
@@ -1294,13 +1341,25 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const linksRole = (await links.json()) as { id?: string };
     const manageRole = (await manage.json()) as { id?: string };
     if (!linksRole.id || !manageRole.id) return;
-    const res = await fetch(this.adminUrl(`/roles-by-id/${manageRole.id}/composites`), {
-      method: lock ? 'DELETE' : 'POST',
-      headers,
-      body: JSON.stringify([linksRole]),
-    });
-    if (!res.ok && res.status !== 404 && res.status !== 409) {
-      throw new BadGatewayException(`Could not update account linking (${res.status}).`);
+    const write = async (parentId: string, child: unknown): Promise<void> => {
+      const res = await fetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), {
+        method: lock ? 'DELETE' : 'POST',
+        headers,
+        body: JSON.stringify([child]),
+      });
+      if (!res.ok && res.status !== 404 && res.status !== 409) {
+        throw new BadGatewayException(`Could not update account linking (${res.status}).`);
+      }
+    };
+    await write(manageRole.id, linksRole);
+    // Keycloak's older "client initiated linking" address accepts manage-account
+    // as well, and every person has it through the default roles, so it comes
+    // off the default roles too. Nobody needs the account page here: their
+    // password and sessions belong to the provider.
+    const def = await fetch(this.adminUrl(`/roles/${encodeURIComponent(`default-roles-${this.realm}`)}`), { headers });
+    if (def.ok) {
+      const defRole = (await def.json()) as { id?: string };
+      if (defRole.id) await write(defRole.id, manageRole);
     }
   }
 

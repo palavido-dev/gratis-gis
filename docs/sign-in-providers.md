@@ -281,6 +281,34 @@ Microsoft Entra ID.
 This setting is for an install that serves one organization. A server
 that serves several organizations does not offer it.
 
+### People who already have a portal password
+
+The chosen method never attaches itself to an existing account once the
+switch is on, because that would let anyone with a person's password link
+their own provider identity to it. A person who already has a portal
+account and has never signed in through the method is therefore refused.
+Link them **before** you turn it on:
+
+1. Add the method (the default sign-in is still in place, so this works).
+2. Choose it under **Require your identity provider**. Below the choice
+   GratisGIS lists who has not signed in through it yet.
+3. Ask each of them to open the portal, use the provider's button once,
+   and confirm their portal password if Keycloak asks. That links the
+   provider to their existing account and keeps everything they own. Their
+   provider sign-in name should match their portal username, or the portal
+   will treat them as a new person with an empty account.
+4. When the list is empty (or only people you do not need are left), turn
+   it on. If someone is missed, choose **Turn off**, have them sign in once
+   through the provider as above, and turn it on again.
+
+If a person's provider sign-in name does not match their portal username
+they end up with a second, empty account. To tidy up: sign in as an admin,
+open **Admin -> Users**, find the duplicate (it has none of their items),
+move their items, group memberships and shares to the account they use
+(change the owner of each item, add the new account to their groups), and
+then remove the duplicate. Do this before turning the switch on, or turn it
+off for the few minutes it takes.
+
 ### Turning it on
 
 1. Add and test your sign-in method first (see above).

@@ -160,3 +160,15 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(state.providerOnly).toMatchObject({ enabled: true, credentials: { apiKeys: 3, connections: 2 } });
   });
 });
+
+describe('AdminSecurityController unlinked members', () => {
+  it('lists who has not signed in through the method, and refuses an unknown method', async () => {
+    const kc = {
+      listIdentityProviders: jest.fn(async () => [{ alias: 'entra', displayName: 'E', enabled: true, domain: null }]),
+      unlinkedMembers: jest.fn(async () => ({ unlinked: ['ann', 'bob'], checked: 5, partial: false })),
+    };
+    const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never);
+    await expect(ctrl.unlinked('entra')).resolves.toEqual({ count: 2, names: ['ann', 'bob'], checked: 5, partial: false });
+    await expect(ctrl.unlinked('nope')).rejects.toThrow(BadRequestException);
+  });
+});

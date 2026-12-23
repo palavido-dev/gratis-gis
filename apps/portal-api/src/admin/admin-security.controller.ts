@@ -224,6 +224,22 @@ export class AdminSecurityController {
    * only credentials made through the provider remain possible. People make
    * new ones after signing in through it. Only while the requirement is on.
    */
+  /**
+   * Who still has to sign in through the method once before the
+   * requirement goes on. Anyone who has not is refused afterwards, because
+   * the method will not attach itself to an existing account. Names only.
+   */
+  @Get('provider-only/unlinked/:alias')
+  async unlinked(@Param('alias') alias: string) {
+    const target = assertAlias(alias);
+    const known = await this.keycloak.listIdentityProviders();
+    if (!known.some((p) => p.alias === target)) {
+      throw new BadRequestException('That sign-in method does not exist.');
+    }
+    const r = await this.keycloak.unlinkedMembers(target);
+    return { count: r.unlinked.length, names: r.unlinked.slice(0, 50), checked: r.checked, partial: r.partial };
+  }
+
   @Post('provider-only/revoke-credentials')
   async revokeCredentials(@CurrentUser() user: AuthUser) {
     assertNotLocked();

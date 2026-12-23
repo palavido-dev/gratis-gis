@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 
 /** What Admin > Sign-in knows about the "provider sign-in only" switch. */
@@ -39,6 +39,28 @@ export function ProviderOnlyPanel({
   const [ips, setIps] = useState(initial.available ? initial.allowedIps.join('\n') : '');
   const [busy, setBusy] = useState(false);
   const [revoked, setRevoked] = useState(false);
+  const [unlinked, setUnlinked] = useState<{
+    count: number;
+    names: string[];
+    checked: number;
+    partial: boolean;
+  } | null>(null);
+
+  // Before it goes on, show who has not yet signed in through the method.
+  useEffect(() => {
+    setUnlinked(null);
+    if (alias === '') return;
+    let live = true;
+    void fetch(`/api/portal/admin/security/provider-only/unlinked/${encodeURIComponent(alias)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (live && j) setUnlinked(j);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [alias]);
   const [error, setError] = useState<string | null>(null);
 
   if (!state.available) return null;
@@ -137,6 +159,18 @@ export function ProviderOnlyPanel({
                 </label>
               ) : null}
             </div>
+          ) : null}
+          {!on && unlinked ? (
+            <p className="mt-3 text-sm text-ink-1">
+              {unlinked.count === 0
+                ? t('adminSecurity.poUnlinkedNone')
+                : t('adminSecurity.poUnlinked', {
+                    count: unlinked.count,
+                    checked: unlinked.checked,
+                    names: unlinked.names.join(', '),
+                  })}
+              {unlinked.partial ? ` ${t('adminSecurity.poUnlinkedMore')}` : ''}
+            </p>
           ) : null}
           <button
             type="button"

@@ -80,7 +80,9 @@ def claims_of(token: str) -> dict:
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
 
 
-def sign_in_via_corp(scope: str = "openid", username: str = "alice", password: str = "alice-pass") -> dict:
+def sign_in_via_corp(
+    scope: str = "openid", username: str = "alice", password: str = "alice-pass", hint: str | None = "corp"
+) -> dict:
     """Authorization code login on portal-web through the corp broker.
 
     Cookies are kept by hand, by name and path, whatever their domain or
@@ -118,7 +120,7 @@ def sign_in_via_corp(scope: str = "openid", username: str = "alice", password: s
             "response_type": "code",
             "scope": scope,
             "redirect_uri": REDIRECT,
-            "kc_idp_hint": "corp",
+            **({"kc_idp_hint": hint} if hint else {}),
         }
     )
     posted = False
@@ -140,7 +142,10 @@ def sign_in_via_corp(scope: str = "openid", username: str = "alice", password: s
                         "redirect_uri": REDIRECT,
                     },
                 )
-                return json.loads(tok)
+                out = json.loads(tok)
+                # The browser session, for tests that need to act as this person.
+                out["_fetch"] = fetch
+                return out
             continue
         m = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', body)
         if status == 200 and m and not posted:
