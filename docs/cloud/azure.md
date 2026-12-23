@@ -325,13 +325,29 @@ cellular and the Let's Encrypt check need the internet.
 The full, code-checked list is in [network-requirements.md](../network-requirements.md).
 For this template, also: the Azure instance metadata service
 (169.254.169.254) and `*.vault.azure.net` for secrets, `*.blob.core.windows.net`
-for backups, and the Azure Monitor endpoints for logs. Everything else
-(GitHub, the container registries, Let's Encrypt, map tile and geocoding
-services) is as listed there. Deploying a release tag also checks the
-signed release manifest, which needs `tuf-repo-cdn.sigstore.dev` and
-`rekor.sigstore.dev` as well as github.com (see
-[UPGRADING.md](../UPGRADING.md)). A firewall that blocks one of those fails
-during the install or build, not at deploy time.
+for backups, and the Azure Monitor agent endpoints for logs
+(`global.handler.control.monitor.azure.com`,
+`<region>.handler.control.monitor.azure.com` and
+`<workspace-id>.ods.opinsights.azure.com`). Everything else (GitHub, Let's
+Encrypt, map tile and geocoding services) is as listed there, with these
+additions:
+
+- **Release deploys.** Deploying a release tag checks the signed release
+  manifest and then pulls the GratisGIS images by digest. That needs
+  `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`, `ghcr.io` and
+  `pkg-containers.githubusercontent.com` (the image layers), the pinned
+  cosign image from `ghcr.io/sigstore/cosign`, and github.com with its
+  download hosts (the manifest download redirects to
+  `release-assets.githubusercontent.com`, which network-requirements.md
+  lists). See [UPGRADING.md](../UPGRADING.md).
+- **File copy.** The rclone and mc images come from Docker Hub, which
+  needs `registry-1.docker.io`, `auth.docker.io` and
+  `production.cloudflare.docker.com`.
+
+A firewall that blocks the install or build hosts fails during the
+install or build. A firewall that blocks the signature check hosts fails
+at upgrade time, when a release tag is deployed: `deploy.sh` stops before
+pulling anything, so the running version stays up.
 
 ## Logs and monitoring
 
