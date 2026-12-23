@@ -31,7 +31,7 @@ disk_sectors() {
   awk -v d="$dev" '$3 ~ /^(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+|xvd[a-z]+)$/ && (d=="" || $3==d) {r+=$6; w+=$10} END{print r+0, w+0}' /proc/diskstats
 }
 
-echo "time,cpu_pct,load1,mem_used_mb,mem_total_mb,swap_used_mb,disk_read_mbps,disk_write_mbps,pg_connections,pg_active,top_container,top_container_cpu_pct" > "$out"
+echo "time,cpu_pct,load1,mem_used_mb,mem_total_mb,swap_used_mb,disk_read_mbps,disk_write_mbps,pg_connections,pg_active,pg_lock_waiting,pg_idle_in_txn,top_container,top_container_cpu_pct" > "$out"
 read -r b0 t0 < <(cpu_line)
 read -r r0 w0 < <(disk_sectors)
 trap 'exit 0' INT TERM
@@ -45,15 +45,16 @@ while true; do
   b0=$b1; t0=$t1; r0=$r1; w0=$w1
   load=$(cut -d' ' -f1 /proc/loadavg)
   mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} /SwapTotal/{st=$2} /SwapFree/{sf=$2} END{printf "%d,%d,%d", (t-a)/1024, t/1024, (st-sf)/1024}' /proc/meminfo)
-  conns=""; active=""
+  conns=""; active=""; lockw=""; idletx=""
   if [ -n "$pg" ]; then
-    row=$(docker exec "$pg" psql -U "$pguser" -d "$pgdb" -tA -F, -c "select count(*), count(*) filter (where state='active') from pg_stat_activity where datname='$pgdb'" 2>/dev/null || true)
-    conns="${row%%,*}"; active="${row##*,}"
+    # connections, active queries, sessions waiting on a lock, sessions idle inside a transaction
+    row=$(docker exec "$pg" psql -U "$pguser" -d "$pgdb" -tA -F, -c "select count(*), count(*) filter (where state='active'), count(*) filter (where wait_event_type='Lock'), count(*) filter (where state like 'idle in transaction%') from pg_stat_activity where datname='$pgdb'" 2>/dev/null || true)
+    IFS=, read -r conns active lockw idletx <<< "$row"
   fi
   topc=""; topcpu=""
   if command -v docker >/dev/null 2>&1; then
     line=$(docker stats --no-stream --format '{{.Name}},{{.CPUPerc}}' 2>/dev/null | sed 's/%//' | sort -t, -k2 -nr | head -1 || true)
     topc="${line%%,*}"; topcpu="${line##*,}"
   fi
-  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ),$cpu,$load,$mem,$rd,$wr,$conns,$active,$topc,$topcpu" >> "$out"
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ),$cpu,$load,$mem,$rd,$wr,$conns,$active,$lockw,$idletx,$topc,$topcpu" >> "$out"
 done
