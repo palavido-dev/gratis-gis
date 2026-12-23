@@ -22,6 +22,25 @@
     <string name="managed_clear_description">When the portal confirms the account was disabled or deleted, clear this phone\'s copies of its data. Work that was not sent is kept.</string>
     <string name="managed_clear_unsent_title">Also clear work that was not sent</string>
     <string name="managed_clear_unsent_description">After the person saves it to a file or taps Done, and at the latest after 14 days. Needs the setting above.</string>
+    <string name="managed_switch_title">Your organization changed the portal</string>
+    <string name="managed_switch_intro">Your organization now uses %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d change for %2$s hasn\'t been sent yet.</item>
+        <item quantity="other">%1$d changes for %2$s haven\'t been sent yet.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d unfinished form.</item>
+        <item quantity="other">%1$d unfinished forms.</item>
+    </plurals>
+    <string name="managed_switch_more">More options</string>
+    <string name="managed_switch_close">Close</string>
+    <string name="managed_switch_confirm">%1$d changes stay on this phone and can\'t be sent to %2$s. Save a copy first?</string>
+    <string name="managed_switch_anyway">Switch anyway</string>
+    <string name="managed_switch_sign_in_again">Sign in again to %1$s</string>
+    <string name="managed_switch_save_copy">Save a copy</string>
+    <string name="managed_switch_open_unsent">Open my unsent work</string>
+    <string name="managed_switch_unreachable">%1$s could not be reached. Your changes are kept on this phone. Try again when you have a connection.</string>
+    <string name="managed_switch_send">Send now</string>
     <string name="managed_portal_url_title">Portal address</string>
     <string name="managed_portal_url_description">The address people sign in to, for example https://gis.example.org</string>
     <string name="managed_lock_title">Lock the portal address</string>

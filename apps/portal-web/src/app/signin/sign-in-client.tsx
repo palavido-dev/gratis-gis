@@ -10,7 +10,14 @@ import { useT } from '@/lib/i18n/locale-context';
  * Starts the Keycloak redirect. Mounted only after the server has
  * checked that this browser host is the configured sign-in address.
  */
-export function SignInClient({ fallback = '/items' }: { fallback?: string }) {
+export function SignInClient({
+  fallback = '/items',
+  providerHint = null,
+}: {
+  fallback?: string;
+  /** Alias of the one sign-in method to go straight to, when the org requires it. */
+  providerHint?: string | null;
+}) {
   const t = useT();
   const params = useSearchParams();
   const requested = params.get('callbackUrl');
@@ -30,8 +37,12 @@ export function SignInClient({ fallback = '/items' }: { fallback?: string }) {
 
   useEffect(() => {
     if (failed) return;
-    void signIn('keycloak', { callbackUrl });
-  }, [callbackUrl, failed]);
+    void signIn(
+      'keycloak',
+      { callbackUrl },
+      providerHint === null ? undefined : { kc_idp_hint: providerHint },
+    );
+  }, [callbackUrl, failed, providerHint]);
 
   if (failed) {
     return (

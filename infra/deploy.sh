@@ -6,6 +6,9 @@
 #   ./infra/deploy.sh                  deploy the newest release tag
 #   GG_REF=v0.9.0 ./infra/deploy.sh    deploy a specific tag, branch, or sha
 #   GG_BUILD_ON_BOX=1 ./infra/deploy.sh   build the images here, not pull
+#   GG_VERIFY_RELEASE=0 ./infra/deploy.sh   skip the signature check of a
+#                                      release tag and pull by tag
+#                                      (see docs/UPGRADING.md)
 #
 # What it does:
 #   1. Sanity-checks that infra/.env.prod exists.
@@ -123,6 +126,35 @@ GG_DEPLOY_COMMIT="$(
   echo "FATAL: cannot resolve '${GG_DEPLOY_REF}' to a commit. Check GG_REF." >&2
   exit 1
 }
+# Stop a deploy that cannot go on before any image is pulled. On a
+# first pass nothing has moved. On the restarted pass (GG_DEPLOY_REEXEC)
+# an older deploy.sh has already reset the checkout to the new ref, which
+# would leave the compose files, Caddyfile and realm ahead of the
+# running images; put the checkout back on the commit the running
+# portal-api was started from, so a failed check leaves the server as it
+# was. The failure text was already printed by the caller.
+gg_abort_before_pull() {
+  if [[ -n "${GG_DEPLOY_REEXEC:-}" ]]; then
+    local cid prev=""
+    cid="$(docker ps -q --filter label=com.docker.compose.project=gratis-gis-prod \
+      --filter label=com.docker.compose.service=portal-api 2>/dev/null | head -n 1)"
+    if [[ -n "$cid" ]]; then
+      prev="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null \
+        | sed -n 's/^GIT_SHA=//p' | head -n 1)"
+    fi
+    if [[ -n "$prev" ]] && git cat-file -e "${prev}^{commit}" 2>/dev/null \
+        && git reset --hard "$prev" >/dev/null 2>&1; then
+      echo "The checkout is back on ${prev:0:12}, the commit the running stack came from. Nothing else was changed." >&2
+    else
+      echo "NOTE: the checkout was already moved to ${GG_DEPLOY_REF}. The running containers were not touched." >&2
+      echo "  To put the checkout back, run: git reset --hard <the commit you were running before>" >&2
+    fi
+  else
+    echo "Nothing on this server was changed." >&2
+  fi
+  exit 1
+}
+
 # Check that the images exist before anything moves: the checkout and
 # the realm file must never get ahead of the images. The helpers come
 # from the target commit's own lib-deploy.sh, since this checkout may
@@ -155,8 +187,32 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
     echo "  Fix .env.prod, or build everything here with GG_BUILD_ON_BOX=1." >&2
     exit 1
   fi
+  # A release tag has a signed manifest of image digests. Verify it and
+  # pull by those digests, so the images are the ones CI signed. A
+  # commit that is not a release (the demo deploys main this way) has
+  # none and is pulled by its sha tag as before. GG_VERIFY_RELEASE=0
+  # skips the check, for a mirrored registry or an offline install that
+  # cannot reach the signature services.
+  unset GG_RELEASE_MANIFEST
+  GG_MANIFEST_TMP=""
+  if [[ "$GG_DEPLOY_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if [[ "${GG_VERIFY_RELEASE:-1}" == "0" ]]; then
+      echo "WARN: GG_VERIFY_RELEASE=0, so the signature of ${GG_DEPLOY_REF} is not checked and images are pulled by tag." >&2
+    elif declare -F gg_verify_release_manifest >/dev/null; then
+      echo "=== Verifying the signed release manifest for ${GG_DEPLOY_REF} ==="
+      GG_MANIFEST_TMP="$(mktemp -d)"
+      trap '[[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"' EXIT
+      gg_verify_release_manifest "$GG_DEPLOY_REF" "$GG_DEPLOY_COMMIT" "$GG_MANIFEST_TMP" || gg_abort_before_pull
+      export GG_RELEASE_MANIFEST="${GG_MANIFEST_TMP}/release-manifest.json"
+      echo "Signature verified. Images will be pulled by the digests in the manifest."
+    else
+      echo "WARN: ${GG_DEPLOY_REF} predates signature checks in deploy.sh; images are pulled by tag." >&2
+    fi
+  else
+    echo "Not a release tag (${GG_DEPLOY_REF}): images are pulled by their sha tag, not signature-checked."
+  fi
   echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
-  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || exit 1
+  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || gg_abort_before_pull
 fi
 
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
@@ -168,6 +224,8 @@ git reset --hard "$GG_DEPLOY_COMMIT"
 if [[ -z "${GG_DEPLOY_REEXEC:-}" ]] \
     && [[ "$(git hash-object infra/deploy.sh)" != "$GG_SELF_BEFORE" ]]; then
   echo "deploy.sh changed in ${GG_DEPLOY_REF}; restarting with the new copy."
+  [[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"
+  unset GG_RELEASE_MANIFEST
   GG_DEPLOY_REEXEC=1 GG_REF="$GG_DEPLOY_REF" exec bash infra/deploy.sh
 fi
 echo "Deploying ref ${GG_DEPLOY_REF} at commit:"
@@ -292,6 +350,7 @@ else
     echo "=== Building on this server: ${GG_BUILD_SERVICES[*]} ==="
     "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
   fi
+  unset GG_RELEASE_MANIFEST
 fi
 
 echo "=== Bringing up stack ==="
@@ -353,10 +412,13 @@ fi
 #      existing realm user holds it, so the native clients'
 #      refresh-token flow doesn't 400 on first sign-in, including
 #      for users created after this deploy.
-#   3. The realm's offline session idle timeout is pinned to 30 days
-#      (Keycloak's default, made explicit because the Android field
-#      client's sign-in lifetime depends on it).
-#   4. The portal-api-admin service account can authenticate against
+#   3. (Retired.) The offline session idle timeout used to be pinned
+#      to 30 days here. It is now set in Admin > Security and left
+#      alone, so a deploy no longer undoes an admin's choice. New
+#      realms still start at 30 days from the realm template.
+#   4. Sign-in and admin events are on (stored for
+#      KEYCLOAK_EVENTS_RETENTION_DAYS, default 90, and logged to stdout).
+#   5. The portal-api-admin service account can authenticate against
 #      portal-api as an org admin (org / org_role protocol mappers on
 #      the client, org + org_role attributes on the service-account
 #      user). infra/cleanup-non-admin.mjs depends on this.
@@ -518,15 +580,38 @@ json.dump({"redirectUris": nxt}, sys.stdout)
     rm -f /tmp/gg-qgis-update.json
   fi
 
-  # --- realm: offline session idle timeout ---
-  # 30 days is Keycloak's default; the Android field client's sign-in
-  # lifetime is exactly this value, so it is pinned rather than
-  # inherited. Matches offlineSessionIdleTimeout in the realm template.
-  if KC update realms/gratis-gis -s offlineSessionIdleTimeout=2592000; then
-    echo "offlineSessionIdleTimeout pinned to 30 days."
+  # --- realm: sign-in and admin events ---
+  # Login, failed login, MFA and admin events are stored for
+  # KEYCLOAK_EVENTS_RETENTION_DAYS (default 90) and logged to the
+  # container output for a log shipper. Same values as the realm
+  # template (infra/keycloak/events-config.json). Idempotent.
+  GG_EVENTS_DAYS="${KEYCLOAK_EVENTS_RETENTION_DAYS:-90}"
+  case "$GG_EVENTS_DAYS" in ''|*[!0-9]*|0) GG_EVENTS_DAYS=90 ;; esac
+  [[ "$GG_EVENTS_DAYS" -gt 3650 ]] && GG_EVENTS_DAYS=3650
+  # Keep any listener an operator added: jboss-logging is added to the
+  # current list, never swapped in for it.
+  GG_EVENTS_NOW="$(KC get events/config -r gratis-gis 2>/dev/null || true)"
+  printf '%s' "$GG_EVENTS_NOW" | python3 -c "
+import json, sys
+c = json.load(open(sys.argv[1]))
+c['eventsExpiration'] = int(sys.argv[2]) * 86400
+try:
+    now = json.loads(sys.stdin.read() or '{}')
+except ValueError:
+    now = {}
+listeners = list(now.get('eventsListeners') or [])
+if 'jboss-logging' not in listeners:
+    listeners.append('jboss-logging')
+c['eventsListeners'] = listeners
+json.dump(c, sys.stdout)
+" "infra/keycloak/events-config.json" "$GG_EVENTS_DAYS" > /tmp/gg-events-config.json
+  docker cp /tmp/gg-events-config.json "$KEYCLOAK_CONTAINER:/tmp/gg-events-config.json"
+  if KC update events/config -r gratis-gis -f /tmp/gg-events-config.json; then
+    echo "Keycloak login and admin events are on (kept $GG_EVENTS_DAYS days)."
   else
-    echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
+    echo "WARN: Keycloak events config update failed." >&2
   fi
+  rm -f /tmp/gg-events-config.json
 
   # --- user profile: declare org and org_role ---
   # Keycloak 26 drops user attributes the user-profile schema does not

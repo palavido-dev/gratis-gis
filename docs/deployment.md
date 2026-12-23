@@ -21,6 +21,8 @@ is the tested path, not aspiration.
 
 ## Install
 
+On Azure, [cloud/azure.md](cloud/azure.md) describes a template that builds the VM and the services around it.
+
 One command:
 
 ```bash
@@ -107,6 +109,10 @@ memory, and GPU presence). Exit code 0 means no failures.
 For ongoing monitoring, portal-api can serve Prometheus metrics to a
 scraper on the docker network when `METRICS_TOKEN` is set. See
 [operations/metrics.md](operations/metrics.md).
+
+To run behind a web application firewall or load balancer, or with your
+own certificate instead of Let's Encrypt, see
+[operations/behind-a-waf.md](operations/behind-a-waf.md).
 
 ## Sizing the point-cloud scratch disk
 

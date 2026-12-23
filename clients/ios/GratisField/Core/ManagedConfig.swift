@@ -46,7 +46,8 @@ struct ManagedConfig: Equatable {
         var url: String?
         if let raw = dict["portal_url"] as? String {
             let n = AppModel.normalized(raw)
-            if !n.isEmpty, SignInTrust.isAllowedAddress(n) { url = n }
+            // A managed address reaches a whole fleet, so it must be https: plain http (even to a private address) is ignored.
+            if n.lowercased().hasPrefix("https://"), SignInTrust.isAllowedAddress(n) { url = n }
         }
         func flag(_ key: String) -> Bool {
             switch dict[key] {

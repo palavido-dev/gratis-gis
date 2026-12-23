@@ -14,9 +14,11 @@ describe('AdminSecurityController in public-testing mode', () => {
     createOidcProvider: jest.fn(),
     deleteIdentityProvider: jest.fn(),
     setMfaRequired: jest.fn(),
+    getOfflineSessionLimits: jest.fn(),
+    setOfflineSessionLimits: jest.fn(),
   };
   const prisma = { systemSetting: { upsert: jest.fn(), findFirst: jest.fn() } };
-  const ctrl = new AdminSecurityController(kc as never, prisma as never);
+  const ctrl = new AdminSecurityController(kc as never, prisma as never, {} as never);
   const user = { id: 'a', orgId: 'o', orgSlug: 'o' } as unknown as AuthUser;
 
   beforeEach(() => {
@@ -46,6 +48,10 @@ describe('AdminSecurityController in public-testing mode', () => {
     await expect(ctrl.mfa(user, { required: true } as never)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+    await expect(
+      ctrl.offlineSessions(user, { idleDays: 7, maxDays: 0 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(kc.setOfflineSessionLimits).not.toHaveBeenCalled();
     expect(kc.createOidcProvider).not.toHaveBeenCalled();
     expect(kc.deleteIdentityProvider).not.toHaveBeenCalled();
     expect(kc.setMfaRequired).not.toHaveBeenCalled();

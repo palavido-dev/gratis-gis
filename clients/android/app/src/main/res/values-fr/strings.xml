@@ -14,6 +14,29 @@
     <string name="held_will_clear">Quand vous touchez Terminé, ou après 14 jours, ils sont supprimés de ce téléphone. Enregistrez-les d\'abord dans un fichier si besoin.</string>
     <string name="held_save">Enregistrer un fichier de secours</string>
     <string name="held_done">Terminé</string>
+    <string name="managed_switch_title">Votre organisation a changé de portail</string>
+    <string name="managed_switch_intro">Votre organisation utilise désormais %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d modification pour %2$s n\'a pas encore été envoyée.</item>
+        <item quantity="other">%1$d modifications pour %2$s n\'ont pas encore été envoyées.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d formulaire inachevé.</item>
+        <item quantity="other">%1$d formulaires inachevés.</item>
+    </plurals>
+    <string name="managed_switch_more">Plus d\'options</string>
+    <string name="managed_switch_close">Fermer</string>
+    <string name="managed_switch_confirm">%1$d modifications restent sur ce téléphone et ne peuvent pas être envoyées à %2$s. Enregistrer d\'abord une copie ?</string>
+    <string name="managed_switch_anyway">Changer quand même</string>
+    <string name="managed_switch_sign_in_again">Se reconnecter à %1$s</string>
+    <string name="managed_switch_save_copy">Enregistrer une copie</string>
+    <string name="managed_switch_open_unsent">Ouvrir mon travail non envoyé</string>
+    <string name="managed_switch_unreachable">%1$s est injoignable. Vos modifications restent sur ce téléphone. Réessayez quand vous avez une connexion.</string>
+    <string name="managed_switch_send">Envoyer maintenant</string>
+    <string name="managed_portal_url_title">Adresse du portail</string>
+    <string name="managed_portal_url_description">L\'adresse où les personnes se connectent, par exemple https://gis.example.org</string>
+    <string name="managed_lock_title">Verrouiller l\'adresse du portail</string>
+    <string name="managed_lock_description">Si activé, les personnes ne peuvent ni saisir une autre adresse ni ouvrir un autre portail.</string>
     <string name="signin_saved_title">Vos portails</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>
@@ -409,4 +432,8 @@
     <string name="more_voice_points">Points vocaux mains libres</string>
     <string name="voice_points_on">Points vocaux activés. Dites « point » pour en poser un à votre position.</string>
     <string name="voice_points_stop">Arrêter</string>
+    <string name="managed_clear_title">Effacer les données lorsque l\'accès est retiré</string>
+    <string name="managed_clear_description">Lorsque le portail confirme que le compte a été désactivé ou supprimé, le téléphone efface ses copies des données du compte. Le travail non envoyé est conservé.</string>
+    <string name="managed_clear_unsent_title">Effacer aussi le travail non envoyé</string>
+    <string name="managed_clear_unsent_description">Après que la personne l\'a enregistré dans un fichier ou a touché Terminé, et au plus tard après 14 jours. Nécessite le réglage ci-dessus.</string>
 </resources>

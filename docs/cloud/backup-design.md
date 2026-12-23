@@ -1,9 +1,17 @@
 # Continuous backups and point-in-time restore
 
-> **Status: draft. Backup and restore have run only in the local proof
-> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29), never
-> on a server or against a real bucket. Do not rely on this until the
-> staging runs in that plan have passed.**
+> **Status: tested, with gaps.** Backup and restore passed the local proof
+> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29) and then a
+> staging run against a real Backblaze B2 test bucket and a second throwaway
+> server (part C, 2026-12-07 to 12-08). Not yet shown: the missing-objects
+> steps on B2 (run on a local S3 store only), a user signing in on the
+> restored server, a restore of a database holding real data (the staging
+> database was empty, so row counts matched trivially), and the monthly
+> drill (part D) has not run. Results and limits are in
+> [part E of the test plan](pitr-test-plan.md#e-results).
+>
+> **Do not rely on this for production data until the open items in part E
+> have passed.**
 
 RB-18 stage 1. Nothing here is turned on for any install until the
 owner runs `infra/pitr-setup.sh`.
@@ -36,6 +44,12 @@ Decided by the owner on 2026-11-23.
    has passed on staging.
 6. **CI builds the Postgres image** on pull requests that change it
    (`.github/workflows/postgres-image.yml`), without pushing.
+7. **The repository can be an Azure Blob container instead of an S3
+   bucket.** `PGBACKREST_REPO1_TYPE=azure` in `infra/.env.pitr` picks
+   it; S3 stays the default, so an existing `.env.pitr` works without
+   a change. See "Azure Blob Storage". A pull request check runs setup,
+   status, a restore to a time and expire against Azurite
+   (`.github/workflows/pitr-azurite.yml`).
 
 ## Decision: pgBackRest
 
@@ -294,6 +308,149 @@ a restore target can be brought back. This is configured when the
 file bucket moves to B2; it is listed here because the restore
 runbook depends on it.
 
+## Azure Blob Storage
+
+For installs that run in an Azure subscription, the repository can be
+a container in a storage account instead of an S3 bucket. Everything
+else (stanza, schedule, encryption, status, restore) is the same.
+Start from `infra/pitr/pitr.env.azure.example`:
+
+```
+PGBACKREST_REPO1_TYPE=azure
+PGBACKREST_REPO1_AZURE_ACCOUNT=<storage account name>
+PGBACKREST_REPO1_AZURE_CONTAINER=<container name>
+PGBACKREST_REPO1_AZURE_KEY_TYPE=auto      # or shared, or sas
+PGBACKREST_REPO1_CIPHER_PASS=<64 random characters>
+```
+
+The type is an environment variable, and an environment variable
+beats `pgbackrest.conf`, which still says `repo1-type=s3`. A file with
+no type is read as S3 by the scripts and by pgBackRest.
+
+### Signing in
+
+| Key type | What it is | Notes |
+| --- | --- | --- |
+| `auto` | The VM's managed identity (system or user assigned) | Nothing secret is stored. Needs pgBackRest 2.58 or newer (the image has 2.59.3 or newer). The identity needs the role **Storage Blob Data Contributor** on the storage account or the container. |
+| `shared` | A storage account access key in `PGBACKREST_REPO1_AZURE_KEY` | The key opens the whole account, so prefer `auto`. |
+| `sas` | A shared access signature for the container in `PGBACKREST_REPO1_AZURE_KEY` | Needs permissions read, add, create, write, delete and list (`racwdl`). It expires; renew it before then, or backups stop. |
+
+`pitr-setup.sh` and the other scripts refuse a file that is missing
+the account, the container, the passphrase, or the key when the key
+type needs one (`pitr_env_problems` in `infra/pitr/lib-pitr.sh`).
+`PGBACKREST_REPO1_AZURE_ENDPOINT` defaults to `blob.core.windows.net`;
+set it for a sovereign cloud (for example `blob.core.usgovcloudapi.net`).
+
+Whether `auto` works from inside the postgres container (the identity
+endpoint at 169.254.169.254 has to be reachable from the Docker
+network) has not been run on Azure yet. It is part of test plan part E.
+The pull request check only confirms that the pgBackRest in the image
+lists `auto` as a key type.
+
+### Storage account settings
+
+- **Account:** StorageV2, Standard, locally or zone redundant (zone
+  redundant where the region has zones), Hot tier, minimum TLS 1.2,
+  blob public access off. Do not turn on **hierarchical namespace**
+  (Data Lake): pgBackRest's own guide warns it causes errors during
+  expire.
+- **Container:** private, used only for database backups. The
+  container must exist before `pitr-setup.sh`; pgBackRest does not
+  create it.
+- **No shared key access** when the key type is `auto`: set
+  `allowSharedKeyAccess` to false so the only way in is Entra ID.
+- **Network:** the VM needs `<account>.blob.core.windows.net` on 443.
+  A storage firewall that allows only the VM's subnet (service endpoint
+  or private endpoint) is fine.
+- **Role:** the VM identity gets Storage Blob Data Contributor on the
+  container only. People who administer the account do not need to be
+  on that role.
+
+### Protection from deletes and overwrites
+
+The B2 design gives the server a key that cannot destroy: deleting by
+name only hides a file. **Azure has no equivalent.** pgBackRest has to
+delete blobs to work (expire removes old backups and WAL), so the credential must be
+allowed to delete. Tested on Azurite: a SAS token without the delete
+permission passes `check`, but `backup` and `expire` then fail with
+HTTP 403.
+
+So the protection sits on the storage account, where the server's
+identity should not be able to change it:
+
+- **Soft delete for blobs and containers, 14 days.** A deleted blob or
+  container can be undeleted for 14 days. Container soft delete matters
+  because a role that can delete blobs can usually also delete the
+  container.
+- **Blob versioning on.** An overwritten blob keeps its earlier
+  version. A lifecycle management rule deletes previous versions after
+  14 days, so storage does not grow forever.
+- **A delete lock (`CanNotDelete`) on the storage account.** This only
+  stops the account itself from being deleted by mistake. It does not
+  protect any blob or container inside it, so it is not data protection.
+- **Not recommended yet: immutable storage (version-level WORM).** A
+  locked version cannot be deleted by anyone until its time is up, which
+  is the closest match to B2 object lock. But pgBackRest deletes during
+  expire and rewrites some files at every backup, and how Azure treats a
+  delete or an overwrite of a locked current version through the S3-like
+  calls pgBackRest makes has not been tested. Test it in part E before
+  turning it on; a policy that blocks `expire` or `archive-push` is worse
+  than none, because archiving then fails and WAL piles up on the disk
+  (see "Emergency: archive stuck and disk filling").
+
+**What the credential can undo.** These protections only hold against
+a credential that cannot switch them off.
+
+- **`shared` (account key): weakest.** Whoever takes over the server
+  can use the account key to turn off blob soft delete (Set Blob Service
+  Properties), delete versions and delete the container, and so destroy
+  every backup. Use `auto` for anything that matters.
+- **`auto` (managed identity): recommended.** Give the identity the role
+  Storage Blob Data Contributor on the container, or a custom role
+  without `containers/delete`. Contributor cannot delete blob versions,
+  but it can delete the container, so container soft delete has to be
+  on. Never use Storage Blob Data Owner (its `blobs/*` includes
+  deleting versions). Give the VM identity no management-plane role
+  (Contributor, Owner, Storage Account Contributor) on the account.
+- **`sas`:** a service SAS on the container with `racwdl` only, never
+  `x` (permanent delete of versions), and never an account SAS.
+
+The 14-day windows are the time an operator has to notice. What tells
+them is the backup status alert (`infra/pitr-status.sh`, see
+"Monitoring"): a stopped or failing backup or archive shows up there
+before the windows run out. Check it is wired to someone who reads it.
+
+How `expire` behaves: it deletes expired backups and WAL for real. With
+soft delete and versioning on, the deleted blobs stay recoverable for
+14 days and then the lifecycle rule and the soft delete window remove
+them. To bring back files after an attack or a mistake: undelete the
+blobs, or restore the previous versions, in the portal or with
+`az storage blob undelete` and `az storage blob list --include v`, then
+use `--repo-target-time` as in "When the repository itself was
+attacked" in the restore runbook.
+
+### What Azurite proves, and what it cannot
+
+`.github/workflows/pitr-azurite.yml` runs `infra/pitr/azurite.pitr.test.sh`
+on pull requests that touch the backup files. It runs setup, status, a
+restore to a time (exactly the rows before the target), and expire with
+a key that can delete, against Azurite over HTTPS with certificate
+checks off (Azurite's certificate is self-signed). The working
+settings are in `azurite.pitr.test.sh`: `repo1-azure-endpoint` set to
+`host:10000`, `repo1-azure-uri-style=path` (Azurite puts the account in
+the path), and `repo1-storage-verify-tls=n`.
+
+Azurite cannot prove: managed identity sign-in (it has no Entra ID), soft
+delete, versioning, lifecycle rules, immutability, firewalls, role
+assignments, or real throughput and latency. Those need a real storage
+account (test plan part E).
+
+### Cost
+
+Hot LRS blob storage is about $0.018 per GB a month (CloudZero, May
+2026), plus write operations. A database under 50 GB with 14 days of
+WAL and versions is a few dollars a month. Estimate, not measured.
+
 ## Object storage is not rolled back
 
 A database restore to time T does not touch the file bucket.
@@ -302,8 +459,9 @@ A database restore to time T does not touch the file bucket.
   them. They are orphans. Harmless; the housekeeping orphan report
   lists them (RB-07 reconcile job).
 - Files deleted after T: the restored database still refers to them,
-  but the bucket no longer shows them. With versioning, they are
-  hidden, not gone, for 14 days.
+  but the bucket no longer shows them. With the hourly file copy
+  ([file-backup.md](file-backup.md)) they are brought back from the copy.
+  With only bucket versioning, they are hidden, not gone, for 14 days.
   `infra/pitr-missing-objects.sh` lists them; the runbook shows how to
   un-hide them.
 - Thumbnails, avatars and hero images are referenced as loose URLs and
@@ -334,6 +492,10 @@ The WAL signal counts files in `pg_wal/archive_status/*.ready`, not
 the time since the last archive. A quiet database with nothing to send
 does not alert.
 
+On Azure, the reference template sends these alerts by email: a failed
+backup unit or an ALERT line in the journal, and 30 minutes of silence from
+the status script. See [file-backup.md](file-backup.md#azure-alerts).
+
 ### Emergency: archive stuck and disk filling
 
 1. `infra/pitr-status.sh` and `docker logs gratis-gis-prod-postgres
@@ -363,5 +525,7 @@ an idle system is mostly empty and compresses to almost nothing.
   (RB-19, not in stage 1) would have to be rebuilt.
 - The portal's database role is the cluster superuser, so anything
   that can run SQL as it can also read the bucket key and passphrase
-  from the server's environment. The no-delete key and object lock
-  limit what a stolen key can do.
+  from the server's environment. On S3 the no-delete key and object
+  lock limit what a stolen key can do. On Azure with a managed identity
+  there is no key to steal, but anything that runs on the VM can use
+  the identity; soft delete and versioning are what limit the damage.

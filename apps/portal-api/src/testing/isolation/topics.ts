@@ -1736,7 +1736,7 @@ function ownOrgListTopics(): Topic[] {
     {
       name: 'a person at a route limit does not stop another organization behind the same address',
       modes: BOTH,
-      async run({ app, fx, mode }) {
+      async run({ app, fx }) {
         const p: string[] = [];
         const { A, B } = fx;
         // POST /api/ai/build allows 8 a minute and is not probed by the
@@ -1754,13 +1754,10 @@ function ownOrgListTopics(): Topic[] {
         if (over.status !== 429) p.push(`A's ninth call: expected 429, got ${short(over)}`);
         const other = await api(app.baseUrl, B.users.admin, 'POST', path, {});
         const sameOrg = await api(app.baseUrl, A.users.viewer, 'POST', path, {});
-        if (mode === 'multi') {
-          if (other.status === 429) p.push("B was limited by A's calls");
-          if (sameOrg.status === 429) p.push("A's viewer was limited by A's admin's calls");
-        } else if (other.status !== 429) {
-          // One organization: one address shares one budget, as before.
-          p.push(`single mode: B behind the same address expected 429, got ${short(other)}`);
-        }
+        // Signed-in people are counted one by one in both modes, so an
+        // office behind one address does not share a budget.
+        if (other.status === 429) p.push("B was limited by A's calls");
+        if (sameOrg.status === 429) p.push("A's viewer was limited by A's admin's calls");
         return verdict(p);
       },
     },

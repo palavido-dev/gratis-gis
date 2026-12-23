@@ -557,6 +557,36 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
           warn "${SEED_USERS} development seed user(s) (admin, contributor or viewer at @acme.test) exist in realm '${REALM}' (remediation: delete them in Keycloak; their passwords are public in the repo)"
         fi
       fi
+      # Sign-in through one provider only, set by the operator
+      # (GRATIS_SIGN_IN_PROVIDER_ONLY): the realm's default role must not
+      # carry manage-account, or the account page could link a second
+      # sign-in method to an account and walk around the requirement.
+      PROVIDER_ONLY="${GRATIS_SIGN_IN_PROVIDER_ONLY:-}"
+      if [ -n "$PROVIDER_ONLY" ] && [ "$PROVIDER_ONLY" != "off" ]; then
+        REALM_JSON="$(docker exec "$API_CTR" curl -fsS --max-time 10 \
+          -H "Authorization: Bearer ${TOKEN}" \
+          "${KC_INTERNAL}/admin/realms/${REALM}" 2>/dev/null || true)"
+        DEFAULT_ROLE_ID="$(printf '%s' "$REALM_JSON" | docker exec -i "$API_CTR" node -e '
+          let s=""; process.stdin.on("data",d=>s+=d); process.stdin.on("end",()=>{
+            try { process.stdout.write(String(((JSON.parse(s)||{}).defaultRole||{}).id||"")); }
+            catch { process.stdout.write(""); }
+          });
+        ' 2>/dev/null || true)"
+        if [ -z "$DEFAULT_ROLE_ID" ]; then
+          warn "provider-only sign-in is on but the realm's default role could not be read (remediation: check the Keycloak admin credentials)"
+        else
+          DEFAULT_ROLE_JSON="$(docker exec "$API_CTR" curl -fsS --max-time 10 \
+            -H "Authorization: Bearer ${TOKEN}" \
+            "${KC_INTERNAL}/admin/realms/${REALM}/roles-by-id/${DEFAULT_ROLE_ID}/composites" 2>/dev/null || true)"
+          if [ -z "$DEFAULT_ROLE_JSON" ]; then
+            warn "provider-only sign-in is on but the realm's default role could not be listed"
+          elif printf '%s' "$DEFAULT_ROLE_JSON" | grep -q '"name"[[:space:]]*:[[:space:]]*"manage-account"'; then
+            warn "provider-only sign-in is on but the realm's default role still carries manage-account, so a person can link another sign-in method from the account page (remediation: restart portal-api, which closes it at startup, or turn the requirement off and on again in Admin > Security)"
+          else
+            pass "provider-only sign-in: manage-account is not in the realm's default role"
+          fi
+        fi
+      fi
     fi
   else
     warn "skipped identity checks (portal-api or KEYCLOAK_ADMIN* unavailable)"
@@ -637,6 +667,20 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [ "$STACK
   warn "off-host copy of .env.prod: doctor cannot verify; losing that file is unrecoverable (credentials to reach Postgres live only there)"
 else
   warn "skipped recovery checks (stack down)"
+fi
+
+# The hourly copy of photos and files (infra/files-backup.sh), when it is
+# set up. Reads the status the copy leaves behind; it does not run a copy.
+if [ -f "${SCRIPT_DIR}/.env.files-backup" ]; then
+  if FILES_OUT="$(GFB_ENV_FILE="${SCRIPT_DIR}/.env.files-backup" bash "${SCRIPT_DIR}/files-backup.sh" --status 2>&1)"; then
+    pass "file backup: $(printf '%s\n' "$FILES_OUT" | sed -n 's/^last finished copy: *//p')"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        ALERT*) fail "file backup: ${line#ALERT } (remediation: docs/cloud/file-backup.md, \"Monitoring\")" ;;
+      esac
+    done <<<"$FILES_OUT"
+  fi
 fi
 
 section "Storage key integrity"

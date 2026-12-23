@@ -11,6 +11,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { isMultiTenant } from '../common/tenancy.js';
+import { envProviderAlias } from '../auth/provider-only.service.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { isAdminAuthError, startStartupTask } from './startup-retry.js';
 import { SystemSettingsService } from '../notifications/system-settings.service.js';
@@ -107,6 +109,9 @@ export interface KeycloakUserUpdateInput {
 
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
+
+/** Keycloak's default idle limit for offline sessions, in days. */
+const OFFLINE_IDLE_DEFAULT_DAYS = 30;
 
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
@@ -226,6 +231,21 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       failed(err,
         `Could not update the qgis-plugin redirect URIs: ${String(err)}.`,
       );
+    }
+    // An operator who forces provider-only sign-in with the environment gets
+    // the same Keycloak side as an admin who turns it on in the app: no
+    // password reset link, and no way to link a provider identity to an
+    // existing account. Idempotent.
+    const forced = isMultiTenant() ? null : envProviderAlias();
+    if (forced !== null) {
+      try {
+        await this.setResetPasswordAllowed(false);
+        await this.setAccountLinking(forced);
+      } catch (err) {
+        this.logger.error(`Could not close account linking for provider-only sign-in: ${String(err)}. Retrying.`);
+        // Retry on the next attempt: a half-closed switch must not stay quiet.
+        refused = true;
+      }
     }
     // Skip the sync when SMTP isn't configured yet (no DB row, no
     // env). The admin can configure SMTP via /admin/notifications
@@ -1256,6 +1276,257 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * People with a sign-in here who have never signed in through the given
+   * method (no linked identity). Checks up to `limit` accounts, skipping
+   * service accounts and disabled ones. `checked` below the realm's size
+   * means the answer is partial.
+   */
+  async unlinkedMembers(
+    alias: string,
+    limit = 500,
+  ): Promise<{ unlinked: string[]; checked: number; partial: boolean }> {
+    const serviceAccounts = await this.listServiceAccountUsernames();
+    const token = await this.getAccessToken();
+    const unlinked: string[] = [];
+    let checked = 0;
+    const PAGE = 100;
+    for (let first = 0; first < limit; first += PAGE) {
+      const page = await this.listUsers({ first, max: Math.min(PAGE, limit - first) });
+      for (const u of page) {
+        if (!u.enabled || serviceAccounts.has(u.username.toLowerCase())) continue;
+        checked += 1;
+        const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new BadGatewayException(`Could not read linked sign-ins (${res.status}).`);
+        const links = (await res.json()) as Array<{ identityProvider?: string }>;
+        if (!links.some((l) => l.identityProvider === alias)) unlinked.push(u.username);
+      }
+      if (page.length < PAGE) return { unlinked, checked, partial: false };
+    }
+    return { unlinked, checked, partial: true };
+  }
+
+  /**
+   * Close the two ways to put a provider identity on someone else's
+   * portal account, which would give a token that carries the required
+   * method without the account's own provider sign-in:
+   *   1. the account console's "linked accounts" (manage-account-links),
+   *   2. the first-broker-login path that links a new provider identity
+   *      to an existing user after typing that user's password.
+   * It removes manage-account-links from the manage-account role (and
+   * manage-account from the realm's default role) and points the method at
+   * a flow that only creates new users (it fails when the user already
+   * exists). Safe to repeat. releaseAccountLinking() undoes it.
+   */
+  async setAccountLinking(alias: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    await this.setLinksRole(true, headers, false);
+    await this.ensureCreateOnlyFlow(headers);
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
+    const got = await fetch(url, { headers });
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const idp = (await got.json()) as Record<string, unknown>;
+    if (idp.firstBrokerLoginFlowAlias === PROVIDER_ONLY_FLOW) return;
+    const put = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: PROVIDER_ONLY_FLOW }) });
+    if (!put.ok) throw new BadGatewayException(`Could not update the sign-in method (${put.status}).`);
+  }
+
+  /**
+   * Undo setAccountLinking for the whole realm, once. Methods that are on the
+   * create-only flow go back to the normal first-login flow. The account roles
+   * go back as the lock recorded them. A realm that was never locked is left
+   * alone, and one locked before the record existed gets both roles back.
+   * Safe to repeat.
+   */
+  async releaseAccountLinking(): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const list = await fetch(this.adminUrl('/identity-provider/instances'), { headers });
+    if (!list.ok) throw new BadGatewayException(`Could not read the sign-in methods (${list.status}).`);
+    const idps = (await list.json()) as Array<Record<string, unknown>>;
+    const ours = idps.filter((i) => i.firstBrokerLoginFlowAlias === PROVIDER_ONLY_FLOW);
+    // The flows go first: if a later step fails, the role record is still
+    // there and a repeat puts the roles back as recorded.
+    for (const idp of ours) {
+      const put = await fetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(String(idp.alias))}`), {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: 'first broker login' }),
+      });
+      if (!put.ok) throw new BadGatewayException(`Could not update the sign-in method (${put.status}).`);
+    }
+    await this.setLinksRole(false, headers, ours.length > 0);
+  }
+
+  private async setLinksRole(lock: boolean, headers: Record<string, string>, lockedByUs: boolean): Promise<void> {
+    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
+    const client = ((await found.json()) as Array<{ id?: string }>)[0];
+    if (!client?.id) return;
+    const links = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account-links`), { headers });
+    const manage = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account`), { headers });
+    if (!links.ok || !manage.ok) throw new BadGatewayException('Could not read the account roles.');
+    const linksRole = (await links.json()) as { id?: string };
+    const manageRole = (await manage.json()) as { id?: string };
+    if (!linksRole.id || !manageRole.id) return;
+    const write = async (parentId: string, child: unknown): Promise<void> => {
+      const res = await fetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), {
+        method: lock ? 'DELETE' : 'POST',
+        headers,
+        body: JSON.stringify([child]),
+      });
+      if (!res.ok && res.status !== 404 && res.status !== 409) {
+        throw new BadGatewayException(`Could not update account linking (${res.status}).`);
+      }
+    };
+    const has = async (parentId: string, childId: string): Promise<boolean> => {
+      const res = await fetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), { headers });
+      if (!res.ok) throw new BadGatewayException(`Could not read the account roles (${res.status}).`);
+      return ((await res.json()) as Array<{ id?: string }>).some((r) => r.id === childId);
+    };
+    // Keycloak's older "client initiated linking" address accepts manage-account
+    // as well, and every person has it through the realm's default role, so it
+    // comes off that role too. Nobody needs the account page here: their
+    // password and sessions belong to the provider. The default role is read
+    // from the realm (a templated install names it "viewer", not
+    // "default-roles-<realm>") and a failure here is an error, never a skip,
+    // because skipping would leave linking open.
+    const realmRes = await fetch(this.adminUrl(''), { headers });
+    if (!realmRes.ok) throw new BadGatewayException(`Could not read the realm (${realmRes.status}).`);
+    const realmRep = (await realmRes.json()) as { defaultRole?: { id?: string }; attributes?: Record<string, string> };
+    const defaultId = realmRep.defaultRole?.id;
+    if (!defaultId) throw new BadGatewayException('Could not find the realm default role.');
+    const attrs = realmRep.attributes ?? {};
+    // What the lock took off, kept in the realm so unlock puts back only that.
+    // A realm locked before this record existed has none: both go back, as before.
+    let record: { links: boolean; manage: boolean } | null = null;
+    try {
+      const raw = attrs[LINK_LOCK_RECORD];
+      if (raw) {
+        const o = JSON.parse(raw) as { links?: unknown; manage?: unknown };
+        record = { links: o.links === true, manage: o.manage === true };
+      }
+    } catch {
+      record = null;
+    }
+    const saveRecord = async (next: { links: boolean; manage: boolean } | null): Promise<void> => {
+      // Keycloak replaces the whole attribute map on a realm update, so send
+      // every attribute it has right now, read again just before the write.
+      const fresh = await fetch(this.adminUrl(''), { headers });
+      if (!fresh.ok) throw new BadGatewayException(`Could not read the realm (${fresh.status}).`);
+      const rest = { ...(((await fresh.json()) as { attributes?: Record<string, string> }).attributes ?? attrs) };
+      delete rest[LINK_LOCK_RECORD];
+      const res = await fetch(this.adminUrl(''), {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ attributes: next ? { ...rest, [LINK_LOCK_RECORD]: JSON.stringify(next) } : rest }),
+      });
+      if (!res.ok) throw new BadGatewayException(`Could not record the account roles (${res.status}).`);
+    };
+    if (lock) {
+      // Note what is there before taking it off, and keep an earlier note when
+      // the lock is applied again (the second pass finds nothing left to see).
+      const next = {
+        links: (record?.links ?? false) || (await has(manageRole.id, linksRole.id)),
+        manage: (record?.manage ?? false) || (await has(defaultId, manageRole.id)),
+      };
+      await saveRecord(next);
+      await write(manageRole.id, linksRole);
+      await write(defaultId, manageRole);
+      const left = await fetch(this.adminUrl(`/roles-by-id/${defaultId}/composites`), { headers });
+      const rows = left.ok ? ((await left.json()) as Array<{ id?: string }>) : [];
+      if (!left.ok || rows.some((r) => r.id === manageRole.id)) {
+        throw new BadGatewayException('manage-account could not be removed from the default role.');
+      }
+      return;
+    }
+    // No note: a lock from before the note existed gets both roles back, but
+    // only if some method is still on our flow. Otherwise nothing of ours is
+    // there to undo and the roles stay as they are.
+    const back = record ?? (lockedByUs ? { links: true, manage: true } : { links: false, manage: false });
+    if (back.links) await write(manageRole.id, linksRole);
+    if (back.manage) await write(defaultId, manageRole);
+    if (record) await saveRecord(null);
+  }
+
+  /**
+   * Who holds the account roles directly or through a group, outside the
+   * default role. They would keep the way round provider-only sign-in, so the
+   * switch is refused until an admin takes the role away from them.
+   */
+  async accountRoleHolders(): Promise<{ users: string[]; groups: string[] }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
+    const client = ((await found.json()) as Array<{ id?: string }>)[0];
+    const users = new Set<string>();
+    const groups = new Set<string>();
+    if (!client?.id) return { users: [], groups: [] };
+    for (const role of ['manage-account', 'manage-account-links']) {
+      // A lookup that fails is an error, never "nobody holds it": the answer
+      // decides whether the switch may be turned on.
+      const u = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/users?first=0&max=50`), { headers });
+      if (!u.ok) throw new BadGatewayException(`Could not check who holds ${role} (${u.status}).`);
+      for (const r of (await u.json()) as Array<{ username?: string }>) if (r.username) users.add(r.username);
+      const g = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/groups?first=0&max=50`), { headers });
+      if (!g.ok) throw new BadGatewayException(`Could not check who holds ${role} (${g.status}).`);
+      for (const r of (await g.json()) as Array<{ name?: string }>) if (r.name) groups.add(r.name);
+    }
+    return { users: [...users], groups: [...groups] };
+  }
+
+  /** A first-broker-login flow that creates a new user or fails, and never links. */
+  private async ensureCreateOnlyFlow(headers: Record<string, string>): Promise<void> {
+    const flowUrl = this.adminUrl(`/authentication/flows/${encodeURIComponent(PROVIDER_ONLY_FLOW)}`);
+    const exists = await fetch(`${flowUrl}/executions`, { headers });
+    if (exists.ok) return;
+    const made = await fetch(this.adminUrl('/authentication/flows'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        alias: PROVIDER_ONLY_FLOW,
+        description: 'Create a user for a new provider sign-in. Never links to an existing user.',
+        providerId: 'basic-flow',
+        topLevel: true,
+        builtIn: false,
+      }),
+    });
+    if (!made.ok && made.status !== 409) throw new BadGatewayException(`Could not create the sign-in flow (${made.status}).`);
+    const add = await fetch(`${flowUrl}/executions/execution`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ provider: 'idp-create-user-if-unique' }),
+    });
+    if (!add.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${add.status}).`);
+    const list = await fetch(`${flowUrl}/executions`, { headers });
+    const rows = (await list.json()) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const put = await fetch(`${flowUrl}/executions`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ ...row, requirement: 'ALTERNATIVE' }),
+      });
+      if (!put.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${put.status}).`);
+    }
+  }
+
+  /**
+   * Make every client's token say which sign-in method the person used
+   * (`idp_alias`). Provider-only sign-in depends on it. Safe to repeat.
+   * Tokens already issued do not change: people sign in again to get it.
+   */
+  async ensureAliasClaim(): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
+    }
+  }
+
   private async ensureClientClaim(
     clientId: string,
     attribute: string,
@@ -1324,6 +1595,62 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * How long a phone or desktop-plugin sign-in (a Keycloak offline
+   * session) stays valid. `idleDays` is the longest it may go unused;
+   * `maxDays` is a hard limit from the first sign-in, 0 for none.
+   * Keycloak's own defaults are 30 days idle and no maximum.
+   */
+  async getOfflineSessionLimits(): Promise<{ idleDays: number; maxDays: number }> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new BadGatewayException('Could not load sign-in settings.');
+    }
+    const realm = (await res.json()) as {
+      offlineSessionIdleTimeout?: number;
+      offlineSessionMaxLifespanEnabled?: boolean;
+      offlineSessionMaxLifespan?: number;
+    };
+    const idle = realm.offlineSessionIdleTimeout ?? OFFLINE_IDLE_DEFAULT_DAYS * 86_400;
+    const max = realm.offlineSessionMaxLifespanEnabled
+      ? (realm.offlineSessionMaxLifespan ?? 0)
+      : 0;
+    return {
+      idleDays: Math.max(1, Math.round(idle / 86_400)),
+      maxDays: Math.max(0, Math.round(max / 86_400)),
+    };
+  }
+
+  /**
+   * Set the offline session limits. The realm endpoint merges a
+   * partial body, so only these three fields change. Keycloak checks
+   * the limits when a session is next refreshed, so a shorter value
+   * also applies to sign-ins that already exist.
+   */
+  async setOfflineSessionLimits(idleDays: number, maxDays: number): Promise<void> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        offlineSessionIdleTimeout: idleDays * 86_400,
+        offlineSessionMaxLifespanEnabled: maxDays > 0,
+        ...(maxDays > 0 ? { offlineSessionMaxLifespan: maxDays * 86_400 } : {}),
+      }),
+    });
+    if (!res.ok) {
+      throw new BadGatewayException(
+        `Could not update the sign-in lifetime (${res.status}).`,
+      );
+    }
+  }
+
   /** Whether CONFIGURE_TOTP is a default required action on the realm. */
   async getMfaRequired(): Promise<boolean> {
     const token = await this.getAccessToken();
@@ -1344,6 +1671,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return rows.some(
       (row) => row.alias === 'CONFIGURE_TOTP' && row.defaultAction === true,
     );
+  }
+
+  /**
+   * Turn the realm's "Forgot password" flow on or off. Provider-only
+   * sign-in turns it off, so the sign-in page offers no way to set a
+   * portal password. Keycloak accepts a partial realm body, so only this
+   * field is sent.
+   */
+  async setResetPasswordAllowed(allowed: boolean): Promise<void> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ resetPasswordAllowed: allowed }),
+    });
+    if (!res.ok) {
+      throw new BadGatewayException(`Could not update the realm's password reset setting (${res.status}).`);
+    }
   }
 
   async setMfaRequired(required: boolean): Promise<void> {
@@ -1470,6 +1815,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Name of the first-broker-login flow provider-only sign-in switches to. */
+const PROVIDER_ONLY_FLOW = 'gratis provider-only first login';
+/** Realm attribute: which account roles the lock took off, so unlock puts back only those. */
+const LINK_LOCK_RECORD = 'gratis.providerOnly.removedRoles';
 
 /** Portal clients whose tokens carry org and org_role; the group claims join them. */
 const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin', 'arcgis-pro-addin'];

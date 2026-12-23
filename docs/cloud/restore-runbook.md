@@ -1,9 +1,17 @@
 # Restore runbook: database point-in-time recovery
 
-> **Status: draft. Backup and restore have run only in the local proof
-> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29), never
-> on a server or against a real bucket. Do not rely on this until the
-> staging runs in that plan have passed.**
+> **Status: tested, with gaps.** Backup and restore passed the local proof
+> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29) and then a
+> staging run against a real Backblaze B2 test bucket and a second throwaway
+> server (part C, 2026-12-07 to 12-08). Not yet shown: the missing-objects
+> steps on B2 (run on a local S3 store only), a user signing in on the
+> restored server, a restore of a database holding real data (the staging
+> database was empty, so row counts matched trivially), and the monthly
+> drill (part D) has not run. Results and limits are in
+> [part E of the test plan](pitr-test-plan.md#e-results).
+>
+> **Do not rely on this for production data until the open items in part E
+> have passed.**
 
 RB-18 stage 1. Design: [backup-design.md](backup-design.md).
 
@@ -62,7 +70,7 @@ What the script does:
 2. Prints a warning box and waits for you to type
    `RESTORE 2026-11-24 14:05:00+00` exactly.
 3. Switches to a new WAL file and waits until every WAL file has
-   reached the bucket, so the writes after your target time are kept
+   reached the repository (bucket or container), so the writes after your target time are kept
    in the repository (needed to undo, below).
 4. Stops the whole stack (`docker compose stop`).
 5. Runs `pgbackrest --delta --type=time --target=... --target-action=pause restore`
@@ -165,10 +173,13 @@ Use when the server is lost. D12: expect hours, not minutes.
    release** to `/opt/gratis-gis`.
 3. Put back the secrets: `infra/.env.prod` and the credential key
    from the sealed recovery bundle (`infra/recovery/README.md`).
-4. Create `infra/.env.pitr` from `infra/pitr/pitr.env.example`:
-   bucket, endpoint, region, the server key (or the new key from step
-   1), and the backup passphrase from the password manager.
-   `chmod 600 infra/.env.pitr`.
+4. Create `infra/.env.pitr` from `infra/pitr/pitr.env.example` (S3 or
+   B2: bucket, endpoint, region, the server key, or the new key from
+   step 1) or from `infra/pitr/pitr.env.azure.example` (Azure Blob:
+   storage account, container, and either the new VM's managed
+   identity, which needs the Storage Blob Data Contributor role on the
+   container first, or a key or SAS token), plus the backup passphrase
+   from the password manager. `chmod 600 infra/.env.pitr`.
 5. Build the images without starting anything:
    ```sh
    docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.pitr.yml \
@@ -235,6 +246,14 @@ Use when the server is lost. D12: expect hours, not minutes.
 
 ## Missing objects
 
+If the install has the hourly file copy ([file-backup.md](file-backup.md)),
+use it: `infra/files-restore.sh --list-store`, then
+`infra/pitr-missing-objects.sh`, then `infra/files-restore.sh --missing`.
+The steps and what to do when a key is in neither place are in
+[file-backup.md, Restore](file-backup.md#restore). The rest of this
+section is for a file bucket with versioning (such as Backblaze B2) and no
+file copy.
+
 Files deleted after the restore target are hidden in the bucket, not
 gone, for 14 days (bucket lifecycle `daysFromHidingToDeleting=14`).
 
@@ -287,7 +306,14 @@ docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.pitr.yml
 
 ## When the repository itself was attacked
 
-If files in the backup bucket were hidden (someone used the server
+On Azure there are no hide markers. If blobs in the backup container
+were deleted or overwritten, undelete them or restore their previous
+versions first (soft delete and versioning keep them for 14 days; see
+"Azure Blob Storage" in the backup design), then use
+`--repo-target-time` as below. Rotate the storage account key or SAS
+token, and review who holds the Storage Blob Data Contributor role.
+
+On S3, if files in the backup bucket were hidden (someone used the server
 key to "delete" them), pgBackRest can read the bucket as it was before:
 add `--repo-target-time='<time before the attack>'` to the `restore`
 or `info` command. Then remove the hide markers with the master key as

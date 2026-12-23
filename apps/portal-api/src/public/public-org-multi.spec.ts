@@ -68,7 +68,7 @@ function twoOrgs() {
     {} as never,
     {} as never,
   );
-  const adminCtl = new AdminSecurityController({} as never, prisma as unknown as PrismaService);
+  const adminCtl = new AdminSecurityController({} as never, prisma as unknown as PrismaService, {} as never);
   return { prisma, publicCtl, adminCtl };
 }
 

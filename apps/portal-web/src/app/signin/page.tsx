@@ -7,6 +7,8 @@ import { getServerLocale } from '@/lib/i18n/server';
 import { redirect } from 'next/navigation';
 import { classifyHost, hostRoutingOn, isCustomHostShape } from '@/lib/tenant-host';
 import { returnPathFromCallback } from '@/lib/custom-host';
+import { publicApiFetch } from '@/lib/api';
+import type { PortalInfo } from '@gratis-gis/shared-types';
 import { SignInClient } from './sign-in-client';
 
 /**
@@ -20,7 +22,7 @@ import { SignInClient } from './sign-in-client';
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ callbackUrl?: string | string[] }>;
+  searchParams?: Promise<{ callbackUrl?: string | string[]; local?: string | string[] }>;
 }) {
   const locale = await getServerLocale();
   const headerList = await headers();
@@ -68,13 +70,30 @@ export default async function SignInPage({
   const sharedAddress =
     hostRoutingOn() &&
     classifyHost(headerList.get('x-forwarded-host') ?? headerList.get('host')).kind === 'reserved';
+  // When the org requires its identity provider, go straight to it. The
+  // emergency admin reaches the password form from /signin?local=1, which
+  // sends no hint. Failing to read the setting never blocks sign-in.
+  const local = (await searchParams)?.local;
+  const wantsLocal = (Array.isArray(local) ? local[0] : local) === '1';
+  const hint = wantsLocal || sharedAddress ? null : await providerHint();
   return (
     <Suspense
       fallback={
         <p className="p-6 text-sm text-muted">{t('auth.redirecting', undefined, locale)}</p>
       }
     >
-      <SignInClient fallback={sharedAddress ? '/' : '/items'} />
+      <SignInClient fallback={sharedAddress ? '/' : '/items'} providerHint={hint} />
     </Suspense>
   );
+}
+
+/** Alias of the one sign-in method the org requires, or null. */
+async function providerHint(): Promise<string | null> {
+  try {
+    const info = await publicApiFetch<PortalInfo>('/api/portal-info');
+    const alias = info.auth.providerOnly;
+    return typeof alias === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(alias) ? alias : null;
+  } catch {
+    return null;
+  }
 }

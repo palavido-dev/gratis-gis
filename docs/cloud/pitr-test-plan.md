@@ -1,9 +1,10 @@
 # Continuous backup test plan
 
-Status: draft (RB-18 stage 1). Part B passed on 2026-11-29 on one
-Windows PC with Docker. Parts C to E have **not been run yet**.
-Run them in order before turning this on for any client. Record
-results and times at the bottom.
+Status: RB-18 stage 1. Part B passed on 2026-11-29 on one Windows PC
+with Docker. Part C ran on a staging server on 2026-12-08 with the
+gaps listed in part E. Part D has not run. Run the open items before
+turning this on for any client. Record results and times at the
+bottom.
 
 Design: [backup-design.md](backup-design.md). Restore steps:
 [restore-runbook.md](restore-runbook.md).
@@ -216,6 +217,20 @@ docker network rm gratis-gis-prod_gratis-net 2>/dev/null || true
 rm -f infra/.env.pitr; rm -rf /tmp/pitr-proof
 ```
 
+### B on Azure (Azurite)
+
+The same part B with an Azure repository: `infra/pitr/azurite.pitr.test.sh`
+does the setup, status, the restore to a time of B1, and an expire on
+Azurite, with the real scripts. Run it on any Docker host without a
+database in use (it refuses otherwise). CI runs it on every pull
+request that touches the backup files
+(`.github/workflows/pitr-azurite.yml`). Passed locally on 2026-12-23
+against Azurite 3.38 with a stand-in image (pgBackRest 2.50 on Postgres
+16, because the sandbox could not build the real image); the pull
+request check is the run on the real image. Not covered by Azurite:
+managed identity sign-in, soft delete, versioning, immutability,
+firewalls and roles. Those are in part E.
+
 ## C. Staging server with a real B2 bucket
 
 An hourly server (D12), a **test bucket** with the production bucket
@@ -289,9 +304,59 @@ A drill that has not passed in 35 days is an alert (RB-24).
 
 ## E. Results
 
+### Azure drill (not run yet)
+
+Run in a real Azure subscription, after the Azure guide's template has
+made the VM, the storage account and the role assignment. Record each
+result in the table below with the part name "E-Azure".
+
+1. **Managed identity.** In `infra/.env.pitr` set
+   `PGBACKREST_REPO1_AZURE_KEY_TYPE=auto`, run `pitr-setup.sh`. Pass:
+   stanza created, `check` passes, first full backup. This is the first
+   proof that the identity endpoint is reachable from the container.
+2. **Storage account protections.** Delete a WAL blob by hand (portal
+   or `az storage blob delete`), then undelete it; list versions of an
+   overwritten blob. Pass: both work within 14 days.
+3. **Immutability (optional).** Only on a spare account: add a
+   version-level time-based retention policy and run `check`, a full
+   backup, an `expire` with `--repo1-retention-full-type=count
+   --repo1-retention-full=1`, and a day of WAL. Record whether any call
+   is refused. Do not enable it on a live repository without a pass.
+4. **Restore to a time** on the same VM (runbook part B), then
+   **lose the data disk and restore latest** (B2 of part B), then
+   **restore onto a second VM** built from the template, timed from
+   "deployment started" to "user signed in".
+5. **Credential without delete.** With a SAS token missing the delete
+   permission, confirm `backup` fails (as on Azurite) so nobody
+   configures one by mistake.
+
+6. **File copy** ([file-backup.md](file-backup.md)). With managed
+   identity sign-in (`GG_FILES_AZURE_AUTH=msi`): run
+   `infra/files-backup.sh --full` and check the container fills. Delete a
+   few photos in the portal, run the copy again, confirm they are still in
+   the container. Try to delete one blob and to overwrite one with the
+   VM's identity (`az storage blob delete --auth-mode login` from the VM
+   after `az login --identity`) and record that both are refused, with
+   the policy locked on a spare container. Then restore to a time
+   (step 4), run `files-restore.sh --list-store`, `pitr-missing-objects.sh`
+   and `files-restore.sh --missing`, and open the restored photos. Record
+   the copy time of a full pass and the restore time per GB.
+   Check the immutability policy and the lifecycle rule deploy (the
+   template has not been run in a subscription yet).
+
 | Date | Part | Result | Restore time | Data lost | Who |
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-29 | B | Pass, see notes | under 1 minute (66 MB test database) | B2: about 30 seconds | Local Docker, Windows PC |
+| 2026-12-08 | C, steps 1 to 3, 6 | Pass | n/a | Abrupt loss: 46 s of writes (limit 300 s); timed archive after restore 36 s (limit 90 s) | Staging server, B2 test bucket |
+| 2026-12-08 | C, step 4 | Pass with limits | n/a | n/a | Staging server. Marker row and a Keycloak user checked through the admin API; nobody signed in with a password |
+| 2026-12-08 | C, step 5 | Pass on local S3 only | n/a | n/a | Not run on B2. A stand-in object was used, not the attachment API |
+| 2026-12-08 | C, step 7 | Pass for the mechanics | restore 27.5 s, replay about 1 min, about 6 min from "server created" to a checked database | n/a | Second hourly server, read-only drill key. The source database had no organization data, and no user signed in on the new server |
+| 2026-12-08 | C, step 8 | Partial | n/a | n/a | Base compose file has no `archive_mode`. The check on a server without `infra/.env.pitr` was not run |
+
+Still to run: part C steps 4 and 5 with real data, a real sign-in and the
+B2 bucket, step 7 with a sign-in, step 8 as written, and part D. Part D
+has never run, so by the 35-day rule above it counts as overdue from
+2027-01-12.
 
 Notes on the 2026-11-29 run (the last one that day):
 

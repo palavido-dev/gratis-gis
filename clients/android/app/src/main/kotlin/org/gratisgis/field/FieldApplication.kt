@@ -346,8 +346,9 @@ class FieldApplication : Application() {
     override val db: FieldDatabase get() = this@FieldApplication.db
     override fun accountScope(): AccountScope? {
       connectFromCache()
-      // Held work is saved to a file under its own account, even though nobody is signed in.
-      return this@FieldApplication.accountScope() ?: heldWork.value?.scope
+      // A held managed-portal switch, or held revoked-account work, is saved under the account that owns it, even though
+      // nobody is signed in.
+      return this@FieldApplication.accountScope() ?: switchScopeFallback ?: heldWork.value?.scope
     }
     override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
     override suspend fun onDiscarded(row: QueueEntity) {

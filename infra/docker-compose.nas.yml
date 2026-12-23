@@ -511,6 +511,62 @@ services:
             return hosts
 
 
+        # Sign-in and admin events. Mirrors infra/keycloak/events-config.json,
+        # which the compose realm files and deploy.sh use; a test keeps them equal.
+        KEYCLOAK_EVENT_TYPES = (
+            "LOGIN",
+            "LOGIN_ERROR",
+            "LOGOUT",
+            "LOGOUT_ERROR",
+            "REFRESH_TOKEN_ERROR",
+            "CODE_TO_TOKEN_ERROR",
+            "CLIENT_LOGIN",
+            "CLIENT_LOGIN_ERROR",
+            "RESET_PASSWORD",
+            "RESET_PASSWORD_ERROR",
+            "UPDATE_PASSWORD",
+            "UPDATE_PASSWORD_ERROR",
+            "UPDATE_TOTP",
+            "UPDATE_TOTP_ERROR",
+            "REMOVE_TOTP",
+            "REMOVE_TOTP_ERROR",
+            "CUSTOM_REQUIRED_ACTION",
+            "CUSTOM_REQUIRED_ACTION_ERROR",
+            "EXECUTE_ACTIONS",
+            "EXECUTE_ACTIONS_ERROR",
+            "VERIFY_EMAIL",
+            "VERIFY_EMAIL_ERROR",
+            "IDENTITY_PROVIDER_LOGIN",
+            "IDENTITY_PROVIDER_LOGIN_ERROR",
+            "IDENTITY_PROVIDER_FIRST_LOGIN",
+            "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR",
+            "USER_DISABLED_BY_PERMANENT_LOCKOUT",
+            "USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+        )
+        KEYCLOAK_EVENTS_DEFAULT_DAYS = 90
+
+
+        def keycloak_events_config(days: int = KEYCLOAK_EVENTS_DEFAULT_DAYS) -> dict:
+            """Login and admin events: stored for `days`, and logged to stdout."""
+            return {
+                "eventsEnabled": True,
+                "eventsListeners": ["jboss-logging"],
+                "eventsExpiration": days * 86400,
+                "enabledEventTypes": list(KEYCLOAK_EVENT_TYPES),
+                "adminEventsEnabled": True,
+                "adminEventsDetailsEnabled": False,
+            }
+
+
+        def keycloak_events_days(values: dict[str, str]) -> int:
+            raw = (values.get("KEYCLOAK_EVENTS_RETENTION_DAYS") or "").strip()
+            try:
+                days = int(raw) if raw else KEYCLOAK_EVENTS_DEFAULT_DAYS
+            except ValueError:
+                return KEYCLOAK_EVENTS_DEFAULT_DAYS
+            return min(3650, max(1, days))
+
+
         def build_realm(values: dict[str, str]) -> dict:
             public = values["PUBLIC_URL"]
             auth = values["KEYCLOAK_URL"]
@@ -530,6 +586,7 @@ services:
                 "offlineSessionIdleTimeout": 2592000,
                 "bruteForceProtected": True,
                 "failureFactor": 8,
+                **keycloak_events_config(keycloak_events_days(values)),
                 "attributes": {"frontendUrl": auth} if len(origins) == 1 else {},
                 "clients": [
                     {
@@ -1606,6 +1663,9 @@ services:
                 "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
                 "KC_BOOTSTRAP_ADMIN_PASSWORD": secret["KEYCLOAK_ADMIN_PASSWORD"],
                 "KC_HEALTH_ENABLED": "true",
+                # Successful sign-ins are logged at debug by default; a log
+                # shipper needs them. KC_LOG_CONSOLE_OUTPUT=json gives JSON lines.
+                "KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL": "info",
                 "MINIO_ROOT_USER": "gratisgis",
                 "MINIO_ROOT_PASSWORD": minio_pass,
                 # Browser uploads hit the upload port from the web port.
@@ -1884,6 +1944,34 @@ services:
             print("New users can sign in to the field app and QGIS (offline_access).", flush=True)
 
 
+        def ensure_realm_events(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
+            """Turn on login and admin events for a realm that was imported earlier.
+
+            `--import-realm` does not touch a realm that already exists, so an
+            install made before events were on needs this. Setting the same values
+            again changes nothing.
+            """
+            headers = {**auth, "Content-Type": "application/json"}
+            url = f"{internal}/admin/realms/gratis-gis/events/config"
+            config = keycloak_events_config(keycloak_events_days(values))
+            # Keep any listener an operator added; add ours to the list.
+            status, raw = _request(url, "GET", None, auth)
+            if status == 200:
+                try:
+                    listeners = list(json.loads(raw).get("eventsListeners") or [])
+                except ValueError:
+                    listeners = []
+                if "jboss-logging" not in listeners:
+                    listeners.append("jboss-logging")
+                config["eventsListeners"] = listeners
+            body = json.dumps(config).encode()
+            status, _ = _request(url, "PUT", body, headers)
+            if status not in (200, 204):
+                print(f"WARN: could not turn on Keycloak login events (HTTP {status}).")
+                return
+            print("Keycloak login and admin events are on.", flush=True)
+
+
         def sync_sign_in_address(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
             """Rewrite the imported realm when the public URL changes.
 
@@ -1977,6 +2065,7 @@ services:
             grant_admin_api_scope(internal, auth)
             ensure_clients(internal, auth, values)
             ensure_default_offline_access(internal, auth)
+            ensure_realm_events(internal, auth, values)
             sync_sign_in_address(internal, auth, values)
             status, raw = _request(f"{internal}/admin/realms/gratis-gis/users/profile", "GET", None, auth)
             if status != 200:
@@ -2476,9 +2565,24 @@ services:
       PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
       # DNS servers for custom-address checks (comma list, or `system`).
       GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
+      # Sign-in through one provider only (single organization). Empty means
+      # the setting in Admin > Security applies; `off` forces the requirement off.
+      GRATIS_SIGN_IN_PROVIDER_ONLY: ${GRATIS_SIGN_IN_PROVIDER_ONLY:-}
+      # The one local admin exempt from it, by username, and an optional
+      # comma list of addresses or ranges that admin may sign in from.
+      GRATIS_BREAK_GLASS_USER: ${GRATIS_BREAK_GLASS_USER:-}
+      GRATIS_BREAK_GLASS_IPS: ${GRATIS_BREAK_GLASS_IPS:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
+      # Proxies in front of the NAS stack's own proxy, and per-person limits.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
+      RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # One JSON line per request on stdout, for a log shipper. Off unless
+      # REQUEST_LOG=1. REQUEST_LOG_TILES=off leaves tile requests out.
+      # See docs/operations/request-log.md.
+      REQUEST_LOG: ${REQUEST_LOG:-}
+      REQUEST_LOG_TILES: ${REQUEST_LOG_TILES:-}
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
       # Adds the arcgis-pro-addin client to the default JWT_ALLOWED_AZP. Off unless set to 1.
       ENABLE_ARCGIS_PRO_ADDIN: ${ENABLE_ARCGIS_PRO_ADDIN:-}

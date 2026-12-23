@@ -51,8 +51,10 @@ final class ManagedConfigTests: XCTestCase {
     }
 
     @MainActor
-    func testALockedAddressIsUsedAndCannotBeEdited() {
+    func testALockedAddressIsUsedAndCannotBeEdited() async {
         let m = model(ManagedConfig.parse(["portal_url": "gis.example.org", "lock_portal_url": true]), stored: "https://old.example.org")
+        // The move now checks for unsent work first, so it finishes a moment after launch.
+        for _ in 0..<100 where m.portalUrl != "https://gis.example.org" { try? await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertEqual(m.portalUrl, "https://gis.example.org")
         XCTAssertTrue(m.portalLocked)
         m.setPortalUrl("evil.example.org")

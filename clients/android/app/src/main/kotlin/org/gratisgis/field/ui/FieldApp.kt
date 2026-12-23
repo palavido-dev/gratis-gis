@@ -134,11 +134,92 @@ import androidx.activity.compose.BackHandler
 @Composable
 fun FieldApp(viewModel: HomeViewModel) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  var openOutboxAfterSwitchNotice by remember { mutableStateOf(false) }
+  state.pendingSwitch?.takeIf { !it.dismissed }?.let { p ->
+    // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
+    // (it comes back on each resume), and nothing is deleted whichever way it ends.
+    if (p.confirming) {
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = viewModel::cancelSwitchAnyway,
+        title = { androidx.compose.material3.Text(stringResource(R.string.managed_switch_anyway)) },
+        text = { androidx.compose.material3.Text(stringResource(R.string.managed_switch_confirm, p.waiting + p.drafts, p.newHost)) },
+        confirmButton = {
+          androidx.compose.material3.TextButton(onClick = viewModel::switchAnyway, modifier = Modifier.testTag("managed.switch_confirm")) {
+            androidx.compose.material3.Text(stringResource(R.string.managed_switch_anyway))
+          }
+        },
+        dismissButton = {
+          androidx.compose.foundation.layout.Row {
+            androidx.compose.material3.TextButton(onClick = viewModel::saveCopyForSwitch) { androidx.compose.material3.Text(stringResource(R.string.managed_switch_save_copy)) }
+            androidx.compose.material3.TextButton(onClick = viewModel::cancelSwitchAnyway) { androidx.compose.material3.Text(stringResource(R.string.dialog_cancel)) }
+          }
+        },
+      )
+    } else {
+      val res = LocalContext.current.resources
+      var more by rememberSaveable { mutableStateOf(false) }
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = viewModel::dismissSwitchNotice,
+        title = { androidx.compose.material3.Text(stringResource(R.string.managed_switch_title)) },
+        text = {
+          androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+            // One short message, with no zero counts.
+            androidx.compose.material3.Text(
+              listOfNotNull(
+                stringResource(R.string.managed_switch_intro, p.newHost),
+                if (p.waiting > 0) res.getQuantityString(R.plurals.managed_switch_changes, p.waiting, p.waiting, p.oldHost) else null,
+                if (p.drafts > 0) res.getQuantityString(R.plurals.managed_switch_forms, p.drafts, p.drafts) else null,
+                if (p.unreachable && !p.needsSignIn) stringResource(R.string.managed_switch_unreachable, p.oldHost) else null,
+              ).joinToString(" "),
+            )
+            if (more) {
+              androidx.compose.material3.TextButton(onClick = { openOutboxAfterSwitchNotice = true; viewModel.dismissSwitchNotice() }, modifier = Modifier.testTag("managed.open_unsent")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_open_unsent))
+              }
+              androidx.compose.material3.TextButton(onClick = viewModel::saveCopyForSwitch, modifier = Modifier.testTag("managed.save_copy")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_save_copy))
+              }
+              androidx.compose.material3.TextButton(onClick = viewModel::askSwitchAnyway, modifier = Modifier.testTag("managed.switch_anyway")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_anyway))
+              }
+            } else {
+              androidx.compose.material3.TextButton(onClick = { more = true }, modifier = Modifier.testTag("managed.more")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_more))
+              }
+            }
+          }
+        },
+        confirmButton = {
+          // One main button: Send now, or Sign in again when the old sign-in has expired.
+          if (p.needsSignIn) {
+            androidx.compose.material3.Button(onClick = viewModel::signInAgainForSwitch, modifier = Modifier.testTag("managed.sign_in_again")) {
+              androidx.compose.material3.Text(stringResource(R.string.managed_switch_sign_in_again, p.oldHost))
+            }
+          } else {
+            androidx.compose.material3.Button(onClick = viewModel::sendNowForSwitch, modifier = Modifier.testTag("managed.send_now")) {
+              androidx.compose.material3.Text(stringResource(R.string.managed_switch_send))
+            }
+          }
+        },
+        dismissButton = {
+          androidx.compose.material3.TextButton(onClick = viewModel::dismissSwitchNotice, modifier = Modifier.testTag("managed.close")) {
+            androidx.compose.material3.Text(stringResource(R.string.managed_switch_close))
+          }
+        },
+      )
+    }
+  }
   if (state.signedInAs == null) {
     SignInScreen(viewModel = viewModel)
     return
   }
   val backStack = rememberNavBackStack(Main)
+  androidx.compose.runtime.LaunchedEffect(openOutboxAfterSwitchNotice) {
+    if (openOutboxAfterSwitchNotice) {
+      backStack.add(OutboxDestination)
+      openOutboxAfterSwitchNotice = false
+    }
+  }
   val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
   val app = LocalContext.current.applicationContext as FieldApplication
   // The tab and the feature being filled in outlive the pushed screens

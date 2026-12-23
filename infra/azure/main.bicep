@@ -1,0 +1,985 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Reference deployment of GratisGIS on Azure: one Ubuntu VM that runs the
+// normal Docker Compose stack, plus the Azure services around it.
+// Guide: docs/cloud/azure.md
+//
+//   az group create -n gratisgis-test -l eastus2
+//   az deployment group create -g gratisgis-test \
+//     -f infra/azure/main.bicep -p infra/azure/main.parameters.example.json
+//
+// What it creates, all in one resource group:
+//   - network, NSG (80 and 443 in, nothing else), static public IP
+//   - Ubuntu 24.04 LTS VM (trusted launch, SSH key only, managed identity)
+//     with a separate data disk that holds Docker's storage
+//   - Key Vault (RBAC) that holds the install's secrets
+//   - storage account with a private container for database backups
+//   - Log Analytics workspace, Azure Monitor Agent, data collection rule
+//   - Recovery Services vault with a daily VM backup policy
+//   - Azure Bastion (Developer by default) for admin access, no public SSH
+//   - optional: a monthly budget alert and a daily auto-shutdown
+
+targetScope = 'resourceGroup'
+
+// ---------- Names and placement ----------
+
+@description('Short lowercase prefix for resource names, letters and digits only.')
+@minLength(3)
+@maxLength(10)
+param namePrefix string = 'gratisgis'
+
+param location string = resourceGroup().location
+
+@description('Tags put on every resource.')
+param tags object = {
+  app: 'gratisgis'
+}
+
+// ---------- Virtual machine ----------
+
+@description('VM size. 4 vCPU and 16 GB is the starting point.')
+param vmSize string = 'Standard_D4as_v5'
+
+param adminUsername string = 'gratisadmin'
+
+@description('Public half of the SSH key used to sign in. Password sign-in is off.')
+param adminSshPublicKey string
+
+@minValue(64)
+param osDiskSizeGB int = 128
+
+@description('Holds Docker storage: Postgres, uploaded files, Keycloak.')
+@minValue(64)
+param dataDiskSizeGB int = 256
+
+@allowed(['Premium_LRS', 'PremiumV2_LRS', 'StandardSSD_LRS'])
+param dataDiskSku string = 'Premium_LRS'
+
+// ---------- Access ----------
+
+@description('Who may reach ports 80 and 443. Internet is needed for phones on cellular. Use a CIDR or service tag.')
+param webSourcePrefix string = 'Internet'
+
+@description('Admin access without a public SSH port. developer is free, one session at a time, and only in some regions. basic needs its own subnet and a public IP. none leaves no admin path except what you add.')
+@allowed(['developer', 'basic', 'none'])
+param bastionMode string = 'developer'
+
+@description('Object ID of the person or group that may write Key Vault secrets (role Key Vault Secrets Officer). Empty to skip.')
+param keyVaultAdminObjectId string = ''
+
+@description('Public IP ranges (CIDR) allowed to reach Key Vault and the backup container from outside the VM subnet, for example your office. Empty for none.')
+param adminAllowedIpRanges array = []
+
+// ---------- Backups and logs ----------
+
+@description('Days a deleted or overwritten backup blob stays recoverable.')
+@minValue(1)
+@maxValue(365)
+param backupSoftDeleteDays int = 14
+
+@description('Days old versions of backup blobs are kept before the lifecycle rule removes them.')
+@minValue(1)
+param backupVersionRetentionDays int = 30
+
+@description('Days a copy of a photo or file cannot be changed or deleted, by anyone, once it is in the files container (a time-based immutability policy). 0 sets no policy. The policy is created unlocked; lock it after a test, see docs/cloud/file-backup.md. A deleted file stays in the copy until an administrator removes it, which the policy blocks for this many days, so set it with your data deletion rules in mind.')
+@minValue(0)
+@maxValue(3650)
+param filesRetentionDays int = 30
+
+@description('Daily VM backup time in UTC, as 02:00.')
+param vmBackupTimeUtc string = '02:00'
+
+@minValue(7)
+@maxValue(365)
+param vmBackupRetentionDays int = 14
+
+@minValue(30)
+@maxValue(730)
+param logRetentionDays int = 30
+
+@description('Purge protection stops anyone, even an owner, from permanently deleting the vault or its secrets for 90 days. Keep it on for a real install. For a test you tear down and rebuild with the same names, turn it off.')
+param keyVaultPurgeProtection bool = true
+
+@description('Put a CanNotDelete lock on the backup storage account and the Recovery Services vault. Deleting either takes the backups with it (including soft-deleted blobs), so removing a lock has to be a separate, deliberate step. Turn off for a test you tear down by deleting the resource group.')
+param deleteLocks bool = true
+
+// ---------- Backup alerts (optional) ----------
+
+@description('Email addresses told when the database backup or the file copy fails or stops reporting. Empty creates no alerts. Defaults to the budget contacts.')
+param alertContactEmails array = budgetContactEmails
+
+@description('Alert when the file copy (infra/files-backup.sh) fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable that copy, or the missing report is an alert every time.')
+param alertOnFileBackup bool = true
+
+@description('Alert when the database backup fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable infra/pitr-setup.sh.')
+param alertOnDatabaseBackup bool = true
+
+// ---------- Cost controls (both optional) ----------
+
+@description('Email addresses for the budget alert. Empty creates no budget.')
+param budgetContactEmails array = []
+
+@description('Monthly budget in US dollars. Alerts at 50, 80 and 100 percent of actual spend.')
+param budgetAmount int = 150
+
+@description('First day of the month the budget starts, as 2026-12-01. Leave the default to use the current month.')
+param budgetStartDate string = '${utcNow('yyyy-MM')}-01'
+
+@description('Shut the VM down every day at this UTC time, as 0300. Empty turns it off. The VM then has to be started by hand. Useful for test installs.')
+param autoShutdownTimeUtc string = ''
+
+@description('Where to send the auto-shutdown notice. Empty for none.')
+param autoShutdownNotifyEmail string = ''
+
+// ---------- Names ----------
+
+var uniq = uniqueString(resourceGroup().id)
+var vmName = '${namePrefix}-vm'
+var kvName = take('${namePrefix}-kv-${uniq}', 24)
+var stName = take('${namePrefix}${uniq}', 24)
+var backupContainerName = 'pgbackrest'
+var filesContainerName = 'portalfiles'
+var createBastion = bastionMode != 'none'
+
+// Built-in role definition IDs.
+var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0f2c66ed7f09'
+var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2d9f0ccd'
+
+var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
+var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
+var unitB64 = loadFileAsBase64('gratisgis-secrets.service')
+var guardScriptB64 = loadFileAsBase64('scripts/gg-imds-guard.sh')
+var guardUnitB64 = loadFileAsBase64('gratisgis-imds-guard.service')
+var guardTimerB64 = loadFileAsBase64('gratisgis-imds-guard.timer')
+var guardEarlyB64 = loadFileAsBase64('gratisgis-imds-guard-early.service')
+var guardWatchB64 = loadFileAsBase64('gratisgis-imds-watch.service')
+var cloudInitTemplate = loadTextContent('cloud-init.yaml')
+var cloudInitTokens = [
+  { token: '__KEY_VAULT_NAME__', value: kvName }
+  { token: '__SYNC_SCRIPT_B64__', value: syncScriptB64 }
+  { token: '__SEED_SCRIPT_B64__', value: seedScriptB64 }
+  { token: '__UNIT_B64__', value: unitB64 }
+  { token: '__GUARD_SCRIPT_B64__', value: guardScriptB64 }
+  { token: '__GUARD_UNIT_B64__', value: guardUnitB64 }
+  { token: '__GUARD_TIMER_B64__', value: guardTimerB64 }
+  { token: '__GUARD_EARLY_B64__', value: guardEarlyB64 }
+  { token: '__GUARD_WATCH_B64__', value: guardWatchB64 }
+]
+var cloudInit = reduce(cloudInitTokens, cloudInitTemplate, (acc, t) => replace(string(acc), t.token, t.value))
+
+// ---------- Network ----------
+
+resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
+  name: '${namePrefix}-nsg'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: [
+      {
+        name: 'allow-https'
+        properties: {
+          priority: 100
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: webSourcePrefix
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '443'
+        }
+      }
+      {
+        // Needed for the Let's Encrypt certificate check and the
+        // redirect to HTTPS.
+        name: 'allow-http'
+        properties: {
+          priority: 110
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: webSourcePrefix
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '80'
+        }
+      }
+      {
+        // The default rules already let the Bastion service reach the VM
+        // over the virtual network. This rule blocks every other source,
+        // the internet included, from port 22.
+        name: 'deny-ssh-from-internet'
+        properties: {
+          priority: 200
+          direction: 'Inbound'
+          access: 'Deny'
+          protocol: 'Tcp'
+          sourceAddressPrefix: 'Internet'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '22'
+        }
+      }
+    ]
+  }
+}
+
+resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: '${namePrefix}-vnet'
+  location: location
+  tags: tags
+  properties: {
+    addressSpace: {
+      addressPrefixes: ['10.40.0.0/16']
+    }
+    subnets: concat(
+      [
+        {
+          name: 'app'
+          properties: {
+            addressPrefix: '10.40.1.0/24'
+            networkSecurityGroup: { id: nsg.id }
+            // Lets Key Vault and the backup container accept traffic from
+            // this subnet only, over the Azure backbone.
+            serviceEndpoints: [
+              { service: 'Microsoft.KeyVault' }
+              { service: 'Microsoft.Storage' }
+            ]
+          }
+        }
+      ],
+      bastionMode == 'basic'
+        ? [
+            {
+              name: 'AzureBastionSubnet'
+              properties: { addressPrefix: '10.40.255.0/26' }
+            }
+          ]
+        : []
+    )
+  }
+}
+
+resource publicIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
+  name: '${namePrefix}-ip'
+  location: location
+  tags: tags
+  sku: { name: 'Standard' }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+    publicIPAddressVersion: 'IPv4'
+  }
+}
+
+resource nic 'Microsoft.Network/networkInterfaces@2024-05-01' = {
+  name: '${namePrefix}-nic'
+  location: location
+  tags: tags
+  properties: {
+    ipConfigurations: [
+      {
+        name: 'primary'
+        properties: {
+          privateIPAllocationMethod: 'Dynamic'
+          subnet: { id: '${vnet.id}/subnets/app' }
+          publicIPAddress: { id: publicIp.id }
+        }
+      }
+    ]
+  }
+}
+
+// ---------- Admin access ----------
+
+resource bastionIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = if (bastionMode == 'basic') {
+  name: '${namePrefix}-bastion-ip'
+  location: location
+  tags: tags
+  sku: { name: 'Standard' }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+  }
+}
+
+resource bastion 'Microsoft.Network/bastionHosts@2024-05-01' = if (createBastion) {
+  name: '${namePrefix}-bastion'
+  location: location
+  tags: tags
+  sku: { name: bastionMode == 'developer' ? 'Developer' : 'Basic' }
+  properties: bastionMode == 'developer'
+    ? {
+        virtualNetwork: { id: vnet.id }
+      }
+    : {
+        ipConfigurations: [
+          {
+            name: 'bastion-ip'
+            properties: {
+              subnet: { id: '${vnet.id}/subnets/AzureBastionSubnet' }
+              publicIPAddress: { id: bastionIp.id }
+            }
+          }
+        ]
+      }
+}
+
+// ---------- Data disk ----------
+
+resource dataDisk 'Microsoft.Compute/disks@2024-03-02' = {
+  name: '${namePrefix}-data'
+  location: location
+  tags: tags
+  sku: { name: dataDiskSku }
+  properties: {
+    creationData: { createOption: 'Empty' }
+    diskSizeGB: dataDiskSizeGB
+    networkAccessPolicy: 'DenyAll'
+    publicNetworkAccess: 'Disabled'
+  }
+}
+
+// ---------- Virtual machine ----------
+
+resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
+  name: vmName
+  location: location
+  tags: tags
+  identity: { type: 'SystemAssigned' }
+  properties: {
+    hardwareProfile: { vmSize: vmSize }
+    storageProfile: {
+      imageReference: {
+        publisher: 'Canonical'
+        offer: 'ubuntu-24_04-lts'
+        sku: 'server'
+        version: 'latest'
+      }
+      osDisk: {
+        name: '${namePrefix}-os'
+        createOption: 'FromImage'
+        diskSizeGB: osDiskSizeGB
+        deleteOption: 'Delete'
+        managedDisk: { storageAccountType: 'StandardSSD_LRS' }
+      }
+      dataDisks: [
+        {
+          lun: 0
+          name: dataDisk.name
+          createOption: 'Attach'
+          // The data survives deleting the VM. Delete the disk by hand
+          // when you really mean to.
+          deleteOption: 'Detach'
+          managedDisk: { id: dataDisk.id }
+        }
+      ]
+    }
+    osProfile: {
+      computerName: vmName
+      adminUsername: adminUsername
+      customData: base64(cloudInit)
+      linuxConfiguration: {
+        disablePasswordAuthentication: true
+        provisionVMAgent: true
+        ssh: {
+          publicKeys: [
+            {
+              path: '/home/${adminUsername}/.ssh/authorized_keys'
+              keyData: adminSshPublicKey
+            }
+          ]
+        }
+      }
+    }
+    securityProfile: {
+      securityType: 'TrustedLaunch'
+      uefiSettings: {
+        secureBootEnabled: true
+        vTpmEnabled: true
+      }
+    }
+    networkProfile: {
+      networkInterfaces: [
+        {
+          id: nic.id
+          properties: { deleteOption: 'Delete' }
+        }
+      ]
+    }
+    diagnosticsProfile: {
+      bootDiagnostics: { enabled: true }
+    }
+  }
+}
+
+resource autoShutdown 'Microsoft.DevTestLab/schedules@2018-09-15' = if (!empty(autoShutdownTimeUtc)) {
+  name: 'shutdown-computevm-${vmName}'
+  location: location
+  tags: tags
+  properties: {
+    status: 'Enabled'
+    taskType: 'ComputeVmShutdownTask'
+    dailyRecurrence: { time: autoShutdownTimeUtc }
+    timeZoneId: 'UTC'
+    targetResourceId: vm.id
+    notificationSettings: {
+      status: empty(autoShutdownNotifyEmail) ? 'Disabled' : 'Enabled'
+      timeInMinutes: 30
+      emailRecipient: autoShutdownNotifyEmail
+      notificationLocale: 'en'
+    }
+  }
+}
+
+// ---------- Key Vault ----------
+
+resource kv 'Microsoft.KeyVault/vaults@2024-04-01-preview' = {
+  name: kvName
+  location: location
+  tags: tags
+  properties: {
+    tenantId: subscription().tenantId
+    sku: { family: 'A', name: 'standard' }
+    enableRbacAuthorization: true
+    enableSoftDelete: true
+    softDeleteRetentionInDays: 90
+    enablePurgeProtection: keyVaultPurgeProtection ? true : null
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      defaultAction: 'Deny'
+      bypass: 'AzureServices'
+      virtualNetworkRules: [
+        { id: '${vnet.id}/subnets/app' }
+      ]
+      ipRules: [for r in adminAllowedIpRanges: { value: r }]
+    }
+  }
+}
+
+resource kvVmRead 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(kv.id, vm.id, roleKeyVaultSecretsUser)
+  scope: kv
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsUser)
+  }
+}
+
+resource kvOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(keyVaultAdminObjectId)) {
+  name: guid(kv.id, keyVaultAdminObjectId, roleKeyVaultSecretsOfficer)
+  scope: kv
+  properties: {
+    principalId: keyVaultAdminObjectId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsOfficer)
+  }
+}
+
+// ---------- Backup storage ----------
+
+resource st 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: stName
+  location: location
+  tags: tags
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    defaultToOAuthAuthentication: true
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      defaultAction: 'Deny'
+      bypass: 'AzureServices'
+      virtualNetworkRules: [
+        {
+          id: '${vnet.id}/subnets/app'
+          action: 'Allow'
+        }
+      ]
+      ipRules: [for r in adminAllowedIpRanges: { value: r, action: 'Allow' }]
+    }
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: st
+  name: 'default'
+  properties: {
+    isVersioningEnabled: true
+    deleteRetentionPolicy: {
+      enabled: true
+      days: backupSoftDeleteDays
+    }
+    containerDeleteRetentionPolicy: {
+      enabled: true
+      days: backupSoftDeleteDays
+    }
+  }
+}
+
+resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: backupContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// The hourly copy of photos and files (infra/files-backup.sh). It copies
+// and never deletes, so deleted portal files stay here.
+resource filesContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: filesContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// Time-based retention: nobody can overwrite or delete a blob until it is
+// this old, not even with the account key. Created unlocked, so the
+// policy can still be shortened or removed while it is being tested.
+// Locking it is a separate, deliberate step (docs/cloud/file-backup.md).
+resource filesRetention 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2023-05-01' = if (filesRetentionDays > 0) {
+  parent: filesContainer
+  name: 'default'
+  properties: {
+    immutabilityPeriodSinceCreationInDays: filesRetentionDays
+    allowProtectedAppendWrites: false
+  }
+}
+
+// pgBackRest expires its own files. This only removes old *versions*
+// that overwrites and deletes leave behind, so a mistake stays
+// recoverable for a while and the account does not grow forever.
+resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: st
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-old-versions'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['${backupContainerName}/']
+            }
+            actions: {
+              version: {
+                delete: { daysAfterCreationGreaterThan: backupVersionRetentionDays }
+              }
+            }
+          }
+        }
+        // Files are never deleted here: a photo can be old and still in
+        // use. Old copies only move to the cheaper tier.
+        {
+          name: 'files-to-cool-tier'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['${filesContainerName}/']
+            }
+            actions: {
+              baseBlob: {
+                tierToCool: { daysAfterModificationGreaterThan: 30 }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+  dependsOn: [backupContainer, filesContainer]
+}
+
+// A custom role instead of Storage Blob Data Contributor. That built-in
+// role can also delete containers, and Owner can too, so whoever takes
+// over the VM could remove the whole backup container. This role reads,
+// writes and deletes blobs (pgBackRest expires its own old files) and
+// nothing else. Soft delete and versioning cover deleted blobs.
+resource backupWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'gratisgis-backup-writer')
+  properties: {
+    roleName: '${namePrefix} backup writer (${uniq})'
+    description: 'Read, write and delete blobs in the backup container. Cannot delete the container.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: []
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/move/action'
+        ]
+      }
+    ]
+    assignableScopes: [resourceGroup().id]
+  }
+}
+
+// Assigned on the backup container only, not the whole account.
+resource stVmWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(backupContainer.id, vm.id, backupWriterRole.id)
+  scope: backupContainer
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: backupWriterRole.id
+  }
+}
+
+// The file copy writes new blobs and reads them back for a restore. It
+// has no delete. Writing a blob can replace an existing one (Azure has no
+// create-only permission), so what stops an overwrite is the retention
+// policy above, and blob versioning keeps the earlier version.
+resource filesWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'gratisgis-files-writer')
+  properties: {
+    roleName: '${namePrefix} files copy writer (${uniq})'
+    description: 'Read and write blobs in the files container. Cannot delete blobs or the container.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: []
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
+        ]
+      }
+    ]
+    assignableScopes: [resourceGroup().id]
+  }
+}
+
+resource stVmFilesWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(filesContainer.id, vm.id, filesWriterRole.id)
+  scope: filesContainer
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: filesWriterRole.id
+  }
+}
+
+// ---------- Logs ----------
+
+resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: '${namePrefix}-logs'
+  location: location
+  tags: tags
+  properties: {
+    sku: { name: 'PerGB2018' }
+    retentionInDays: logRetentionDays
+  }
+}
+
+resource dcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
+  name: '${namePrefix}-dcr'
+  location: location
+  tags: tags
+  kind: 'Linux'
+  properties: {
+    dataSources: {
+      syslog: [
+        {
+          name: 'system'
+          streams: ['Microsoft-Syslog']
+          facilityNames: ['auth', 'authpriv', 'cron', 'kern', 'syslog', 'user']
+          logLevels: ['Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+        }
+        {
+          // Docker's journald driver logs containers as daemon messages.
+          name: 'containers'
+          streams: ['Microsoft-Syslog']
+          facilityNames: ['daemon']
+          logLevels: ['Info', 'Notice', 'Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+        }
+      ]
+      performanceCounters: [
+        {
+          name: 'basics'
+          streams: ['Microsoft-Perf']
+          samplingFrequencyInSeconds: 60
+          counterSpecifiers: [
+            'Processor(*)\\% Processor Time'
+            'Memory(*)\\% Used Memory'
+            'Logical Disk(*)\\% Used Space'
+            'Logical Disk(*)\\Disk Reads/sec'
+            'Logical Disk(*)\\Disk Writes/sec'
+          ]
+        }
+      ]
+    }
+    destinations: {
+      logAnalytics: [
+        {
+          name: 'law'
+          workspaceResourceId: law.id
+        }
+      ]
+    }
+    dataFlows: [
+      {
+        streams: ['Microsoft-Syslog', 'Microsoft-Perf']
+        destinations: ['law']
+      }
+    ]
+  }
+}
+
+resource ama 'Microsoft.Compute/virtualMachines/extensions@2024-07-01' = {
+  parent: vm
+  name: 'AzureMonitorLinuxAgent'
+  location: location
+  tags: tags
+  properties: {
+    publisher: 'Microsoft.Azure.Monitor'
+    type: 'AzureMonitorLinuxAgent'
+    typeHandlerVersion: '1.0'
+    autoUpgradeMinorVersion: true
+    enableAutomaticUpgrade: true
+    settings: {
+      authentication: {
+        managedIdentity: {
+          'identifier-name': 'mi_res_id'
+          'identifier-value': vm.id
+        }
+      }
+    }
+  }
+}
+
+resource dcra 'Microsoft.Insights/dataCollectionRuleAssociations@2023-03-11' = {
+  name: '${namePrefix}-dcra'
+  scope: vm
+  properties: {
+    dataCollectionRuleId: dcr.id
+  }
+  dependsOn: [ama]
+}
+
+// ---------- VM backup ----------
+
+resource rsv 'Microsoft.RecoveryServices/vaults@2024-04-01' = {
+  name: '${namePrefix}-rsv'
+  location: location
+  tags: tags
+  sku: {
+    name: 'RS0'
+    tier: 'Standard'
+  }
+  properties: {
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2024-04-01' = {
+  parent: rsv
+  name: 'gratisgis-daily'
+  properties: {
+    backupManagementType: 'AzureIaasVM'
+    instantRpRetentionRangeInDays: 2
+    schedulePolicy: {
+      schedulePolicyType: 'SimpleSchedulePolicy'
+      scheduleRunFrequency: 'Daily'
+      scheduleRunTimes: ['2000-01-01T${vmBackupTimeUtc}:00Z']
+    }
+    retentionPolicy: {
+      retentionPolicyType: 'LongTermRetentionPolicy'
+      dailySchedule: {
+        retentionTimes: ['2000-01-01T${vmBackupTimeUtc}:00Z']
+        retentionDuration: {
+          count: vmBackupRetentionDays
+          durationType: 'Days'
+        }
+      }
+    }
+    timeZone: 'UTC'
+  }
+}
+
+resource vmProtection 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems@2024-04-01' = {
+  name: '${rsv.name}/Azure/iaasvmcontainer;iaasvmcontainerv2;${resourceGroup().name};${vmName}/vm;iaasvmcontainerv2;${resourceGroup().name};${vmName}'
+  properties: {
+    protectedItemType: 'Microsoft.Compute/virtualMachines'
+    policyId: backupPolicy.id
+    sourceResourceId: vm.id
+  }
+}
+
+// ---------- Backup alerts ----------
+//
+// The backup scripts print to the journal, the journal reaches Log
+// Analytics as syslog (the data collection rule above), and these rules
+// read it. Nothing on this VM scrapes the Prometheus files the scripts
+// also write. Each backup has a rule for failure and a rule for silence,
+// because a stopped timer prints nothing and would otherwise look fine.
+
+resource alertGroup 'Microsoft.Insights/actionGroups@2023-01-01' = if (!empty(alertContactEmails)) {
+  name: '${namePrefix}-backup-alerts'
+  location: 'global'
+  tags: tags
+  properties: {
+    groupShortName: 'GGBackup'
+    enabled: true
+    emailReceivers: [for (addr, i) in alertContactEmails: {
+      name: 'contact${i}'
+      emailAddress: addr
+      useCommonAlertSchema: true
+    }]
+  }
+}
+
+// What a failing backup looks like in syslog. A systemd unit that fails
+// logs "Failed with result"; the status scripts print lines that start
+// with ALERT (file copy lines name "file store").
+var fileFailureQuery = '''
+Syslog
+| where SyslogMessage has 'gg-files-backup.service' and SyslogMessage has 'Failed'
+    or SyslogMessage startswith 'ALERT' and SyslogMessage has 'file store'
+'''
+var dbFailureQuery = '''
+Syslog
+| where SyslogMessage has 'gg-pitr-' and SyslogMessage has 'Failed'
+    or SyslogMessage startswith 'ALERT' and SyslogMessage !has 'file store'
+'''
+// The status scripts print one of these lines every 5 minutes.
+var fileHeartbeatQuery = '''
+Syslog
+| where SyslogMessage startswith 'last finished copy:'
+'''
+var dbHeartbeatQuery = '''
+Syslog
+| where SyslogMessage startswith 'archive_mode:'
+'''
+
+var backupAlertRules = concat(
+  alertOnFileBackup ? [
+    { key: 'files-failed', title: 'File copy failed or reports a problem', query: fileFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
+    { key: 'files-silent', title: 'File copy status has stopped reporting', query: fileHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
+  ] : [],
+  alertOnDatabaseBackup ? [
+    { key: 'db-failed', title: 'Database backup failed or reports a problem', query: dbFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
+    { key: 'db-silent', title: 'Database backup status has stopped reporting', query: dbHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
+  ] : []
+)
+
+resource backupAlerts 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for r in backupAlertRules: if (!empty(alertContactEmails)) {
+  name: '${namePrefix}-${r.key}'
+  location: location
+  tags: tags
+  properties: {
+    displayName: '${namePrefix}: ${r.title}'
+    description: 'See docs/cloud/file-backup.md and docs/cloud/backup-design.md, "Monitoring".'
+    enabled: true
+    severity: 1
+    evaluationFrequency: r.every
+    windowSize: r.window
+    scopes: [law.id]
+    // Stateful: one email when the condition starts, and the alert
+    // resolves by itself when it clears. With false the rule is stateless
+    // and mails on every evaluation, every 5 to 10 minutes. Not combined
+    // with muteActionsDuration: the troubleshooting guide lists the two
+    // together as options that stop an alert from firing again, and the
+    // template reference does not promise they work together.
+    autoMitigate: true
+    criteria: {
+      allOf: [
+        {
+          query: r.query
+          timeAggregation: 'Count'
+          operator: r.op
+          threshold: r.op == 'LessThan' ? 1 : 0
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    actions: {
+      actionGroups: [alertGroup.id]
+    }
+  }
+}]
+
+// ---------- Budget ----------
+
+resource budget 'Microsoft.Consumption/budgets@2023-11-01' = if (!empty(budgetContactEmails)) {
+  name: '${namePrefix}-monthly'
+  properties: {
+    category: 'Cost'
+    amount: budgetAmount
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: budgetStartDate
+    }
+    notifications: {
+      actual50: {
+        enabled: true
+        operator: 'GreaterThan'
+        threshold: 50
+        thresholdType: 'Actual'
+        contactEmails: budgetContactEmails
+      }
+      actual80: {
+        enabled: true
+        operator: 'GreaterThan'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: budgetContactEmails
+      }
+      actual100: {
+        enabled: true
+        operator: 'GreaterThan'
+        threshold: 100
+        thresholdType: 'Actual'
+        contactEmails: budgetContactEmails
+      }
+    }
+  }
+}
+
+// ---------- Locks ----------
+
+resource stLock 'Microsoft.Authorization/locks@2020-05-01' = if (deleteLocks) {
+  name: 'no-delete'
+  scope: st
+  properties: {
+    level: 'CanNotDelete'
+    notes: 'Deleting the account deletes the database backups, soft-deleted ones included.'
+  }
+}
+
+resource rsvLock 'Microsoft.Authorization/locks@2020-05-01' = if (deleteLocks) {
+  name: 'no-delete'
+  scope: rsv
+  properties: {
+    level: 'CanNotDelete'
+    notes: 'Deleting the vault deletes the VM backups.'
+  }
+}
+
+// ---------- Outputs ----------
+
+output vmName string = vm.name
+output publicIpAddress string = publicIp.properties.ipAddress
+output keyVaultName string = kv.name
+output backupStorageAccount string = st.name
+output backupContainer string = backupContainerName
+output filesStorageContainer string = filesContainerName
+output logAnalyticsWorkspace string = law.name
+output recoveryVault string = rsv.name
+output bastionName string = createBastion ? bastion.name : ''

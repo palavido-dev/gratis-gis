@@ -24,6 +24,7 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { AdminGuard } from '../admin/admin.guard.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { ProviderOnlyService } from '../auth/provider-only.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SCOPE_CREATE, SCOPE_EDIT } from './oauth-core.js';
 import { OauthPageError, OauthService, type OauthCtx } from './oauth.service.js';
@@ -63,6 +64,7 @@ export class OauthConsentController {
     private readonly oauth: OauthService,
     @Optional() private readonly audit?: AdminAuditService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly providerOnly?: ProviderOnlyService,
   ) {}
 
   private async here(req: Request): Promise<OauthCtx> {
@@ -99,6 +101,15 @@ export class OauthConsentController {
     this.requirePerson(me, ctx);
     try {
       if (dto.decision === 'deny') return await this.oauth.deny(ctx, dto.request);
+      // A connection renews itself for as long as it lives, so it may only
+      // be approved by someone signed in through the required provider
+      // (the same rule as API keys). Not for the emergency password account.
+      const policy = await this.providerOnly?.policyFor(me.orgId);
+      if (policy && me.signedInVia !== policy.alias) {
+        throw new ForbiddenException(
+          'This organization requires its identity provider. Sign in with it to connect an assistant.',
+        );
+      }
       const view = await this.oauth.consentView(ctx, dto.request);
       // Create is granted only when the client asked, the org allows it and
       // the person ticked it. Never from the page being approved alone.

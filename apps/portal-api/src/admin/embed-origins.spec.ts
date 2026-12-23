@@ -25,7 +25,7 @@ describe('embed origins setting', () => {
         ),
       },
     };
-    const ctrl = new AdminSecurityController({} as never, prisma as never);
+    const ctrl = new AdminSecurityController({} as never, prisma as never, {} as never);
     return { prisma, ctrl };
   }
 

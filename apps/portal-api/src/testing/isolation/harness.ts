@@ -49,7 +49,8 @@ import {
 import { AuthSyncService } from '../../auth/auth-sync.service.js';
 import { SystemSettingsService } from '../../notifications/system-settings.service.js';
 import { LeaderElectionService } from '../../cron/leader-election.service.js';
-import { JwtStrategy, type KeycloakClaims } from '../../auth/jwt.strategy.js';
+import { JwtStrategy, type KeycloakClaims, type ProviderOnlyRequest } from '../../auth/jwt.strategy.js';
+import { ProviderOnlyService } from '../../auth/provider-only.service.js';
 import { parseJwtAllowedAzp } from '../../auth/jwt-allowed-azp.js';
 import { configureBodyParsers, rejectRepeatedQueryKeys } from '../../common/body-limits.js';
 import { requestIdMiddleware } from '../../common/public-error.js';
@@ -210,8 +211,12 @@ export function signTestToken(claims: Omit<KeycloakClaims, 'azp'> & { azp?: stri
 class TestJwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   private readonly allowedAzp = parseJwtAllowedAzp();
 
-  constructor(private readonly authSync: AuthSyncService) {
+  constructor(
+    private readonly authSync: AuthSyncService,
+    private readonly providerOnly: ProviderOnlyService,
+  ) {
     super({
+      passReqToCallback: true,
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       algorithms: ['RS256'],
       issuer: TEST_ISSUER,
@@ -219,8 +224,8 @@ class TestJwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  validate(payload: KeycloakClaims): ReturnType<JwtStrategy['validate']> {
-    return JwtStrategy.prototype.validate.call(this as unknown as JwtStrategy, payload);
+  validate(req: ProviderOnlyRequest, payload: KeycloakClaims): ReturnType<JwtStrategy['validate']> {
+    return JwtStrategy.prototype.validate.call(this as unknown as JwtStrategy, req, payload);
   }
 }
 
@@ -479,8 +484,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(JwtStrategy)
     .useFactory({
-      factory: (a: AuthSyncService) => new TestJwtStrategy(a),
-      inject: [AuthSyncService],
+      factory: (a: AuthSyncService, p: ProviderOnlyService) => new TestJwtStrategy(a, p),
+      inject: [AuthSyncService, ProviderOnlyService],
     })
     .overrideProvider(KeycloakAdminService)
     .useFactory({

@@ -40,7 +40,7 @@ pitr_psql() {
 pitr_wake_archive_timer() {
   sleep 5
   if ! pitr_psql -c 'SELECT pg_reload_conf()' >/dev/null; then
-    echo "pitr: could not reload postgres. For about 5 minutes new writes may not reach the bucket." >&2
+    echo "pitr: could not reload postgres. For about 5 minutes new writes may not reach the backup repository." >&2
   fi
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { runAsSystem } from '../common/tenant-context.js';
@@ -8,6 +8,7 @@ import { deriveServerSigningKey } from '../storage/signing-key.js';
 import { AuthSyncService, type AuthUser } from './auth-sync.service.js';
 import { hashApiKey, looksLikeApiKey } from './api-key-token.js';
 import { ApiKeyService } from './api-key.service.js';
+import { ProviderOnlyService } from './provider-only.service.js';
 import { esriSigningSecret } from './esri-signing-secret.js';
 import {
   ESRI_TOKEN_KEY_LABEL,
@@ -37,6 +38,7 @@ export class EsriTokenService {
     private readonly apiKeys: ApiKeyService,
     private readonly authSync: AuthSyncService,
     cfg: ConfigService,
+    @Optional() private readonly providerOnly?: ProviderOnlyService,
   ) {
     // A token stands for a whole user, so it is signed with a secret
     // of its own (GRATIS_SIGNING_SECRET), not the MinIO secret other
@@ -61,6 +63,7 @@ export class EsriTokenService {
     secret: string,
     minutes: number,
     now = Date.now(),
+    ip?: string,
   ): Promise<{ token: string; expires: number }> {
     const life = Math.min(Math.max(Math.floor(minutes) || ESRI_TOKEN_MAX_MINUTES, 1), ESRI_TOKEN_MAX_MINUTES);
     let expires = now + life * 60_000;
@@ -71,6 +74,9 @@ export class EsriTokenService {
       return { token: signEsriToken({ kid: id, exp: expires }, this.key), expires };
     }
     const user = await this.keycloakSignIn(username, secret);
+    // A password is no sign-in at all when the org requires its identity
+    // provider, except for the one break-glass account.
+    await this.assertPasswordAllowed(user, ip);
     return { token: signEsriToken({ uid: user.id, exp: expires }, this.key), expires };
   }
 
@@ -95,7 +101,30 @@ export class EsriTokenService {
     }
     const user = await this.authSync.principalForUserId(claims.uid);
     if (!user) throw new UnauthorizedException('Invalid token.');
+    // A token made from a password before the switch went on stops here.
+    await this.assertPasswordAllowed(user, undefined, true);
     return { ...user, authKind: 'esri_token' };
+  }
+
+  /**
+   * With provider-only sign-in on, only the break-glass account may use a
+   * password. `tokenReadBack` skips the address check and the audit (the
+   * address was checked when it was made).
+   */
+  private async assertPasswordAllowed(
+    user: { id: string; orgId: string },
+    ip: string | undefined,
+    tokenReadBack = false,
+  ): Promise<void> {
+    if (!this.providerOnly) return;
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    if (policy === null) return;
+    if (policy.breakGlassUserId !== user.id) {
+      throw new UnauthorizedException('Invalid username or password.');
+    }
+    if (!tokenReadBack) {
+      await this.providerOnly.enforce(user, null, { ip, method: 'POST', path: '/geoservices/tokens/generateToken' });
+    }
   }
 
   private refuse(): never {

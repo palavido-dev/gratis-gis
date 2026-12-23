@@ -8,6 +8,7 @@ import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module.js';
 import { corsOptionsFor, parseAllowedOrigins } from './common/cors.js';
 import { requestIdMiddleware } from './common/public-error.js';
+import { requestLogEnabled, requestLogMiddleware } from './common/request-log.js';
 import { scriptNetGuard } from './common/script-net-guard.js';
 import {
   bodyReadDeadline,
@@ -20,6 +21,7 @@ import { logTenancyMode } from './common/tenancy.js';
 import { checkOperatorOrgConfig } from './backup/operator-org.js';
 import { checkTenantScheme } from './operator/operator-config.js';
 import { checkEsriSigningSecret } from './auth/esri-signing-secret.js';
+import { normalizeForwardedFor, trustProxySetting, trustedProxyHops } from './common/client-address.js';
 
 // Process-level safety net (#117). Node >= 16 exits the process on an
 // uncaughtException OR an unhandledRejection by default; in prod that
@@ -55,6 +57,18 @@ async function bootstrap() {
   // Flush in-memory work (bbox windows, in-flight jobs) on SIGTERM
   // instead of dropping it when a deploy stops the container.
   app.enableShutdownHooks();
+  // Every response carries an id the UI can show when a call fails,
+  // including errors written later by the exception filter. A safe
+  // incoming id is kept so the web tier and this process share one.
+  // First in the chain so a request refused by a body parser still has
+  // an id in the request log.
+  app.use(requestIdMiddleware);
+  // One JSON line per request on stdout, for a log shipper and a SIEM.
+  // Off unless REQUEST_LOG is set. docs/operations/request-log.md.
+  if (requestLogEnabled()) {
+    app.use(requestLogMiddleware());
+    processLogger.log('Request log on: one JSON line per request on stdout.');
+  }
   // A JSON body must arrive within a bounded time. requestTimeout is
   // off below for multipart imports; this keeps every other route
   // bounded. Registered first so it runs before the body parsers.
@@ -67,10 +81,6 @@ async function bootstrap() {
   app.use('/api/public', rejectRepeatedQueryKeys);
   // JSON bodies up to 10 MB instead of Express's 100 KB (#679).
   configureBodyParsers(app);
-  // Every response carries an id the UI can show when a call fails,
-  // including errors written later by the exception filter. A safe
-  // incoming id is kept so the web tier and this process share one.
-  app.use(requestIdMiddleware);
   // Prometheus /metrics and per-route request timing. Installs nothing
   // unless METRICS_TOKEN is set; outside the /api prefix, so neither
   // shipped Caddy config routes it. See docs/operations/metrics.md.
@@ -112,7 +122,13 @@ async function bootstrap() {
   // rate-limit budget per forged header. That is the same trap
   // feedback.controller.ts documents for its own clientIp() (#0.9.13);
   // keep the two consistent if the proxy topology ever changes.
-  app.set('trust proxy', 1);
+  //
+  // Behind another proxy (a WAF or load balancer in front of Caddy) the
+  // operator sets TRUSTED_PROXY_HOPS to how many proxies that is, and
+  // Caddy trusts them with TRUSTED_PROXY_CIDRS. See client-address.ts
+  // and docs/operations/behind-a-waf.md.
+  app.set('trust proxy', trustProxySetting());
+  if (trustedProxyHops() > 0) app.use(normalizeForwardedFor());
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );

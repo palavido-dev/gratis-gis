@@ -31,8 +31,8 @@ class ManagedConfigTest {
 
   @Test
   fun aLockSentAsTextStillCounts() {
-    assertTrue(parse("portal_url" to "gis.example.org", "lock_portal_url" to "TRUE").locked)
-    assertFalse(parse("portal_url" to "gis.example.org", "lock_portal_url" to "no").locked)
+    assertTrue(parse("portal_url" to "https://gis.example.org", "lock_portal_url" to "TRUE").locked)
+    assertFalse(parse("portal_url" to "https://gis.example.org", "lock_portal_url" to "no").locked)
   }
 
   @Test
@@ -41,6 +41,14 @@ class ManagedConfigTest {
     assertNull(parse("portal_url" to "   ").portalUrl)
     assertNull(parse("portal_url" to 42).portalUrl)
     assertFalse(parse("portal_url" to "http://gis.example.org", "lock_portal_url" to true).locked)
+  }
+
+  @Test
+  fun plainHttpIsIgnoredEvenOnAPrivateNetwork() {
+    assertNull(parse("portal_url" to "http://10.1.2.3").portalUrl)
+    assertNull(parse("portal_url" to "http://portal.local").portalUrl)
+    assertNull(parse("portal_url" to "http://localhost:3000").portalUrl)
+    assertFalse(parse("portal_url" to "http://10.1.2.3", "lock_portal_url" to true).locked)
   }
 
   @Test
@@ -53,11 +61,11 @@ class ManagedConfigTest {
 
   @Test
   fun clearingNeedsAManagedAddressAndIsOffByDefault() {
-    assertFalse(parse("portal_url" to "gis.example.org").clearsOnRevoke)
+    assertFalse(parse("portal_url" to "https://gis.example.org").clearsOnRevoke)
     assertFalse(parse("clear_on_revoke" to true).clearsOnRevoke)
-    assertTrue(parse("portal_url" to "gis.example.org", "clear_on_revoke" to true).clearsOnRevoke)
-    assertFalse(parse("portal_url" to "gis.example.org", "clear_on_revoke" to true).clearsUnsent)
-    assertFalse("unsent work is never cleared on its own", parse("portal_url" to "gis.example.org", "clear_unsent_on_revoke" to true).clearsUnsent)
-    assertTrue(parse("portal_url" to "gis.example.org", "clear_on_revoke" to true, "clear_unsent_on_revoke" to "true").clearsUnsent)
+    assertTrue(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true).clearsOnRevoke)
+    assertFalse(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true).clearsUnsent)
+    assertFalse("unsent work is never cleared on its own", parse("portal_url" to "https://gis.example.org", "clear_unsent_on_revoke" to true).clearsUnsent)
+    assertTrue(parse("portal_url" to "https://gis.example.org", "clear_on_revoke" to true, "clear_unsent_on_revoke" to "true").clearsUnsent)
   }
 }

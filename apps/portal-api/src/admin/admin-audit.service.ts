@@ -72,6 +72,7 @@ export const AUDIT_ACTIONS = [
   'assistant.edit_approve',
   'assistant.edit_cancel',
   'assistant.edit_undo',
+  'audit.export',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -203,6 +204,48 @@ export class AdminAuditService {
           ? `${last.at.toISOString()}|${last.id}`
           : null,
     };
+  }
+
+  /**
+   * Every event in a date range, oldest first, one page at a time. The
+   * export streams from this; nothing here holds the whole range.
+   */
+  async *exportPages(
+    orgId: string,
+    range: { from: Date | null; to: Date | null },
+    pageSize = 500,
+  ): AsyncGenerator<AuditEventOut[]> {
+    await this.prune(orgId);
+    let cursor: { at: Date; id: string } | null = null;
+    for (;;) {
+      const and: Record<string, unknown>[] = [];
+      if (range.from) and.push({ at: { gte: range.from } });
+      if (range.to) and.push({ at: { lt: range.to } });
+      if (cursor) {
+        and.push({
+          OR: [{ at: { gt: cursor.at } }, { at: cursor.at, id: { gt: cursor.id } }],
+        });
+      }
+      const rows = await this.prisma.adminAuditEvent.findMany({
+        where: { orgId, ...(and.length ? { AND: and } : {}) },
+        orderBy: [{ at: 'asc' }, { id: 'asc' }],
+        take: pageSize,
+      });
+      if (rows.length === 0) return;
+      yield rows.map((row) => ({
+        id: row.id,
+        at: row.at.toISOString(),
+        actorUserId: row.actorUserId,
+        action: row.action as AuditAction,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        outcome: row.outcome as AuditOutcome,
+        detail: sanitizeAuditDetail(row.detail as Record<string, unknown>),
+      }));
+      const last = rows[rows.length - 1]!;
+      if (rows.length < pageSize) return;
+      cursor = { at: last.at, id: last.id };
+    }
   }
 
   async prune(orgId: string): Promise<number> {

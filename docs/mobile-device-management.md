@@ -13,7 +13,7 @@ Both apps read the same two settings from managed app configuration.
 
 | Key | Type | What it does |
 |---|---|---|
-| `portal_url` | string | The portal address, for example `https://gis.example.org`. A bare host name means https. Only https addresses are used (plain http only for a test server on a private network). A value that is not usable is ignored. |
+| `portal_url` | string | The portal address, for example `https://gis.example.org`. A bare host name means https. The address must be https. Plain http is ignored, even to a private address, because the setting reaches every phone. A value that is not usable is ignored. |
 | `clear_on_revoke` | boolean | Default false. When true, and the portal confirms the account was disabled or deleted, the phone clears its copies of that account's data. See "When access is removed" below. Only counts when `portal_url` is also set. |
 | `clear_unsent_on_revoke` | boolean | Default false. Needs `clear_on_revoke`. Also clears work that was not sent, after the person has saved it to a file or tapped Done, and after 14 days at the latest. |
 | `lock_portal_url` | boolean | When true, the address cannot be changed on the phone. The sign-in screen shows the address instead of a box, the QR scan and the saved portals list are hidden, and a collection link for another portal is refused. A lock without a `portal_url` does nothing. |
@@ -26,7 +26,8 @@ Both apps read the same two settings from managed app configuration.
 ### What the phone does
 
 - With only `portal_url`, the address is filled in on the sign-in screen once per value you set. The person can still change it. Changing the value later fills it in again.
-- With the lock, the phone only ever talks to that portal. If the phone was signed in to another portal, that session is signed out and the sign-in screen opens on the managed address. Records and unsent work on the phone are not deleted by an address change; they stay under their own account.
+- With the lock, the phone only ever talks to that portal. If the phone was signed in to another portal, that session is signed out and the sign-in screen opens on the managed address (see the unsent work rule below). Records and unsent work on the phone are not deleted by an address change; they stay under their own account.
+- If a phone is signed in to another portal when the lock arrives and has unsent work for it, it does not switch silently. It shows a short notice, which the person can close (it comes back each time the app is opened), saying how many changes are waiting to send and, if any, how many forms are unfinished. The main button is Send now, or Sign in again to the old portal if that sign-in expired. Under More options the person can open their unsent work to finish drafts and fix refused records, save a copy to a file, or switch anyway after a confirmation that says how many changes stay on the phone and can't be sent to the new portal. The phone moves on its own once nothing is waiting. Nothing is deleted whichever way it ends: unsent work stays on the phone under its own account. If the old portal cannot be reached, the phone stays signed in and the notice says so. The decision is made by the work on the phone for the old portal, not by whether the person is signed in, so an expired sign-in, or an app restart while the switch is held, still shows the notice (with Sign in again). A phone with nothing unsent moves at once.
 - The apps check the setting each time they are opened or brought to the front, so a change in the console takes effect without reinstalling.
 
 ## When access is removed
