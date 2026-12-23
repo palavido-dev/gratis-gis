@@ -46,6 +46,6 @@ test('NextAuth answers a junk callbackUrl without a 500, in the query or the coo
     { name: 'next-auth.callback-url', value: '777', domain: host.split(':')[0]!, path: '/' },
   ]);
   const res = await context.request.get(start, { maxRedirects: 0 });
-  expect(res.status()).toBeLessThan(400);
-  if (res.status() === 303) expect(res.headers().location).toBe('/api/auth/signin/keycloak');
+  expect(res.status()).toBe(303);
+  expect(res.headers().location).toBe('/api/auth/signin/keycloak');
 });
