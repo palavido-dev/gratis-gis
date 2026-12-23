@@ -73,13 +73,19 @@ class ProdComposeTests(unittest.TestCase):
         for name in ("portal-api", "portal-worker"):
             self.assertIn("ROUTING_URL: ${ROUTING_URL:-http://routing:8002}", service_block(name), name)
 
-    def test_chromium_is_pinned(self):
-        pins = set()
+    def test_chromium_is_our_own_image(self):
+        # Built from infra/chromium/Dockerfile, never a third-party
+        # wrapper image (the one used before was SSPL licensed).
         for name in ("chromium-1", "chromium-2"):
-            pin = re.search(r"image: (\S*chromium:v[\d.]+@sha256:[0-9a-f]{64})", service_block(name))
-            self.assertIsNotNone(pin, name)
-            pins.add(pin.group(1))
-        self.assertEqual(len(pins), 1, pins)
+            block = uncommented(service_block(name))
+            self.assertIn("image: gratis-gis/chromium:latest", block, name)
+            self.assertIn("dockerfile: infra/chromium/Dockerfile", block, name)
+            self.assertNotIn("browserless", block, name)
+            self.assertIn("cap_drop:\n      - ALL", block, name)
+            self.assertIn("no-new-privileges:true", block, name)
+            self.assertIn("read_only: true", block, name)
+            self.assertIn("gg-render-net", block, name)
+            self.assertNotIn("gratis-net", block, name)
 
     def test_chromium_endpoints_allow_software_webgl(self):
         # Chrome 160 draws no map without this flag.

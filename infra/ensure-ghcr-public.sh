@@ -35,7 +35,7 @@ fi
 : "${REF_TYPE:?REF_TYPE is required}"
 : "${REF_NAME:?REF_NAME is required}"
 
-images=(postgres portal-api portal-web portal-web-demo pointcloud-worker script-runner routing)
+images=(postgres portal-api portal-web portal-web-demo pointcloud-worker chromium script-runner routing)
 short="${SHA::12}"
 if [ "$REF_TYPE" = "tag" ]; then
   tags=("$REF_NAME")

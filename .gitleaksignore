@@ -47,3 +47,5 @@ ec7f247c2797c010d49d96d3325289ec3ba1426b:apps/portal-api/src/auth/esri-provider-
 e8b46a987819447ad99a5352839bb31f0e5bc1a4:apps/portal-api/src/auth/esri-provider-only.spec.ts:generic-api-key:10
 3eef9164658780e7e2303ff95c2ff1d0680d836c:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:13
 3eef9164658780e7e2303ff95c2ff1d0680d836c:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:14
+# Test-only WebSocket handshake nonce in infra/chromium/gateway.test.mjs (PR 2054); replaced by a generated one.
+a9222eb52ecbda0a1cf6c6d5fc070644b1402cdb:infra/chromium/gateway.test.mjs:generic-api-key:32

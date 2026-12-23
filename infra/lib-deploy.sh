@@ -410,7 +410,7 @@ PY
 # Usage: gg_image_pairs <web image> <with scripts 0|1> [with routing 0|1]
 gg_image_pairs() {
   local web="$1" scripts="$2" routing="${3:-0}"
-  printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "${web}:portal-web"
+  printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "chromium:chromium" "${web}:portal-web"
   [[ "$scripts" == "1" ]] && printf '%s\n' "script-runner:script-runner"
   [[ "$routing" == "1" ]] && printf '%s\n' "routing:routing"
   return 0

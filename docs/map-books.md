@@ -13,7 +13,7 @@ On by default. To turn map books off, set `PORTAL_MAP_BOOKS_ENABLED=0` on both `
 | --- | --- |
 | `PORTAL_MAP_BOOKS_ENABLED` | Unset or empty leaves map books on. `0`, `false`, `no` or `off` hides the tool and makes every map book route answer 404. The worker also claims no jobs while it is off.
 
-Map books need the Chromium service, the same one printing uses. The production and TrueNAS compose files include it. The development compose file (`infra/docker-compose.yml`) does not, so on a development install the tool shows but a book fails with a message that Chromium is not set up. Set `CHROMIUM_WS_ENDPOINTS` to a running browserless Chromium to try it there. |
+Map books need the Chromium service, the same one printing uses. The production and TrueNAS compose files include it. The development compose file (`infra/docker-compose.yml`) does not, so on a development install the tool shows but a book fails with a message that Chromium is not set up. To try it there, build `infra/chromium/Dockerfile`, run it with a `TOKEN` of 16 characters or more, and set `CHROMIUM_WS_ENDPOINTS` to `ws://localhost:3000?token=<that token>`. |
 | `MAP_BOOK_MAX_PAGES` | Most pages in one book. Default 250. A whole number from 1 to 2000 is accepted; anything else falls back to 250. |
 | `MAP_BOOK_WORK_DIR` | Where the worker writes a book while it is made. Default is the system temp folder. Needs room for the largest book you allow, which is about 0.4 MB a page over imagery. |
 | `CHROMIUM_WS_ENDPOINTS` | The Chromium sidecars, as for printing. The worker needs this too, not only `portal-api`. |
@@ -26,8 +26,8 @@ install the worker gets Chromium from the boot environment.
 
 A book keeps one browser session open for the whole run, which can take
 many minutes. The sidecars in the compose files allow a session to live
-six hours (`TIMEOUT=21600000`). Do not lower it to the browserless
-default of 30 seconds: every book longer than that fails with
+six hours (`TIMEOUT=21600000`). Do not lower it to a
+few seconds: every book longer than that fails with
 "frame got detached". Print renders end on their own limits and are not
 affected.
 

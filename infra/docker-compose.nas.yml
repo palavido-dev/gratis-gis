@@ -2932,12 +2932,21 @@ services:
       - gratis-net
 
   chromium:
-    image: ghcr.io/browserless/chromium:v2.66.1@sha256:1355e223cb9c211630a6dd3df22e5c4b1a91472c49e56426a30ed4d609c31c60
+    # Debian's chromium plus a small gateway that checks the token and
+    # limits sessions (infra/chromium/Dockerfile).
+    image: ghcr.io/palavido-dev/gratis-gis/chromium:${GG_IMAGE_TAG:-edge}
+    pull_policy: always
     restart: unless-stopped
     mem_limit: ${CHROMIUM_MEM_LIMIT:-1280m}
-    # Chrome's namespace sandbox needs SYS_ADMIN.
-    cap_add:
-      - SYS_ADMIN
+    # No capabilities: Chrome runs with --no-sandbox as the unprivileged
+    # node user, inside this container and on its own network.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -2952,14 +2961,11 @@ services:
         export TOKEN="$$CHROMIUM_TOKEN"
         # A map book keeps one session open for the whole book (up to hours).
         export TIMEOUT=21600000
-        if [ -f /usr/src/app/scripts/start.sh ]; then cd /usr/src/app && exec ./scripts/start.sh; fi
-        if [ -f /usr/src/app/start.sh ]; then cd /usr/src/app && exec ./start.sh; fi
-        echo "Chromium start script was not found. Printing will not work." >&2
-        exec sleep infinity
+        exec /usr/bin/tini -- node /opt/gateway/gateway.mjs
     volumes:
       - chromium-env:/svc:ro
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/3000'"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 18

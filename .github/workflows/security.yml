@@ -156,6 +156,8 @@ jobs:
             dockerfile: ./apps/portal-web/Dockerfile
           - name: pointcloud-worker
             dockerfile: ./tools/pointcloud-worker/Dockerfile
+          - name: chromium
+            dockerfile: ./infra/chromium/Dockerfile
           - name: routing
             dockerfile: ./infra/routing/Dockerfile
           # script-executor image: FROM portal-api + Python venv.

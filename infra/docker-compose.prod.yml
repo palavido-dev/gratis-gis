@@ -38,13 +38,11 @@ name: gratis-gis-prod
 #   - postgres, keycloak, minio and caddy start as root and drop to
 #     their own user (postgres, minio) or bind 80/443 (caddy), which
 #     needs capabilities. Their images are upstream.
-#   - chromium holds no added capabilities. It used to carry SYS_ADMIN
-#     for Chrome's namespace sandbox, but browserless starts Chrome with
-#     --no-sandbox for every session and runs it as an unprivileged
-#     user, so nothing used it. It runs on its own network
-#     (gg-render-net), away from postgres, minio and keycloak. The NAS
-#     compose still carries SYS_ADMIN; it goes at the next NAS compose
-#     revision.
+#   - chromium drops every capability, runs as the unprivileged node
+#     user, has a read-only root filesystem (a tmpfs /tmp for the
+#     profile) and starts Chrome with --no-sandbox, since the namespace
+#     sandbox would need SYS_ADMIN. It runs on its own network
+#     (gg-render-net), away from postgres, minio and keycloak.
 #   - No app service is read_only: portal-api's entrypoint runs
 #     `prisma generate` into /app/node_modules at start, and Next.js
 #     writes its cache under the app directory. The app code therefore
@@ -1529,14 +1527,27 @@ services:
   # exposed to the public network. Each sidecar is capped at 2 GB
   # RSS so a runaway render can't take the host down.
   chromium-1:
-    # Both chromium services stay on the same tag and digest.
-    # Chrome 160 no longer falls back to software WebGL by itself, so
-    # every CHROMIUM_WS_ENDPOINTS URL passes
-    # --enable-unsafe-swiftshader in its launch parameter. Without it
-    # maps do not draw in print, map book and report output.
-    image: ghcr.io/browserless/chromium:v2.66.1@sha256:1355e223cb9c211630a6dd3df22e5c4b1a91472c49e56426a30ed4d609c31c60
+    # Built from infra/chromium/Dockerfile: Debian's chromium plus a
+    # small gateway (infra/chromium/gateway.mjs) that checks the token,
+    # limits sessions and ends them on time. Both services run the same
+    # image. The gateway always starts Chrome with
+    # --enable-unsafe-swiftshader (Chrome 160 no longer falls back to
+    # software WebGL by itself; without it maps do not draw in print,
+    # map book and report output), and the CHROMIUM_WS_ENDPOINTS URLs
+    # below still pass it in their launch parameter.
+    image: gratis-gis/chromium:latest
+    build:
+      context: ..
+      dockerfile: infra/chromium/Dockerfile
     container_name: gratis-gis-prod-chromium-1
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
     networks:
       - gg-render-net
     environment:
@@ -1548,16 +1559,24 @@ services:
     mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
 
   chromium-2:
-    image: ghcr.io/browserless/chromium:v2.66.1@sha256:1355e223cb9c211630a6dd3df22e5c4b1a91472c49e56426a30ed4d609c31c60
+    image: gratis-gis/chromium:latest
+    build:
+      context: ..
+      dockerfile: infra/chromium/Dockerfile
     container_name: gratis-gis-prod-chromium-2
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
     networks:
       - gg-render-net
     environment:
       TOKEN: ${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)}
       CONCURRENT: "3"
-      # One map book holds a single session for the whole book, which can
-      # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
     mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
 

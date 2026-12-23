@@ -62,7 +62,7 @@ export interface RenderJobBundle {
 /**
  * #159 Phase 2 server-side render path.
  *
- * Connects to one of the configured browserless sidecars
+ * Connects to one of the configured Chromium sidecars (infra/chromium)
  * (load-balanced random pick), navigates to the internal
  * print-preview route on portal-web, renders the page at the
  * template's paper size, returns the PDF bytes.

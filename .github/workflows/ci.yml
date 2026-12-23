@@ -363,6 +363,7 @@ jobs:
           sudo -E GG_REQUIRE_TMPFS=1 bash infra/lib-upgrade.test.sh
           bash infra/lib-env.test.sh
           bash infra/routing/supervisor.test.sh
+          node --test infra/chromium/gateway.test.mjs
           bash infra/install.test.sh
           bash infra/pitr/lib-pitr.test.sh
           bash infra/restore-from-offsite.test.sh

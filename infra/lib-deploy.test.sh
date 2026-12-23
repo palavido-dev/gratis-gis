@@ -321,7 +321,7 @@ check "a fork repo matches nothing" "$(webimg $'GITHUB_REPO=someone/fork\n')" "b
 fresh
 rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null 2>&1 || rc=$?
 check "check passes when every image exists" "$rc" "0"
-check "check looks at four images" "$(grep -c '^manifest' "$FAKE/calls")" "4"
+check "check looks at five images" "$(grep -c '^manifest' "$FAKE/calls")" "5"
 fresh
 echo pointcloud-worker > "$FAKE/manifest_missing"
 rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
@@ -329,18 +329,18 @@ check "check fails when one image is missing" "$rc" "1"
 
 fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null
-check "pull fetches api, web, pointcloud and script-runner" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull fetches api, web, pointcloud, chromium and script-runner" "$(grep -c '^pull' "$FAKE/calls")" "5"
 check "pull tags web for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/portal-web-demo:sha-abc gratis-gis/portal-web:latest' "$FAKE/calls")" "1"
 fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null
-check "pull without scripts fetches three images" "$(grep -c '^pull' "$FAKE/calls")" "3"
+check "pull without scripts fetches four images" "$(grep -c '^pull' "$FAKE/calls")" "4"
 fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 1 >/dev/null
-check "pull with routing fetches four images" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull with routing fetches five images" "$(grep -c '^pull' "$FAKE/calls")" "5"
 check "pull tags routing for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/routing:sha-abc gratis-gis/routing:latest' "$FAKE/calls")" "1"
 fresh
 rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web 0 1 >/dev/null 2>&1 || rc=$?
-check "check with routing looks at four images" "$(grep -c '^manifest' "$FAKE/calls")" "4"
+check "check with routing looks at five images" "$(grep -c '^manifest' "$FAKE/calls")" "5"
 fresh
 echo portal-api > "$FAKE/pull_fail"
 rc=0
@@ -382,7 +382,8 @@ write_manifest() { # <dir> <tag> <commit>
   jq -n --arg t "$2" --arg c "$3" --arg a "ghcr.io/o/gratis-gis/portal-api@${D1}" \
     '{schema:1, version:($t|ltrimstr("v")), tag:$t, commit:$c,
       images:{"portal-api":$a, "portal-web":("ghcr.io/o/gratis-gis/portal-web@'"$D2"'"),
-              "pointcloud-worker":("ghcr.io/o/gratis-gis/pointcloud-worker@'"$D2"'")}}' > "$1/release-manifest.json"
+              "pointcloud-worker":("ghcr.io/o/gratis-gis/pointcloud-worker@'"$D2"'"),
+              "chromium":("ghcr.io/o/gratis-gis/chromium@'"$D2"'")}}' > "$1/release-manifest.json"
   echo '{}' > "$1/release-manifest.json.sigstore.json"
 }
 verify() { # <tag> <commit> <manifest dir>; prints exit code
