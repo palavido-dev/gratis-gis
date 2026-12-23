@@ -31,21 +31,40 @@ test('a junk callbackUrl starts sign-in and returns to the home page', async ({ 
   expect(body.get('callbackUrl')).toBe('/items');
 });
 
-test('NextAuth answers a junk callbackUrl without a 500, in the query or the cookie', async ({
-  context,
-}) => {
+/** Every answer the browser gets from the address that starts sign-in, in order. */
+async function answersFrom(
+  page: import('@playwright/test').Page,
+  url: string,
+): Promise<Array<{ status: number; location: string | undefined }>> {
+  const seen: Array<{ status: number; location: string | undefined }> = [];
+  const onResponse = (r: import('@playwright/test').Response) => {
+    if (new URL(r.url()).pathname === '/api/auth/signin/keycloak' && r.request().method() === 'GET') {
+      seen.push({ status: r.status(), location: r.headers()['location'] });
+    }
+  };
+  page.on('response', onResponse);
+  await page.goto(url).catch(() => undefined);
+  page.off('response', onResponse);
+  return seen;
+}
+
+test('NextAuth answers a junk callbackUrl without a 500', async ({ page }) => {
   const f = fixtures();
   const start = at(f.slugA, '/api/auth/signin/keycloak');
   for (const q of ['?callbackUrl=123', '?callbackUrl=99999999999999999999', '?callbackUrl=%2Ffield']) {
-    const res = await context.request.get(start + q, { maxRedirects: 0 });
-    expect(res.status(), q).toBeLessThan(400);
+    const answers = await answersFrom(page, start + q);
+    expect(answers.length, q).toBeGreaterThan(0);
+    expect(answers[0]!.status, q).toBeLessThan(400);
   }
-  // A stale cookie of the same kind is cleared with a relative redirect.
-  const host = new URL(start).host;
+});
+
+test('a stale return-address cookie is cleared with a relative redirect', async ({ context, page }) => {
+  const f = fixtures();
+  const start = at(f.slugA, '/api/auth/signin/keycloak');
   await context.addCookies([
-    { name: 'next-auth.callback-url', value: '777', domain: host.split(':')[0]!, path: '/' },
+    { name: 'next-auth.callback-url', value: '777', domain: new URL(start).hostname, path: '/' },
   ]);
-  const res = await context.request.get(start, { maxRedirects: 0 });
-  expect(res.status()).toBe(303);
-  expect(res.headers().location).toBe('/api/auth/signin/keycloak');
+  const answers = await answersFrom(page, start);
+  expect(answers[0]!.status).toBe(303);
+  expect(answers[0]!.location).toBe('/api/auth/signin/keycloak');
 });
