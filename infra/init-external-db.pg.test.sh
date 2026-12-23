@@ -30,9 +30,11 @@ cleanup() {
            -c "DROP ROLE IF EXISTS ${POSTGRES_USER}" -c "DROP ROLE IF EXISTS keycloak" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-cleanup
-
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# A server with nothing in it: a future image change must not pre-fill it.
+[[ "$(admin_db -c "select count(*) from pg_database where datname = 'keycloak'")" == "0" ]] \
+  || fail "the server already has a keycloak database; this test needs an empty server"
+cleanup
 
 "$here/init-external-db.sh" >/dev/null
 "$here/init-external-db.sh" >/dev/null || fail "second run is not idempotent"

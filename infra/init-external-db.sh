@@ -43,7 +43,9 @@ fi
 
 # Percent-decode a URL part.
 urldecode() {
-  printf '%b' "${1//%/\\x}"
+  # Backslashes first: %b would read them as escapes.
+  local s="${1//\\/\\\\}"
+  printf '%b' "${s//%/\\x}"
 }
 
 # Turn ADMIN_DATABASE_URL into libpq environment variables, so psql is
