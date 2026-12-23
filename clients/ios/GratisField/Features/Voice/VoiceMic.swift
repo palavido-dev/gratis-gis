@@ -8,7 +8,7 @@ enum VoiceSupport {
     static var locale: Locale { Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US") }
 
     @MainActor static var available: Bool {
-        Locale.current.language.languageCode?.identifier == "en" && SpeechLoop.canRunOnDevice(locale: Locale.current)
+        VoicePolicy.allowed && Locale.current.language.languageCode?.identifier == "en" && SpeechLoop.canRunOnDevice(locale: Locale.current)
     }
 }
 

@@ -85,6 +85,8 @@ final class SpeechLoop {
     }
 
     func start() -> Bool {
+        // Off: the microphone is never opened for speech.
+        guard VoicePolicy.allowed else { onStatus(.unavailable); return false }
         guard recognizer.isAvailable else { onStatus(.unavailable); return false }
         guard recognizer.supportsOnDeviceRecognition else { onStatus(.noLanguagePack); return false }
         do {

@@ -60,7 +60,16 @@ struct RootView: View {
         .onOpenURL { url in
             if let link = CollectionLink.parse(url.absoluteString) { model.acceptLink(link) }
         }
-        .onChange(of: scenePhase) { phase in if phase == .active { model.applyManagedConfig() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                model.applyManagedConfig()
+                // The organization may have changed the voice or track log limits, or the portal its own setting.
+                model.applyFieldPolicy()
+                Task { await model.refreshFieldPolicy() }
+            }
+        }
+        // Back online: a changed portal setting arrives now, not only at the next sign-in.
+        .onChange(of: net.online) { online in if online { Task { await model.refreshFieldPolicy() } } }
         // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
         // (it comes back on each return), and nothing is deleted whichever way it ends.
         .sheet(isPresented: Binding(get: { model.pendingSwitch.map { !$0.dismissed } ?? false }, set: { if !$0 { model.dismissSwitchNotice() } })) {

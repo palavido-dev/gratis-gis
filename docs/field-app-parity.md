@@ -137,6 +137,7 @@ comment and not a failure.
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
 | Tap mode | yes | yes | |
+| Admin switches for voice capture and track logs, and the managed `voice` and `track_logs` keys | yes | yes | On iPhone speech is always recognized on the phone, so `on` and `on_device` are the same |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |
 | Drafts chip on each collection in the list | yes | yes | |

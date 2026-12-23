@@ -57,6 +57,19 @@ struct AccountScreen: View {
                 Button("account_sign_out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("account.sign_out")
             }
+            if model.fieldPolicy != .default {
+                // What the portal and the organization turned off, in plain words.
+                Section("account_policy_title") {
+                    if !model.fieldPolicy.voiceAllowed {
+                        Text("account_policy_voice_off").font(FieldFont.secondary).accessibilityIdentifier("account.policy.voice")
+                    } else if model.fieldPolicy.voiceOnDeviceOnly {
+                        Text("account_policy_voice_on_device").font(FieldFont.secondary).accessibilityIdentifier("account.policy.voice")
+                    }
+                    if !model.fieldPolicy.trackLogs {
+                        Text("account_policy_tracks_off").font(FieldFont.secondary).accessibilityIdentifier("account.policy.tracks")
+                    }
+                }
+            }
             let others = model.savedPortals.filter { SavedPortals.key($0.url) != SavedPortals.key(model.portalUrl) }
             if !others.isEmpty {
                 Section {
