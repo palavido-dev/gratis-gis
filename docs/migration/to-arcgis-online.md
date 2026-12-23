@@ -55,7 +55,7 @@ the run result. Nothing is dropped quietly.
    import connection (Admin, Migrations, From ArcGIS Online).
 2. The ArcGIS user who signs in needs the privileges to create content
    and publish hosted feature layers (`portal:user:createItem`,
-   `portal:user:publishFeatures`). The dry run checks this and says so.
+   `portal:publisher:publishFeatures`). The dry run checks this and says so.
 3. Everything is created as that user, in the root folder.
 
 ## What the admin agrees to

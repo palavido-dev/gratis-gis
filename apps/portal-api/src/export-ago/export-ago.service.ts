@@ -70,7 +70,7 @@ const STALE_MESSAGE =
 
 /** ArcGIS privileges a run needs, by what is sent. */
 const PRIVILEGES: Record<ExportCategory, string[]> = {
-  feature_layers: ['portal:user:createItem', 'portal:user:publishFeatures'],
+  feature_layers: ['portal:user:createItem', 'portal:publisher:publishFeatures'],
   files: ['portal:user:createItem'],
   web_maps: ['portal:user:createItem'],
   groups: ['portal:user:createGroup'],
