@@ -49,6 +49,40 @@ final class HandsFreeTests: XCTestCase {
 
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
 
+    // MARK: starting never ends in silence
+
+    func testAskingWithNoPointLayerSaysSo() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        hands.request(points: [], capture: capture)
+        XCTAssertFalse(hands.on)
+        XCTAssertEqual(hands.problem, .noPointLayer)
+    }
+
+    func testARefusedPermissionIsSaidBeforeAnythingStarts() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        let saved = VoiceProblem.preflight
+        defer { VoiceProblem.preflight = saved }
+        VoiceProblem.preflight = { .noPermission }
+        hands.request(points: [layer], capture: capture)
+        XCTAssertFalse(hands.on, "no session without the permission")
+        XCTAssertEqual(hands.problem, .noPermission)
+        XCTAssertTrue(VoiceProblem.noPermission.opensSettings)
+    }
+
+    func testAMicrophoneThatCannotListenEndsTheSessionAndSaysWhy() async {
+        for (status, why) in [(SpeechStatus.noPermission, VoiceProblem.noPermission), (.unavailable, .unavailable), (.noLanguagePack, .noLanguagePack)] {
+            let (hands, _, _, _) = await makeSession()
+            hands.micStopped(.listening)
+            XCTAssertTrue(hands.on, "a microphone that is listening keeps the session")
+            XCTAssertNil(hands.problem)
+            hands.micStopped(status)
+            XCTAssertFalse(hands.on, "\(status) left the session on with nothing listening")
+            XCTAssertEqual(hands.problem, why)
+        }
+    }
+
     func testPointDropsAtTheFixAndKeepsTheWordsAfterIt() async {
         let (hands, _, _, box) = await makeSession()
         hands.mapHeard(heard("point cover forty"))

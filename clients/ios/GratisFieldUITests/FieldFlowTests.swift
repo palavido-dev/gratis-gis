@@ -130,6 +130,28 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(element("more.voice_points").exists, "Stop did not end the session")
     }
 
+    /// Tapping hands-free voice points when the phone cannot listen says why, in words, and starts nothing.
+    func testHandsFreeVoiceSaysWhyItCannotStart() {
+        for (outcome, words, settings) in [("denied", "microphone", true), ("unavailable", "cannot listen", false), ("nolanguage", "offline English", false)] {
+            app.launchEnvironment["GG_UITEST_VOICE"] = outcome
+            launchAndSignIn()
+            openMap()
+            app.buttons["More"].tap()
+            let row = element("more.voice_points")
+            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points (\(outcome))")
+            row.tap()
+            let pick = button(startingWith: "Sample points")
+            if waitFor(pick, 3) { pick.tap() }
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(waitFor(alert, 10), "tapping voice points ended in silence (\(outcome))")
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", words)).count > 0, "the message did not say what is wrong (\(outcome))")
+            XCTAssertEqual(alert.buttons["Open settings"].exists, settings, "the Settings button for \(outcome)")
+            XCTAssertFalse(element("voice.points.bar").exists, "a session started anyway (\(outcome))")
+            alert.buttons["Close"].tap()
+            app.terminate()
+        }
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)

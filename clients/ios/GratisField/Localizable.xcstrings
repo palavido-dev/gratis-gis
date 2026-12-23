@@ -32748,6 +32748,251 @@
         }
       }
     },
+    "voice_problem_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
+    "voice_problem_no_language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs offline English speech. Install the offline speech pack in the Google app settings, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin de la reconnaissance vocale hors ligne en anglais. Installez le pack vocal hors ligne dans les réglages de l’application Google, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita reconocimiento de voz sin conexión en inglés. Instale el paquete de voz sin conexión en los ajustes de la app de Google y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht Offline-Spracherkennung auf Englisch. Installieren Sie das Offline-Sprachpaket in den Einstellungen der Google-App und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa de reconhecimento de fala offline em inglês. Instale o pacote de voz offline nas configurações do app Google e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_language_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs offline English speech, which this iPhone does not have. Turn on Dictation in Settings, General, Keyboard, wait for the download, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin de la reconnaissance vocale hors ligne en anglais, que cet iPhone n’a pas. Activez la dictée dans Réglages, Général, Clavier, attendez le téléchargement, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita reconocimiento de voz sin conexión en inglés, que este iPhone no tiene. Active el dictado en Ajustes, General, Teclado, espere la descarga y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht Offline-Spracherkennung auf Englisch, die dieses iPhone nicht hat. Schalten Sie das Diktieren unter Einstellungen, Allgemein, Tastatur ein, warten Sie den Download ab und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa de reconhecimento de fala offline em inglês, que este iPhone não tem. Ative o ditado em Ajustes, Geral, Teclado, espere o download e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs the microphone and speech recognition. Allow both in Settings, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin du micro et de la reconnaissance vocale. Autorisez les deux dans les Réglages, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita el micrófono y el reconocimiento de voz. Permita ambos en Ajustes y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht das Mikrofon und die Spracherkennung. Erlauben Sie beides in den Einstellungen und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa do microfone e do reconhecimento de fala. Permita os dois em Ajustes e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_point_layer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This collection has no point layer, and hands-free voice only drops points."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette collection n’a pas de couche de points, et la voix mains libres ne pose que des points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta colección no tiene capa de puntos, y la voz manos libres solo coloca puntos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Sammlung hat keine Punktebene, und freihändige Sprache setzt nur Punkte."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta coleção não tem camada de pontos, e a voz mãos livres só solta pontos."
+          }
+        }
+      }
+    },
+    "voice_problem_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice points did not start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les points vocaux n’ont pas démarré"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos por voz no se iniciaron"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachpunkte wurden nicht gestartet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos por voz não iniciaram"
+          }
+        }
+      }
+    },
+    "voice_problem_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone cannot listen for speech right now. Close anything else using the microphone, such as a call, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce téléphone ne peut pas écouter pour le moment. Fermez tout ce qui utilise le micro, comme un appel, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este teléfono no puede escuchar ahora. Cierre cualquier cosa que use el micrófono, como una llamada, y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Telefon kann gerade nicht zuhören. Schließen Sie alles, was das Mikrofon nutzt, etwa einen Anruf, und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este telefone não consegue ouvir agora. Feche tudo que use o microfone, como uma chamada, e tente de novo."
+          }
+        }
+      }
+    },
     "voice_start": {
       "extractionState": "manual",
       "localizations": {

@@ -62,6 +62,28 @@ private const val AVERAGE_PATIENCE_MS = 20_000L
 /** A "point" over a form is dropped within this long of the form closing, or not at all. */
 private const val NEXT_POINT_MAX_AGE_MS = 5_000L
 
+/** Why a hands-free session could not start or had to stop. Each is said to the person in words, with what to do. */
+enum class VoiceProblem(val message: Int) {
+  NoPermission(R.string.voice_problem_no_permission),
+  Unavailable(R.string.voice_problem_unavailable),
+  NoLanguagePack(R.string.voice_problem_no_language),
+  NoPointLayer(R.string.voice_problem_no_point_layer),
+  ;
+
+  /** The fix is in the phone's Settings for the app. */
+  val opensSettings: Boolean get() = this == NoPermission
+
+  companion object {
+    /** How a stopped microphone is told to the person; null for a status that is not a stop. */
+    fun from(status: SpeechStatus?): VoiceProblem? = when (status) {
+      SpeechStatus.NoPermission -> NoPermission
+      SpeechStatus.Unavailable -> Unavailable
+      SpeechStatus.NoLanguagePack -> NoLanguagePack
+      else -> null
+    }
+  }
+}
+
 @Stable
 class HandsFreeState(val mic: VoiceMic) {
   var on by mutableStateOf(false)
@@ -112,6 +134,17 @@ class HandsFreeState(val mic: VoiceMic) {
 
   /** The session was asked for on a collection with several layers: the next layer picked is the session's. */
   var awaitingPick by mutableStateOf(false)
+
+  /** Set when the session could not start or had to stop; the dialog shows it and clears it. */
+  var problem by mutableStateOf<VoiceProblem?>(null)
+
+  /** The microphone reported a status. One that means it cannot listen ends the session and says why. */
+  fun micStopped(status: SpeechStatus?) {
+    val why = VoiceProblem.from(status) ?: return
+    if (!on) return
+    end()
+    problem = why
+  }
 
   /** The keep-alive service is running: listening carries on with the app off screen. Points still wait for the screen. */
   var keptAlive by mutableStateOf(false)
@@ -171,8 +204,15 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     }
   }
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    if (granted) startListening() else state.end()
+    if (granted) {
+      startListening()
+    } else {
+      state.end()
+      state.problem = VoiceProblem.NoPermission
+    }
   }
+  // The microphone could not be used (no recognizer, no language pack, permission taken away): end, and say why.
+  LaunchedEffect(state.mic.status) { state.micStopped(state.mic.status) }
 
   // The layer was picked from the list the session asked for.
   LaunchedEffect(ui.template, ui.phase, state.awaitingPick) {
@@ -382,4 +422,34 @@ fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
       ) { Text(stringResource(R.string.voice_points_stop)) }
     }
   }
+}
+
+/** Says why a session did not start, in words, with the way to Settings when that is the fix. */
+@Composable
+fun HandsFreeProblemDialog(state: HandsFreeState) {
+  val why = state.problem ?: return
+  val context = LocalContext.current
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = { state.problem = null },
+    title = { Text(stringResource(R.string.voice_problem_title)) },
+    text = { Text(stringResource(why.message), modifier = Modifier.testTag("voice.problem.message")) },
+    confirmButton = {
+      if (why.opensSettings) {
+        androidx.compose.material3.TextButton(onClick = {
+          state.problem = null
+          context.startActivity(
+            android.content.Intent(
+              android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              android.net.Uri.fromParts("package", context.packageName, null),
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+          )
+        }) { Text(stringResource(org.gratisgis.field.feature.capture.R.string.capture_settings_open)) }
+      }
+    },
+    dismissButton = {
+      androidx.compose.material3.TextButton(onClick = { state.problem = null }, modifier = Modifier.testTag("voice.problem.close")) {
+        Text(stringResource(R.string.voice_problem_close))
+      }
+    },
+  )
 }

@@ -1291,7 +1291,7 @@ struct MapScreen: View {
     }
 
     private func startVoicePoints() {
-        guard let capture else { return }
+        guard let capture else { handsFree.problem = .noPointLayer; return }
         handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
     }
 
