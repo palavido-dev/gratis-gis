@@ -207,6 +207,22 @@ time; the portal is unavailable from step 2 until step 6 finishes.
 For a deliberate fresh start on a new server, set `GG_EXTERNAL_DB_EMPTY_OK=1`
 for the first deploy.
 
+## Extensions and the migrations
+
+Some managed servers (Azure Database for PostgreSQL is one) check the
+privilege to create an extension before they look at `IF NOT EXISTS`. A login
+that is not in the server's administrators' group is refused even when the
+extension is already installed, and the migrations, which run as the table
+owner, contain `CREATE EXTENSION IF NOT EXISTS` lines. The setup script
+installs the extensions as the administrator. With the external-database
+override, the migration step then runs from a copy of the migrations in which
+each of those lines only runs when the extension is missing
+(`apps/portal-api/prisma/guard-extensions.mjs`, run for you by
+`docker-compose.external-db.yml`). The migrations in the repository are not
+changed, so existing installs and `prisma migrate dev` are unaffected. If you
+run `prisma migrate deploy` by hand against such a server, run the script
+first and set `PRISMA_MIGRATIONS_DIR` to its output.
+
 ## Passwords and server logs
 
 The setup script sends `CREATE ROLE ... PASSWORD` and `ALTER ROLE ... PASSWORD`

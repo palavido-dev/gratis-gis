@@ -75,7 +75,10 @@ const shadowDatabaseUrl = process.env.SHADOW_DATABASE_URL;
 export default defineConfig({
   schema: path.join('prisma', 'schema.prisma'),
   migrations: {
-    path: path.join('prisma', 'migrations'),
+    // PRISMA_MIGRATIONS_DIR points at a rewritten copy of the migrations
+    // (prisma/guard-extensions.mjs) for external databases. Unset, the
+    // repository's own migrations are used, as always.
+    path: process.env.PRISMA_MIGRATIONS_DIR?.trim() || path.join('prisma', 'migrations'),
   },
   ...(databaseUrl
     ? {

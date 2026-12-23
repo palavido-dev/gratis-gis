@@ -35,6 +35,21 @@ services:
       postgres: !reset null
     volumes:
       - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro
+    # A managed server refuses CREATE EXTENSION to a login that is not in its
+    # administrators' group, even with IF NOT EXISTS and the extension already
+    # installed (infra/init-external-db.sh installs them). So the migrations
+    # run from a copy in which those statements only run when the extension
+    # is missing. The repository's migrations are not changed.
+    environment:
+      PRISMA_MIGRATIONS_DIR: /tmp/gg-migrations
+    command:
+      - sh
+      - -c
+      - >
+        node /app/dist/collation-refresh.main.js &&
+        /app/node_modules/.bin/prisma generate --schema=/app/prisma/schema.prisma &&
+        node /app/prisma/guard-extensions.mjs /app/prisma/migrations /tmp/gg-migrations &&
+        /app/node_modules/.bin/prisma migrate deploy --schema=/app/prisma/schema.prisma
   portal-api:
     depends_on:
       postgres: !reset null
