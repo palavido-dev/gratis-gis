@@ -7,6 +7,31 @@
     <string name="signin_https_only">O login precisa de um endereço seguro (https).</string>
     <string name="signin_confirm_continue">Continuar</string>
     <string name="signin_button">Entrar</string>
+    <string name="signin_managed_address">Sua organização define este endereço: %1$s</string>
+    <string name="link_managed_other_portal">Sua organização permite apenas %1$s neste telefone.</string>
+    <string name="managed_switch_title">Sua organização mudou o portal</string>
+    <string name="managed_switch_intro">Sua organização agora usa %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d alteração para %2$s ainda não foi enviada.</item>
+        <item quantity="other">%1$d alterações para %2$s ainda não foram enviadas.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d formulário inacabado.</item>
+        <item quantity="other">%1$d formulários inacabados.</item>
+    </plurals>
+    <string name="managed_switch_more">Mais opções</string>
+    <string name="managed_switch_close">Fechar</string>
+    <string name="managed_switch_confirm">%1$d alterações ficam neste telefone e não podem ser enviadas para %2$s. Salvar uma cópia antes?</string>
+    <string name="managed_switch_anyway">Trocar mesmo assim</string>
+    <string name="managed_switch_sign_in_again">Entrar de novo em %1$s</string>
+    <string name="managed_switch_save_copy">Salvar uma cópia</string>
+    <string name="managed_switch_open_unsent">Abrir meu trabalho não enviado</string>
+    <string name="managed_switch_unreachable">Não foi possível acessar %1$s. Suas alterações ficam neste telefone. Tente de novo quando tiver conexão.</string>
+    <string name="managed_switch_send">Enviar agora</string>
+    <string name="managed_portal_url_title">Endereço do portal</string>
+    <string name="managed_portal_url_description">O endereço em que as pessoas entram, por exemplo https://gis.example.org</string>
+    <string name="managed_lock_title">Bloquear o endereço do portal</string>
+    <string name="managed_lock_description">Quando ativo, as pessoas não podem digitar outro endereço nem abrir outro portal.</string>
     <string name="signin_saved_title">Seus portais</string>
     <string name="signin_engine_failed">O mecanismo de campo não iniciou: %1$s</string>
     <string name="collections_sign_out">Sair</string>

@@ -11,6 +11,31 @@
     <string name="signin_https_only">Sign-in needs a secure (https) address.</string>
     <string name="signin_confirm_continue">Continue</string>
     <string name="signin_button">Sign in</string>
+    <string name="signin_managed_address">Your organization sets this address: %1$s</string>
+    <string name="link_managed_other_portal">Your organization allows only %1$s on this phone.</string>
+    <string name="managed_switch_title">Your organization changed the portal</string>
+    <string name="managed_switch_intro">Your organization now uses %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d change for %2$s hasn\'t been sent yet.</item>
+        <item quantity="other">%1$d changes for %2$s haven\'t been sent yet.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d unfinished form.</item>
+        <item quantity="other">%1$d unfinished forms.</item>
+    </plurals>
+    <string name="managed_switch_more">More options</string>
+    <string name="managed_switch_close">Close</string>
+    <string name="managed_switch_confirm">%1$d changes stay on this phone and can\'t be sent to %2$s. Save a copy first?</string>
+    <string name="managed_switch_anyway">Switch anyway</string>
+    <string name="managed_switch_sign_in_again">Sign in again to %1$s</string>
+    <string name="managed_switch_save_copy">Save a copy</string>
+    <string name="managed_switch_open_unsent">Open my unsent work</string>
+    <string name="managed_switch_unreachable">%1$s could not be reached. Your changes are kept on this phone. Try again when you have a connection.</string>
+    <string name="managed_switch_send">Send now</string>
+    <string name="managed_portal_url_title">Portal address</string>
+    <string name="managed_portal_url_description">The address people sign in to, for example https://gis.example.org</string>
+    <string name="managed_lock_title">Lock the portal address</string>
+    <string name="managed_lock_description">When on, people cannot type a different address or open another portal.</string>
     <string name="signin_saved_title">Your portals</string>
     <string name="signin_engine_failed">The field engine did not start: %1$s</string>
     <string name="collections_sign_out">Sign out</string>

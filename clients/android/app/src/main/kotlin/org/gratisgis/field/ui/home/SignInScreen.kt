@@ -59,18 +59,27 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
       Text(stringResource(R.string.link_sign_in_first, java.net.URI(link.portal).host ?: link.portal), style = MaterialTheme.typography.bodyMedium)
     }
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    OutlinedTextField(
-      value = state.portalUrl,
-      onValueChange = viewModel::setPortalUrl,
-      label = { Text(stringResource(R.string.signin_portal_url)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth().testTag("signin.portal_url"),
-    )
+    if (state.portalLocked) {
+      // The organization fixes the address: it is shown, not typed.
+      Text(
+        stringResource(R.string.signin_managed_address, java.net.URI(state.portalUrl).host ?: state.portalUrl),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag("signin.managed_address"),
+      )
+    } else {
+      OutlinedTextField(
+        value = state.portalUrl,
+        onValueChange = viewModel::setPortalUrl,
+        label = { Text(stringResource(R.string.signin_portal_url)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("signin.portal_url"),
+      )
+    }
     state.portal?.let { Text("${it.name} (v${it.version})", style = MaterialTheme.typography.bodyMedium) }
     Button(onClick = viewModel::signIn, enabled = !state.busy, modifier = Modifier.testTag("signin.button")) {
       Text(stringResource(R.string.signin_button))
     }
-    OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
+    if (!state.portalLocked) OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
       Text(stringResource(R.string.signin_scan))
     }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -94,7 +103,7 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
         },
       )
     }
-    if (state.savedPortals.isNotEmpty()) {
+    if (state.savedPortals.isNotEmpty() && !state.portalLocked) {
       Text(stringResource(R.string.signin_saved_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
       org.gratisgis.field.feature.offline.SavedPortalCards(
         portals = state.savedPortals,

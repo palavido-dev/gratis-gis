@@ -7,6 +7,31 @@
     <string name="signin_https_only">La connexion nécessite une adresse sécurisée (https).</string>
     <string name="signin_confirm_continue">Continuer</string>
     <string name="signin_button">Se connecter</string>
+    <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>
+    <string name="link_managed_other_portal">Votre organisation n\'autorise que %1$s sur ce téléphone.</string>
+    <string name="managed_switch_title">Votre organisation a changé de portail</string>
+    <string name="managed_switch_intro">Votre organisation utilise désormais %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d modification pour %2$s n\'a pas encore été envoyée.</item>
+        <item quantity="other">%1$d modifications pour %2$s n\'ont pas encore été envoyées.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d formulaire inachevé.</item>
+        <item quantity="other">%1$d formulaires inachevés.</item>
+    </plurals>
+    <string name="managed_switch_more">Plus d\'options</string>
+    <string name="managed_switch_close">Fermer</string>
+    <string name="managed_switch_confirm">%1$d modifications restent sur ce téléphone et ne peuvent pas être envoyées à %2$s. Enregistrer d\'abord une copie ?</string>
+    <string name="managed_switch_anyway">Changer quand même</string>
+    <string name="managed_switch_sign_in_again">Se reconnecter à %1$s</string>
+    <string name="managed_switch_save_copy">Enregistrer une copie</string>
+    <string name="managed_switch_open_unsent">Ouvrir mon travail non envoyé</string>
+    <string name="managed_switch_unreachable">%1$s est injoignable. Vos modifications restent sur ce téléphone. Réessayez quand vous avez une connexion.</string>
+    <string name="managed_switch_send">Envoyer maintenant</string>
+    <string name="managed_portal_url_title">Adresse du portail</string>
+    <string name="managed_portal_url_description">L\'adresse où les personnes se connectent, par exemple https://gis.example.org</string>
+    <string name="managed_lock_title">Verrouiller l\'adresse du portail</string>
+    <string name="managed_lock_description">Si activé, les personnes ne peuvent ni saisir une autre adresse ni ouvrir un autre portail.</string>
     <string name="signin_saved_title">Vos portails</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+    <restriction
+        android:key="portal_url"
+        android:title="@string/managed_portal_url_title"
+        android:description="@string/managed_portal_url_description"
+        android:restrictionType="string" />
+    <restriction
+        android:key="lock_portal_url"
+        android:title="@string/managed_lock_title"
+        android:description="@string/managed_lock_description"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+</restrictions>

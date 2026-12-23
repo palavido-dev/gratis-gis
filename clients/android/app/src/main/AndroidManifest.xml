@@ -14,6 +14,10 @@
         android:supportsRtl="true"
         android:windowSoftInputMode="adjustResize"
         android:theme="@style/Theme.GratisGISField">
+        <!-- Settings an organization can push from device management (Intune, managed Google Play). -->
+        <meta-data
+            android:name="android.content.APP_RESTRICTIONS"
+            android:resource="@xml/app_restrictions" />
         <!-- singleTop so the auth redirect, forwarded by
              AuthCallbackActivity, arrives in onNewIntent of the running
              instance instead of stacking a second one.

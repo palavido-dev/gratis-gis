@@ -55,6 +55,12 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    // The organization may have changed the managed portal address while the app was in the background.
+    viewModel.applyManagedConfig()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)

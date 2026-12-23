@@ -7,6 +7,31 @@
     <string name="signin_https_only">El inicio de sesión necesita una dirección segura (https).</string>
     <string name="signin_confirm_continue">Continuar</string>
     <string name="signin_button">Iniciar sesión</string>
+    <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>
+    <string name="link_managed_other_portal">Tu organización solo permite %1$s en este teléfono.</string>
+    <string name="managed_switch_title">Tu organización cambió el portal</string>
+    <string name="managed_switch_intro">Tu organización ahora usa %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d cambio para %2$s aún no se ha enviado.</item>
+        <item quantity="other">%1$d cambios para %2$s aún no se han enviado.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d formulario sin terminar.</item>
+        <item quantity="other">%1$d formularios sin terminar.</item>
+    </plurals>
+    <string name="managed_switch_more">Más opciones</string>
+    <string name="managed_switch_close">Cerrar</string>
+    <string name="managed_switch_confirm">%1$d cambios se quedan en este teléfono y no se pueden enviar a %2$s. ¿Guardar una copia primero?</string>
+    <string name="managed_switch_anyway">Cambiar de todos modos</string>
+    <string name="managed_switch_sign_in_again">Iniciar sesión de nuevo en %1$s</string>
+    <string name="managed_switch_save_copy">Guardar una copia</string>
+    <string name="managed_switch_open_unsent">Abrir mi trabajo sin enviar</string>
+    <string name="managed_switch_unreachable">No se pudo conectar con %1$s. Tus cambios se quedan en este teléfono. Inténtalo de nuevo cuando tengas conexión.</string>
+    <string name="managed_switch_send">Enviar ahora</string>
+    <string name="managed_portal_url_title">Dirección del portal</string>
+    <string name="managed_portal_url_description">La dirección en la que las personas inician sesión, por ejemplo https://gis.example.org</string>
+    <string name="managed_lock_title">Bloquear la dirección del portal</string>
+    <string name="managed_lock_description">Si está activado, las personas no pueden escribir otra dirección ni abrir otro portal.</string>
     <string name="signin_saved_title">Tus portales</string>
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
     <string name="collections_sign_out">Cerrar sesión</string>
