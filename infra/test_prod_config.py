@@ -301,5 +301,36 @@ class PitrOverlayTests(unittest.TestCase):
         self.assertIn("-f infra/docker-compose.pitr.yml", deploy)
 
 
+class ExternalDatabaseTests(unittest.TestCase):
+    OVERRIDE = (INFRA / "docker-compose.external-db.yml").read_text(encoding="utf-8")
+
+    def services_waiting_for_postgres(self):
+        section = re.split(r"(?m)^[a-z]", PROD.split("\nservices:\n", 1)[1], maxsplit=1)[0]
+        names = re.findall(r"^  ([A-Za-z0-9_-]+):\n", section, re.M)
+        return [n for n in names if re.search(r"(?m)^      postgres:\n", service_block(n))]
+
+    def test_override_stops_every_service_waiting_for_the_bundled_database(self):
+        # A service missed here would wait for a container that is not
+        # started, and `up` would fail.
+        waiting = self.services_waiting_for_postgres()
+        self.assertTrue(waiting)
+        for name in waiting:
+            self.assertRegex(
+                self.OVERRIDE,
+                rf"(?m)^  {re.escape(name)}:\n    depends_on:\n      postgres: !reset null\n",
+                f"{name} still waits for postgres in docker-compose.external-db.yml",
+            )
+
+    def test_override_parks_the_bundled_service(self):
+        self.assertRegex(self.OVERRIDE, r'(?m)^  postgres:\n    profiles: \["bundled-db"\]\n')
+
+    def test_every_connection_string_can_point_elsewhere(self):
+        text = uncommented(PROD)
+        self.assertNotIn("@postgres:5432", text)
+        self.assertNotIn("//postgres:5432", text)
+        self.assertEqual(text.count("${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}"), 6)
+        self.assertIn("jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/keycloak${POSTGRES_URL_PARAMS:-}", text)
+
+
 if __name__ == "__main__":
     unittest.main()

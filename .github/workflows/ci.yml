@@ -291,6 +291,34 @@ jobs:
           bash infra/observation-append-guard.pg.test.sh
           bash infra/analysis-lease-guard.pg.test.sh
 
+  external-db-init:
+    name: External database setup and migrations as a plain owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The image from infra/postgres/Dockerfile (PostGIS and pg_partman)
+    # stands in for a database outside the stack. The test runs the
+    # setup script, every migration and partition maintenance as a login
+    # that is not a superuser, which is what a managed database gives us.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install a Postgres client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Build and start the database image
+        run: |
+          docker build -t gg-postgres-ext -f infra/postgres/Dockerfile infra
+          docker run -d --name gg-pg-ext -e POSTGRES_PASSWORD=adminpw -p 5432:5432 gg-postgres-ext
+          for i in $(seq 1 30); do
+            docker exec gg-pg-ext pg_isready -U postgres && break
+            sleep 2
+          done
+
+      - name: Setup script, migrations and maintenance
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/init-external-db.pg.test.sh
+
   recovery-scripts:
     name: Backup and password recovery scripts
     runs-on: ubuntu-latest
