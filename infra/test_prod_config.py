@@ -386,6 +386,28 @@ class ExternalDatabaseTests(unittest.TestCase):
             top = [i for i in docker if lines[i][:1] not in (" ", "\t", "}")]
             self.assertEqual(top, [], f"{name}: a docker call runs before the external-database refusal")
 
+    def test_external_host_detection_reads_what_compose_reads(self):
+        import subprocess, tempfile, os
+        cases = [
+            ("POSTGRES_HOST=db.example\n", True),
+            ("  POSTGRES_HOST=db.example\n", True),
+            ("export POSTGRES_HOST=db.example\n", True),
+            ("POSTGRES_HOST=postgres\n", False),
+            ("POSTGRES_PASSWORD=x\n", False),
+        ]
+        for text, want in cases:
+            with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+                f.write(text)
+            try:
+                env = {k: v for k, v in os.environ.items() if k != "POSTGRES_HOST"}
+                rc = subprocess.run(
+                    ["bash", "-c", f'. "{INFRA}/lib-db-mode.sh"; gg_db_external_in "{f.name}"'],
+                    env=env,
+                ).returncode
+            finally:
+                os.unlink(f.name)
+            self.assertEqual(rc == 0, want, text)
+
 
 if __name__ == "__main__":
     unittest.main()

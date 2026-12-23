@@ -178,6 +178,9 @@ integration runs all migrations and partition maintenance this way
   new server; set up its private network access and firewall, which are not
   copied; and check that the portal's logins came across (they do, because
   the whole server is restored).
+  The check counts database migrations only. Data the new version writes
+  when it starts (one-time backfills) is not counted; it is additive, and the
+  old version ignores it.
 - `restore-from-offsite.sh`, `pitr-restore.sh`, `restore-golden.sh` and
   `snapshot-golden.sh` refuse to run: they drop and recreate the database
   or use the bundled container, and a managed server's owner login cannot

@@ -351,18 +351,49 @@ gg_emergency_space() {
   fi
 }
 
-# External database: how many migrations started at or after the moment the
-# site stopped. Prints a number, or "unknown" when the database cannot be
-# read (treated as "yes" by the caller). Runs psql in the portal-api image.
+# External database: run one query in the portal-api image and print the
+# last line of its output (stderr goes to the log, so an "unknown" can be
+# explained). The migration login is used when one is set (multi mode: the
+# portal's own DATABASE_URL is the restricted login, which may not read the
+# migrations table).
+gg_db_query() {
+  "${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+    'psql "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" -Atc "$1"' sh "$1" 2>>"${GG_LOG:-/dev/null}" \
+    | tail -n 1 | tr -d '[:space:]' || true
+}
+
+# The database's own clock and migration count, as "YYYY-MM-DD HH24:MI:SS|n"
+# (no spaces survive gg_db_query, so the time uses a T). Empty when it cannot
+# be read. Taken at the stop so the check later does not depend on the
+# clock of this server.
+gg_db_stop_snapshot() {
+  local out
+  out="$(gg_db_query "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') || '|' || count(*) FROM _prisma_migrations")"
+  [[ "$out" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}\|[0-9]+$ ]] && printf '%s' "$out" || true
+}
+
+# External database: did any migration start since the site stopped? Prints
+# the number, or "unknown" when the database cannot be read (treated as
+# "yes" by the caller). With the count taken at the stop, any increase means
+# a migration ran, and no clock is involved. Without it (the read failed at
+# the stop) it falls back to the stop time on this server's clock, with two
+# minutes of margin.
 # Usage: gg_db_migrations_since <safety copy folder>
 gg_db_migrations_since() {
-  local since out sql
+  local before since out
+  before="$(sed -n 's/^DB_MIGRATIONS_AT_STOP=//p' "$1/STATE" 2>/dev/null)"
+  if [[ "$before" =~ ^[0-9]+$ ]]; then
+    out="$(gg_db_query "SELECT count(*) FROM _prisma_migrations")"
+    if [[ "$out" =~ ^[0-9]+$ ]]; then
+      if (( out >= before )); then echo $(( out - before )); else echo unknown; fi
+    else
+      echo unknown
+    fi
+    return 0
+  fi
   since="$(sed -n 's/^DB_RESTORE_BEFORE=//p' "$1/STATE" 2>/dev/null)"
   [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || { echo unknown; return 0; }
-  # Two minutes of margin for the clocks of this server and the database.
-  sql="SELECT count(*) FROM _prisma_migrations WHERE started_at >= '$since+00'::timestamptz - interval '2 minutes'"
-  out="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
-    'psql "$DATABASE_URL" -Atc "$1"' sh "$sql" 2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+  out="$(gg_db_query "SELECT count(*) FROM _prisma_migrations WHERE started_at >= '$since+00'::timestamptz - interval '2 minutes'")"
   [[ "$out" =~ ^[0-9]+$ ]] && echo "$out" || echo unknown
 }
 
@@ -874,7 +905,18 @@ EOF
     # The moment nothing writes to the database any more. A point-in-time
     # restore to just before it loses nothing; a time taken earlier would
     # lose everything written while the checks were running.
-    DB_STOPPED_AT="$(date -u '+%Y-%m-%d %H:%M:%S')"
+    # The database's own time is what a point-in-time restore uses, so it
+    # is preferred; this server's clock is the fallback.
+    local snap db_time db_count
+    snap="$(gg_db_stop_snapshot)"
+    if [[ -n "$snap" ]]; then
+      db_time="${snap%%|*}"; db_time="${db_time/T/ }"; db_count="${snap##*|}"
+      DB_STOPPED_AT="$db_time"
+      echo "DB_MIGRATIONS_AT_STOP=$db_count" >> "$GG_DIR/STATE"
+    else
+      DB_STOPPED_AT="$(date -u '+%Y-%m-%d %H:%M:%S')"
+      say "  could not read the database's own clock; using this server's clock instead"
+    fi
     echo "DB_RESTORE_BEFORE=$DB_STOPPED_AT" >> "$GG_DIR/STATE"
     say "  the site stopped at $DB_STOPPED_AT UTC. To undo this upgrade's database changes, restore the database server to just before this time."
     echo "DB_RESTORE_BEFORE=$DB_STOPPED_AT" >> "$GG_LOG"
