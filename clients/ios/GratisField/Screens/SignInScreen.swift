@@ -12,7 +12,7 @@ struct SignInScreen: View {
             Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
             Text("app_name").font(FieldFont.headline).foregroundStyle(Contour.ink)
-            if let held = model.held, !held.dismissed { HeldWorkCard(held: held) }
+            if let held = model.heldWork, !held.dismissed { HeldWorkCard(held: held) }
             if let link = model.pendingLink {
                 // The host is named so a link to a look-alike portal is seen before anyone signs in there.
                 Text(String(format: String(localized: "link_sign_in_first"), URL(string: link.portal)?.host ?? link.portal))

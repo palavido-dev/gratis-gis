@@ -14,7 +14,7 @@ final class AppModel: ObservableObject {
     /// True when the organization fixes the portal address: the box is then read-only and links to other portals are refused.
     @Published private(set) var portalLocked = false
     /// Unsent work held after the portal removed the account. The sign-in screen shows it until the person is done with it.
-    @Published private(set) var held: HeldWork?
+    @Published private(set) var heldWork: HeldWork?
     /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
     @Published private(set) var pendingSwitch: PendingSwitch?
     struct PendingSwitch: Equatable {
@@ -120,7 +120,7 @@ final class AppModel: ObservableObject {
         portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
         savedPortals = SavedPortals.load(defaults)
-        held = HeldWork.load(defaults)
+        heldWork = HeldWork.load(defaults)
         Task { [weak self] in await auth.setRevocationHandler { await self?.accountRevoked() } }
         if let portal { connect(to: portal) }
         location.attach(external: gnss)
@@ -1420,30 +1420,30 @@ final class AppModel: ObservableObject {
         CameraMemory.clearAll()
         clearSessionCaches()
         HeldWork.save(found, defaults)
-        held = found
+        heldWork = found
     }
 
     /// The person is done with the held work. Wiped when the organization asked for that, otherwise just hidden.
     func finishHeld() async {
-        guard var h = held else { return }
+        guard var h = heldWork else { return }
         if h.clearUnsent, let dir = try? FieldDatabase.supportDirectory() {
             await RevokeClear(db: database, blobs: blobStore, supportDir: dir).clearHeld(h)
             HeldWork.save(nil, defaults)
-            held = nil
+            heldWork = nil
         } else {
             h.dismissed = true
             HeldWork.save(h, defaults)
-            held = h
+            heldWork = h
         }
     }
 
     /// Held work is dropped when its account is back (enabled again, or signed in as it) so it sends as usual, and wiped
     /// once its 14 days are up when the organization asked for that.
     private func settleHeld(subject: String?) async {
-        guard let h = held else { return }
+        guard let h = heldWork else { return }
         if subject == h.userId {
             HeldWork.save(nil, defaults)
-            held = nil
+            heldWork = nil
         } else if h.clearUnsent, managed().clearsUnsent, Date() >= h.until {
             await finishHeld()
         }
@@ -1451,7 +1451,7 @@ final class AppModel: ObservableObject {
 
     /// The outbox for the held work: the rescue file is made under the held account even though nobody is signed in.
     func makeHeldOutboxViewModel() -> OutboxViewModel {
-        let scope = held?.scope
+        let scope = heldWork?.scope
         return OutboxViewModel(db: database, blobs: blobStore, scope: { scope }, sync: { _ in nil })
     }
 
