@@ -501,7 +501,10 @@ jobs:
       - name: Check that spatial loads
         env:
           E2E_DUCKDB_CHECK: "1"
-        run: pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts
+        run: |
+          # Playwright exits 0 when every test is skipped, so insist on a pass.
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial.txt"
 
       - name: Upload traces on failure
         if: failure()
