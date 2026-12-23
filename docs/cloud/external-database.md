@@ -178,18 +178,29 @@ time; the portal is unavailable from step 2 until step 6 finishes.
    `docker exec <postgres container> pg_dump -Fc -U gratisgis -d gratisgis > portal.dump`
    and the same for Keycloak with `-d keycloak` and its login, into
    `keycloak.dump`.
-4. Restore into the server as each database's own login, not the
-   administrator. The dump contains `COMMENT ON EXTENSION` lines that only an
-   extension's owner may run, and `--exit-on-error` would stop on them, so
-   leave them out with a filtered list:
-   `pg_restore -l portal.dump | grep -v 'COMMENT - EXTENSION' > portal.toc`
+4. Build the restore list and restore as each database's own login, not the
+   administrator:
+   `infra/restore-list.sh portal.dump > portal.toc`
    then
-   `pg_restore -L portal.toc --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`.
-   Do the same for Keycloak (`keycloak.toc`, `--role=keycloak`, `-d keycloak`).
-   Give the connection in `PG*` variables as the setup script does. The
-   extensions already exist from the setup script. PostGIS on the server may be
-   an older minor version than the bundled 3.7; the trial restores a real dump
-   to check that this works.
+   `pg_restore -L portal.toc --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`
+   (the connection in `PG*` variables, as the setup script uses). A dump holds
+   entries the owner login cannot restore and the setup script has already
+   made: the extensions and their comments, the `partman`, `tiles` and
+   `topology` schemas, and the rows of the PostGIS tables
+   (`spatial_ref_sys`, `topology.topology`, `topology.layer`). The script
+   leaves exactly those out and keeps everything else. It stops, and names
+   the cause, if the dump holds an extension it does not know (allow and
+   install it on the server first), or if `topology.topology` has rows (real
+   topology data, which you would have to restore as the administrator). It
+   warns, with the SRIDs, if `spatial_ref_sys` holds projections that were
+   added to the database; those are not restored, so ask the administrator to
+   add them to the server. Keycloak's database goes the same way
+   (`infra/restore-list.sh keycloak.dump`, `--role=keycloak`, `-d keycloak`).
+   PostGIS on the server may be an older minor version than the bundled 3.7;
+   a dump from 3.7 restored onto 3.6 in the trial. **A restore that fails
+   part way leaves a half-built database.** Do not retry into it: drop the
+   database as the administrator and run `infra/init-external-db.sh` again
+   to get a fresh one, then restore.
 5. Check the result against the old database. Counts must match for
    `SELECT count(*) FROM _prisma_migrations`, `organization`, `"user"`, `item`
    and `observation`. Check that partition settings came across:
@@ -220,9 +231,8 @@ each of those lines only runs when the extension is missing
 (`apps/portal-api/prisma/guard-extensions.mjs`, run for you by
 `docker-compose.external-db.yml`). The migrations in the repository are not
 changed, so existing installs and `prisma migrate dev` are unaffected
-(`prisma migrate deploy` and `migrate status` do not compare the stored
-checksum of an applied migration; checked with the Prisma version the portal
-pins). If an extension is missing and the login may not create it, the
+(`prisma migrate deploy` and `migrate status` do not stop on a changed
+migration; checked with the Prisma version the portal pins). If an extension is missing and the login may not create it, the
 migration stops with a message that names the setup script. If you
 run `prisma migrate deploy` by hand against such a server, run the script
 first and set `PRISMA_MIGRATIONS_DIR` to its output.
