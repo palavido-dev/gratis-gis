@@ -146,6 +146,7 @@ has "read-only root filesystem" "$run" "--read-only"
 has "image pinned by digest" "$run" "@sha256:"
 has "copies the bucket" "$run" "copy SRC:gratisgis DST:files"
 has "never rewrites a stored file" "$run" "--ignore-existing"
+has "regenerable cache left out" "$run" "--exclude sam-embed/**"
 hasnt "never deletes at the destination" "$run" "delete"
 hasnt "never syncs" "$run" " sync "
 hasnt "full pass looks at everything" "$run" "--max-age"
@@ -202,8 +203,29 @@ set -e
 [[ ! -s "$FAKE_LOG" ]] && ok "docker untouched on bad settings" || bad "docker called on bad settings"
 printf 'GG_FILES_AZURE_ACCOUNT=acct\nGG_FILES_AZURE_CONTAINER=files\n' >"$GFB_ENV_FILE"
 
-# --- restore ---
 printf 'feature-attachment/a\nfeature-attachment/b\nitem-file/c\n' >"$tmp/copy.list"
+# --- setup makes a read-only user and the copy then uses it ---
+: >"$FAKE_LOG"; : >"$FAKE_ENVCAP"
+bash "$root/infra/files-backup-setup.sh" >"$tmp/setup.out" 2>&1 && ok "setup runs" || { bad "setup runs"; cat "$tmp/setup.out"; }
+has "setup makes the user" "$(cat "$FAKE_LOG")" "admin user add gg gg-files-reader"
+has "setup attaches the policy" "$(cat "$FAKE_LOG")" "admin policy attach gg gg-files-read --user gg-files-reader"
+has "setup key goes in the env file, not the command line of the run" "$(cat "$FAKE_ENVCAP")" "MC_HOST_gg=http://root:rootpw@172.20.0.9:9000"
+has "reader key stored" "$(cat "$GFB_ENV_FILE")" "GG_FILES_SRC_KEY=gg-files-reader"
+[[ "$(stat -c %a "$GFB_ENV_FILE")" == 600 ]] && ok "settings file is private" || bad "settings file mode $(stat -c %a "$GFB_ENV_FILE")"
+policy="$(gfb_reader_policy gratisgis)"
+has "policy can read" "$policy" "s3:GetObject"
+hasnt "policy cannot write" "$policy" "s3:PutObject"
+hasnt "policy cannot delete" "$policy" "s3:DeleteObject"
+: >"$FAKE_ENVCAP"
+bash "$root/infra/files-backup.sh" --full >/dev/null 2>&1
+has "copy now reads with the reader key" "$(cat "$FAKE_ENVCAP")" "RCLONE_CONFIG_SRC_ACCESS_KEY_ID=gg-files-reader"
+hasnt "copy no longer holds the root key" "$(cat "$FAKE_ENVCAP")" "rootpw"
+: >"$FAKE_ENVCAP"
+printf 'feature-attachment/b\n' >"$tmp/m2.txt"
+FAKE_LIST="$tmp/copy.list" bash "$root/infra/files-restore.sh" --missing "$tmp/m2.txt" >/dev/null 2>&1
+has "restore writes with the root key" "$(cat "$FAKE_ENVCAP")" "RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY=rootpw"
+
+# --- restore ---
 printf 'feature-attachment/b\nitem-file/c\nitem-file/zzz\n' >"$tmp/missing.txt"
 : >"$FAKE_LOG"
 set +e

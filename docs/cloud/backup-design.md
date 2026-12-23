@@ -492,6 +492,10 @@ The WAL signal counts files in `pg_wal/archive_status/*.ready`, not
 the time since the last archive. A quiet database with nothing to send
 does not alert.
 
+On Azure, the reference template sends these alerts by email: a failed
+backup unit or an ALERT line in the journal, and 30 minutes of silence from
+the status script. See [file-backup.md](file-backup.md#azure-alerts).
+
 ### Emergency: archive stuck and disk filling
 
 1. `infra/pitr-status.sh` and `docker logs gratis-gis-prod-postgres

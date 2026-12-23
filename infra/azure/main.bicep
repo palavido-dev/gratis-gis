@@ -81,7 +81,7 @@ param backupSoftDeleteDays int = 14
 @minValue(1)
 param backupVersionRetentionDays int = 30
 
-@description('Days a copy of a photo or file cannot be changed or deleted, by anyone, once it is in the files container (a time-based immutability policy). 0 sets no policy. The policy is created unlocked; lock it after a test, see docs/cloud/file-backup.md. A deleted file stays in the copy at least this long, so set it with your data deletion rules in mind.')
+@description('Days a copy of a photo or file cannot be changed or deleted, by anyone, once it is in the files container (a time-based immutability policy). 0 sets no policy. The policy is created unlocked; lock it after a test, see docs/cloud/file-backup.md. A deleted file stays in the copy until an administrator removes it, which the policy blocks for this many days, so set it with your data deletion rules in mind.')
 @minValue(0)
 @maxValue(3650)
 param filesRetentionDays int = 30
@@ -102,6 +102,17 @@ param keyVaultPurgeProtection bool = true
 
 @description('Put a CanNotDelete lock on the backup storage account and the Recovery Services vault. Deleting either takes the backups with it (including soft-deleted blobs), so removing a lock has to be a separate, deliberate step. Turn off for a test you tear down by deleting the resource group.')
 param deleteLocks bool = true
+
+// ---------- Backup alerts (optional) ----------
+
+@description('Email addresses told when the database backup or the file copy fails or stops reporting. Empty creates no alerts. Defaults to the budget contacts.')
+param alertContactEmails array = budgetContactEmails
+
+@description('Alert when the file copy (infra/files-backup.sh) fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable that copy, or the missing report is an alert every time.')
+param alertOnFileBackup bool = true
+
+@description('Alert when the database backup fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable infra/pitr-setup.sh.')
+param alertOnDatabaseBackup bool = true
 
 // ---------- Cost controls (both optional) ----------
 
@@ -807,6 +818,96 @@ resource vmProtection 'Microsoft.RecoveryServices/vaults/backupFabrics/protectio
     sourceResourceId: vm.id
   }
 }
+
+// ---------- Backup alerts ----------
+//
+// The backup scripts print to the journal, the journal reaches Log
+// Analytics as syslog (the data collection rule above), and these rules
+// read it. Nothing on this VM scrapes the Prometheus files the scripts
+// also write. Each backup has a rule for failure and a rule for silence,
+// because a stopped timer prints nothing and would otherwise look fine.
+
+resource alertGroup 'Microsoft.Insights/actionGroups@2023-01-01' = if (!empty(alertContactEmails)) {
+  name: '${namePrefix}-backup-alerts'
+  location: 'global'
+  tags: tags
+  properties: {
+    groupShortName: 'GGBackup'
+    enabled: true
+    emailReceivers: [for (addr, i) in alertContactEmails: {
+      name: 'contact${i}'
+      emailAddress: addr
+      useCommonAlertSchema: true
+    }]
+  }
+}
+
+// What a failing backup looks like in syslog. A systemd unit that fails
+// logs "Failed with result"; the status scripts print lines that start
+// with ALERT (file copy lines name "file store").
+var fileFailureQuery = '''
+Syslog
+| where SyslogMessage has 'gg-files-backup.service' and SyslogMessage has 'Failed'
+    or SyslogMessage startswith 'ALERT' and SyslogMessage has 'file store'
+'''
+var dbFailureQuery = '''
+Syslog
+| where SyslogMessage has 'gg-pitr-' and SyslogMessage has 'Failed'
+    or SyslogMessage startswith 'ALERT' and SyslogMessage !has 'file store'
+'''
+// The status scripts print one of these lines every 5 minutes.
+var fileHeartbeatQuery = '''
+Syslog
+| where SyslogMessage startswith 'last finished copy:'
+'''
+var dbHeartbeatQuery = '''
+Syslog
+| where SyslogMessage startswith 'archive_mode:'
+'''
+
+var backupAlertRules = concat(
+  alertOnFileBackup ? [
+    { key: 'files-failed', title: 'File copy failed or reports a problem', query: fileFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
+    { key: 'files-silent', title: 'File copy status has stopped reporting', query: fileHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
+  ] : [],
+  alertOnDatabaseBackup ? [
+    { key: 'db-failed', title: 'Database backup failed or reports a problem', query: dbFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
+    { key: 'db-silent', title: 'Database backup status has stopped reporting', query: dbHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
+  ] : []
+)
+
+resource backupAlerts 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for r in backupAlertRules: if (!empty(alertContactEmails)) {
+  name: '${namePrefix}-${r.key}'
+  location: location
+  tags: tags
+  properties: {
+    displayName: '${namePrefix}: ${r.title}'
+    description: 'See docs/cloud/file-backup.md and docs/cloud/backup-design.md, "Monitoring".'
+    enabled: true
+    severity: 1
+    evaluationFrequency: r.every
+    windowSize: r.window
+    scopes: [law.id]
+    autoMitigate: false
+    criteria: {
+      allOf: [
+        {
+          query: r.query
+          timeAggregation: 'Count'
+          operator: r.op
+          threshold: r.op == 'LessThan' ? 1 : 0
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    actions: {
+      actionGroups: [alertGroup.id]
+    }
+  }
+}]
 
 // ---------- Budget ----------
 

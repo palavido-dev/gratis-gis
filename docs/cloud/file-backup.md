@@ -50,6 +50,10 @@ guard's rule never sees it. Nothing that runs inside the stack can start
 such a container. The file store is reached by the address of its container
 on the Docker bridge, which the host can route to.
 
+The rclone container does get the VM identity, which is the point of it, so
+the pinned rclone image sits in the same trust tier as pgBackRest and the
+cosign image the deploy uses.
+
 The guard is unchanged by this feature, and the copy keeps working if the
 guard is tightened further.
 
@@ -67,14 +71,19 @@ guard is tightened further.
    chmod 600 infra/.env.files-backup
    # set GG_FILES_AZURE_ACCOUNT to the backupStorageAccount output and
    # GG_FILES_AZURE_CONTAINER to portalfiles. Leave GG_FILES_AZURE_AUTH=msi.
+   sudo infra/files-backup-setup.sh       # a user that can only read the bucket
    sudo infra/files-backup.sh --full      # the first pass; may take a while
    sudo cp infra/systemd/gg-files-*.service infra/systemd/gg-files-*.timer /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now gg-files-backup.timer gg-files-status.timer
    ```
 
-   With managed identity the file holds no secret. The file store's own key
-   is read from `infra/.env.prod`.
+   With managed identity nothing in the file opens Azure. The setup script
+   makes a user for the file store that can only list and read the portal's
+   bucket and stores its key in the file (mode 600), so the copy can never
+   change or delete a live file even if the container is abused. A restore
+   still uses the root key from `infra/.env.prod`, because it has to write.
+   Run the setup script again for a new key.
 3. Check: `sudo infra/files-backup.sh --status` prints `OK`, and
    `infra/doctor.sh` lists the copy under "Recovery readiness".
 
@@ -149,6 +158,24 @@ backup does. `infra/doctor.sh` reports the same alerts.
 
 Failure messages hide SAS signatures and keys. The details are in
 `journalctl -u gg-files-backup.service`.
+
+### Azure alerts
+
+Nothing on the VM scrapes the metrics file, so the template (when
+`alertContactEmails`, or the budget contacts it defaults to, is not empty)
+also creates an action group and four Azure Monitor alert rules that read
+the VM's syslog in Log Analytics, where the journal already goes:
+
+- the file copy unit failed, or the status script printed an ALERT line;
+- the file copy status has not been printed for 30 minutes (a stopped
+  timer prints nothing, so silence is an alert too);
+- the same two for the database backup.
+
+Turn either pair off with `alertOnFileBackup` or `alertOnDatabaseBackup`
+if you do not enable that backup, or the silence rule fires every time.
+The log lines these rules match come from the scripts' output; check in the
+drill (test plan part E) that a stopped timer and a forced failure each
+send an email.
 
 A person with Azure Monitor can also alert on the storage account itself
 (for example on delete calls), which would show an attack the VM cannot
@@ -251,6 +278,8 @@ few cents per million objects.
 
 ## Known limits
 
+- The `sam-embed/` cache (regenerable) is left out of the copy, so it stays
+  out of locked storage. A restore rebuilds it.
 - Thumbnails, avatars and hero images are referenced as loose URLs, so
   `pitr-missing-objects.sh` does not list them. They are in the copy, and
   `--all` restores them.

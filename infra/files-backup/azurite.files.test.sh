@@ -104,6 +104,20 @@ put feature-attachment/aaaaaaaa-0000-0000-0000-000000000002 "photo two"
 put item-file/bbbbbbbb-0000-0000-0000-000000000003 "a file"
 expect "store has 3 objects" "$(store_keys | tr ',' '\n' | wc -l | tr -d ' ')" 3
 
+# 1b. Setup makes a reader that can read the bucket and cannot change it.
+bash "$root/infra/files-backup-setup.sh" >"$tmp/setup.out" 2>&1 && ok "setup made the read-only user" || { bad "setup"; cat "$tmp/setup.out"; }
+reader_key="$(pitr_env_value "$GFB_ENV_FILE" GG_FILES_SRC_KEY)"
+reader_secret="$(pitr_env_value "$GFB_ENV_FILE" GG_FILES_SRC_SECRET)"
+expect "reader name stored" "$reader_key" "gg-files-reader"
+sed -e "s/^RCLONE_CONFIG_SRC_ACCESS_KEY_ID=.*/RCLONE_CONFIG_SRC_ACCESS_KEY_ID=$reader_key/" \
+  -e "s/^RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY=.*/RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY=$reader_secret/" "$tmp/rc.env" >"$tmp/reader.env"
+chmod 600 "$tmp/reader.env"
+reader() { gfb_rclone "$tmp/reader.env" "$@"; }
+expect "reader can list" "$(reader -- lsf -R --files-only "SRC:$BUCKET" | wc -l | tr -d ' ')" 3
+if printf x | reader -i -- rcat "SRC:$BUCKET/should-not-exist" >/dev/null 2>&1; then bad "reader can write"; else ok "reader cannot write"; fi
+if reader -- deletefile "SRC:$BUCKET/item-file/bbbbbbbb-0000-0000-0000-000000000003" >/dev/null 2>&1; then bad "reader can delete"; else ok "reader cannot delete"; fi
+expect "object survived the delete attempt" "$(rc cat "SRC:$BUCKET/item-file/bbbbbbbb-0000-0000-0000-000000000003")" "a file"
+
 # 2. First run is a full pass and copies everything.
 bash "$root/infra/files-backup.sh" >"$tmp/run1.out" 2>&1 || { bad "first run"; cat "$tmp/run1.out"; }
 expect "all 3 copied" "$(copy_keys | tr ',' '\n' | wc -l | tr -d ' ')" 3
@@ -112,10 +126,13 @@ grep -q '3 new file' "$tmp/run1.out" && ok "run counted 3 new files" || { bad "r
 bash "$root/infra/files-backup.sh" --status --textfile "$tmp/status.prom" >"$tmp/st.out" 2>&1 && ok "status ok after a copy" || { bad "status after a copy"; cat "$tmp/st.out"; }
 grep -q '^gg_files_backup_alert 0' "$tmp/status.prom" && ok "metrics: no alert" || bad "metrics: alert set"
 
+# The copy ran with the reader key (the root key is not in the settings file).
+grep -q proof-only-password "$GFB_ENV_FILE" && bad "root key in settings file" || ok "root key not in the settings file"
+
 # 3. A new file and a deleted file: the new one is copied, the deleted
 #    one stays in the copy.
 put feature-attachment/aaaaaaaa-0000-0000-0000-000000000004 "photo four"
-rc deletefile "SRC:$BUCKET/feature-attachment/aaaaaaaa-0000-0000-0000-000000000002"
+rc deletefile "SRC:$BUCKET/feature-attachment/aaaaaaaa-0000-0000-0000-000000000002"  # root key, as the portal would
 bash "$root/infra/files-backup.sh" >"$tmp/run2.out" 2>&1 || { bad "second run"; cat "$tmp/run2.out"; }
 grep -q 'recent files' "$tmp/run2.out" && ok "second run only looked at recent files" || bad "second run was not a quick run"
 grep -q '1 new file' "$tmp/run2.out" && ok "second run copied only the new file" || { bad "second run count"; cat "$tmp/run2.out"; }

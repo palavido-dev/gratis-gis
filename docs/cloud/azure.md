@@ -327,6 +327,8 @@ during the install or build, not at deploy time.
 
 ## Logs and monitoring
 
+Backup alerts: with `alertContactEmails` (or budget contacts) set, the template emails when the database backup or the file copy fails, reports a problem, or stops reporting. See [file-backup.md](file-backup.md#azure-alerts).
+
 Syslog (warnings and above for system facilities, informational and
 above for containers) and CPU, memory and disk counters go to the Log
 Analytics workspace, default retention 30 days. Containers log through

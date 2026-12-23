@@ -133,7 +133,7 @@ transfers="${transfers:-8}"
 # file stays as it was first written (the destination may refuse
 # rewrites outright).
 args=(copy "SRC:$(gfb_src_bucket)" "$(gfb_dest_path "$GFB_ENV_FILE")"
-  --ignore-existing --transfers "$transfers" --checkers 16
+  --ignore-existing --exclude 'sam-embed/**' --transfers "$transfers" --checkers 16
   --retries 3 --low-level-retries 5
   --use-json-log -v --stats 0)
 if [[ "$full" -eq 0 ]]; then

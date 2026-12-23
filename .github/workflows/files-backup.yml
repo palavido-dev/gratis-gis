@@ -16,6 +16,7 @@ on:
     paths:
       - infra/files-backup/**
       - infra/files-backup.sh
+      - infra/files-backup-setup.sh
       - infra/files-restore.sh
       - infra/pitr/lib-pitr.sh
       - infra/systemd/gg-files-*
@@ -25,6 +26,7 @@ on:
     paths:
       - infra/files-backup/**
       - infra/files-backup.sh
+      - infra/files-backup-setup.sh
       - infra/files-restore.sh
       - .github/workflows/files-backup.yml
   workflow_dispatch:
@@ -45,7 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Shellcheck
-        run: shellcheck -x --severity=warning infra/files-backup.sh infra/files-restore.sh infra/files-backup/*.sh
+        run: shellcheck -x --severity=warning infra/files-backup.sh infra/files-backup-setup.sh infra/files-restore.sh infra/files-backup/*.sh
 
       - name: Shell tests
         run: bash infra/files-backup/files-backup.test.sh

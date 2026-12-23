@@ -205,3 +205,42 @@ gfb_count() {
   n="$(grep -cF -- "$1" "$2" 2>/dev/null || true)"
   printf '%s\n' "${n:-0}"
 }
+
+# mc (the MinIO client), pinned by tag and digest. Used once, by
+# infra/files-backup-setup.sh, to make the read-only user.
+GFB_MC_IMAGE="${GFB_MC_IMAGE:-pgsty/mc:RELEASE.2026-08-04T00-00-00Z@sha256:b57234d21057175b6c3358509733128e35da330094aaacf37bf33348b11d1f92}"
+GFB_READER_USER="${GFB_READER_USER:-gg-files-reader}"
+GFB_READER_POLICY="${GFB_READER_POLICY:-gg-files-read}"
+
+# gfb_reader_policy BUCKET: an S3 policy that can list and read one
+# bucket and nothing else.
+gfb_reader_policy() {
+  cat <<POLICY
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetBucketLocation", "s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::$1"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": ["arn:aws:s3:::$1/*"]
+    }
+  ]
+}
+POLICY
+}
+
+# gfb_set_var FILE VAR VALUE: set VAR=VALUE in a settings file, replacing
+# an earlier line for VAR (commented or not) or adding one at the end.
+gfb_set_var() {
+  local file="$1" var="$2" value="$3" tmp
+  tmp="$(mktemp "$file.XXXXXX")"
+  grep -v -E "^#? ?${var}=" "$file" >"$tmp" || true
+  printf '%s=%s\n' "$var" "$value" >>"$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" "$file"
+}
