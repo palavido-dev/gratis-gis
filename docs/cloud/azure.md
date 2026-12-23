@@ -401,16 +401,41 @@ set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
 
 ## Tearing down a test install
 
-The delete locks block deleting the resource group. For a real install
-that is the point. For a test, deploy with `deleteLocks` set to false, or
-remove the two `no-delete` locks first
-(`az lock delete`). Deleting the VM keeps the data disk on purpose (`deleteOption` is
-`Detach`). Delete the resource group to remove everything. Key Vault has
-purge protection: its name stays reserved for 90 days after deletion, and
-a redeploy into a group with the same name can then fail. For a test you
-rebuild often, set `keyVaultPurgeProtection` to false in your parameters.
-If you turned on vault immutability, set it back to `Disabled` first, or the
-vault's recovery points cannot be deleted before they expire.
+Deleting the resource group does not remove everything on its own, and
+for a test that ran a VM backup it fails until you do these steps in order.
+
+1. **Locks.** The delete locks block deleting the group. Remove the two
+   `no-delete` locks on the storage account and the Recovery Services
+   vault (`az lock delete`), or deploy a test with `deleteLocks` false.
+2. **VM backup.** The vault has soft delete on by default, which keeps
+   deleted recovery points for 14 days and blocks deleting the vault. For a
+   test, set `vaultSoftDelete` to `Disabled` when you deploy, or turn it off
+   before deleting anything:
+   `az backup vault backup-properties set -g <group> -n <vault> --soft-delete-feature-state Disable`.
+   Then stop protection and delete the data
+   (`az backup protection disable ... --delete-backup-data true --yes`).
+   If items were already deleted while soft delete was on, they sit in a
+   soft-deleted state: undelete each one
+   (`az backup protection undelete`), then disable protection with data
+   deletion again. If vault immutability was turned on, set it back to
+   `Disabled` first; a locked vault cannot be emptied early at all.
+3. **Snapshot group.** Fast-restore snapshots live in a separate resource
+   group that Azure Backup creates, named from `<resource group>-snapshots`
+   plus the region and a number (for example `gratisgis-test-snapshots_eastus2_1`).
+   Deleting the main group leaves it behind and it keeps billing. Delete it
+   after the VM backup is gone.
+4. **File copy policy.** The files container has a time-based retention
+   policy (`filesRetentionDays`, 30 by default, created unlocked). For a
+   test, deploy with `filesRetentionDays` set to 0. Otherwise delete the
+   policy before deleting the account. Check in the first drill whether it
+   blocks deleting the account while files are inside it.
+5. **Delete the group** (`az group delete`), then the snapshot group.
+6. **Key Vault** has purge protection: its name stays reserved for 90 days
+   after deletion, and a redeploy with the same names can then fail. For a
+   test you rebuild often, set `keyVaultPurgeProtection` to false.
+
+Deleting only the VM keeps the data disk on purpose (`deleteOption` is
+`Detach`).
 
 ## Not covered yet
 

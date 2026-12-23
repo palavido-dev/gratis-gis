@@ -102,6 +102,10 @@ param vmBackupFrequency string = 'daily'
 @maxValue(30)
 param vmBackupSnapshotDays int = 2
 
+@description('Soft delete for the Recovery Services vault. Enabled keeps deleted recovery points for 14 days, which protects against a mistake and also means a vault that has backed up the VM cannot be deleted for 14 days afterwards. Use Disabled for a test you tear down. The template never sets AlwaysON, which cannot be turned off.')
+@allowed(['Enabled', 'Disabled'])
+param vaultSoftDelete string = 'Enabled'
+
 @description('Vault immutability for VM recovery points. Unlocked blocks deleting or shortening recovery points before they expire, but the setting can still be turned off. Locking it makes it permanent and cannot be undone, so the template never locks it: see docs/cloud/azure.md. Disabled sets nothing.')
 @allowed(['Disabled', 'Unlocked'])
 param vaultImmutability string = 'Disabled'
@@ -799,6 +803,9 @@ resource rsv 'Microsoft.RecoveryServices/vaults@2025-02-01' = {
   properties: {
     publicNetworkAccess: 'Enabled'
     securitySettings: {
+      softDeleteSettings: {
+        softDeleteState: vaultSoftDelete
+      }
       immutabilitySettings: {
         state: vaultImmutability
       }
@@ -815,6 +822,12 @@ resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2025-02-
     backupManagementType: 'AzureIaasVM'
     policyType: 'V2'
     instantRpRetentionRangeInDays: vmBackupSnapshotDays
+    // Fast-restore snapshots are kept in a resource group that Azure Backup
+    // creates and names <prefix>_<region>_<number>. It is not part of this
+    // deployment, so deleting the group does not remove it (see the guide).
+    instantRPDetails: {
+      azureBackupRGNamePrefix: '${resourceGroup().name}-snapshots'
+    }
     schedulePolicy: vmBackupFrequency == 'daily'
       ? {
           schedulePolicyType: 'SimpleSchedulePolicyV2'
