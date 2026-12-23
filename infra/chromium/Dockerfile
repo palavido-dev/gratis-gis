@@ -22,6 +22,7 @@ ARG APT_REFRESH=0
 # helper processes Chromium leaves behind.
 RUN echo "package refresh: ${APT_REFRESH}" \
  && apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends \
       chromium \
       tini \
@@ -74,6 +75,12 @@ RUN echo "package refresh: ${APT_REFRESH}" \
  && fc-cache -f \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
+
+# The gateway needs only node. The npm, npx and corepack that come with the
+# Node image are never run here and carry their own dependencies, which the
+# image scan counts.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+      /usr/local/bin/corepack /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 ARG GG_VERSION=dev
 ARG GIT_SHA=unknown
