@@ -84,6 +84,25 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(specs[1].styleLayerIds, ["gg-fill:d3/c", "gg-outline:d3/c"])
     }
 
+    func testBasemapDeepestImageryLevel() throws {
+        let url = "https://t/{z}/{x}/{y}.png"
+        XCTAssertEqual(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","tileUrl":"\#(url)","imageryMaxZoom":16}"#))?.maxZoom, 16)
+        // An older portal sends nothing, and a value that is not a sane level is ignored.
+        XCTAssertNil(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","tileUrl":"\#(url)"}"#))?.maxZoom)
+        XCTAssertNil(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","tileUrl":"\#(url)","imageryMaxZoom":"deep"}"#))?.maxZoom)
+        XCTAssertNil(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","tileUrl":"\#(url)","imageryMaxZoom":99}"#))?.maxZoom)
+        // The source carries it, so the map stretches the last level.
+        let limited = try XCTUnwrap(JSONValue.parse(BasemapStyles.onlineRaster(OnlineBasemap(tileUrl: url, styleUrl: nil, attribution: nil, maxZoom: 16))))
+        XCTAssertEqual(limited["sources"]?[BasemapStyles.sourceId]?["maxzoom"], .number(16))
+        let open = try XCTUnwrap(JSONValue.parse(BasemapStyles.onlineRaster(OnlineBasemap(tileUrl: url, styleUrl: nil, attribution: nil))))
+        XCTAssertNil(open["sources"]?[BasemapStyles.sourceId]?["maxzoom"])
+    }
+
+    func testDescriptorCacheKeepsDeepestImageryLevel() {
+        let d = MapDescriptor(layers: [], basemapItemId: nil, basemap: OnlineBasemap(tileUrl: "https://t", styleUrl: nil, attribution: nil, maxZoom: 16), options: [])
+        XCTAssertEqual(MapDescriptors.decode(json(MapDescriptors.encode(d))), d)
+    }
+
     func testDescriptorCacheRoundTrips() {
         let d = MapDescriptor(
             layers: [MapLayerRef(dataLayerId: "d1", layerKey: "a", title: "T", visible: false, look: json(#"{"opacity":0.4}"#))],

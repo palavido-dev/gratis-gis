@@ -78,6 +78,10 @@ struct OnlineBasemap: Equatable {
     var tileUrl: String?
     var styleUrl: String?
     var attribution: String?
+    /// Deepest zoom level the raster imagery holds, when the portal says (`imageryMaxZoom`). Set as the source's
+    /// max zoom so the map stretches the last level when zoomed further in, instead of asking for tiles that do
+    /// not exist and drawing nothing. Nil from an older portal: the source then has no limit, as before.
+    var maxZoom: Int? = nil
 
     var usable: Bool { !(tileUrl ?? "").isEmpty || !(styleUrl ?? "").isEmpty }
 }
