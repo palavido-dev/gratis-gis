@@ -10,6 +10,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
@@ -169,7 +170,7 @@ object MapDescriptors {
         // Vector or raster archive URLs the portal itself would read
         // with its pmtiles protocol are not a tile template.
         if (url.startsWith("pmtiles://") || url.startsWith("cog://")) return null
-        OnlineBasemap(tileUrl = url, attribution = attribution)
+        OnlineBasemap(tileUrl = url, attribution = attribution, maxZoom = data.zoom("imageryMaxZoom"))
       }
       "style-url" -> {
         val stored = (if (keyed) data.string("resolvedStyleUrl") else data.string("styleUrl")) ?: return null
@@ -262,6 +263,7 @@ object MapDescriptors {
     b.tileUrl?.let { put("tileUrl", it) }
     b.styleUrl?.let { put("styleUrl", it) }
     b.attribution?.let { put("attribution", it) }
+    b.maxZoom?.let { put("maxZoom", it) }
   }
 
   fun decode(root: JsonObject): MapDescriptor = MapDescriptor(
@@ -288,7 +290,12 @@ object MapDescriptors {
   )
 
   private fun decodeBasemap(it: JsonObject) =
-    OnlineBasemap(tileUrl = it.string("tileUrl"), styleUrl = it.string("styleUrl"), attribution = it.string("attribution"))
+    OnlineBasemap(
+      tileUrl = it.string("tileUrl"),
+      styleUrl = it.string("styleUrl"),
+      attribution = it.string("attribution"),
+      maxZoom = it.zoom("maxZoom"),
+    )
 
   /** The basemaps the picker lists: each library item the app can draw, labelled by its title. */
   fun basemapOptions(items: List<Pair<String, JsonObject>>, apiBaseUrl: String? = null): List<BasemapOption> =
@@ -317,6 +324,10 @@ object MapDescriptors {
     val keep = listOf("style", "renderer", "opacity", "scale", "labels").mapNotNull { k -> layer[k]?.takeIf { it !is JsonNull }?.let { k to it } }
     return if (keep.isEmpty()) null else JsonObject(keep.toMap())
   }
+
+  /** A zoom level the portal sent, or null when it is missing, not a whole number, or not a sane level. */
+  private fun JsonObject.zoom(key: String): Int? =
+    (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.intOrNull?.takeIf { it in 0..24 }
 
   private fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull

@@ -6,7 +6,7 @@ import GRDB
 /// Tables are the Android Room tables (see Records.swift). Later slices add
 /// theirs as new migrations; a migration that has shipped is never edited.
 final class FieldDatabase {
-    private let queue: DatabaseQueue
+    let queue: DatabaseQueue
 
     /// A file at `path`, or an in-memory database when `path` is nil (tests).
     init(path: String? = nil) throws {
@@ -222,6 +222,32 @@ final class FieldDatabase {
             try db.alter(table: "queue") { t in
                 t.add(column: "label", .text)
             }
+        }
+        m.registerMigration("v10-track-log") { db in
+            // The track log (Android `track` and `track_point`): one walk per row, its points in the second table.
+            try db.create(table: "track") { t in
+                t.column("id", .text).primaryKey()
+                t.column("name", .text).notNull()
+                t.column("startedAt", .text).notNull()
+                t.column("endedAt", .text)
+                t.column("pointCount", .integer).notNull().defaults(to: 0)
+                t.column("distanceM", .double).notNull().defaults(to: 0)
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+            }
+            try db.create(index: "index_track_startedAt", on: "track", columns: ["startedAt"])
+            try db.create(table: "track_point") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("trackId", .text).notNull()
+                t.column("lat", .double).notNull()
+                t.column("lon", .double).notNull()
+                t.column("altitudeM", .double)
+                t.column("accuracyM", .double)
+                t.column("speedMps", .double)
+                t.column("fixAtMs", .integer).notNull()
+                t.column("source", .text).notNull()
+            }
+            try db.create(index: "index_track_point_trackId_fixAtMs", on: "track_point", columns: ["trackId", "fixAtMs"])
         }
         return m
     }
@@ -538,6 +564,20 @@ final class FieldDatabase {
         }
     }
 
+    /// Every draft on the phone, for counting by collection.
+    func allDrafts() async throws -> [DraftRecord] {
+        try await queue.read { db in try DraftRecord.fetchAll(db) }
+    }
+
+    /// Every draft on the phone now, and again after each change to them.
+    func observeDrafts() -> AsyncStream<[DraftRecord]> {
+        AsyncStream { continuation in
+            let watch = ValueObservation.tracking { db in try DraftRecord.fetchAll(db) }
+                .start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
+        }
+    }
+
     func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     func deleteDraft(id: String) async throws {
@@ -555,6 +595,33 @@ final class FieldDatabase {
         try await queue.read { db in
             try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
                 .order(Column("queuedAt")).fetchAll(db)
+        }
+    }
+
+    /// This account's queued rows now, and again after every write to the queue (a capture, an undo, a discard, a removal,
+    /// a pass), so the unsent counts never wait for a send to end.
+    func observeQueuedRows(scope: AccountScope) -> AsyncStream<[QueueRecord]> {
+        AsyncStream { continuation in
+            let observation = ValueObservation.tracking { db in
+                try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
+                    .order(Column("queuedAt")).fetchAll(db)
+            }
+            let watch = observation.start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
+        }
+    }
+
+    /// The unsent total (see `UnsentCounts.unsentTotal`) right now.
+    func unsentTotal(scope: AccountScope) async throws -> Int {
+        try await queue.read { db in try UnsentCounts.unsentTotal(db, scope: scope) }
+    }
+
+    /// The unsent total (see `UnsentCounts.unsentTotal`) now, and again after every write to the queue or the files.
+    func observeUnsentTotal(scope: AccountScope) -> AsyncStream<Int> {
+        AsyncStream { continuation in
+            let observation = ValueObservation.tracking { db in try UnsentCounts.unsentTotal(db, scope: scope) }
+            let watch = observation.start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
         }
     }
 
@@ -780,17 +847,19 @@ final class FieldDatabase {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
     }
 
-    /// Form files whose feature has neither a draft nor a queued record.
-    func orphanedFormBlobIds() async throws -> [String] {
-        try await queue.read { db in try Self.orphanedFormBlobIds(db) }
+    /// Held form files captured before [before] (an ISO instant) whose feature has neither a draft nor a queued record.
+    /// Only held ones: a photo that is pending, uploading or failed is waiting to be sent, and the record-first send
+    /// deletes the queue row while its photos are still on the phone, so "no queue row" says nothing about them.
+    func orphanedFormBlobIds(before: String) async throws -> [String] {
+        try await queue.read { db in try Self.orphanedFormBlobIds(db, before: before) }
     }
 
     /// Compared without regard to letter case: an id is the same record in either.
-    static func orphanedFormBlobIds(_ db: Database) throws -> [String] {
+    static func orphanedFormBlobIds(_ db: Database, before: String) throws -> [String] {
         try String.fetchAll(db, sql: """
-            SELECT id FROM blob WHERE fieldKey IS NOT NULL
+            SELECT id FROM blob WHERE fieldKey IS NOT NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft) AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue)
-            """)
+            """, arguments: [before])
     }
 
     /// Held layer attachments with no draft behind them, captured before [before] (an ISO instant): left by an edit the
@@ -812,6 +881,14 @@ final class FieldDatabase {
         try await queue.write { db in
             try db.execute(sql: "DELETE FROM blob WHERE id = ? AND state != 'uploading'", arguments: [id])
             return db.changesCount == 1
+        }
+    }
+
+    /// Forget what this phone saved, for records that never left it.
+    func deleteSubmissions(ids: [String]) async throws {
+        guard !ids.isEmpty else { return }
+        try await queue.write { db in
+            for id in ids { try db.execute(sql: "DELETE FROM submission WHERE id = ?", arguments: [id]) }
         }
     }
 

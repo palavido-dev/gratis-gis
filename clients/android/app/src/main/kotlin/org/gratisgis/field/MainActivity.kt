@@ -55,6 +55,15 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    // The organization may have changed the managed portal address while the app was in the background.
+    viewModel.applyManagedConfig()
+    // ...and may have changed the voice or track log limits, or the portal its own setting.
+    (application as FieldApplication).applyFieldPolicy()
+    (application as FieldApplication).refreshFieldPolicy()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)

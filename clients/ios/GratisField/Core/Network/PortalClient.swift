@@ -5,6 +5,13 @@ import Foundation
 protocol TokenProviding {
     func accessToken() async -> String?
     func refreshAccessToken() async -> String?
+    /// Told about the portal's answers (status, and the body's `code` if any), so the session can notice the portal
+    /// saying the account was removed. Cheap, never throws. The default ignores it.
+    func noteResponse(status: Int, code: String?) async
+}
+
+extension TokenProviding {
+    func noteResponse(status: Int, code: String?) async {}
 }
 
 extension AuthSession: TokenProviding {}
@@ -167,7 +174,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         if http.statusCode == 304 { return .notModified }
         guard http.statusCode < 400 else {
             let data = (try? FileHandle(forReadingFrom: file).read(upToCount: 64 * 1024)) ?? Data()
-            throw Self.error(from: data, response: http)
+            throw await failed(data, http)
         }
         var last = ""
         var tooLargeLimit: Int?
@@ -262,7 +269,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         guard result.response.statusCode < 400 else {
             let body = (try? Data(contentsOf: result.file)) ?? Data()
             try? FileManager.default.removeItem(at: result.file)
-            throw Self.error(from: body, response: result.response)
+            throw await failed(body, result.response)
         }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: result.file, to: destination)
@@ -346,6 +353,22 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                               body: Data(JSONValue.object(body).jsonString.utf8)).0
     }
 
+    /// `GET .../features/{globalId}/related`: per related table of the feature, its count under the caller's own scope, the
+    /// newest few records and whether the caller may add one. For a collection that is not downloaded; a downloaded one
+    /// lists its related records from the phone.
+    func getRelated(dataLayerId: String, layerKey: String, globalId: String, latest: Int, collectionId: String) async throws -> JSONValue {
+        let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/related"
+        let data = try await send(path: path, query: [URLQueryItem(name: "latest", value: String(latest))],
+                                  headers: ["x-data-collection-id": collectionId]).0
+        return JSONValue.parse(String(decoding: data, as: UTF8.self)) ?? .object([:])
+    }
+
+    /// `POST /api/field/queue-manifest`: the phone's queue as metadata only, so an admin can see what is waiting. The
+    /// server answers 204. Throws on refusal; the caller treats that as best effort.
+    func postQueueManifest(_ body: JSONValue) async throws {
+        _ = try await send(path: "field/queue-manifest", query: [], method: "POST", body: Data(body.jsonString.utf8))
+    }
+
     /// `PATCH .../features/{globalId}/photos`: add photos to a record this person created. Works where editing is off or an
     /// own-edit window is set; the portal appends the descriptors whose `key` is not there yet and changes nothing else.
     func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {
@@ -423,7 +446,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             token = fresh
             (data, response) = try await get()
         }
-        guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
+        guard response.statusCode < 400 else { throw await failed(data, response) }
+        await tokens.noteResponse(status: response.statusCode, code: nil)
         return data
     }
 
@@ -503,7 +527,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl, onBytes: uploadProgress))
         guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
-        guard http.statusCode < 400 else { throw Self.error(from: body, response: http) }
+        guard http.statusCode < 400 else { throw await failed(body, http) }
     }
 
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
@@ -548,7 +572,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             if ignoreCache { again.cachePolicy = .reloadIgnoringLocalCacheData }
             (data, response) = try await perform(again)
         }
-        guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
+        guard response.statusCode < 400 else { throw await failed(data, response) }
+        await tokens.noteResponse(status: response.statusCode, code: nil)
         return (data, response)
     }
 
@@ -559,6 +584,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             throw PortalError.server(status: 0, message: "No HTTP response")
         }
         return (data, http)
+    }
+
+    /// The error for a refused answer, after telling the session about it (see `TokenProviding.noteResponse`).
+    private func failed(_ data: Data, _ response: HTTPURLResponse) async -> PortalError {
+        let err = Self.error(from: data, response: response)
+        var code: String?
+        if case .auth(_, _, let c) = err { code = c }
+        await tokens.noteResponse(status: response.statusCode, code: code)
+        return err
     }
 
     static func error(from data: Data, response: HTTPURLResponse) -> PortalError {

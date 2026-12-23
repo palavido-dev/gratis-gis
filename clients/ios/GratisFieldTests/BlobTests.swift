@@ -350,9 +350,26 @@ final class BlobTests: XCTestCase {
 final class BlobCleanupTests: XCTestCase {
     private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
 
-    private func blob(_ id: String, feature: String) -> BlobRecord {
+    /// Old enough for the launch sweep (it leaves held files younger than a week alone).
+    private func blob(_ id: String, feature: String, state: String = "held", capturedAt: String = "2020-01-01T00:00:00Z") -> BlobRecord {
         BlobRecord(id: id, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: feature, fieldKey: "pics", fileName: "p.jpg",
-                   mimeType: "image/jpeg", sizeBytes: 1, capturedAt: "t", ownerUserId: "u1", portal: scope.portal, state: "held")
+                   mimeType: "image/jpeg", sizeBytes: 1, capturedAt: capturedAt, ownerUserId: "u1", portal: scope.portal, state: state)
+    }
+
+    /// Record-first sending deletes the queue row while the photos are still to upload; the sweep must not take them.
+    func testTheLaunchSweepKeepsPhotosWaitingToBeSentEvenWithNoRecordBehindThem() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString, isDirectory: true)
+        let db = try FieldDatabase()
+        let store = BlobStore(supportDir: dir, db: db)
+        for state in ["pending", "uploading", "failed", "rejected"] {
+            _ = try await store.save(blob("b-" + state, feature: "sent-record", state: state), data: Data([1]))
+        }
+        await store.sweep()
+        for state in ["pending", "uploading", "failed", "rejected"] {
+            let row = try await db.blob(id: "b-" + state)
+            XCTAssertNotNil(row, state)
+            XCTAssertNotNil(store.data("b-" + state), state)
+        }
     }
 
     func testTheLaunchSweepRemovesFilesThatBelongToNothing() async throws {

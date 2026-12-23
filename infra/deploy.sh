@@ -6,6 +6,9 @@
 #   ./infra/deploy.sh                  deploy the newest release tag
 #   GG_REF=v0.9.0 ./infra/deploy.sh    deploy a specific tag, branch, or sha
 #   GG_BUILD_ON_BOX=1 ./infra/deploy.sh   build the images here, not pull
+#   GG_VERIFY_RELEASE=0 ./infra/deploy.sh   skip the signature check of a
+#                                      release tag and pull by tag
+#                                      (see docs/UPGRADING.md)
 #
 # What it does:
 #   1. Sanity-checks that infra/.env.prod exists.
@@ -18,7 +21,8 @@
 #      when COMPOSE_PROFILES in infra/.env.prod names that profile.
 #   3b. Removes containers whose service left the compose file
 #      (pg_tileserv), since --remove-orphans alone did not on Compose
-#      v5.3.1, restarts Caddy if it still serves an older Caddyfile,
+#      v5.3.1, restarts Caddy (and recreates it if a restart is not
+#      enough) if it still serves an older Caddyfile,
 #      and restarts Keycloak (dropping its gzip cache) when the login
 #      theme files changed (see infra/lib-deploy.sh).
 #   4. Tails recent logs so you can see whether the boot was clean.
@@ -123,6 +127,35 @@ GG_DEPLOY_COMMIT="$(
   echo "FATAL: cannot resolve '${GG_DEPLOY_REF}' to a commit. Check GG_REF." >&2
   exit 1
 }
+# Stop a deploy that cannot go on before any image is pulled. On a
+# first pass nothing has moved. On the restarted pass (GG_DEPLOY_REEXEC)
+# an older deploy.sh has already reset the checkout to the new ref, which
+# would leave the compose files, Caddyfile and realm ahead of the
+# running images; put the checkout back on the commit the running
+# portal-api was started from, so a failed check leaves the server as it
+# was. The failure text was already printed by the caller.
+gg_abort_before_pull() {
+  if [[ -n "${GG_DEPLOY_REEXEC:-}" ]]; then
+    local cid prev=""
+    cid="$(docker ps -q --filter label=com.docker.compose.project=gratis-gis-prod \
+      --filter label=com.docker.compose.service=portal-api 2>/dev/null | head -n 1)"
+    if [[ -n "$cid" ]]; then
+      prev="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null \
+        | sed -n 's/^GIT_SHA=//p' | head -n 1)"
+    fi
+    if [[ -n "$prev" ]] && git cat-file -e "${prev}^{commit}" 2>/dev/null \
+        && git reset --hard "$prev" >/dev/null 2>&1; then
+      echo "The checkout is back on ${prev:0:12}, the commit the running stack came from. Nothing else was changed." >&2
+    else
+      echo "NOTE: the checkout was already moved to ${GG_DEPLOY_REF}. The running containers were not touched." >&2
+      echo "  To put the checkout back, run: git reset --hard <the commit you were running before>" >&2
+    fi
+  else
+    echo "Nothing on this server was changed." >&2
+  fi
+  exit 1
+}
+
 # Check that the images exist before anything moves: the checkout and
 # the realm file must never get ahead of the images. The helpers come
 # from the target commit's own lib-deploy.sh, since this checkout may
@@ -155,8 +188,32 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
     echo "  Fix .env.prod, or build everything here with GG_BUILD_ON_BOX=1." >&2
     exit 1
   fi
+  # A release tag has a signed manifest of image digests. Verify it and
+  # pull by those digests, so the images are the ones CI signed. A
+  # commit that is not a release (the demo deploys main this way) has
+  # none and is pulled by its sha tag as before. GG_VERIFY_RELEASE=0
+  # skips the check, for a mirrored registry or an offline install that
+  # cannot reach the signature services.
+  unset GG_RELEASE_MANIFEST
+  GG_MANIFEST_TMP=""
+  if [[ "$GG_DEPLOY_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if [[ "${GG_VERIFY_RELEASE:-1}" == "0" ]]; then
+      echo "WARN: GG_VERIFY_RELEASE=0, so the signature of ${GG_DEPLOY_REF} is not checked and images are pulled by tag." >&2
+    elif declare -F gg_verify_release_manifest >/dev/null; then
+      echo "=== Verifying the signed release manifest for ${GG_DEPLOY_REF} ==="
+      GG_MANIFEST_TMP="$(mktemp -d)"
+      trap '[[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"' EXIT
+      gg_verify_release_manifest "$GG_DEPLOY_REF" "$GG_DEPLOY_COMMIT" "$GG_MANIFEST_TMP" || gg_abort_before_pull
+      export GG_RELEASE_MANIFEST="${GG_MANIFEST_TMP}/release-manifest.json"
+      echo "Signature verified. Images will be pulled by the digests in the manifest."
+    else
+      echo "WARN: ${GG_DEPLOY_REF} predates signature checks in deploy.sh; images are pulled by tag." >&2
+    fi
+  else
+    echo "Not a release tag (${GG_DEPLOY_REF}): images are pulled by their sha tag, not signature-checked."
+  fi
   echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
-  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || exit 1
+  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || gg_abort_before_pull
 fi
 
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
@@ -168,6 +225,8 @@ git reset --hard "$GG_DEPLOY_COMMIT"
 if [[ -z "${GG_DEPLOY_REEXEC:-}" ]] \
     && [[ "$(git hash-object infra/deploy.sh)" != "$GG_SELF_BEFORE" ]]; then
   echo "deploy.sh changed in ${GG_DEPLOY_REF}; restarting with the new copy."
+  [[ -z "${GG_MANIFEST_TMP:-}" ]] || rm -rf "$GG_MANIFEST_TMP"
+  unset GG_RELEASE_MANIFEST
   GG_DEPLOY_REEXEC=1 GG_REF="$GG_DEPLOY_REF" exec bash infra/deploy.sh
 fi
 echo "Deploying ref ${GG_DEPLOY_REF} at commit:"
@@ -249,6 +308,41 @@ if [[ -f infra/.env.pitr ]]; then
   echo "Continuous backups: on (infra/.env.pitr found)."
 fi
 
+# A database outside this stack (docs/cloud/external-database.md): the
+# bundled postgres service is left out, and the continuous backup overlay
+# (which belongs to that container) cannot be used.
+# shellcheck source=infra/lib-db-mode.sh
+. infra/lib-db-mode.sh
+GG_DB_EXTERNAL=0
+if gg_db_external_in infra/.env.prod; then
+  GG_DB_EXTERNAL=1
+  if [[ -f infra/.env.pitr ]]; then
+    echo "FATAL: infra/.env.pitr is set, but POSTGRES_HOST points at a database outside this stack." >&2
+    echo "  The continuous backup overlay only works with the bundled database. Use the" >&2
+    echo "  database server's own point-in-time backups, and remove infra/.env.pitr." >&2
+    exit 1
+  fi
+  COMPOSE=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.external-db.yml --env-file infra/.env.prod)
+  GG_DB_HOST="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
+  GG_DB_PORT="$(gg_env_file_value infra/.env.prod POSTGRES_PORT)"; GG_DB_PORT="${GG_DB_PORT:-5432}"
+  echo "Database: external, ${GG_DB_HOST}:${GG_DB_PORT} (the bundled postgres service is not started)."
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    case "$line" in
+      FAIL*) echo "FATAL: ${line#FAIL }" >&2; GG_DB_TLS_FATAL=1 ;;
+      WARN*) echo "WARNING: ${line#WARN }" >&2 ;;
+    esac
+  done < <(gg_db_tls_problems infra/.env.prod)
+  [[ "${GG_DB_TLS_FATAL:-0}" == "0" ]] || exit 1
+  # Fail now, with a clear message, rather than after the stack is half up.
+  if ! timeout 10 bash -c "exec 3<>/dev/tcp/${GG_DB_HOST}/${GG_DB_PORT}" 2>/dev/null; then
+    echo "FATAL: this server cannot reach the database at ${GG_DB_HOST}:${GG_DB_PORT}." >&2
+    echo "  Check POSTGRES_HOST and POSTGRES_PORT in infra/.env.prod, the database firewall or" >&2
+    echo "  private endpoint, and DNS." >&2
+    exit 1
+  fi
+fi
+
 # shellcheck source=infra/lib-deploy.sh
 . infra/lib-deploy.sh
 
@@ -273,7 +367,9 @@ GG_BUILD_SERVICES=()
 GG_PG_BUILT_FROM="$(docker image inspect gratis-gis-postgres:prod \
   --format '{{ index .Config.Labels "org.gratisgis.pg-inputs" }}' 2>/dev/null || true)"
 GG_PG_CURRENT=0
-if [[ "$GG_PG_BUILT_FROM" == "$GG_PG_INPUTS" ]]; then
+if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  GG_PG_CURRENT=1   # there is no database image to build
+elif [[ "$GG_PG_BUILT_FROM" == "$GG_PG_INPUTS" ]]; then
   GG_PG_CURRENT=1
   echo "Database image inputs unchanged; not rebuilding it."
 fi
@@ -292,9 +388,45 @@ else
     echo "=== Building on this server: ${GG_BUILD_SERVICES[*]} ==="
     "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
   fi
+  unset GG_RELEASE_MANIFEST
 fi
 
 echo "=== Bringing up stack ==="
+if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  # Switching an install that has data to an external database: the new
+  # server is empty until the data is moved. Starting the portal on it would
+  # make a fresh first-run portal while the real data sits in the old volume.
+  GG_PROJECT="${COMPOSE_PROJECT_NAME:-${GG_COMPOSE_PROJECT:-gratis-gis-prod}}"
+  GG_OLD_PGDATA="$(docker volume ls -q \
+    --filter "label=com.docker.compose.project=${GG_PROJECT}" \
+    --filter "label=com.docker.compose.volume=pgdata" 2>/dev/null | head -n 1 || true)"
+  if [[ -z "$GG_OLD_PGDATA" ]] && [[ -n "$(docker ps -a -q --filter 'name=postgres' 2>/dev/null | head -n 1 || true)" ]]; then
+    echo "WARNING: a container with 'postgres' in its name exists, but no pgdata volume was found for project '${GG_PROJECT}'." >&2
+    echo "  If this install used another project name, set GG_COMPOSE_PROJECT to it so the empty-server check can run." >&2
+  fi
+  if [[ -n "$GG_OLD_PGDATA" && "${GG_EXTERNAL_DB_EMPTY_OK:-0}" != "1" ]]; then
+    # Migrations, organizations and users must all be present: a restore that
+    # stopped half way loads _prisma_migrations early and would otherwise pass.
+    GG_EXT_COUNTS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+      'psql "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" -Atc "SELECT CASE WHEN to_regclass('"'"'public._prisma_migrations'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public._prisma_migrations'"'"', false, true, '"'"''"'"')))[1]::text::int END, CASE WHEN to_regclass('"'"'public.organization'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public.organization'"'"', false, true, '"'"''"'"')))[1]::text::int END, CASE WHEN to_regclass('"'"'public.\"user\"'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public.\"user\"'"'"', false, true, '"'"''"'"')))[1]::text::int END"' \
+      2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+    if [[ ! "$GG_EXT_COUNTS" =~ ^[0-9]+\|[0-9]+\|[0-9]+$ ]]; then
+      echo "FATAL: this install still has data in the bundled database (volume $GG_OLD_PGDATA), and the external database could not be read to check it." >&2
+      echo "  Fix the connection, or set GG_EXTERNAL_DB_EMPTY_OK=1 if the external database is meant to start empty." >&2
+      exit 1
+    fi
+    if [[ "$GG_EXT_COUNTS" =~ (^|\|)0(\||$) ]]; then
+      echo "FATAL: this install's data is still in the bundled database (volume $GG_OLD_PGDATA), and the external database is empty or only partly restored (migrations|organizations|users = $GG_EXT_COUNTS)." >&2
+      echo "  Starting now would make a fresh or partial portal and leave your data behind." >&2
+      echo "  Move the data first: docs/cloud/external-database.md, \"Moving an existing install\"." >&2
+      echo "  Or, for a new empty install that is meant to start fresh, set GG_EXTERNAL_DB_EMPTY_OK=1." >&2
+      exit 1
+    fi
+  fi
+  # The database server keeps its own backups. If this release's migrations
+  # go wrong, a point-in-time restore to just before them needs this time.
+  echo "Migrations start after $(date -u '+%Y-%m-%d %H:%M:%S') UTC. A point-in-time restore to just before that time undoes them."
+fi
 "${COMPOSE[@]}" up -d --remove-orphans
 # Drop the layers of the release that was just replaced.
 [[ "$GG_BUILD_ON_BOX" == "1" ]] || docker image prune -f >/dev/null 2>&1 || true
@@ -307,7 +439,8 @@ echo "=== Checking Caddy config ==="
 # CADDYFILE normally lives in infra/.env.prod, which this script does
 # not source, so read it from there when the shell does not set it.
 caddyfile_name="$(gg_env_value infra/.env.prod CADDYFILE)"
-gg_sync_caddyfile gratis-gis-prod-caddy "infra/${caddyfile_name:-Caddyfile}" "${COMPOSE[@]}" || true
+GG_CADDY_SYNC_FAILED=0
+gg_sync_caddyfile gratis-gis-prod-caddy "infra/${caddyfile_name:-Caddyfile}" "${COMPOSE[@]}" || GG_CADDY_SYNC_FAILED=1
 
 echo "=== Checking Keycloak login theme ==="
 gg_sync_keycloak_themes gratis-gis-prod-keycloak infra/keycloak/themes "${COMPOSE[@]}" || true
@@ -343,7 +476,7 @@ fi
 # instead to reconcile a small, fixed set of expectations.
 #
 # Today this block ensures:
-#   1. The qgis-plugin and field-app OIDC clients exist with their
+#   1. The qgis-plugin and field-app OIDC clients exist (and arcgis-pro-addin when ENABLE_ARCGIS_PRO_ADDIN=1) with their
 #      PKCE + redirect settings + org / org_role protocol mappers,
 #      and field-app's redirect list is the native scheme only (it
 #      shipped in the first realm import with a portal-wide https
@@ -353,10 +486,13 @@ fi
 #      existing realm user holds it, so the native clients'
 #      refresh-token flow doesn't 400 on first sign-in, including
 #      for users created after this deploy.
-#   3. The realm's offline session idle timeout is pinned to 30 days
-#      (Keycloak's default, made explicit because the Android field
-#      client's sign-in lifetime depends on it).
-#   4. The portal-api-admin service account can authenticate against
+#   3. (Retired.) The offline session idle timeout used to be pinned
+#      to 30 days here. It is now set in Admin > Security and left
+#      alone, so a deploy no longer undoes an admin's choice. New
+#      realms still start at 30 days from the realm template.
+#   4. Sign-in and admin events are on (stored for
+#      KEYCLOAK_EVENTS_RETENTION_DAYS, default 90, and logged to stdout).
+#   5. The portal-api-admin service account can authenticate against
 #      portal-api as an org admin (org / org_role protocol mappers on
 #      the client, org + org_role attributes on the service-account
 #      user). infra/cleanup-non-admin.mjs depends on this.
@@ -425,11 +561,16 @@ else
     echo "Creating $cid client from realm import JSON..."
     python3 -c "
 import json, sys
-realm = json.load(open('infra/keycloak/import/realm-gratis-gis.json'))
-client = next(
-    (c for c in realm.get('clients', []) if c.get('clientId') == '$cid'),
-    None,
-)
+import os
+opt = 'infra/keycloak/optional/$cid.json'
+if os.path.exists(opt):
+    client = json.load(open(opt))
+else:
+    realm = json.load(open('infra/keycloak/import/realm-gratis-gis.json'))
+    client = next(
+        (c for c in realm.get('clients', []) if c.get('clientId') == '$cid'),
+        None,
+    )
 if client is None:
     sys.exit('realm template is missing the $cid client')
 json.dump(client, sys.stdout)
@@ -446,6 +587,12 @@ json.dump(client, sys.stdout)
   # --- native OIDC clients ---
   kc_ensure_client qgis-plugin
   kc_ensure_client field-app
+  # ArcGIS Pro add-in browser sign-in (PKCE, loopback redirect). Opt in with
+  # ENABLE_ARCGIS_PRO_ADDIN=1 in .env; off by default. Created only when
+  # missing; an existing client is never touched or removed.
+  case "${ENABLE_ARCGIS_PRO_ADDIN:-}" in
+    1|true|TRUE|yes) kc_ensure_client arcgis-pro-addin ;;
+  esac
   # Password check for ArcGIS Pro sign-in (generateToken).
   kc_ensure_client esri-desktop
 
@@ -507,15 +654,38 @@ json.dump({"redirectUris": nxt}, sys.stdout)
     rm -f /tmp/gg-qgis-update.json
   fi
 
-  # --- realm: offline session idle timeout ---
-  # 30 days is Keycloak's default; the Android field client's sign-in
-  # lifetime is exactly this value, so it is pinned rather than
-  # inherited. Matches offlineSessionIdleTimeout in the realm template.
-  if KC update realms/gratis-gis -s offlineSessionIdleTimeout=2592000; then
-    echo "offlineSessionIdleTimeout pinned to 30 days."
+  # --- realm: sign-in and admin events ---
+  # Login, failed login, MFA and admin events are stored for
+  # KEYCLOAK_EVENTS_RETENTION_DAYS (default 90) and logged to the
+  # container output for a log shipper. Same values as the realm
+  # template (infra/keycloak/events-config.json). Idempotent.
+  GG_EVENTS_DAYS="${KEYCLOAK_EVENTS_RETENTION_DAYS:-90}"
+  case "$GG_EVENTS_DAYS" in ''|*[!0-9]*|0) GG_EVENTS_DAYS=90 ;; esac
+  [[ "$GG_EVENTS_DAYS" -gt 3650 ]] && GG_EVENTS_DAYS=3650
+  # Keep any listener an operator added: jboss-logging is added to the
+  # current list, never swapped in for it.
+  GG_EVENTS_NOW="$(KC get events/config -r gratis-gis 2>/dev/null || true)"
+  printf '%s' "$GG_EVENTS_NOW" | python3 -c "
+import json, sys
+c = json.load(open(sys.argv[1]))
+c['eventsExpiration'] = int(sys.argv[2]) * 86400
+try:
+    now = json.loads(sys.stdin.read() or '{}')
+except ValueError:
+    now = {}
+listeners = list(now.get('eventsListeners') or [])
+if 'jboss-logging' not in listeners:
+    listeners.append('jboss-logging')
+c['eventsListeners'] = listeners
+json.dump(c, sys.stdout)
+" "infra/keycloak/events-config.json" "$GG_EVENTS_DAYS" > /tmp/gg-events-config.json
+  docker cp /tmp/gg-events-config.json "$KEYCLOAK_CONTAINER:/tmp/gg-events-config.json"
+  if KC update events/config -r gratis-gis -f /tmp/gg-events-config.json; then
+    echo "Keycloak login and admin events are on (kept $GG_EVENTS_DAYS days)."
   else
-    echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
+    echo "WARN: Keycloak events config update failed." >&2
   fi
+  rm -f /tmp/gg-events-config.json
 
   # --- user profile: declare org and org_role ---
   # Keycloak 26 drops user attributes the user-profile schema does not
@@ -756,3 +926,11 @@ fi
 echo
 echo "=== Tail of recent logs (last 30 lines per service) ==="
 "${COMPOSE[@]}" logs --tail=30
+
+# The rest of the deploy ran, but a Caddyfile that Caddy could not take
+# up must not read as a success: the proxy is still on its old config.
+if [[ "$GG_CADDY_SYNC_FAILED" == "1" ]]; then
+  echo "ERROR: Caddy is NOT serving the new Caddyfile (see the warning under 'Checking Caddy config')." >&2
+  echo "       The rest of the deploy finished. Fix the Caddyfile or the mount, then run this deploy again." >&2
+  exit 1
+fi

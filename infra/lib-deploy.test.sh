@@ -18,7 +18,10 @@ mkdir -p "$work/bin"
 #   ps              what `docker ps -a ...` prints (tab separated)
 #   running         what `docker inspect` prints for .State.Running
 #   inside          the Caddyfile digest the container sees; a
-#                   `compose restart caddy` copies inside_after over it
+#                   `compose restart caddy` copies inside_after over it,
+#                   and a recreate copies inside_after_recreate
+#   recreate_stops  when present, a recreate leaves the container stopped
+#   validate_fail   when present, `caddy validate` of the new file fails
 #   health          what `docker inspect` prints for .State.Health.Status
 #   stamp           the theme digest Keycloak recorded; absent = none
 #   cache           present while Keycloak holds a gzip cache
@@ -32,6 +35,9 @@ case "$1" in
       cat "$FAKE/services"
     elif [[ " $* " == *" restart caddy"* ]]; then
       cp "$FAKE/inside_after" "$FAKE/inside"
+    elif [[ " $* " == *" up -d --force-recreate --no-deps caddy"* ]]; then
+      cp "${FAKE}/inside_after_recreate" "$FAKE/inside"
+      [[ -f "$FAKE/recreate_stops" ]] && echo false > "$FAKE/running"
     fi
     ;;
   ps) cat "$FAKE/ps" ;;
@@ -42,13 +48,19 @@ case "$1" in
     fi
     [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
   manifest) [[ -f "$FAKE/manifest_missing" ]] && [[ "$*" == *"$(cat "$FAKE/manifest_missing")"* ]] && exit 1; exit 0 ;;
+  run) [[ -f "$FAKE/cosign_fail" ]] && { echo "tuf: connection refused" >&2; exit 1; }; exit 0 ;;
   tag|rmi|image) ;;
   inspect)
     if [[ " $* " == *"Health.Status"* ]]; then cat "$FAKE/health"; else cat "$FAKE/running"; fi
     ;;
   exec)
+    if [[ " $* " == *" caddy validate "* ]]; then
+      cat > /dev/null
+      [[ -f "$FAKE/validate_fail" ]] && { echo "Error: adapting config using caddyfile: unrecognized directive" >&2; exit 1; }
+      exit 0
+    fi
     case "$3" in
-      sha256sum) echo "$(cat "$FAKE/inside")  /etc/caddy/Caddyfile" ;;
+      sha256sum) [[ "$(cat "$FAKE/running")" == "true" ]] || exit 1; echo "$(cat "$FAKE/inside")  /etc/caddy/Caddyfile" ;;
       cat) [[ -f "$FAKE/stamp" ]] || exit 1; cat "$FAKE/stamp" ;;
       test) [[ -e "$FAKE/cache" ]] ;;
       rm) rm -f "$FAKE/cache" ;;
@@ -84,6 +96,7 @@ fresh() {
   : > "$FAKE/calls"
 }
 removed() { grep '^rm ' "$FAKE/calls" | sed 's/^rm -f //' | sort | tr '\n' ' ' | sed 's/ $//'; }
+export GG_CADDY_WAIT_SLEEP=0 GG_CADDY_WAIT_TRIES=3
 COMPOSE=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod)
 T=$'\t'
 
@@ -166,9 +179,49 @@ fresh
 echo true > "$FAKE/running"
 echo stale > "$FAKE/inside"
 echo stale > "$FAKE/inside_after"
+echo stale > "$FAKE/inside_after_recreate"
 rc=0
 gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
 check "a restart that does not fix it fails" "$rc" "1"
+check "it then recreates Caddy through compose" \
+  "$(grep -c '^compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d --force-recreate --no-deps caddy$' "$FAKE/calls")" "1"
+
+# A single-file bind mount keeps the old inode through a restart; only a
+# new container sees the new file.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo stale > "$FAKE/inside_after"
+echo "$want" > "$FAKE/inside_after_recreate"
+rc=0
+gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
+check "a restart that keeps the old file is followed by a recreate" "$(grep -c 'force-recreate' "$FAKE/calls")" "1"
+check "a recreate that fixes it succeeds" "$rc" "0"
+
+# A Caddyfile that does not validate must not reach Caddy: the old one
+# keeps serving and nothing is restarted or recreated.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo "$want" > "$FAKE/inside_after"
+touch "$FAKE/validate_fail"
+rc=0
+gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" >/dev/null 2>&1 || rc=$?
+check "a Caddyfile that does not validate fails the sync" "$rc" "1"
+check "a Caddyfile that does not validate is never restarted or recreated" \
+  "$(grep -c -e 'restart caddy' -e 'force-recreate' "$FAKE/calls")" "0"
+
+# A recreate that leaves Caddy stopped is reported, not misread as a mount problem.
+fresh
+echo true > "$FAKE/running"
+echo stale > "$FAKE/inside"
+echo stale > "$FAKE/inside_after"
+echo "$want" > "$FAKE/inside_after_recreate"
+touch "$FAKE/recreate_stops"
+rc=0
+out="$(gg_sync_caddyfile gratis-gis-prod-caddy "$caddyfile" "${COMPOSE[@]}" 2>&1)" || rc=$?
+check "a recreate that leaves Caddy stopped fails" "$rc" "1"
+check "the failure points at Caddy's logs" "$([[ "$out" == *"docker logs"* ]] && echo yes)" "yes"
 
 fresh
 echo false > "$FAKE/running"
@@ -183,6 +236,7 @@ echo '<svg>teal</svg>' > "$themes/portal/login/resources/img/logo.v2.svg"
 echo 'parent=keycloak.v2' > "$themes/portal/login/theme.properties"
 theme_digest="$(cd "$themes" && find . -type f -print0 | LC_ALL=C sort -z \
   | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"
+export GG_CADDY_WAIT_SLEEP=0 GG_CADDY_WAIT_TRIES=3
 export GG_KC_HEALTH_SLEEP=0 GG_KC_HEALTH_TRIES=3
 kc_restarts() { grep -c 'restart keycloak' "$FAKE/calls" || true; }
 
@@ -267,7 +321,7 @@ check "a fork repo matches nothing" "$(webimg $'GITHUB_REPO=someone/fork\n')" "b
 fresh
 rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null 2>&1 || rc=$?
 check "check passes when every image exists" "$rc" "0"
-check "check looks at four images" "$(grep -c '^manifest' "$FAKE/calls")" "4"
+check "check looks at five images" "$(grep -c '^manifest' "$FAKE/calls")" "5"
 fresh
 echo pointcloud-worker > "$FAKE/manifest_missing"
 rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
@@ -275,18 +329,18 @@ check "check fails when one image is missing" "$rc" "1"
 
 fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null
-check "pull fetches api, web, pointcloud and script-runner" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull fetches api, web, pointcloud, chromium and script-runner" "$(grep -c '^pull' "$FAKE/calls")" "5"
 check "pull tags web for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/portal-web-demo:sha-abc gratis-gis/portal-web:latest' "$FAKE/calls")" "1"
 fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null
-check "pull without scripts fetches three images" "$(grep -c '^pull' "$FAKE/calls")" "3"
+check "pull without scripts fetches four images" "$(grep -c '^pull' "$FAKE/calls")" "4"
 fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 1 >/dev/null
-check "pull with routing fetches four images" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull with routing fetches five images" "$(grep -c '^pull' "$FAKE/calls")" "5"
 check "pull tags routing for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/routing:sha-abc gratis-gis/routing:latest' "$FAKE/calls")" "1"
 fresh
 rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web 0 1 >/dev/null 2>&1 || rc=$?
-check "check with routing looks at four images" "$(grep -c '^manifest' "$FAKE/calls")" "4"
+check "check with routing looks at five images" "$(grep -c '^manifest' "$FAKE/calls")" "5"
 fresh
 echo portal-api > "$FAKE/pull_fail"
 rc=0
@@ -309,6 +363,88 @@ echo 3 > "$FAKE/pull_flaky"
 rc=0
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
 check "a pull that keeps failing gives up after three tries" "$rc" "1"
+
+# --- signed release manifest -------------------------------------
+
+D1="sha256:$(printf 'a%.0s' $(seq 64))"
+D2="sha256:$(printf 'b%.0s' $(seq 64))"
+COMMIT="$(printf 'c%.0s' $(seq 40))"
+mkdir -p "$work/fakecosign"
+cat > "$work/fakecosign/cosign" <<'COSIGN'
+#!/usr/bin/env bash
+echo "cosign $*" >> "$FAKE/calls"
+[[ -f "$FAKE/cosign_fail" ]] && exit 1
+exit 0
+COSIGN
+chmod +x "$work/fakecosign/cosign"
+write_manifest() { # <dir> <tag> <commit>
+  mkdir -p "$1"
+  jq -n --arg t "$2" --arg c "$3" --arg a "ghcr.io/o/gratis-gis/portal-api@${D1}" \
+    '{schema:1, version:($t|ltrimstr("v")), tag:$t, commit:$c,
+      images:{"portal-api":$a, "portal-web":("ghcr.io/o/gratis-gis/portal-web@'"$D2"'"),
+              "pointcloud-worker":("ghcr.io/o/gratis-gis/pointcloud-worker@'"$D2"'"),
+              "chromium":("ghcr.io/o/gratis-gis/chromium@'"$D2"'")}}' > "$1/release-manifest.json"
+  echo '{}' > "$1/release-manifest.json.sigstore.json"
+}
+verify() { # <tag> <commit> <manifest dir>; prints exit code
+  local rc=0
+  GG_MANIFEST_DIR="$3" PATH="$work/fakecosign:$PATH" gg_verify_release_manifest "$1" "$2" "$work/out" >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+
+fresh
+write_manifest "$work/m1" v2.6.0 "$COMMIT"
+check "a verified manifest for the tag and commit is accepted" "$(verify v2.6.0 "$COMMIT" "$work/m1")" "0"
+check "cosign is asked for this tag's workflow ref" "$(grep -c -- "--certificate-github-workflow-ref refs/tags/v2.6.0" "$FAKE/calls")" "1"
+check "cosign is asked for this commit" "$(grep -c -- "--certificate-github-workflow-sha ${COMMIT}" "$FAKE/calls")" "1"
+check "cosign is pinned to the publish workflow" "$(grep -c -- 'publish-images' "$FAKE/calls")" "1"
+
+fresh
+touch "$FAKE/cosign_fail"
+check "a bad signature is refused" "$(verify v2.6.0 "$COMMIT" "$work/m1")" "1"
+
+fresh
+check "a manifest for another tag is refused" "$(verify v2.7.0 "$COMMIT" "$work/m1")" "1"
+check "a manifest for another commit is refused" "$(verify v2.6.0 "$(printf 'd%.0s' $(seq 40))" "$work/m1")" "1"
+check "a missing manifest is refused" "$(verify v2.6.0 "$COMMIT" "$work/nope")" "1"
+
+# No cosign on PATH: the pinned cosign image runs under Docker instead.
+fresh
+rc=0
+GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out3" >/dev/null 2>&1 || rc=$?
+check "without host cosign the pinned container verifies" "$rc" "0"
+check "the container is pinned by digest" "$(grep -c '^run --rm .*cosign:v[0-9.]*@sha256:[0-9a-f]\{64\} verify-blob' "$FAKE/calls")" "1"
+check "the container is asked for this tag and commit" "$(grep '^run' "$FAKE/calls" | grep -c "refs/tags/v2.6.0 --certificate-github-workflow-sha ${COMMIT}")" "1"
+fresh
+touch "$FAKE/cosign_fail"
+rc=0
+out="$(GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out4" 2>&1)" || rc=$?
+check "a failing container check is refused" "$rc" "1"
+check "cosign's own error is shown" "$(grep -c 'tuf: connection refused' <<<"$out")" "1"
+check "a network block is named as a possible cause" "$(grep -c 'tuf-repo-cdn' <<<"$out")" "1"
+
+fresh
+rc=0
+( PATH="/usr/bin:/bin" GG_MANIFEST_DIR="$work/m1" gg_verify_release_manifest v2.6.0 "$COMMIT" "$work/out2" ) >/dev/null 2>&1 || rc=$?
+check "neither cosign nor docker is refused, not skipped" "$rc" "1"
+
+# Pull by digest from the verified manifest.
+export GG_RELEASE_MANIFEST="$work/m1/release-manifest.json"
+check "an image ref uses the manifest digest" "$(gg_image_ref ghcr.io/o/gratis-gis portal-api v2.6.0)" "ghcr.io/o/gratis-gis/portal-api@${D1}"
+check "a mirror keeps the digest" "$(gg_image_ref registry.example/mirror portal-web v2.6.0)" "registry.example/mirror/portal-web@${D2}"
+rc=0; gg_image_ref ghcr.io/o/gratis-gis routing v2.6.0 >/dev/null 2>&1 || rc=$?
+check "an image missing from the manifest fails" "$rc" "1"
+fresh
+rc=0; gg_pull_images ghcr.io/o/gratis-gis v2.6.0 portal-web 0 >/dev/null 2>&1 || rc=$?
+check "pull by digest works" "$rc" "0"
+check "pull uses the digest, not the tag" "$(grep -c "^pull --quiet ghcr.io/o/gratis-gis/portal-api@${D1}" "$FAKE/calls")" "1"
+check "no pull uses the tag" "$(grep '^pull' "$FAKE/calls" | grep -c ':v2.6.0')" "0"
+check "the digest pull is tagged for compose" "$(grep -c "tag ghcr.io/o/gratis-gis/portal-api@${D1} gratis-gis/portal-api:latest" "$FAKE/calls")" "1"
+fresh
+rc=0; gg_check_images ghcr.io/o/gratis-gis v2.6.0 portal-web 0 1 >/dev/null 2>&1 || rc=$?
+check "an image the manifest lacks stops the check" "$rc" "1"
+unset GG_RELEASE_MANIFEST
+check "without a manifest the ref is the tag" "$(gg_image_ref ghcr.io/o/gratis-gis portal-api sha-abc)" "ghcr.io/o/gratis-gis/portal-api:sha-abc"
 
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

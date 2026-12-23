@@ -127,64 +127,23 @@ func parseTrace(mode: TraceMode, answer: JSONValue) -> TraceOutcome {
         endOfLine: valves("endOfLine"), warnings: warnings, highlight: r["highlight"]?.jsonString ?? "{}"))
 }
 
-/// What the map draws for one network: its pipes and valves as GeoJSON text, read from the copy saved on the phone.
-/// Only the id goes into each feature, so a big network stays small in memory.
-struct NetworkGeometry {
-    let pipes: String
-    let valves: String
-    /// West, south, east, north in degrees, or nil when the network has no drawable pipes.
-    let bounds: [Double]?
-    /// Valve id to its name from the label field, when the network has one.
-    let valveLabels: [String: String]
-
-    static func read(url: URL, valveLabelField: String?) async throws -> NetworkGeometry {
-        var pipes = "{\"type\":\"FeatureCollection\",\"features\":["
-        var valves = "{\"type\":\"FeatureCollection\",\"features\":["
+/// The names of a network's valves, read from the copy saved on the phone.
+enum NetworkLabels {
+    /// Valve id to its name from the label field, for the valves that have one. A network with no label field has no
+    /// names, and the answer numbers its valves instead.
+    static func read(url: URL, valveLabelField: String?) async throws -> [String: String] {
+        guard let field = valveLabelField else { return [:] }
         var labels: [String: String] = [:]
-        var firstPipe = true, firstValve = true
-        var box = [Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude]
         try await NDJSONFile.forEachLine(in: url) { line in
-            guard line.hasPrefix("{\"layer\""), let doc = JSONValue.parse(line),
-                  let layer = doc["layer"]?.stringValue, layer == "pipes" || layer == "valves",
+            guard line.hasPrefix("{\"layer\""), let doc = JSONValue.parse(line), doc["layer"]?.stringValue == "valves",
                   case .array(let features)? = doc["features"] else { return }
             for feature in features {
-                guard let id = feature["id"]?.stringValue, let geometry = feature["geometry"],
-                      extend(&box, geometry["coordinates"]) else { continue }
-                let text = "{\"type\":\"Feature\",\"geometry\":\(geometry.jsonString),\"properties\":{\"id\":\(JSONValue.string(id).jsonString)}}"
-                if layer == "pipes" {
-                    if !firstPipe { pipes += "," }
-                    firstPipe = false
-                    pipes += text
-                } else {
-                    if !firstValve { valves += "," }
-                    firstValve = false
-                    valves += text
-                    if let field = valveLabelField, let name = feature["properties"]?[field]?.stringValue {
-                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !trimmed.isEmpty { labels[id] = trimmed }
-                    }
-                }
+                guard let id = feature["id"]?.stringValue, let name = feature["properties"]?[field]?.stringValue else { continue }
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { labels[id] = trimmed }
             }
         }
-        pipes += "]}"
-        valves += "]}"
-        let ok = box[0] <= box[2] && box[1] <= box[3]
-        return NetworkGeometry(pipes: pipes, valves: valves, bounds: ok ? box : nil, valveLabels: labels)
-    }
-
-    /// Grow `box` by every position in a GeoJSON coordinates value. False if there was none.
-    private static func extend(_ box: inout [Double], _ coordinates: JSONValue?) -> Bool {
-        guard case .array(let items)? = coordinates, let first = items.first else { return false }
-        if case .number = first {
-            guard case .number(let lon)? = items.first, items.count > 1, case .number(let lat) = items[1] else { return false }
-            box[0] = min(box[0], lon); box[1] = min(box[1], lat); box[2] = max(box[2], lon); box[3] = max(box[3], lat)
-            return true
-        }
-        var any = false
-        for child in items {
-            if extend(&box, child) { any = true }
-        }
-        return any
+        return labels
     }
 }
 

@@ -35,6 +35,18 @@ object AnswerCodec {
     return if (d.isNaN() || d.isInfinite()) null else d
   }
 
+  /**
+   * A number picked on a slider, a rating, a likert or an NPS scale. A whole value is stored as a whole
+   * number, so a 1 to 5 rating reads `4` and not `4.0`. Null clears the answer.
+   */
+  fun fromNumber(value: Double?): JsonElement? {
+    if (value == null || value.isNaN() || value.isInfinite()) return null
+    return if (value == Math.rint(value) && Math.abs(value) < 9e15) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
+  }
+
+  /** A stored number answer, or null when there is none (or it is not a number). */
+  fun toNumber(el: JsonElement?): Double? = (el as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull?.toDoubleOrNull()
+
   fun fromBoolean(value: Boolean?): JsonElement? = value?.let { JsonPrimitive(it) }
 
   fun fromChoice(value: String?): JsonElement? = value?.let { JsonPrimitive(it) }

@@ -566,7 +566,12 @@ async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
       } catch {
         continue; // gained a session, or is being dropped: leave it
       }
-      for (const role of [`${datname}_app`.slice(0, 40), `${datname}_sys`.slice(0, 40)]) {
+      for (const role of [
+        `${datname}_app`.slice(0, 40),
+        `${datname}_sys`.slice(0, 40),
+        `${datname}_adm`.slice(0, 40),
+        `${datname}_own`.slice(0, 40),
+      ]) {
         await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
       }
     }

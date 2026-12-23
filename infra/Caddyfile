@@ -18,6 +18,13 @@
 #                              Keycloak handles its own routing under
 #                              /realms, /admin, /resources, etc.
 #
+# All hosts get automatic Let's Encrypt certs, unless the operator
+# supplies a certificate for one: a file named portal.tls, www.tls,
+# auth.tls or storage.tls in the folder mounted at /etc/caddy/certs
+# (CADDY_CERT_DIR) holding `tls <cert> <key>` switches that host to the
+# supplied certificate. See docs/operations/behind-a-waf.md. A host
+# without such a file is unchanged.
+#
 # Both hosts get automatic Let's Encrypt certs. The {$ACME_EMAIL}
 # placeholder lets Let's Encrypt notify us about renewal failures.
 #
@@ -39,6 +46,22 @@
     # presents as the bridge gateway, come from a private address, and
     # their own X-Forwarded-For would then pass through to Keycloak and
     # portal-api and become the logged client_ip.
+    #
+    # The one exception is an install that sits behind its own reverse
+    # proxy (a WAF such as an Azure Application Gateway, or a load
+    # balancer). Then the operator lists the addresses that proxy
+    # connects from in TRUSTED_PROXY_CIDRS (space separated) and sets
+    # TRUSTED_PROXY_HOPS for portal-api; see
+    # docs/operations/behind-a-waf.md. Caddy then keeps what those
+    # proxies sent and appends the proxy's own address. Strict mode
+    # reads the chain from the right, so a header forged by the caller
+    # is never believed. The default below is an address nothing can
+    # connect from (loopback space), which is the same as trusting no
+    # proxy.
+    servers {
+        trusted_proxies static {$TRUSTED_PROXY_CIDRS:127.255.255.254/32}
+        trusted_proxies_strict
+    }
 }
 
 # www.{$PORTAL_DOMAIN} (www.demo.gratisgis.org on the demo) always 301s to the
@@ -48,6 +71,7 @@
 # Caddy include it in the SAN when it asks Let's Encrypt for a
 # cert, so https://www.demo.gratisgis.org also serves valid TLS.
 www.{$PORTAL_DOMAIN} {
+    import /etc/caddy/certs/www.tls*
     redir https://{$PORTAL_DOMAIN}{uri} 301
 }
 
@@ -102,6 +126,7 @@ www.{$PORTAL_DOMAIN} {
 }
 
 {$PORTAL_DOMAIN} {
+    import /etc/caddy/certs/portal.tls*
     import compress_app
 
     log {
@@ -210,6 +235,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
     }
@@ -223,6 +250,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
     }
@@ -233,6 +262,13 @@ www.{$PORTAL_DOMAIN} {
     # refresh window without a Caddy restart. With a static
     # `reverse_proxy portal-api:4000`, Caddy resolves once at startup
     # and pins to whichever replica it saw first; this avoided that.
+    # lb_try_duration: when the DNS lookup for portal-api fails for a
+    # moment (seen during a replica restart), Caddy looks again every
+    # 250ms for up to 5s instead of answering 503 at once. A failed
+    # lookup is not cached, so the next try really asks again. Only what
+    # cannot have reached portal-api is retried (no upstream found, or a
+    # refused connection), whatever the method; after a connection is
+    # made only a GET is. A write is never sent twice.
     handle /api/* {
         reverse_proxy {
             dynamic a {
@@ -241,6 +277,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /docs {
@@ -251,6 +289,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /docs/* {
@@ -261,6 +301,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
     handle /health {
@@ -271,6 +313,8 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            lb_try_duration 5s
+            lb_try_interval 250ms
         }
     }
 
@@ -313,10 +357,12 @@ www.{$PORTAL_DOMAIN} {
         # in an iframe and that service tries to call window.opener.
         Cross-Origin-Opener-Policy same-origin
         -Server
+        -Via
     }
 }
 
 {$AUTH_DOMAIN} {
+    import /etc/caddy/certs/auth.tls*
     encode gzip zstd
 
     # Lock the Keycloak admin surface to the LAN / SSH-tunnel side.
@@ -360,14 +406,25 @@ www.{$PORTAL_DOMAIN} {
 
     reverse_proxy keycloak:8080 {
         # Keycloak (with --proxy-headers=xforwarded) trusts the
-        # X-Forwarded-* headers Caddy sets by default, so no extra
-        # config is needed here.
+        # X-Forwarded-* headers Caddy sets. Send it one address, the
+        # client's, never the whole chain: behind a trusted proxy the
+        # chain starts with whatever the caller wrote, and Keycloak's
+        # brute-force lockout and login events would key on that.
+        # Caddy works the client address out from the right of the
+        # chain, so a forged entry is never it. Same value as before
+        # when no proxy is trusted.
+        header_up X-Forwarded-For {client_ip}
     }
 
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
-        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        # The > sends this after Keycloak answers and replaces its own
+        # HSTS header, so the response carries one, not two.
+        >Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        # reverse_proxy adds "Via: 1.1 Caddy", which tells a scanner
+        # what the proxy is. Remove it.
+        -Via
         # Don't set X-Frame-Options DENY on auth: the login screen
         # is sometimes embedded in an iframe during account-linking
         # flows. Keycloak sets its own conservative defaults.
@@ -381,7 +438,16 @@ www.{$PORTAL_DOMAIN} {
 # Caddy has to preserve the Host on the way through. Caddy v2's
 # reverse_proxy preserves Host by default, which is what we need.
 {$STORAGE_DOMAIN} {
+    import /etc/caddy/certs/storage.tls*
     encode gzip zstd
+
+    # The object store serves an old Flash/Silverlight policy file at
+    # these paths that lets any domain read the host. Nothing uses
+    # them, so answer 404.
+    @crossdomain path /crossdomain.xml /clientaccesspolicy.xml
+    handle @crossdomain {
+        respond 404
+    }
 
     # MinIO speaks plain HTTP inside the docker network. The TLS
     # termination is here at Caddy.
@@ -397,5 +463,6 @@ www.{$PORTAL_DOMAIN} {
         # Mask the upstream server identity (-Server strips MinIO's
         # "Server: MinIO" header on the way out).
         -Server
+        -Via
     }
 }

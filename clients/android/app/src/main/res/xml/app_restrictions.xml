@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+    <restriction
+        android:key="portal_url"
+        android:title="@string/managed_portal_url_title"
+        android:description="@string/managed_portal_url_description"
+        android:restrictionType="string" />
+    <restriction
+        android:key="lock_portal_url"
+        android:title="@string/managed_lock_title"
+        android:description="@string/managed_lock_description"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+    <restriction
+        android:key="clear_on_revoke"
+        android:title="@string/managed_clear_title"
+        android:description="@string/managed_clear_description"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+    <restriction
+        android:key="clear_unsent_on_revoke"
+        android:title="@string/managed_clear_unsent_title"
+        android:description="@string/managed_clear_unsent_description"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+    <restriction
+        android:key="voice"
+        android:title="@string/managed_voice_title"
+        android:description="@string/managed_voice_description"
+        android:restrictionType="choice"
+        android:entries="@array/managed_voice_entries"
+        android:entryValues="@array/managed_voice_values"
+        android:defaultValue="on" />
+    <restriction
+        android:key="track_logs"
+        android:title="@string/managed_track_logs_title"
+        android:description="@string/managed_track_logs_description"
+        android:restrictionType="bool"
+        android:defaultValue="true" />
+</restrictions>

@@ -2156,7 +2156,16 @@ function AcknowledgeInput({
   function set(nextChecked: boolean) {
     if (readOnly) return;
     if (nextChecked) {
-      onChange({ acknowledged: true, at: new Date().toISOString() });
+      // Keep the words that were on screen with the stamp, so an owner
+      // who edits the text later cannot change what was agreed to. A
+      // record that stays ticked through an edit keeps its own snapshot
+      // (this runs only when the box is toggled).
+      onChange({
+        acknowledged: true,
+        at: new Date().toISOString(),
+        body: q.body,
+        agreeLabel: q.agreeLabel ?? t('formRuntime.agreeDefault'),
+      });
     } else {
       onChange({ acknowledged: false });
     }

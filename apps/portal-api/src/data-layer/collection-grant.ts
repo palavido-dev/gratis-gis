@@ -7,9 +7,8 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
-import type { PrismaService } from '../prisma/prisma.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
-import { linkedDataCollection } from './data-collection-link.js';
+import { linkedDataCollection, type ItemFinder } from './data-collection-link.js';
 import { collectorAccessSetBy, collectorMapLayers, mapLayerRef } from './collection-provenance.js';
 
 /**
@@ -43,7 +42,7 @@ export interface CollectionWriteGrant {
 }
 
 export interface CollectionGrantDeps {
-  prisma: Pick<PrismaService, 'item'>;
+  prisma: ItemFinder;
   items: Pick<ItemsService, 'get' | 'assertCanEditData'>;
   sharing: Pick<SharingService, 'canCollectThrough' | 'collectionReach' | 'featureScopeFor'>;
   /** The collection owner as a principal, or null when gone or disabled. */
@@ -135,8 +134,8 @@ export async function collectionWriteGrant(
   op: CollectionOp,
 ): Promise<CollectionWriteGrant | null> {
   const dc = await linkedDataCollection(
-    deps.prisma as PrismaService,
-    deps.items as ItemsService,
+    deps.prisma,
+    deps.items,
     user,
     dataCollectionId,
     dataLayerId,

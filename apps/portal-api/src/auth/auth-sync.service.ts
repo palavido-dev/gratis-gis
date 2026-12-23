@@ -39,6 +39,12 @@ export interface AuthUser {
   username: string;
   email: string;
   orgRole: OrgRole;
+  /**
+   * Alias of the sign-in method this request's token came through (the
+   * `idp_alias` claim), or null for a password sign-in. Set by the JWT
+   * strategy only; absent on API keys and other credentials.
+   */
+  signedInVia?: string | null;
   /** Group IDs the user belongs to, resolved at request time. */
   groupIds: string[];
   /**
@@ -165,6 +171,17 @@ export function isMasterAdminAccount(
  * caller that some other org exists.
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
+
+const KNOWN_ORG_ROLES: ReadonlySet<string> = new Set(['guest', 'viewer', 'contributor', 'admin']);
+
+/** The sign-in answer for an account whose role is not one the portal knows. It grants nothing. */
+export function invalidOrgRoleError(role: string): UnauthorizedException {
+  const shown = role.length > 40 ? `${role.slice(0, 40)}...` : role;
+  return new UnauthorizedException({
+    message: `This account has a role the portal does not know ("${shown}"). Ask your organization admin to set it to viewer, contributor or admin.`,
+    code: 'invalid_org_role',
+  });
+}
 
 /**
  * A signed-in login with no member row in the organization at this
@@ -489,15 +506,19 @@ export class AuthSyncService {
       // has existed since install. The create is an upsert so two
       // first-ever requests racing on a brand new org cannot collide
       // on the slug's unique index.
-      org =
-        (await this.prisma.organization.findFirst({
-          where: { slug: orgSlug },
-        })) ??
-        (await this.prisma.organization.upsert({
+      org = await this.prisma.organization.findFirst({
+        where: { slug: orgSlug },
+      });
+      if (!org) {
+        // A brand new organization has no group mappings, so the token's own role is the answer.
+        // Refuse an unknown one before the organization row is made for it.
+        if (!KNOWN_ORG_ROLES.has(normalisedRole)) throw invalidOrgRoleError(String(normalisedRole));
+        org = await this.prisma.organization.upsert({
           where: { slug: orgSlug },
           update: {},
           create: { slug: orgSlug, name: initialOrgName(orgSlug) },
-        }));
+        });
+      }
     }
     // A sign-in through a method whose provider groups are mapped to
     // roles takes its role from those groups, on every sign-in (#1032).
@@ -510,6 +531,9 @@ export class AuthSyncService {
     if (mapping !== undefined) {
       normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
     }
+    // A role the portal does not know is refused with a plain sentence, before anything is
+    // written for it (a group mapping above always yields a known role).
+    if (!KNOWN_ORG_ROLES.has(normalisedRole)) throw invalidOrgRoleError(String(normalisedRole));
     if (multi) this.assertOrgUsable(org, normalisedRole);
 
     // We key on `username` rather than Keycloak's `sub`. The local user.id is
@@ -597,17 +621,13 @@ export class AuthSyncService {
     // mirror that here before any upsert writes lastSeenAt or revives
     // profile fields (SEC-jwt-deletedAt).
     if (existing !== null && existing.deletedAt !== null) {
-      throw new UnauthorizedException(
-        'This account is deleted. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is deleted. Contact your organization admin.', code: 'account_deleted' });
     }
     // A disabled account's access token is still valid offline until
     // it expires. The API key path already refuses disabled_at; the
     // JWT path let a just-offboarded user keep working for minutes.
     if (existing !== null && (existing.disabledAt ?? null) !== null) {
-      throw new UnauthorizedException(
-        'This account is disabled. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
     }
     // Multi mode: a token never moves a user to another org. A row
     // that already belongs to a different org is refused and left as
@@ -694,14 +714,10 @@ export class AuthSyncService {
 
     // Defense in depth if a concurrent soft-delete or disable raced the upsert.
     if (user.deletedAt === null && (user.disabledAt ?? null) !== null) {
-      throw new UnauthorizedException(
-        'This account is disabled. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
     }
     if (user.deletedAt !== null) {
-      throw new UnauthorizedException(
-        'This account is deleted. Contact your organization admin.',
-      );
+      throw new UnauthorizedException({ message: 'This account is deleted. Contact your organization admin.', code: 'account_deleted' });
     }
     // Multi mode, defense in depth: a request that raced this one may
     // have created the row in another org between the read and the
@@ -875,7 +891,7 @@ export class AuthSyncService {
     // anyone else without a row, so a new invitation can bring them back.
     if (member.deletedAt !== null) throw new NotAMemberHereException(host.slug, claims.org, claims);
     if ((member.disabledAt ?? null) !== null) {
-      throw new UnauthorizedException('This account is disabled. Contact your organization admin.');
+      throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
     }
     this.assertOrgUsable(org, member.orgRole);
 
@@ -1390,8 +1406,6 @@ function assertNotAutoDisabled(
     autoDisableAt.getTime() <= Date.now() &&
     orgRole !== 'admin'
   ) {
-    throw new UnauthorizedException(
-      'This account is disabled. Contact your organization admin.',
-    );
+    throw new UnauthorizedException({ message: 'This account is disabled. Contact your organization admin.', code: 'account_disabled' });
   }
 }

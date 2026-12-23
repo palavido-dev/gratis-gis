@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   corsOptionsFor,
+  parsePublicCorsOrigins,
   isPublicCorsPath,
   parseAllowedOrigins,
   PUBLIC_CORS,
@@ -125,5 +126,39 @@ describe('corsOptionsFor, routed by address', () => {
       delete process.env.CLOUD_BASE_DOMAIN;
       resetTenancyModeForTests();
     }
+  });
+});
+
+describe('parsePublicCorsOrigins', () => {
+  it('keeps any origin by default', () => {
+    expect(parsePublicCorsOrigins(undefined)).toBe(PUBLIC_CORS);
+    expect(parsePublicCorsOrigins('')).toBe(PUBLIC_CORS);
+    expect(parsePublicCorsOrigins(' * ')).toBe(PUBLIC_CORS);
+  });
+
+  it('turns cross-origin access off', () => {
+    expect(parsePublicCorsOrigins('off').origin).toBe(false);
+    expect(parsePublicCorsOrigins('None').origin).toBe(false);
+  });
+
+  it('takes a list of origins and tidies trailing slashes', () => {
+    expect(
+      parsePublicCorsOrigins('https://a.example/, http://b.example:8080 ,https://a.example').origin,
+    ).toEqual(['https://a.example', 'http://b.example:8080']);
+    expect(parsePublicCorsOrigins('https://a.example').methods).toEqual(PUBLIC_CORS.methods);
+  });
+
+  it('stops on a value that is not an origin', () => {
+    for (const bad of ['of', 'example.org', 'https://a.example/path', '*,https://a.example', 'ftp://a.example', ',', 'https://u:p@a.example']) {
+      expect(() => parsePublicCorsOrigins(bad)).toThrow(/PUBLIC_CORS_ORIGINS/);
+    }
+  });
+
+  it('applies to the open-data routes only', () => {
+    const off = parsePublicCorsOrigins('off');
+    expect(corsOptionsFor({ url: '/api/public/stac' }, [], off)).toBe(off);
+    expect(corsOptionsFor({ url: '/api/items' }, ['https://x.example'], off)).toEqual({
+      origin: ['https://x.example'],
+    });
   });
 });

@@ -62,6 +62,20 @@ class PersonalAreaBuildTest {
     assertEquals("No imagery here", (state as PersonalAreaBuild.Failed).reason)
   }
 
+  @Test fun `a failed imagery map does not stop the streets map`() {
+    val rows = listOf(row(current = pkg("ready")), row(failure = pkg("failed", "No detailed imagery here")))
+    assertEquals(PersonalAreaBuild.Ready, PersonalAreaBuild.lenient(rows))
+    assertEquals(listOf(rows[1]), PersonalAreaBuild.failedImagery(rows))
+  }
+
+  @Test fun `a failed streets map still fails, and a map still being built still waits`() {
+    assertTrue(PersonalAreaBuild.lenient(listOf(row(failure = pkg("failed", "x")), row(current = pkg("ready")))) is PersonalAreaBuild.Failed)
+    assertEquals(
+      PersonalAreaBuild.Waiting,
+      PersonalAreaBuild.lenient(listOf(row(pending = pkg("building")), row(failure = pkg("failed", "x")))),
+    )
+  }
+
   @Test fun `a rebuild in progress after a failure is still waiting`() {
     assertEquals(PersonalAreaBuild.Waiting, PersonalAreaBuild.of(listOf(row(pending = pkg("queued"), failure = pkg("failed", "x")))))
   }

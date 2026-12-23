@@ -20,9 +20,11 @@ struct GpsFix: Equatable {
     /// Monotonic time of the fix, milliseconds.
     var elapsedMs: Int64
     var satellitesUsed: Int?
+    /// What an external receiver reported alongside the fix; nil for the phone's own GPS.
+    var gnss: GnssDetails?
 
     init(lat: Double, lon: Double, accuracyM: Double? = nil, altitudeM: Double? = nil, altitudeAccuracyM: Double? = nil,
-         headingDeg: Double? = nil, speedMps: Double? = nil, fixAtMs: Int64, elapsedMs: Int64, satellitesUsed: Int? = nil) {
+         headingDeg: Double? = nil, speedMps: Double? = nil, fixAtMs: Int64, elapsedMs: Int64, satellitesUsed: Int? = nil, gnss: GnssDetails? = nil) {
         self.lat = lat
         self.lon = lon
         self.accuracyM = accuracyM
@@ -33,6 +35,7 @@ struct GpsFix: Equatable {
         self.fixAtMs = fixAtMs
         self.elapsedMs = elapsedMs
         self.satellitesUsed = satellitesUsed
+        self.gnss = gnss
     }
 
     /// Monotonic now in milliseconds, the clock `ageMs` is measured on.
@@ -69,13 +72,14 @@ struct GpsFix: Equatable {
         self.init(lat: lat, lon: lon, accuracyM: json["accuracyM"]?.doubleValue, altitudeM: json["altitudeM"]?.doubleValue,
                   altitudeAccuracyM: json["altitudeAccuracyM"]?.doubleValue, headingDeg: json["headingDeg"]?.doubleValue,
                   speedMps: json["speedMps"]?.doubleValue, fixAtMs: at, elapsedMs: GpsFix.nowElapsedMs() - ageMs,
-                  satellitesUsed: json["satellites"]?.doubleValue.map { Int($0) })
+                  satellitesUsed: json["satellites"]?.doubleValue.map { Int($0) },
+                  gnss: json["gnss"].flatMap { GnssDetails(engineJSON: $0) })
     }
 
     /// The `fix` argument of the engine's `feature.stampGps`.
     var engineJSON: JSONValue {
         func num(_ v: Double?) -> JSONValue { v.map { .number($0) } ?? .null }
-        return .object([
+        var fields: [String: JSONValue] = [
             "lon": .number(lon),
             "lat": .number(lat),
             "accuracyM": num(accuracyM),
@@ -85,8 +89,10 @@ struct GpsFix: Equatable {
             "speedMps": num(speedMps),
             "fixAt": .number(Double(fixAtMs)),
             "satellites": satellitesUsed.map { .number(Double($0)) } ?? .null,
-            // The shared engine names the source from this: the phone's own GPS. Nothing here decides what gets stamped.
-            "sourceType": .string("device-gnss"),
-        ])
+        ]
+        // The shared engine names the source from these: a receiver's details mean an external receiver, none mean
+        // the phone's own GPS. Nothing here decides what gets stamped.
+        if let gnss { fields["gnss"] = gnss.engineJSON } else { fields["sourceType"] = .string("device-gnss") }
+        return .object(fields)
     }
 }

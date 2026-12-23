@@ -64,4 +64,11 @@
     <string name="fix_manual">Manuell</string>
     <string name="fix_simulation">Simulation</string>
     <string name="loc_usb_allow_again">USB erneut erlauben</string>
+    <string name="link_ble_connect_failed">Verbindung mit %1$s fehlgeschlagen. Ist es eingeschaltet und in Reichweite?</string>
+    <string name="link_ble_no_uart">%1$s sendet seine Position nicht über Bluetooth LE.</string>
+    <string name="link_ble_permission">Erlauben Sie Bluetooth für diese App in den Einstellungen, um einen Empfänger zu verwenden.</string>
+    <string name="loc_scan">Nach Empfängern suchen</string>
+    <string name="loc_none_found_ble">Keine Bluetooth-LE-Empfänger in der Nähe gefunden.</string>
+    <string name="loc_receivers_help_ble">Schalten Sie den Empfänger ein, halten Sie ihn nah und suchen Sie. Auf dem iPhone funktionieren nur Bluetooth-LE-Empfänger; klassische Bluetooth- und USB-Empfänger funktionieren nicht.</string>
+    <string name="loc_track_off_by_org">Ihre Organisation hat das Aufzeichnen von Tracks ausgeschaltet. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten.</string>
 </resources>

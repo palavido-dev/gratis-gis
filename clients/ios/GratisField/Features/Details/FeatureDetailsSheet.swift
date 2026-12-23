@@ -19,6 +19,11 @@ struct FeatureDetailsSheet: View {
     var onZoom: (() -> Void)?
     /// Add a record to one of its related tables; nil where the sheet cannot.
     var onAddRelated: ((RelatedLink) -> Void)?
+    /// Open one of the related records on its own sheet; nil where the sheet cannot (its rows are then only listed).
+    var onOpenRelated: ((RelatedLink, RelatedCardRow) -> Void)?
+    /// When this is a related record opened from its parent: the parent's title, and the way back to it.
+    var parentTitle: String?
+    var onBack: (() -> Void)?
     @State private var fieldsOpen = true
     @State private var confirmDelete = false
 
@@ -52,11 +57,24 @@ struct FeatureDetailsSheet: View {
                     if let context = details.photoContext { DetailsPhotosView(context: context, given: details.photoService?.service) }
                     section
                     ForEach(details.related) { card in
-                        RelatedCardView(card: card, onAdd: onAddRelated.map { add in { add(card.link) } })
+                        RelatedCardView(card: card, onAdd: onAddRelated.map { add in { add(card.link) } },
+                                        onOpen: onOpenRelated.map { open in { row in open(card.link, row) } })
                     }
                     if let line = lastEdited {
                         Text(verbatim: line).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                             .padding(Spacing.s16)
+                    }
+                    switch details.window {
+                    case .closed:
+                        Text("details_window_closed").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s8)
+                            .accessibilityIdentifier("feature.window.closed")
+                    case .open(let millis):
+                        Text(verbatim: EditRules.windowLeftText(millis)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s8)
+                            .accessibilityIdentifier("feature.window.left")
+                    case .unlimited:
+                        EmptyView()
                     }
                     if details.canDelete, onDelete != nil {
                         // Apart from the rest and quiet: it is the one action that cannot be taken back.
@@ -131,6 +149,23 @@ struct FeatureDetailsSheet: View {
 
     private var header: some View {
         VStack(spacing: 0) {
+            if let onBack, let parentTitle {
+                // The way back to the parent record, always in sight: "< SW-03 Outfall at Mill Creek".
+                Button(action: onBack) {
+                    HStack(spacing: Spacing.s8) {
+                        FieldIcon(FieldIcons.arrowLeft)
+                        Text(verbatim: parentTitle).font(FieldFont.label).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Contour.accent)
+                    .frame(minHeight: Spacing.touchTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, Spacing.s16)
+                .accessibilityLabel(String(format: String(localized: "details_back_to"), parentTitle))
+                .accessibilityIdentifier("feature.details.back")
+            }
             HStack(alignment: .top, spacing: Spacing.s8) {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text(verbatim: details.title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(3)
@@ -202,6 +237,7 @@ struct FeatureDetailsSheet: View {
 struct RelatedCardView: View {
     let card: RelatedCard
     let onAdd: (() -> Void)?
+    var onOpen: ((RelatedCardRow) -> Void)?
     @State private var open = true
     @State private var all = false
 
@@ -209,7 +245,7 @@ struct RelatedCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { open.toggle() } label: {
                 HStack {
-                    Text(verbatim: "\(card.link.label) \u{00B7} \(card.count)").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Text(verbatim: card.unavailable ? card.link.label : "\(card.link.label) \u{00B7} \(card.countText)").font(FieldFont.title).foregroundStyle(Contour.ink)
                     Spacer()
                     FieldIcon(open ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
                 }
@@ -218,17 +254,31 @@ struct RelatedCardView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("related.\(card.link.childLayerKey)")
             if open {
+                if card.rows.isEmpty {
+                    Text(card.unavailable ? "related_unavailable" : "related_none").font(FieldFont.body).foregroundStyle(Contour.muted)
+                        .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                        .accessibilityIdentifier("related.empty.\(card.link.childLayerKey)")
+                }
                 let shown = all ? card.rows : Array(card.rows.prefix(RelatedRows.preview))
                 ForEach(shown) { row in
-                    HStack(spacing: Spacing.s8) {
+                    let content = HStack(spacing: Spacing.s8) {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
                             Text(verbatim: row.title).font(FieldFont.body).foregroundStyle(Contour.ink)
                             if let sub = row.subtitle { Text(verbatim: sub).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
                         }
                         Spacer()
-                        if row.pending { StatusChip(text: "details_queued", tone: .warn) }
+                        if row.pending { Text("related_unsent").font(FieldFont.caption).foregroundStyle(Contour.warn) }
                     }
                     .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12).frame(minHeight: 56)
+                    .contentShape(Rectangle())
+                    if let onOpen {
+                        // Opens the record on its own sheet, with a way back to this one.
+                        Button { onOpen(row) } label: { content }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("related.row.\(row.globalId)")
+                    } else {
+                        content
+                    }
                     Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.s16)
                 }
                 if card.rows.count > RelatedRows.preview {
@@ -241,7 +291,7 @@ struct RelatedCardView: View {
                     Button(action: onAdd) {
                         HStack(spacing: Spacing.s8) {
                             FieldIcon(FieldIcons.plus)
-                            Text(verbatim: "Add " + RelatedRows.addName(card.link.recordName, language: Locale.current.language.languageCode?.identifier ?? "en"))
+                            Text(verbatim: String(format: String(localized: "related_add"), RelatedRows.addName(card.link.recordName, language: Locale.current.language.languageCode?.identifier ?? "en")))
                         }
                     }
                     .buttonStyle(SecondaryButtonStyle())

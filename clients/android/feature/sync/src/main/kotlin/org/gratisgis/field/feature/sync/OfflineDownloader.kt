@@ -66,6 +66,8 @@ data class DownloadProgress(
   val limitedLayers: List<String> = emptyList(),
   /** Imagery tiles the portal left blank because the tile service was busy (an area download). */
   val skippedTiles: Int = 0,
+  /** The portal's words when an imagery map could not be built but the others were saved; empty when it gave none. */
+  val imageryFailure: String? = null,
   /** Map files this run did not download because the phone already held them (shared with another collection). */
   val reusedMaps: Int = 0,
   /** Map files this run handled (downloaded or reused), so the screen can tell all-reused from some-reused. */
@@ -506,9 +508,18 @@ class OfflineDownloader(
     var waited = 0L
     var polls = 0
     val eta = BuildEta()
+    // An imagery map the portal could not build does not stop the streets map: it is left out and reported at the end.
+    var imageryFailure: String? = null
     while (true) {
-      when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
-        is PersonalAreaBuild.Ready -> break
+      when (val state = PersonalAreaBuild.lenient(rows, rebuilding = refresh)) {
+        is PersonalAreaBuild.Ready -> {
+          val failed = PersonalAreaBuild.failedImagery(rows)
+          if (failed.isNotEmpty()) {
+            imageryFailure = failed.first().lastFailure?.error ?: ""
+            rows = rows.filterNot { row -> failed.any { it === row } }
+          }
+          break
+        }
         is PersonalAreaBuild.Missing -> throw DownloadFailure(DownloadFailure.Code.AreaGone)
         is PersonalAreaBuild.Failed -> throw DownloadFailure(DownloadFailure.Code.MapFailed, state.reason)
         is PersonalAreaBuild.Waiting -> {
@@ -544,7 +555,7 @@ class OfflineDownloader(
       }
       finishedBytes += row.current?.sizeBytes ?: 0L
     }
-    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }, reusedMaps = reusedCount, mapsTotal = mapCount))
+    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }, reusedMaps = reusedCount, mapsTotal = mapCount, imageryFailure = imageryFailure))
   }
 
   /** Fetch [current]'s file for [entry]'s area and record it in Room. */

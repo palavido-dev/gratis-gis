@@ -12,6 +12,8 @@ import { textEnv } from './common/env.js';
 import { isMultiTenant, tenancyMode } from './common/tenancy.js';
 import { isFeedbackEnabled } from './feedback/feedback-config.js';
 import { PrismaService } from './prisma/prisma.service.js';
+import { ProviderOnlyService } from './auth/provider-only.service.js';
+import { fieldPolicy } from './field-apps/field-policy.js';
 import { isMapBooksEnabled } from './map-books/map-books-config.js';
 import { isScriptsEnabled } from './scripts/scripts-config.js';
 import { absoluteBase } from './public/ogc/url.js';
@@ -38,7 +40,10 @@ import { absoluteBase } from './public/ogc/url.js';
 @ApiTags('portal-info')
 @Controller('portal-info')
 export class PortalInfoController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly providerOnly: ProviderOnlyService,
+  ) {}
 
   @Public()
   @Get()
@@ -63,9 +68,11 @@ export class PortalInfoController {
       auth: {
         type: 'oidc',
         issuer: this.resolveIssuer(),
+        providerOnly: await this.providerOnlyAlias(),
       },
       timeZone: await expressionTimeZone(this.prisma, callerOrgId),
       tenancy: tenancyMode(),
+      fieldPolicy: fieldPolicy(),
       features: {
         feedback: isFeedbackEnabled(),
         scripts: isScriptsEnabled(),
@@ -73,6 +80,25 @@ export class PortalInfoController {
         mapBooks: isMapBooksEnabled(),
       },
     };
+  }
+
+  /**
+   * Alias of the one sign-in method people must use, when the org requires
+   * its identity provider, so a sign-in page can go straight to it. Null
+   * when off, and always null on an install that serves many orgs.
+   */
+  private async providerOnlyAlias(): Promise<string | null> {
+    if (isMultiTenant()) return null;
+    try {
+      const org = await this.prisma.organization.findFirst({
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (!org) return null;
+      return (await this.providerOnly.policyFor(org.id))?.alias ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /**

@@ -77,6 +77,10 @@ function toMercator(lng: number, lat: number): { x: number; y: number } {
   };
 }
 
+const WORLD_HALF = 20037508.34;
+const VIEW_WIDTH_PX = 1000;
+const VIEW_HEIGHT_PX = 700;
+
 export function zoomToScale(zoom: number): number {
   return Math.round(WORLD_SCALE / 2 ** zoom);
 }
@@ -362,18 +366,47 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
           },
         ],
       }
-    : { title: 'Topographic', baseMapLayers: [] };
-  if (!bm) notes.push('The web map has no basemap of its own; ArcGIS shows its default.');
+    : {
+        // A web map with no base layers draws on a blank page, so ArcGIS's own topographic map is named.
+        title: 'Topographic',
+        baseMapLayers: [
+          {
+            id: 'defaultBasemap',
+            layerType: 'ArcGISTiledMapServiceLayer',
+            title: 'World Topographic Map',
+            url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer',
+            visibility: true,
+            opacity: 1,
+          },
+        ],
+      };
+  if (!bm) notes.push('The web map has no basemap of its own; ArcGIS\'s Topographic basemap is used.');
 
   const center = data.center;
+  // ArcGIS's Map Viewer opens a blank page for a point camera, so the start view is an extent
+  // (what Map Viewer itself saves) sized for an ordinary window at the scale of the zoom.
   const view =
-    Array.isArray(center) && center.length === 2 && typeof center[0] === 'number' && typeof center[1] === 'number'
-      ? {
-          viewpoint: {
-            scale: zoomToScale(typeof data.zoom === 'number' ? data.zoom : 2),
-            targetGeometry: { ...toMercator(center[0], center[1]), spatialReference: { wkid: 102100, latestWkid: 3857 } },
-          },
-        }
+    Array.isArray(center) && center.length === 2 && Number.isFinite(center[0]) && Number.isFinite(center[1])
+      ? (() => {
+          // Bring the longitude back into -180 to 180 so the box stays on the world.
+          const lng = ((((center[0] as number) + 180) % 360) + 360) % 360 - 180;
+          const c = toMercator(lng, center[1] as number);
+          const zoom = typeof data.zoom === 'number' && Number.isFinite(data.zoom) ? data.zoom : 2;
+          const metresPerPixel = (zoomToScale(zoom) * 0.0254) / 96;
+          const halfW = VIEW_WIDTH_PX * 0.5 * metresPerPixel;
+          const halfH = VIEW_HEIGHT_PX * 0.5 * metresPerPixel;
+          return {
+            viewpoint: {
+              targetGeometry: {
+                xmin: Math.max(-WORLD_HALF, c.x - halfW),
+                ymin: Math.max(-WORLD_HALF, c.y - halfH),
+                xmax: Math.min(WORLD_HALF, c.x + halfW),
+                ymax: Math.min(WORLD_HALF, c.y + halfH),
+                spatialReference: { wkid: 102100, latestWkid: 3857 },
+              },
+            },
+          };
+        })()
       : null;
 
   const webMap: Record<string, unknown> = {

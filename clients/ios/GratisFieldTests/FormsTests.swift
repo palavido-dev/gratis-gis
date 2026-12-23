@@ -46,6 +46,31 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.pages[0].questions.map { $0.id }, ["kind", "count", "double", "insp"])
     }
 
+    func testAScaleQuestionIsAnsweredOnThePhoneAndKeepsItsRangeAndWords() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"s","type":"slider","label":"S","min":0,"max":100,"step":5},
+          {"id":"r","type":"rating","label":"R","max":7,"shape":"heart"},
+          {"id":"l","type":"likert","label":"L","points":7,"leftLabel":"No","centerLabel":"Maybe","rightLabel":"Yes"},
+          {"id":"n","type":"nps","label":"N","caption":"How likely?"},
+          {"id":"m","type":"matrix-single","label":"M"}]}
+        """))
+        XCTAssertEqual(model.find("s")?.kind, .slider)
+        XCTAssertEqual(model.find("s")?.step, 5)
+        XCTAssertEqual(model.find("s")?.max, 100)
+        XCTAssertEqual(model.find("r")?.kind, .rating)
+        XCTAssertEqual(model.find("r")?.max, 7)
+        XCTAssertEqual(model.find("r")?.shape, "heart")
+        XCTAssertEqual(model.find("l")?.kind, .likert)
+        XCTAssertEqual(model.find("l")?.points, 7)
+        XCTAssertEqual(model.find("l")?.leftLabel, "No")
+        XCTAssertEqual(model.find("l")?.centerLabel, "Maybe")
+        XCTAssertEqual(model.find("l")?.rightLabel, "Yes")
+        XCTAssertEqual(model.find("n")?.kind, .nps)
+        XCTAssertEqual(model.find("n")?.caption, "How likely?")
+        XCTAssertEqual(model.find("m")?.kind, .unsupported)
+    }
+
     func testAFormWithoutBreaksIsOnePageEvenWhenEmpty() {
         XCTAssertEqual(FormModelParser.parse(obj(#"{"title":"E","questions":[]}"#)).pages, [FormPage(title: "E", questions: [])])
     }

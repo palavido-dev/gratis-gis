@@ -8,6 +8,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -186,9 +187,15 @@ fun CollectionsScreen(
       CollectionSearch.filter(CollectionSearch.inGroup(state.collections, inGroup), query)
     }
     val online by app.connectivity.online.collectAsStateWithLifecycle()
+    var pulls by remember { mutableIntStateOf(0) }
     PullToRefreshBox(
       isRefreshing = state.busy,
-      onRefresh = viewModel::loadCollections,
+      onRefresh = {
+        // The map pictures ask again too: one the portal could not draw earlier may be ready now.
+        viewModel.previews.refreshRequested()
+        pulls++
+        viewModel.loadCollections()
+      },
       modifier = Modifier.weight(1f).fillMaxWidth(),
     ) {
       LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
@@ -214,7 +221,7 @@ fun CollectionsScreen(
         }
         items(shown, key = { it.id }) { item ->
           // The map picture: what is on the phone at once, then a fresh one when there is a connection.
-          val thumb by produceState<CollectionPicture?>(null, item.id, item.updatedAt, online) {
+          val thumb by produceState<CollectionPicture?>(null, item.id, item.updatedAt, online, pulls) {
             value = viewModel.previews.cached(item.id)
             value = viewModel.previews.load(item, if (online) app.portal else null)
           }
@@ -240,9 +247,12 @@ fun CollectionsScreen(
   }
 }
 
-/** Whether the owner linked a utility network to this collection (`networkId` in its data). */
-internal fun hasLinkedNetwork(collection: ItemSummary): Boolean =
-  (collection.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.isNotEmpty() == true
+/** The utility network the owner linked to this collection (`networkId` in its data), if any. */
+internal fun linkedNetworkId(collection: ItemSummary): String? =
+  (collection.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+
+/** Whether the owner linked a utility network to this collection. */
+internal fun hasLinkedNetwork(collection: ItemSummary): Boolean = linkedNetworkId(collection) != null
 
 /** A group filter chip: a 36 dp capsule, filled with the accent colour when it is the one chosen. */
 @Composable

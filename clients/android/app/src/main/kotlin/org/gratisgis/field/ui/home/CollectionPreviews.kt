@@ -29,8 +29,9 @@ class CollectionPicture(val bitmap: Bitmap, val attribution: String)
  * for the picture, the credit line, the collection's `updatedAt` and when the portal was last asked. The portal
  * is asked again (with the ETag, so an unchanged picture costs a 304) when the collection's `updatedAt` changed
  * or the last ask is over a day old, because the picture also changes when the map or its basemap does, which
- * leave the collection untouched. A collection the portal could not draw is remembered the same way, but only
- * for that day, so a portal upgrade or a fixed map is picked up. Only cards on screen ask (the list is lazy);
+ * leave the collection untouched. A collection the portal could not draw is remembered for only 15 minutes (a
+ * missing picture is worth asking about again soon: a portal upgrade, a fixed map or a tile hiccup all end it), and
+ * a pull to refresh asks again for every card. Only cards on screen ask (the list is lazy);
  * nothing fetches ahead.
  *
  * The same folder holds the last catalogue's tags and descriptions, so the search still finds by them
@@ -40,6 +41,14 @@ class CollectionPreviews(filesDir: File, private val now: () -> Long = System::c
   private val dir = File(filesDir, "collection-previews")
   private val metaFile = File(dir, "catalogue-meta.json")
   private val groupsFile = File(dir, "collection-groups.json")
+
+  /** When the person last pulled to refresh; a card whose last ask is older than this asks again. */
+  @Volatile private var forceSince = 0L
+
+  /** A pull to refresh: every card asks the portal again, whatever it remembers. */
+  fun refreshRequested() {
+    forceSince = now()
+  }
 
   private fun image(id: String) = File(dir, "${safe(id)}.jpg")
   private fun note(id: String) = File(dir, "${safe(id)}.note")
@@ -80,7 +89,8 @@ class CollectionPreviews(filesDir: File, private val now: () -> Long = System::c
   /** The picture for [item]: the portal is asked when due and [client] is given; otherwise (or when it fails) what is on the phone. */
   suspend fun load(item: ItemSummary, client: PortalClient?): CollectionPicture? = withContext(Dispatchers.IO) {
     val known = readNote(item.id)
-    val due = known == null || known.updatedAt != item.updatedAt || now() - known.checked > DAY_MS
+    val ttl = if (image(item.id).isFile) DAY_MS else NO_PICTURE_MS
+    val due = known == null || known.updatedAt != item.updatedAt || now() - known.checked > ttl || known.checked < forceSince
     if (client != null && due) {
       // A failed ask (offline, server busy) leaves things as they were; only an answer is stored.
       runCatching { client.getCollectionPreview(item.id, if (image(item.id).isFile) known?.etag else null) }.onSuccess { a ->
@@ -154,5 +164,6 @@ class CollectionPreviews(filesDir: File, private val now: () -> Long = System::c
 
   private companion object {
     const val DAY_MS = 24L * 60 * 60 * 1000
+    const val NO_PICTURE_MS = 15L * 60 * 1000
   }
 }

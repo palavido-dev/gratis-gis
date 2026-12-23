@@ -33,6 +33,44 @@ for arg in "$@"; do
   esac
 done
 
+# shellcheck source=infra/lib-db-mode.sh
+. "${SCRIPT_DIR}/lib-db-mode.sh"
+# A database outside this stack (docs/cloud/external-database.md): there is
+# no postgres container, so database probes run psql inside the portal-api
+# container, which carries the client, with the connection in PG* variables.
+DB_EXTERNAL=0
+gg_db_external_in "$ENV_FILE" && DB_EXTERNAL=1
+PG_ENV=()
+if [ "$DB_EXTERNAL" -eq 1 ]; then
+  PG_ENV=(-e "PGHOST=$(gg_env_file_value "$ENV_FILE" POSTGRES_HOST)"
+          -e "PGPORT=$(gg_env_file_value "$ENV_FILE" POSTGRES_PORT)")
+  [ -n "$(gg_env_file_value "$ENV_FILE" POSTGRES_PORT)" ] || PG_ENV[3]="PGPORT=5432"
+  _sm="$(gg_db_sslmode_in "$ENV_FILE")"
+  [ -n "$_sm" ] && PG_ENV+=(-e "PGSSLMODE=$_sm")
+  _rc="$(gg_db_param_in "$ENV_FILE" sslrootcert)"
+  [ -n "$_rc" ] && PG_ENV+=(-e "PGSSLROOTCERT=$_rc")
+fi
+# pgx PASSWORD [-i] psql-args...: run psql where the database can be reached.
+pgx() {
+  local pw="$1"; shift
+  local flags=()
+  if [ "${1:-}" = "-i" ]; then flags=(-i); shift; fi
+  # The password goes through docker's own environment (-e NAME with no
+  # value), so it never shows in the host's process list.
+  PGPASSWORD="$pw" docker exec ${flags[@]+"${flags[@]}"} ${PG_ENV[@]+"${PG_ENV[@]}"} \
+    -e PGPASSWORD "$PG_CTR" psql "$@"
+}
+# The container pgx runs in.
+find_pg_ctr() {
+  if [ "$DB_EXTERNAL" -eq 1 ]; then
+    docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
+      | grep -E 'portal-api' | grep -v worker | head -1 || true
+  else
+    docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
+      | grep -E 'postgres' | head -1 || true
+  fi
+}
+
 FAILS=0
 pass() { printf 'PASS  %s\n' "$*"; }
 warn() { printf 'WARN  %s\n' "$*"; }
@@ -143,6 +181,7 @@ else
     case "${API_REPLICAS:-}" in ''|*[!0-9]*) API_REPLICAS="${DEFAULT_REPLICAS:-1}" ;; esac
     [ -n "$ENV_REPLICAS" ] && API_REPLICAS="$ENV_REPLICAS"
     PG_BUDGET_MB=$(( SHM_MB + 512 ))
+    [ "$DB_EXTERNAL" -eq 1 ] && PG_BUDGET_MB=0   # the database is not on this host
     TOTAL_MB=$(( API_HEAP_MB * API_REPLICAS + WORKER_HEAP_MB + KC_XMX_MB + PG_BUDGET_MB ))
     DETAIL="api ${API_HEAP_MB}x${API_REPLICAS} + worker ${WORKER_HEAP_MB} + keycloak ${KC_XMX_MB} + postgres ~${PG_BUDGET_MB} = ${TOTAL_MB} MB vs ${MEM_MB} MB MemTotal"
     if [ $(( TOTAL_MB + 1024 )) -le "$MEM_MB" ]; then
@@ -218,6 +257,9 @@ section "Running stack"
 # shell (a pipe would run the loop in a subshell).
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   COMPOSE_ARGS=(-f "$COMPOSE_PROD")
+  if [ "$DB_EXTERNAL" -eq 1 ]; then
+    COMPOSE_ARGS+=(-f "${SCRIPT_DIR}/docker-compose.external-db.yml")
+  fi
   if [ -f "$ENV_FILE" ]; then
     COMPOSE_ARGS+=(--env-file "$ENV_FILE")
   fi
@@ -355,6 +397,23 @@ else
   warn "skipped (docker unavailable)"
 fi
 
+if [ "$DB_EXTERNAL" -eq 1 ]; then
+  section "Database connection security"
+  _tls="$(gg_db_tls_problems "$ENV_FILE")"
+  if [ -z "$_tls" ]; then
+    pass "external database: sslmode=verify-full with a certificate"
+  else
+    while IFS= read -r _l; do
+      case "$_l" in
+        FAIL*) fail "${_l#FAIL }" ;;
+        WARN*) warn "${_l#WARN }" ;;
+      esac
+    done <<TLS
+$_tls
+TLS
+  fi
+fi
+
 section "Store reachability"
 # #198 Gap 2: a "healthy" container does not prove the app can reach
 # its stores. Probe Postgres (app + Keycloak DBs), the configured
@@ -367,25 +426,28 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
   . "$ENV_FILE" 2>/dev/null || true
   set +a
 
-  PG_CTR="$(docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
-    | grep -E 'postgres' | head -1 || true)"
+  PG_CTR="$(find_pg_ctr)"
   if [ -n "$PG_CTR" ]; then
-    if docker exec -e PGPASSWORD="${POSTGRES_PASSWORD:-}" "$PG_CTR" \
-      psql -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" \
+    if pgx "${POSTGRES_PASSWORD:-}" \
+      -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" \
       -c 'SELECT 1' >/dev/null 2>&1; then
       pass "postgres app DB accepts SELECT 1"
     else
       fail "postgres app DB refused SELECT 1"
     fi
-    if docker exec -e PGPASSWORD="${KEYCLOAK_DB_PASSWORD:-}" "$PG_CTR" \
-      psql -U "${KEYCLOAK_DB_USER:-keycloak}" -d keycloak \
+    if pgx "${KEYCLOAK_DB_PASSWORD:-}" \
+      -U "${KEYCLOAK_DB_USER:-keycloak}" -d keycloak \
       -c 'SELECT 1' >/dev/null 2>&1; then
       pass "postgres Keycloak DB accepts SELECT 1"
     else
       fail "postgres Keycloak DB refused SELECT 1"
     fi
   else
-    warn "postgres container not running; skipped DB probes"
+    if [ "$DB_EXTERNAL" -eq 1 ]; then
+      warn "portal-api container not running; skipped DB probes"
+    else
+      warn "postgres container not running; skipped DB probes"
+    fi
   fi
 
   MINIO_CTR="$(docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
@@ -457,8 +519,8 @@ section "Partition maintenance"
 # until they are moved.
 RUNWAY_SQL="${SCRIPT_DIR}/postgres/partition-runway.sql"
 if [ -n "${PG_CTR:-}" ] && [ -f "$RUNWAY_SQL" ]; then
-  RUNWAY_OUT="$(docker exec -i -e PGPASSWORD="${POSTGRES_PASSWORD:-}" "$PG_CTR" \
-    psql -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At \
+  RUNWAY_OUT="$(pgx "${POSTGRES_PASSWORD:-}" -i \
+    -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At \
     < "$RUNWAY_SQL" 2>/dev/null || true)"
   if [ -z "$RUNWAY_OUT" ]; then
     warn "no pg_partman partition sets found (or the query failed)"
@@ -557,6 +619,36 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
           warn "${SEED_USERS} development seed user(s) (admin, contributor or viewer at @acme.test) exist in realm '${REALM}' (remediation: delete them in Keycloak; their passwords are public in the repo)"
         fi
       fi
+      # Sign-in through one provider only, set by the operator
+      # (GRATIS_SIGN_IN_PROVIDER_ONLY): the realm's default role must not
+      # carry manage-account, or the account page could link a second
+      # sign-in method to an account and walk around the requirement.
+      PROVIDER_ONLY="${GRATIS_SIGN_IN_PROVIDER_ONLY:-}"
+      if [ -n "$PROVIDER_ONLY" ] && [ "$PROVIDER_ONLY" != "off" ]; then
+        REALM_JSON="$(docker exec "$API_CTR" curl -fsS --max-time 10 \
+          -H "Authorization: Bearer ${TOKEN}" \
+          "${KC_INTERNAL}/admin/realms/${REALM}" 2>/dev/null || true)"
+        DEFAULT_ROLE_ID="$(printf '%s' "$REALM_JSON" | docker exec -i "$API_CTR" node -e '
+          let s=""; process.stdin.on("data",d=>s+=d); process.stdin.on("end",()=>{
+            try { process.stdout.write(String(((JSON.parse(s)||{}).defaultRole||{}).id||"")); }
+            catch { process.stdout.write(""); }
+          });
+        ' 2>/dev/null || true)"
+        if [ -z "$DEFAULT_ROLE_ID" ]; then
+          warn "provider-only sign-in is on but the realm's default role could not be read (remediation: check the Keycloak admin credentials)"
+        else
+          DEFAULT_ROLE_JSON="$(docker exec "$API_CTR" curl -fsS --max-time 10 \
+            -H "Authorization: Bearer ${TOKEN}" \
+            "${KC_INTERNAL}/admin/realms/${REALM}/roles-by-id/${DEFAULT_ROLE_ID}/composites" 2>/dev/null || true)"
+          if [ -z "$DEFAULT_ROLE_JSON" ]; then
+            warn "provider-only sign-in is on but the realm's default role could not be listed"
+          elif printf '%s' "$DEFAULT_ROLE_JSON" | grep -q '"name"[[:space:]]*:[[:space:]]*"manage-account"'; then
+            warn "provider-only sign-in is on but the realm's default role still carries manage-account, so a person can link another sign-in method from the account page (remediation: restart portal-api, which closes it at startup, or turn the requirement off and on again in Admin > Security)"
+          else
+            pass "provider-only sign-in: manage-account is not in the realm's default role"
+          fi
+        fi
+      fi
     fi
   else
     warn "skipped identity checks (portal-api or KEYCLOAK_ADMIN* unavailable)"
@@ -639,6 +731,20 @@ else
   warn "skipped recovery checks (stack down)"
 fi
 
+# The hourly copy of photos and files (infra/files-backup.sh), when it is
+# set up. Reads the status the copy leaves behind; it does not run a copy.
+if [ -f "${SCRIPT_DIR}/.env.files-backup" ]; then
+  if FILES_OUT="$(GFB_ENV_FILE="${SCRIPT_DIR}/.env.files-backup" bash "${SCRIPT_DIR}/files-backup.sh" --status 2>&1)"; then
+    pass "file backup: $(printf '%s\n' "$FILES_OUT" | sed -n 's/^last finished copy: *//p')"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        ALERT*) fail "file backup: ${line#ALERT } (remediation: docs/cloud/file-backup.md, \"Monitoring\")" ;;
+      esac
+    done <<<"$FILES_OUT"
+  fi
+fi
+
 section "Storage key integrity"
 # #198 Gap 3: Postgres pointers vs MinIO bytes. Default skipped;
 # --deep runs a bounded sample via portal-api's AWS SDK (private
@@ -649,14 +755,13 @@ if [ "$DEEP" -eq 1 ] && command -v docker >/dev/null 2>&1 \
   # shellcheck source=/dev/null
   . "$ENV_FILE" 2>/dev/null || true
   set +a
-  PG_CTR="$(docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
-    | grep -E 'postgres' | head -1 || true)"
+  PG_CTR="$(find_pg_ctr)"
   API_CTR="$(docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
     | grep -E 'portal-api' | grep -v worker | head -1 || true)"
   SAMPLE_N=25
   if [ -n "$PG_CTR" ] && [ -n "$API_CTR" ]; then
-    KEYS="$(docker exec -e PGPASSWORD="${POSTGRES_PASSWORD:-}" "$PG_CTR" \
-      psql -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At -c "
+    KEYS="$(pgx "${POSTGRES_PASSWORD:-}" \
+      -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At -c "
         (SELECT storage_key FROM feature_attachment ORDER BY created_at DESC LIMIT ${SAMPLE_N})
         UNION ALL
         (SELECT storage_key FROM map_icon_upload ORDER BY created_at DESC LIMIT ${SAMPLE_N})

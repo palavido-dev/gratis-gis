@@ -39,6 +39,13 @@ class AuthSession(
   private val redirectUri: String = REDIRECT_URI,
   engine: HttpClientEngine = OkHttp.create(),
   private val clock: () -> Long = System::currentTimeMillis,
+  /**
+   * Set only on a managed phone that asked for clearing (see [ManagedConfig.clearsOnRevoke]). Without it nothing here
+   * changes: a refused refresh signs the person out and nothing is cleared.
+   */
+  private val revocation: RevocationWatch? = null,
+  /** Called once, when the portal has confirmed twice that the account was removed. The session is signed out after it. */
+  private val onRevoked: () -> Unit = {},
 ) : TokenProvider {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -146,6 +153,7 @@ class AuthSession(
     if (issued == null || issued.trimEnd('/') != pending.issuer.trimEnd('/')) {
       throw SignInException("The sign-in server did not match the one confirmed")
     }
+    revocation?.clear()
     synchronized(stateLock) {
       store.save(set)
       _tokens.value = set
@@ -156,10 +164,39 @@ class AuthSession(
   /** Forget the session locally. The Keycloak offline session stays
    *  revocable server-side; ending it from the device is later work. */
   fun signOut() {
+    // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
+    revocation?.clear()
     synchronized(stateLock) {
       store.clear()
       store.savePending(null)
       _tokens.value = null
+    }
+  }
+
+  override fun noteResponse(status: Int, code: String?) {
+    val watch = revocation ?: return
+    if (status in 200..299) {
+      watch.clear()
+    } else if (RevocationSignal.fromApi(status, code)) {
+      val account = accountKey() ?: return
+      confirmed(watch.signal(account))
+    }
+  }
+
+  /** Who the signed-in session belongs to: the person and the sign-in server, so a sighting is only ever counted for them. */
+  private fun accountKey(): String? {
+    val t = _tokens.value ?: return null
+    val sub = t.subject ?: return null
+    val iss = (t.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return null
+    return "$sub|${iss.trimEnd('/')}"
+  }
+
+  private fun confirmed(outcome: RevocationWatch.Outcome) {
+    if (outcome != RevocationWatch.Outcome.CONFIRMED) return
+    try {
+      onRevoked()
+    } finally {
+      signOut()
     }
   }
 
@@ -206,7 +243,14 @@ class AuthSession(
       },
     )
     val status = response.status.value
-    if (status == 401 || (status == 400 && oauthError(response.bodyAsText()) == "invalid_grant")) {
+    val refusal = if (status == 401 || status == 400) response.bodyAsText() else ""
+    if (revocation != null && RevocationSignal.fromRefresh(status, oauthError(refusal), oauthDescription(refusal))) {
+      // The sign-in server says the user is disabled. Look twice before acting; the tokens stay until then.
+      val account = accountKey() ?: return null
+      confirmed(revocation.signal(account))
+      return null
+    }
+    if (status == 401 || (status == 400 && oauthError(refusal) == "invalid_grant")) {
       // The offline session was revoked or idled out, or the client is
       // no longer accepted: the refresh token is dead. Only for the session that was refreshed: if the
       // person signed out or in as someone else meanwhile, that refusal is not about the new session.
@@ -247,6 +291,12 @@ class AuthSession(
     signOut()
     return null
   }
+
+  private fun oauthDescription(body: String): String? =
+    runCatching {
+      val obj = json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+      (obj["error_description"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+    }.getOrNull()
 
   private fun oauthError(body: String): String? =
     runCatching {

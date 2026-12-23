@@ -8,6 +8,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.AuthCircuitBreaker
@@ -89,8 +90,14 @@ class PortalClient(
     }
     HttpResponseValidator {
       validateResponse { response ->
+        val apiAnswer = isApiUrl(apiBaseUrl, response.call.request.url)
+        if (apiAnswer && response.status.value < 400) tokens.noteResponse(response.status.value, null)
         if (response.status.value >= 400) {
           val text = runCatching { response.bodyAsText() }.getOrDefault("")
+          val parsed = runCatching { defaultJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
+          if (apiAnswer) {
+            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+          }
           throw PortalError.forStatus(
             status = response.status.value,
             message = errorMessage(response.status, text),
@@ -554,13 +561,15 @@ class PortalClient(
    * from this URL does not change that (`ApiHostOnly` above); the
    * Content-Type must be the one that was presigned.
    */
-  suspend fun putPresigned(uploadUrl: String, bytes: ByteArray, contentType: String) {
+  suspend fun putPresigned(uploadUrl: String, bytes: ByteArray, contentType: String, onBytes: (() -> Unit)? = null) {
     http.put(uploadUrl) {
       // A photo on a poor link can take longer than the 60 s the API
       // calls get; the socket timeout still ends a stalled transfer.
       timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
       contentType(ContentType.parse(contentType))
       setBody(bytes)
+      // Bytes leaving the phone count as progress for a send pass watching for a stall; each call brings its own hook.
+      if (onBytes != null) onUpload { _, _ -> onBytes() }
     }
   }
 

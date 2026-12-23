@@ -187,6 +187,16 @@ interface QueueDao {
   )
   suspend fun requeue(collectionId: String, id: String): Int
 
+  /**
+   * A whole pass for a collection failed before or between rows: put the reason on this account's
+   * waiting rows. A row that already failed keeps its own, more specific reason.
+   */
+  @Query(
+    "UPDATE queue SET failureJson = :reason " +
+      "WHERE collectionId = :collectionId AND ownerUserId = :userId AND portal = :portal AND syncStatus = 'pending'",
+  )
+  suspend fun noteDrainFailure(collectionId: String, userId: String, portal: String, reason: String): Int
+
   /** Delete a row unless a drain is sending it right now. */
   @Query("DELETE FROM queue WHERE collectionId = :collectionId AND id = :id AND syncStatus != 'syncing'")
   suspend fun deleteUnlessSending(collectionId: String, id: String): Int

@@ -85,12 +85,45 @@ struct OutboxRow: Identifiable, Equatable {
     let shortId: String
     /// What the record is called from its own values ("Trash can"), when they name it: shown instead of its layer and id.
     var title: String? = nil
+    /// Refused because somebody else changed the record first: the server's version was kept beside this one.
+    var conflict = false
+    /// The queued edit's values, `_` keys left out.
+    var queued: [ValueLine] = []
+    /// What the server holds, for a conflict.
+    var server: ServerVersion?
+
+    /// A conflict needs Re-apply, not a blind resend.
+    var canReapply: Bool { conflict }
+    var canRetry: Bool { !conflict && (status == .failed || status == .needsYou) }
+}
+
+/// One "name: value" line of a queued edit or a server version.
+struct ValueLine: Equatable {
+    var key: String
+    var value: String
+}
+
+/// What the server holds for a conflicted feature.
+enum ServerVersion: Equatable {
+    /// Somebody deleted it in between.
+    case deleted
+    case values([ValueLine])
+}
+
+/// A re-apply waiting for the person's yes, with both versions to look at.
+struct ReapplyPrompt: Equatable, Identifiable {
+    var row: OutboxRow
+    var record: QueueRecord
+    var plan: ConflictReapplyPlan
+    var id: String { row.id }
 }
 
 enum OutboxNotice: Equatable {
     case signedOut
     case synced(sent: Int, remaining: Int, needsYou: Int)
     case problem(String)
+    case reapplied
+    case stillInConflict
 }
 
 /// The outbox screen's state: this account's queued rows, and the actions on them. Mirrors Android's `OutboxController`
@@ -110,6 +143,10 @@ final class OutboxViewModel: ObservableObject {
     @Published private(set) var offerRescue = false
     /// The saved copies, ready for the share sheet. The screen clears it when the sheet closes.
     @Published var rescueFiles: [URL] = []
+    /// Files of this account still on the phone (photos, signatures, clips): what the summary sentence counts beside records.
+    @Published private(set) var photosOnDevice = 0
+    /// A re-apply waiting for the person's yes.
+    @Published private(set) var reapply: ReapplyPrompt?
 
     private let db: FieldDatabase
     private let scope: () async -> AccountScope?
@@ -117,8 +154,12 @@ final class OutboxViewModel: ObservableObject {
     private let blobs: BlobStore?
     /// The shared engine's rules, for the one the row hint asks (does this child wait for its parent). Nil in a double.
     private let engine: DrainEngine?
+    /// Builds the sender a re-apply uses (the portal client and the engine). Nil in a double: nothing can be re-applied.
+    private let reapplier: (() async -> QueueDrain?)?
 
-    init(db: FieldDatabase, blobs: BlobStore? = nil, engine: DrainEngine? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+    init(db: FieldDatabase, blobs: BlobStore? = nil, engine: DrainEngine? = nil, reapplier: (() async -> QueueDrain?)? = nil,
+         scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+        self.reapplier = reapplier
         self.blobs = blobs
         self.engine = engine
         self.db = db
@@ -143,8 +184,43 @@ final class OutboxViewModel: ObservableObject {
         return FeatureDetails.title(properties: props, order: order)
     }
 
+    /// The values of a stored edit or server feature as "name: value" lines: `_` keys and empty values left out, long
+    /// values cut, at most eight (Android `OutboxModel.describeProperties`). Takes a properties object or a GeoJSON Feature.
+    nonisolated static func describeProperties(_ text: String?) -> [ValueLine] {
+        guard let text, !text.isEmpty, let parsed = JSONValue.parse(text) else { return [] }
+        return describe(parsed)
+    }
+
+    private nonisolated static func describe(_ element: JSONValue) -> [ValueLine] {
+        var object = element.objectValue ?? [:]
+        if let inner = element["properties"]?.objectValue { object = inner }
+        return object.keys.sorted()
+            .filter { !$0.hasPrefix("_") && object[$0] != .null }
+            .prefix(8)
+            .map { ValueLine(key: $0, value: shorten(object[$0] ?? .null)) }
+    }
+
+    private nonisolated static func shorten(_ value: JSONValue) -> String {
+        let text: String
+        switch value {
+        case .string(let s): text = s
+        case .number(let n): text = n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : String(n)
+        case .bool(let b): text = b ? "true" : "false"
+        case .null: text = ""
+        case .array, .object: text = value.jsonString
+        }
+        return text.count > 80 ? String(text.prefix(79)) + "…" : text
+    }
+
+    /// The literal JSON `null` (or nothing) means the feature is gone.
+    nonisolated static func serverVersion(_ conflictCurrentJson: String?) -> ServerVersion {
+        guard let text = conflictCurrentJson, !text.isEmpty, text != "null", let parsed = JSONValue.parse(text), parsed != .null else { return .deleted }
+        return .values(describe(parsed))
+    }
+
     func load() async {
-        guard let account = await scope() else { rows = []; refusedPhotos = []; photosWaiting = 0; offerRescue = false; return }
+        guard let account = await scope() else { rows = []; refusedPhotos = []; photosWaiting = 0; photosOnDevice = 0; offerRescue = false; return }
+        photosOnDevice = ((try? await db.blobs(scope: account)) ?? []).count
         let formBlobs = ((try? await db.blobs(scope: account)) ?? []).filter { $0.fieldKey != nil }
         refusedPhotos = formBlobs.filter { $0.state == BlobStates.rejected }
         photosWaiting = formBlobs.filter { [BlobStates.pending, BlobStates.uploading, BlobStates.failed].contains($0.state) }.count
@@ -169,6 +245,11 @@ final class OutboxViewModel: ObservableObject {
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
             let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
+            if r.syncStatus == "rejected", r.conflictCurrentJson != nil {
+                row.conflict = true
+                row.queued = Self.describeProperties(r.propertiesJson)
+                row.server = Self.serverVersion(r.conflictCurrentJson)
+            }
             row.title = r.label ?? Self.title(for: r, fieldsJson: fieldsByLayer["\(r.dataLayerId)/\(r.layerKey)"], storedFeatureJson: stored?.featureJson)
             // The same question the drain asks, answered by the same engine rule.
             if let engine, r.op == "insert" {
@@ -252,6 +333,42 @@ final class OutboxViewModel: ObservableObject {
                 await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
             }
         } catch { notice = .problem(error.localizedDescription) }
+        await load()
+    }
+
+    /// Works out what a re-apply would write and shows it with both versions.
+    func prepareReapply(_ row: OutboxRow) async {
+        busy = true
+        notice = nil
+        armedDiscard = nil
+        reapply = nil
+        defer { busy = false }
+        guard let account = await scope(), let drain = await reapplier?(),
+              let record = ((try? await db.queuedRows(collectionId: row.collectionId)) ?? []).first(where: { $0.id == row.id && account.ownsQueueRow($0) }) else {
+            notice = .signedOut
+            return
+        }
+        let plan = await drain.reapplyPlan(for: record)
+        if case .unavailable(let reason) = plan {
+            notice = .problem(reason)
+        } else {
+            reapply = ReapplyPrompt(row: row, record: record, plan: plan)
+        }
+    }
+
+    func dismissReapply() { reapply = nil }
+
+    func confirmReapply() async {
+        guard let prompt = reapply else { return }
+        reapply = nil
+        busy = true
+        notice = nil
+        defer { busy = false }
+        guard let account = await scope(), let drain = await reapplier?() else { notice = .signedOut; return }
+        do {
+            let outcome = try await drain.reapply(prompt.record, plan: prompt.plan, scope: account)
+            notice = outcome == .cleared ? .reapplied : .stillInConflict
+        } catch { notice = .problem(AppModel.describe(error)) }
         await load()
     }
 

@@ -17,6 +17,21 @@ export const DEFAULT_JWT_ALLOWED_AZP: readonly string[] = Object.freeze([
   'qgis-plugin',
 ]);
 
+/** Client added to the default list when `ENABLE_ARCGIS_PRO_ADDIN` is on. */
+export const ARCGIS_PRO_ADDIN_AZP = 'arcgis-pro-addin';
+
+/** True when the opt-in setting for the ArcGIS Pro add-in client is on (`1`, `true` or `yes`). */
+export function arcgisProAddinEnabled(
+  raw: string | undefined = process.env.ENABLE_ARCGIS_PRO_ADDIN,
+): boolean {
+  return ['1', 'true', 'yes'].includes((raw ?? '').trim().toLowerCase());
+}
+
+/** The default list, plus the add-in client when it is switched on. */
+function defaultAllowed(addin: boolean): string[] {
+  return addin ? [...DEFAULT_JWT_ALLOWED_AZP, ARCGIS_PRO_ADDIN_AZP] : [...DEFAULT_JWT_ALLOWED_AZP];
+}
+
 /**
  * Parse `JWT_ALLOWED_AZP` (comma-separated client ids). Empty /
  * unset falls back to {@link DEFAULT_JWT_ALLOWED_AZP}. Whitespace
@@ -24,15 +39,16 @@ export const DEFAULT_JWT_ALLOWED_AZP: readonly string[] = Object.freeze([
  */
 export function parseJwtAllowedAzp(
   raw: string | undefined = process.env.JWT_ALLOWED_AZP,
+  addin: boolean = arcgisProAddinEnabled(),
 ): ReadonlySet<string> {
   if (raw === undefined || raw.trim() === '') {
-    return new Set(DEFAULT_JWT_ALLOWED_AZP);
+    return new Set(defaultAllowed(addin));
   }
   const ids = raw
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-  return new Set(ids.length > 0 ? ids : DEFAULT_JWT_ALLOWED_AZP);
+  return new Set(ids.length > 0 ? ids : defaultAllowed(addin));
 }
 
 /**

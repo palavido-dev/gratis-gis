@@ -105,7 +105,7 @@ function makeRes(): FakeRes {
   return res;
 }
 
-const req = { headers: {} } as unknown as Request;
+const req = { headers: {}, on: () => undefined } as unknown as Request;
 
 function makeAuthed(opts: {
   getItem?: () => Promise<unknown>;
@@ -361,7 +361,7 @@ describe('OGC tiles TileJSON', () => {
       vector_layers: [{ id: 'features', fields: { _global_id: 'String', name: 'String' } }],
     });
     const tileset = (await controller.tileset(
-      { headers: {}, protocol: 'https' } as unknown as Request,
+      { headers: {}, protocol: 'https', on: () => undefined } as unknown as Request,
       ITEM_ID,
       'WebMercatorQuad',
     )) as { links: Array<{ rel: string; href: string }>; vectorLayers: Array<{ fields: unknown; minzoom: number }> };

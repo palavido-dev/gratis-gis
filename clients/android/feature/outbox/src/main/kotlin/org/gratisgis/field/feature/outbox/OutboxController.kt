@@ -108,8 +108,12 @@ fun OutboxEnvironment.observeRows(): Flow<List<OutboxRow>> =
     }
   }
 
-/** How many rows are not yet sent, for the Outbox tab's badge. */
-fun OutboxEnvironment.observeBadge(): Flow<Int> = observeRows().map { OutboxModel.summary(it).total }
+/** How many rows are not yet sent, and records whose photos still wait, for the badge and the sign-out warning. */
+fun OutboxEnvironment.observeBadge(): Flow<Int> =
+  kotlinx.coroutines.flow.combine(observeRows(), db.queue().observeAll(), db.blobs().observeEvery()) { rows, queue, blobs ->
+    // A record that was sent while its photos still wait counts as one more item.
+    OutboxModel.summary(rows).total + org.gratisgis.field.core.database.PhotosWaiting.items(accountScope(), queue, blobs)
+  }
 
 /** Unsent edits per collection id, for the cards on the Collections screen. */
 fun OutboxEnvironment.observeByCollection(): Flow<Map<String, CollectionOutbox>> = observeRows().map { OutboxModel.byCollection(it) }

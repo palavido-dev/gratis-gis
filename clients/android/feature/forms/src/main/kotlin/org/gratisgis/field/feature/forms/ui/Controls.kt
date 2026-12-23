@@ -185,7 +185,7 @@ private fun ChoiceRow(text: String, selected: Boolean, enabled: Boolean, tag: St
 }
 
 @Composable
-private fun ClearButton(id: String, onClick: () -> Unit) {
+internal fun ClearButton(id: String, onClick: () -> Unit) {
   TextButton(onClick = onClick, modifier = Modifier.testTag("form.clear.$id")) { Text(stringResource(R.string.form_clear)) }
 }
 

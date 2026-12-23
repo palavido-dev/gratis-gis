@@ -3,9 +3,9 @@
 # Write release-manifest.json for a release tag: the version, the exact
 # commit the tag points at, and the digest of every image published for
 # it. publish-images.yml signs this file (cosign, keyless) and attaches
-# it to the GitHub release. The updater (admin Updates page) trusts only
-# a manifest whose signature matches this repository's publish workflow,
-# and pulls images by the digests in it.
+# it to the GitHub release. infra/deploy.sh verifies that signature for
+# a release tag (gg_verify_release_manifest in infra/lib-deploy.sh) and
+# pulls the images by the digests in the file.
 #
 #   VERSION=2.5.0 SHA=<commit> OWNER=palavido-dev infra/release-manifest.sh > release-manifest.json
 #
@@ -25,7 +25,7 @@ owner="${OWNER:-palavido-dev}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad VERSION: $version" >&2; exit 1; }
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA must be 40 hex characters" >&2; exit 1; }
 
-images=(postgres portal-api portal-web portal-web-demo pointcloud-worker routing script-runner)
+images=(postgres portal-api portal-web portal-web-demo pointcloud-worker chromium routing script-runner)
 
 digest_of() {
   if [[ -n "${DIGEST_CMD:-}" ]]; then

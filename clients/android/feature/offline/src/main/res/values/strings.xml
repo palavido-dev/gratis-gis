@@ -112,4 +112,8 @@
     <string name="account_send_now">Right away</string>
     <string name="account_send_every">Every %1$d minutes</string>
     <string name="account_send_manual">Only when I tap Sync now</string>
+    <string name="account_policy_title">Set by your organization</string>
+    <string name="account_policy_voice_off">Voice capture is turned off.</string>
+    <string name="account_policy_voice_on_device">Voice capture runs only on this phone. If your phone cannot do that, voice is not offered.</string>
+    <string name="account_policy_tracks_off">Track logging is turned off. Tracks already recorded are kept until they are sent.</string>
 </resources>

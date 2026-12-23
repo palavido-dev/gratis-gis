@@ -102,6 +102,14 @@ run "manual run on main with green CI publishes" 0 true EVENT=workflow_dispatch 
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA"
 run "manual run on main with red Security is refused" 1 false EVENT=workflow_dispatch \
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA" FAKE_SEC="completed failure"
+run "weekly run on main with green CI publishes edge" 0 true EVENT=schedule \
+  GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA"
+grep -q '^edge=true$' "$work/out" || { echo "FAIL weekly run does not move edge"; fails=$((fails + 1)); }
+run "manual or weekly run on a commit that is no longer the tip keeps edge" 0 true EVENT=schedule \
+  GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$OLD"
+grep -q '^edge=false$' "$work/out" || { echo "FAIL stale weekly run moves edge"; fails=$((fails + 1)); }
+run "weekly run with red Security is refused" 1 false EVENT=schedule \
+  GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA" FAKE_SEC="completed failure"
 run "release tag with green CI publishes" 0 true EVENT=push \
   GITHUB_REF=refs/tags/v1.2.3 GITHUB_REF_NAME=v1.2.3 GITHUB_REF_TYPE=tag GITHUB_SHA="$SHA"
 grep -q '^ref_type=tag$' "$work/out" && grep -q '^ref_name=v1.2.3$' "$work/out" \
@@ -178,14 +186,16 @@ fi
 
 # The workflow must route every publish through the gate.
 wf="$root/.github/workflows/publish-images.yml"
-if sed -n '/^on:/,/^permissions:/p' "$wf" \
-  | awk '/^  push:/ {p=1; next} /^  [a-z_]+:/ {p=0} p' | grep -q 'branches'; then
+# Capture each awk output first: `awk | grep -q` under pipefail fails at random when
+# grep exits at its first match and awk is then killed (exit 141).
+push_block="$(sed -n '/^on:/,/^permissions:/p' "$wf" | awk '/^  push:/ {p=1; next} /^  [a-z_]+:/ {p=0} p')"
+if grep -q 'branches' <<<"$push_block"; then
   echo "FAIL publish-images.yml still publishes on a branch push"
   fails=$((fails + 1))
 fi
 for job in build script-runner ensure-public; do
-  if ! awk -v job="  $job:" '$0 == job {inside=1; next} inside && /^  [a-z]/ {inside=0} inside' "$wf" \
-    | grep -q 'needs:.*gate'; then
+  job_block="$(awk -v job="  $job:" '$0 == job {inside=1; next} inside && /^  [a-z]/ {inside=0} inside' "$wf")"
+  if ! grep -q 'needs:.*gate' <<<"$job_block"; then
     echo "FAIL job $job does not need the gate"
     fails=$((fails + 1))
   fi

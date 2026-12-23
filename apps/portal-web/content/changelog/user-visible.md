@@ -21,6 +21,21 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## 2026-12-23 - Sliders and ratings in the phone apps
+
+The Android and iPhone field apps can now answer slider, rating, likert and 0 to 10 scale questions, so a question like "How much ground does it cover, in percent" no longer waits for a computer. A wrong portal address on the sign-in screen now gets a plain message instead of a technical error, and the Android form for a collection without a map has a single Back button.
+
+## [2.6.0] - 2026-12-22
+
+## 2026-12-22 - Trace a water, sewer or storm network
+Add a Network item and the portal shows what is connected, which valves to close to shut off a main, who loses service, and totals for a column. The Android and iPhone apps can trace on the phone, offline.
+
+## 2026-12-22 - Talk to the field app
+In the Android and iPhone apps you can speak answers into a form, or run a hands-free session that places points by voice.
+
+## 2026-12-22 - Save unsent records to a file
+If records or photos have been stuck on a phone for over an hour, the Outbox can save them to a file, and the portal can add them back later without doubling anything.
+
 ## [2.5.0] - 2026-12-19
 
 ## 2026-12-19 - Tap mode in the field apps

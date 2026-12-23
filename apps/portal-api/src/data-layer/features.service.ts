@@ -1310,6 +1310,18 @@ export class DataLayerFeaturesService {
       return { inserted: 0, deduplicated: 0, globalIds: [], insertedIndices: [] };
     }
 
+    // A client-supplied id becomes the feature's entity id, which the
+    // engine only accepts in UUID form. Refuse anything else here with
+    // a 400 that names the row, instead of letting the engine's
+    // validation surface as an unexplained 500 for the whole request.
+    inputs.forEach((f, i) => {
+      if (f.globalId !== undefined && !isUuid(f.globalId)) {
+        throw new BadRequestException(
+          `features[${i}].globalId must be a UUID (8-4-4-4-12 hex), got "${String(f.globalId).slice(0, 40)}". Leave it out and the portal will assign one.`,
+        );
+      }
+    });
+
     const principal = { sub: user.id, displayName: user.username ?? '' };
     // Schema check before anything is written, in 'create' mode so a
     // required field the caller omitted entirely is caught here rather
@@ -1968,6 +1980,8 @@ export class DataLayerFeaturesService {
       zoomRange?: { min: number; max: number };
       /** Expression fields; see DataLayerEngine.mvtTile. */
       computed?: TileComputed;
+      /** Aborts when the client hangs up, so a tile waiting for a compute slot gives up. */
+      signal?: AbortSignal;
     } = {},
   ): Promise<TileResult> {
     if (
@@ -2000,6 +2014,7 @@ export class DataLayerFeaturesService {
         : {}),
       ...(opts.labelPoints === true ? { labelPoints: true } : {}),
       ...(opts.computed ? { computed: opts.computed } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
   }
 

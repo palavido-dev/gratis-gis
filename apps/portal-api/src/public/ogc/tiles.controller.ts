@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { requestAbortSignal } from '../../common/request-signal.js';
 import {
   BadRequestException,
   Controller,
@@ -15,6 +16,7 @@ import { Public } from '../../auth/public.decorator.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { DataLayerFeaturesService } from '../../data-layer/features.service.js';
 import {
+  TileCacheAbortedError,
   TileCacheOverloadError,
   matchesIfNoneMatch,
   tileOverloadRetryAfterSeconds,
@@ -388,9 +390,15 @@ export class OgcTilesController {
             : {}),
           ...(plan.zoomRange ? { zoomRange: plan.zoomRange } : {}),
           ...(plan.labelPoints ? { labelPoints: true } : {}),
+          signal: requestAbortSignal(req, res),
         },
       ));
     } catch (e) {
+      if (e instanceof TileCacheAbortedError) {
+        // The client hung up while this tile waited for a slot: nobody to answer.
+        if (!res.writableEnded) res.end();
+        return;
+      }
       if (e instanceof TileCacheOverloadError) {
         res.setHeader('Retry-After', String(tileOverloadRetryAfterSeconds()));
         res.setHeader('Cache-Control', 'no-store');

@@ -17,11 +17,12 @@ Clients:
 | `portal-web` | public (PKCE) | Next.js portal frontend |
 | `portal-api` | bearer-only | NestJS API (validates JWTs) |
 | `qgis-plugin` | public (PKCE, native redirect, `offline_access`) | QGIS plugin; reconciled by `infra/deploy.sh` |
+| `arcgis-pro-addin` | public (PKCE, loopback redirect `http://127.0.0.1:*`, `offline_access`) | ArcGIS Pro add-in. Optional: created by `infra/deploy.sh` / `restore-golden.sh` only when `ENABLE_ARCGIS_PRO_ADDIN=1`, from `infra/keycloak/optional/arcgis-pro-addin.json`; never created on a fresh realm import |
 | `field-app` | public (PKCE, native redirect `gratisgis://auth-callback`, `offline_access`) | Android field app (`docs/mobile-field-app.md`). Redirect list is reconciled by `deploy.sh` / `restore-golden.sh` to the native scheme only |
 
 `portal-api` checks issuer, signature, and `azp` (authorized party /
 client id) against an allowlist of the portal fronts above
-(`portal-web`, `field-app`, `qgis-plugin`). Keycloak omits `aud` on
+(`portal-web`, `field-app`, `qgis-plugin`, and `arcgis-pro-addin` when `ENABLE_ARCGIS_PRO_ADDIN=1`). Keycloak omits `aud` on
 access tokens by default, so passport-jwt audience checking is not
 used. Operators can override the list with `JWT_ALLOWED_AZP`
 (comma-separated). Service-account clients such as `portal-api-admin`
@@ -31,7 +32,7 @@ Keycloak's admin API. The demo's pre-snapshot purge
 calls portal-api with a `portal-api-admin` client-credentials token.
 That call is refused unless `JWT_ALLOWED_AZP` lists
 `portal-api-admin` along with the defaults, for example
-`JWT_ALLOWED_AZP=portal-web,field-app,qgis-plugin,portal-api-admin`.
+`JWT_ALLOWED_AZP=portal-web,field-app,qgis-plugin,arcgis-pro-addin,portal-api-admin`.
 The purge fails closed when it is refused.
 
 ## Token Flow
@@ -150,9 +151,16 @@ be revoked on its own and never stands for the account password.
   working after an hour idle or ten hours in total. The portal cookie
   has its own lifetime (`docs/operations/session.md`).
 - Native clients (`qgis-plugin`, `field-app`) request `offline_access`
-  and get Keycloak offline sessions instead, which idle out after 30
-  days. The realm template sets `offlineSessionIdleTimeout` to 2592000
-  and `deploy.sh` pins it on every deploy.
+  and get Keycloak offline sessions instead. By default they idle out
+  after 30 days of not being used and have no hard maximum. An admin
+  changes both in Admin > Security ("Phone and plugin sign-ins"): the
+  idle limit (1 to 365 days) and an optional maximum from the first
+  sign-in (up to 730 days, off by default). The realm template starts
+  new installs at 30 days idle. Deploys no longer reset the value.
+  Keycloak checks these limits when a session is next refreshed, so a
+  shorter limit also applies to sign-ins that already exist. A phone
+  that is offline when its limit passes keeps its queued work and asks
+  for a sign-in when it is next online.
 - `offline_access` is part of the realm's default role, so every user
   can start an offline session, including users created after the
   deploy. `deploy.sh`, `restore-golden.sh` and the NAS bootstrap add it
@@ -166,13 +174,48 @@ be revoked on its own and never stands for the account password.
   concern on the API.
 - CORS: portal-api answers cross-origin browsers per route
   (`src/common/cors.ts`). `/api/public/*` and `/health` allow any
-  origin for GET/HEAD/OPTIONS, because the open-data endpoints exist to
-  be loaded into other sites' map pages. Every other route allows only
+  origin for GET/HEAD/OPTIONS by default, because the open-data
+  endpoints exist to be loaded into other sites' map pages. An install
+  that is only reachable inside a company network can narrow that with
+  `PUBLIC_CORS_ORIGINS`: `off` sends no cross-origin headers on those
+  routes, or a comma list of origins (`https://maps.example.org`) lets
+  only those sites read them. Empty or `*` keeps any origin. A value
+  that is none of these stops portal-api at startup with a message.
+  Every other route allows only
   the origins in `CORS_ALLOWED_ORIGINS`, empty by default: the portal
   UI is same-origin behind Caddy in prod and goes through the BFF in
   dev, so nothing first-party needs an entry. Credentials are never
   allowed, so a cookie cannot ride a cross-origin call even if one
   were ever introduced.
+
+## When an identity provider turns someone off
+
+Sign-in through an external provider (Microsoft Entra, Okta, Google,
+and so on) is brokered: Keycloak sends the person to the provider, then
+keeps its own session and tokens. Keycloak does not ask the provider
+again when it refreshes a token. So disabling the person at the provider
+stops **new** sign-ins through that provider, and nothing else:
+
+| What the person holds | Still works after the provider disables them |
+| --- | --- |
+| Access token (5 minutes) | Until it expires |
+| Web session (Keycloak idle 1 hour, 10 hours total, plus the portal cookie) | Until the idle or total limit, then a new sign-in is needed and the provider refuses it |
+| Phone or plugin sign-in (offline session) | Until the idle limit (30 days by default) or the optional maximum, as long as it is used often enough to keep refreshing |
+| API key | Until the key is revoked or its owner is disabled in GratisGIS |
+
+The immediate cut-off is on the GratisGIS side. In Admin > Users, turn
+the member off. That sets the member's disabled flag, which the API
+checks on every request (within about 10 seconds, the length of the
+user cache), revokes their API keys, and turns off the matching
+Keycloak account so token refreshes fail.
+
+Practical rule for an organization that signs in through a provider:
+when someone leaves, disable them at the provider **and** in Admin >
+Users. If that second step might be forgotten, shorten the phone and
+plugin idle limit, and set a maximum, in Admin > Security. There is no
+automatic sync of provider-side disables yet; it would need group or
+user events from the provider (SCIM or a periodic check) and is not
+built.
 
 ## Offline Auth (field app)
 
@@ -184,6 +227,51 @@ TLS, and an attacker who can tamper with the token store could replace
 a cached JWKS in the same write, so on-device verification would
 protect nothing. The server is the verifier. A past `exp` means
 "refresh when next online"; queued work is unaffected until then.
+
+## Provider sign-in only (one organization)
+
+On an install that serves one organization an admin can require sign-in
+through one identity provider ([setup](sign-in-providers.md)). The rule is
+enforced in the API, not in the Keycloak browser flow, so it holds for
+every client at once:
+
+- `JwtStrategy.validate` compares the token's `idp_alias` claim (the
+  Keycloak session note `identity_provider`, present on every portal
+  client) with the organization's `sign_in_provider_only` alias. A password
+  sign-in has no `idp_alias`. A mismatch is a 401 on the same request, so a
+  session open when the switch is turned on ends at its next call. The
+  setting is read through a cache of about 15 seconds.
+- One local admin (`break_glass_user_id`) is exempt. Its requests are
+  written to the admin audit log (`admin.security`, target `break_glass`),
+  and an optional address list (`break_glass_allowed_ips`, addresses or
+  CIDR ranges, judged on the request address) limits where it may sign in.
+  It cannot create API keys.
+- `/api/geoservices/tokens/generateToken` refuses a password for everyone
+  but that account. An API key as the password is unaffected. A token made
+  from a password earlier is refused when it is read back.
+- API keys can be created, and assistant connections approved, only by a
+  person who signed in through the provider, so a password session cannot
+  leave a credential that skips it. Ones that already exist keep working
+  until revoked or expired; the Admin panel counts them and can revoke them.
+- The exemption of the emergency account holds only while it is still an
+  active admin (checked when the policy is read, not only when saved).
+- Keycloak's own routes to a provider identity are closed while on:
+  `manage-account-links` is taken out of the `manage-account` role, and the
+  method's first-login flow is replaced by one that only creates new users
+  (it fails for an existing user instead of linking after a password). The
+  default role is read from the realm, since a templated install names it
+  `viewer`. Turning on is refused while anyone holds the account role
+  directly or through a group, and fails (rather than skips) if the role
+  cannot be removed. The manage-account role is put back on the default
+  role when it is turned off.
+- Turning it on also sets the realm's `resetPasswordAllowed` to false and
+  the portal's sign-in page sends `kc_idp_hint=<alias>` (from
+  `portal-info` `auth.providerOnly`). It never changes the realm's browser
+  flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>`,
+  `GRATIS_BREAK_GLASS_USER` and `GRATIS_BREAK_GLASS_IPS`, or force it off
+  with `GRATIS_SIGN_IN_PROVIDER_ONLY=off`.
+- With `GRATIS_TENANCY=multi` the check is off and the setting is not
+  offered; hosted sign-in is routed by address instead.
 
 ## Future
 

@@ -62,7 +62,7 @@ export class FakeAgo {
   constructor(opts: FakeAgoOptions = {}) {
     this.orgId = opts.orgId ?? 'ORG1';
     this.username = opts.username ?? 'exporter';
-    this.privileges = opts.privileges === undefined ? ['portal:user:createItem', 'portal:user:publishFeatures'] : opts.privileges;
+    this.privileges = opts.privileges === undefined ? ['portal:user:createItem', 'portal:publisher:publishFeatures'] : opts.privileges;
     this.host = opts.host ?? 'acme.maps.arcgis.com';
     this.servicesHost = opts.servicesHost ?? 'services1.arcgis.com';
   }

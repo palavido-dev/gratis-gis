@@ -41,6 +41,10 @@ COMPOSE_PROJECT="gratis-gis-prod"
 COMPOSE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/docker-compose.prod.yml"
 ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.env.prod"
 LOG_FILE="/var/log/gg-reset-demo.log"
+# shellcheck source=infra/lib-db-mode.sh
+. "$(dirname "$COMPOSE_FILE")/lib-db-mode.sh"
+gg_db_refuse_external "$ENV_FILE" "restore-golden.sh" \
+  "It replaces the demo databases inside the bundled container. A database outside the stack is restored from the server's own backups."
 
 # Mirror stdout + stderr into a rolling log; systemd-journal also
 # captures the unit's output, but the file is the durable record
@@ -580,13 +584,14 @@ fi
 # uses keeps the realm in the desired shape every night.
 #
 # Today this guarantees:
-#   1. The qgis-plugin and field-app OIDC clients exist (PKCE,
+#   1. The qgis-plugin and field-app OIDC clients exist (and arcgis-pro-addin when ENABLE_ARCGIS_PRO_ADDIN=1) (PKCE,
 #      redirect URIs, org / org_role protocol mappers), and
 #      field-app's redirect list is the native scheme only.
 #   2. Every restored realm user holds offline_access, so the
 #      native clients' PKCE flow doesn't 400 with "Offline tokens
 #      not allowed for the user or client" on first sign-in.
-#   3. The realm's offline session idle timeout is pinned to 30 days.
+#   3. (Retired.) The offline session idle timeout is no longer pinned
+#      here; it is set in Admin > Security.
 #   4. The portal-api-admin service account keeps its portal-admin
 #      identity (org / org_role mappers + attributes), which the
 #      pre-snapshot cleanup in snapshot-golden.sh depends on.
@@ -650,11 +655,16 @@ else
     fi
     python3 -c "
 import json, sys
-realm = json.load(open('$src_realm'))
-client = next(
-    (c for c in realm.get('clients', []) if c.get('clientId') == '$cid'),
-    None,
-)
+import os
+opt = '/opt/gratis-gis/infra/keycloak/optional/$cid.json'
+if os.path.exists(opt):
+    client = json.load(open(opt))
+else:
+    realm = json.load(open('$src_realm'))
+    client = next(
+        (c for c in realm.get('clients', []) if c.get('clientId') == '$cid'),
+        None,
+    )
 if client is None:
     sys.exit('realm template is missing the $cid client')
 json.dump(client, sys.stdout)
@@ -671,6 +681,12 @@ json.dump(client, sys.stdout)
   # --- native OIDC clients ---
   kc_ensure_client qgis-plugin
   kc_ensure_client field-app
+  # ArcGIS Pro add-in browser sign-in (PKCE, loopback redirect). Opt in with
+  # ENABLE_ARCGIS_PRO_ADDIN=1 in .env; off by default. Created only when
+  # missing; an existing client is never touched or removed.
+  case "${ENABLE_ARCGIS_PRO_ADDIN:-}" in
+    1|true|TRUE|yes) kc_ensure_client arcgis-pro-addin ;;
+  esac
   # Password check for ArcGIS Pro sign-in (generateToken).
   kc_ensure_client esri-desktop
 
@@ -718,12 +734,38 @@ json.dump({"redirectUris": nxt}, sys.stdout)
     rm -f /tmp/gg-qgis-update.json
   fi
 
-  # --- realm: offline session idle timeout (30 days, pinned) ---
-  if KC update realms/gratis-gis -s offlineSessionIdleTimeout=2592000; then
-    echo "offlineSessionIdleTimeout pinned to 30 days."
+  # --- realm: sign-in and admin events ---
+  # Login, failed login, MFA and admin events are stored for
+  # KEYCLOAK_EVENTS_RETENTION_DAYS (default 90) and logged to the
+  # container output for a log shipper. Same values as the realm
+  # template (infra/keycloak/events-config.json). Idempotent.
+  GG_EVENTS_DAYS="${KEYCLOAK_EVENTS_RETENTION_DAYS:-90}"
+  case "$GG_EVENTS_DAYS" in ''|*[!0-9]*|0) GG_EVENTS_DAYS=90 ;; esac
+  [[ "$GG_EVENTS_DAYS" -gt 3650 ]] && GG_EVENTS_DAYS=3650
+  # Keep any listener an operator added: jboss-logging is added to the
+  # current list, never swapped in for it.
+  GG_EVENTS_NOW="$(KC get events/config -r gratis-gis 2>/dev/null || true)"
+  printf '%s' "$GG_EVENTS_NOW" | python3 -c "
+import json, sys
+c = json.load(open(sys.argv[1]))
+c['eventsExpiration'] = int(sys.argv[2]) * 86400
+try:
+    now = json.loads(sys.stdin.read() or '{}')
+except ValueError:
+    now = {}
+listeners = list(now.get('eventsListeners') or [])
+if 'jboss-logging' not in listeners:
+    listeners.append('jboss-logging')
+c['eventsListeners'] = listeners
+json.dump(c, sys.stdout)
+" "$INFRA_DIR/keycloak/events-config.json" "$GG_EVENTS_DAYS" > /tmp/gg-events-config.json
+  docker cp /tmp/gg-events-config.json "$KEYCLOAK_CONTAINER:/tmp/gg-events-config.json"
+  if KC update events/config -r gratis-gis -f /tmp/gg-events-config.json; then
+    echo "Keycloak login and admin events are on (kept $GG_EVENTS_DAYS days)."
   else
-    echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
+    echo "WARN: Keycloak events config update failed." >&2
   fi
+  rm -f /tmp/gg-events-config.json
 
   # --- user profile: declare org and org_role ---
   # Keycloak 26 drops user attributes the user-profile schema does not

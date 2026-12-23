@@ -78,6 +78,49 @@ grep -v S3_KEY_SECRET "$tmp/good" >"$tmp/nosecret"
 out="$(pitr_env_problems "$tmp/nosecret" || true)"
 has "missing variable named" "$out" "PGBACKREST_REPO1_S3_KEY_SECRET is not set"
 
+# Repository type. No variable means s3, so a file from before Azure
+# support is judged by the S3 rules.
+if [[ "$(pitr_repo_type "$tmp/good")" == "s3" ]]; then ok "no type means s3"; else bad "no type means s3"; fi
+out="$(pitr_repo_type "$tmp/nope")"
+if [[ "$out" == "s3" ]]; then ok "missing file reads as s3"; else bad "missing file reads as s3: $out"; fi
+{ cat "$tmp/good"; echo "PGBACKREST_REPO1_TYPE=gcs"; } >"$tmp/badtype"
+out="$(pitr_env_problems "$tmp/badtype" || true)"
+has "unknown type refused" "$out" "PGBACKREST_REPO1_TYPE in $tmp/badtype is 'gcs'. Use s3 or azure"
+{ cat "$tmp/good"; echo "PGBACKREST_REPO1_TYPE=s3"; } >"$tmp/explicit"
+if out="$(pitr_env_problems "$tmp/explicit")"; then ok "explicit s3 passes"; else bad "explicit s3 passes: $out"; fi
+
+# Azure. The template is refused until it is filled in.
+cp "$root/infra/pitr/pitr.env.azure.example" "$tmp/azexample"
+if [[ "$(pitr_repo_type "$tmp/azexample")" == "azure" ]]; then ok "azure example reads as azure"; else bad "azure example reads as azure"; fi
+out="$(pitr_env_problems "$tmp/azexample" || true)"
+has "azure template account refused" "$out" "PGBACKREST_REPO1_AZURE_ACCOUNT in $tmp/azexample is empty or still a placeholder."
+has "azure template passphrase refused" "$out" "PGBACKREST_REPO1_CIPHER_PASS in $tmp/azexample is empty or still a placeholder."
+case "$out" in *S3_BUCKET*) bad "azure does not ask for S3 variables" ;; *) ok "azure does not ask for S3 variables" ;; esac
+case "$out" in *AZURE_KEY\ *) bad "managed identity needs no key: $out" ;; *) ok "managed identity needs no key" ;; esac
+cat >"$tmp/azgood" <<'EOF'
+PGBACKREST_REPO1_TYPE=azure
+PGBACKREST_REPO1_AZURE_ACCOUNT=ggbackups
+PGBACKREST_REPO1_AZURE_CONTAINER=pgbackrest
+PGBACKREST_REPO1_AZURE_KEY_TYPE=auto
+PGBACKREST_REPO1_CIPHER_PASS=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab
+EOF
+if out="$(pitr_env_problems "$tmp/azgood")"; then ok "azure managed identity file passes"; else bad "azure managed identity file passes: $out"; fi
+sed 's/KEY_TYPE=auto/KEY_TYPE=sas/' "$tmp/azgood" >"$tmp/azsas"
+out="$(pitr_env_problems "$tmp/azsas" || true)"
+has "sas needs a key" "$out" "PGBACKREST_REPO1_AZURE_KEY is not set"
+echo "PGBACKREST_REPO1_AZURE_KEY='sv=2025&sig=abc'" >>"$tmp/azsas"
+if out="$(pitr_env_problems "$tmp/azsas")"; then ok "sas with a key passes"; else bad "sas with a key passes: $out"; fi
+grep -v KEY_TYPE "$tmp/azgood" >"$tmp/azdefault"
+out="$(pitr_env_problems "$tmp/azdefault" || true)"
+has "default key type is shared and needs a key" "$out" "PGBACKREST_REPO1_AZURE_KEY is not set"
+sed 's/KEY_TYPE=auto/KEY_TYPE=token/' "$tmp/azgood" >"$tmp/azwrong"
+out="$(pitr_env_problems "$tmp/azwrong" || true)"
+has "unknown key type refused" "$out" "is 'token'. Use shared, sas or auto."
+sed 's/^PGBACKREST_REPO1_CIPHER_PASS=.*/PGBACKREST_REPO1_CIPHER_PASS=short/' "$tmp/azgood" >"$tmp/azshort"
+out="$(pitr_env_problems "$tmp/azshort" || true)"
+has "azure short passphrase refused" "$out" "shorter than 32 characters"
+if [[ "$(pitr_repo_label azure)" == "the Azure container" && "$(pitr_repo_label s3)" == "the bucket" ]]; then ok "repository labels"; else bad "repository labels"; fi
+
 # Verdict. now=1000000; every input healthy first.
 n=1000000
 if out="$(pitr_verdict $n on 0 $n $((n - 30)) 0 $((n - 86400)) $((n - 3600)) false)"; then

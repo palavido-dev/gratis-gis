@@ -29,13 +29,30 @@ PITR_ANY_MAX_AGE="${PITR_ANY_MAX_AGE:-$((30 * 3600))}"
 PITR_QUEUE_LIMIT_BYTES=$((8 * 1073741824))
 PITR_QUEUE_WARN_FILES="${PITR_QUEUE_WARN_FILES:-128}"
 
-# Variables infra/.env.pitr must set, with a non-placeholder value.
+# Where the backup repository lives. PGBACKREST_REPO1_TYPE in
+# infra/.env.pitr picks it: s3 (the default when the variable is not
+# set, so a file written before Azure support keeps working) or azure.
+# pgbackrest.conf names s3; the variable overrides it.
+PITR_REPO_TYPES="s3 azure"
+
+# Variables infra/.env.pitr must set, with a non-placeholder value,
+# when the repository is an S3 bucket.
 PITR_REQUIRED_VARS=(
   PGBACKREST_REPO1_S3_ENDPOINT
   PGBACKREST_REPO1_S3_REGION
   PGBACKREST_REPO1_S3_BUCKET
   PGBACKREST_REPO1_S3_KEY
   PGBACKREST_REPO1_S3_KEY_SECRET
+  PGBACKREST_REPO1_CIPHER_PASS
+)
+
+# The same for an Azure Blob container. PGBACKREST_REPO1_AZURE_KEY is
+# also required, unless PGBACKREST_REPO1_AZURE_KEY_TYPE is auto
+# (the VM's managed identity; pgBackRest 2.58 and later). Key type
+# shared (the default) takes a storage account key, sas a SAS token.
+PITR_REQUIRED_VARS_AZURE=(
+  PGBACKREST_REPO1_AZURE_ACCOUNT
+  PGBACKREST_REPO1_AZURE_CONTAINER
   PGBACKREST_REPO1_CIPHER_PASS
 )
 
@@ -96,45 +113,100 @@ pitr_target_problem() {
   return 0
 }
 
+# pitr_env_value FILE VAR: print the last value VAR is given in FILE,
+# without "export" or quotes. Prints nothing when it is not set. The
+# file is read as text, never sourced.
+pitr_env_value() {
+  local file="$1" var="$2" line value="" found=1
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#export }"
+    if [[ "$line" == "$var="* ]]; then
+      value="${line#*=}"
+      value="${value%\"}"
+      value="${value#\"}"
+      value="${value%\'}"
+      value="${value#\'}"
+      found=0
+    fi
+  done <"$file"
+  [[ "$found" -eq 0 ]] && printf '%s\n' "$value"
+  return 0
+}
+
+# pitr_repo_type FILE: print s3 or azure (or whatever the file says,
+# which pitr_env_problems then refuses). s3 when it is not set.
+pitr_repo_type() {
+  local value
+  value="$(pitr_env_value "$1" PGBACKREST_REPO1_TYPE)"
+  printf '%s\n' "${value:-s3}"
+}
+
 # pitr_env_problems FILE: print one line per problem in an .env.pitr
 # file. Returns 1 when there is any. The file is read as text, never
-# sourced.
+# sourced. Which variables are needed depends on the repository type.
 pitr_env_problems() {
-  local file="$1" var line value found bad=0
+  local file="$1" var value found line bad=0 type key_type
+  local -a required
   if [[ ! -f "$file" ]]; then
-    echo "Missing $file. Copy infra/pitr/pitr.env.example to it and fill it in."
+    echo "Missing $file. Copy infra/pitr/pitr.env.example (S3) or infra/pitr/pitr.env.azure.example (Azure) to it and fill it in."
     return 1
   fi
-  for var in "${PITR_REQUIRED_VARS[@]}"; do
-    found=0
+  type="$(pitr_repo_type "$file")"
+  case "$type" in
+    s3) required=("${PITR_REQUIRED_VARS[@]}") ;;
+    azure)
+      required=("${PITR_REQUIRED_VARS_AZURE[@]}")
+      key_type="$(pitr_env_value "$file" PGBACKREST_REPO1_AZURE_KEY_TYPE)"
+      key_type="${key_type:-shared}"
+      case "$key_type" in
+        auto) ;;
+        shared | sas) required+=(PGBACKREST_REPO1_AZURE_KEY) ;;
+        *)
+          echo "PGBACKREST_REPO1_AZURE_KEY_TYPE in $file is '$key_type'. Use shared, sas or auto."
+          bad=1
+          ;;
+      esac
+      ;;
+    *)
+      echo "PGBACKREST_REPO1_TYPE in $file is '$type'. Use s3 or azure (or leave it out for s3)."
+      return 1
+      ;;
+  esac
+  for var in "${required[@]}"; do
+    found=1
     while IFS= read -r line || [[ -n "$line" ]]; do
       line="${line#export }"
       if [[ "$line" == "$var="* ]]; then
-        found=1
-        value="${line#*=}"
-        value="${value%\"}"
-        value="${value#\"}"
-        value="${value%\'}"
-        value="${value#\'}"
+        found=0
+        value="$(pitr_env_value "$file" "$var")"
         if [[ -z "$value" || "$value" == *CHANGE_ME* ]]; then
           echo "$var in $file is empty or still a placeholder."
           bad=1
         fi
+        break
       fi
     done <"$file"
-    if [[ "$found" -eq 0 ]]; then
+    if [[ "$found" -ne 0 ]]; then
       echo "$var is not set in $file."
       bad=1
     fi
   done
   # A short passphrase is guessable. pitr-setup.sh writes 64 characters.
-  value="$(grep -E '^(export )?PGBACKREST_REPO1_CIPHER_PASS=' "$file" | tail -n 1 | cut -d= -f2-)"
-  value="${value//[\"\']/}"
+  value="$(pitr_env_value "$file" PGBACKREST_REPO1_CIPHER_PASS)"
   if [[ -n "$value" && "$value" != *CHANGE_ME* && "${#value}" -lt 32 ]]; then
     echo "PGBACKREST_REPO1_CIPHER_PASS is shorter than 32 characters."
     bad=1
   fi
   return "$bad"
+}
+
+# pitr_repo_label TYPE: how messages name the repository.
+pitr_repo_label() {
+  case "$1" in
+    azure) echo "the Azure container" ;;
+    *) echo "the bucket" ;;
+  esac
 }
 
 # pitr_verdict NOW ARCHIVE_MODE READY_COUNT READY_OLDEST_EPOCH

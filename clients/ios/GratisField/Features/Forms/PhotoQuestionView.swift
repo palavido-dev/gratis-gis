@@ -30,9 +30,6 @@ struct PhotoQuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             if !label.isEmpty { Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink) }
-            if stored > 0 {
-                Text(verbatim: String(format: String(localized: "form_attachments_existing"), stored)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
-            }
             if ids.isEmpty {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
@@ -62,12 +59,18 @@ struct PhotoQuestionView: View {
                             done: { showCamera = false })
         }
         .sheet(isPresented: $showLibrary) {
-            LibraryPicker(selectionLimit: remaining ?? 0) { results in
+            LibraryPicker(selectionLimit: Self.pickLimit(remaining: remaining)) { results in
                 showLibrary = false
                 if !results.isEmpty { Task { await addPicked(results) } }
             }
         }
     }
+
+    /// Most pictures taken from one multi-pick, as on Android (`GalleryPhotoImporter.MAX_PICK`): a guard against a whole
+    /// camera roll. A question that fits fewer lowers it.
+    static let maxPick = 50
+
+    static func pickLimit(remaining: Int?) -> Int { min(remaining ?? maxPick, maxPick) }
 
     /// How many more pictures fit; nil when the question has no limit.
     private var remaining: Int? { maxCount.flatMap { $0 > 0 ? max(0, $0 - stored - ids.count) : nil } }

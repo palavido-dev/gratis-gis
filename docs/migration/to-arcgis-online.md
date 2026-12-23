@@ -8,14 +8,14 @@ Enterprise organization, so leaving is always possible.
 > attachments), uploaded files, maps, groups and sharing are sent.
 > People are not. The page is Admin, Migrations, To ArcGIS Online
 > (the API is `/api/admin/export-ago`). This was built and tested against a model of the ArcGIS REST
-> API. It has not yet been run against a live ArcGIS organization; see
-> "First live run" below.
+> API, then run once against a live ArcGIS Online organization; see
+> "First live run" below for what that run found.
 
 ## What is sent, what is not
 
 | Here | In ArcGIS | Notes |
 | --- | --- | --- |
-| Data layer item | One hosted feature service, one layer or table per layer | Fields, yes/no (as a 0/1 field with a Yes/No pick list), dates, pick lists and number ranges carry over. Each feature also gets a `gratis_id` field holding its stable id. |
+| Data layer item | One hosted feature service, one layer or table per layer | Fields, yes/no (as a 0/1 field with a Yes/No pick list), dates, pick lists (including a shared pick list item, sent as a pick list on the field) and number ranges carry over. Anyone who can see the ArcGIS layer can see every label in its pick lists, so check a shared list before you send a layer that uses it. Each feature also gets a `gratis_id` field holding its stable id. |
 | Feature attachments | Attachments on the same feature | Up to 25 MB each. |
 | Uploaded file item | One file item | Up to 50 MB, and only types ArcGIS has an item type for (PDF, images, CSV, Office files, KML, GeoJSON, text). |
 | Map item | One web map | Its layers point at the feature services sent, bottom layer first. Carried over: basemap, starting view, layer visibility and opacity, zoom limits, simple filters, a simple, unique-value or class-break colour scheme, and which fields the popup shows. Layers from ArcGIS services stay as they are. Labels, icons, expression fields, time and boundary filters, zoom-dependent symbols, drawings and 3D terrain are not carried over, and each is named in the report. A layer whose data was not sent is left out and named. A map with no sendable layers is not made. |
@@ -55,7 +55,7 @@ the run result. Nothing is dropped quietly.
    import connection (Admin, Migrations, From ArcGIS Online).
 2. The ArcGIS user who signs in needs the privileges to create content
    and publish hosted feature layers (`portal:user:createItem`,
-   `portal:user:publishFeatures`). The dry run checks this and says so.
+   `portal:publisher:publishFeatures`). The dry run checks this and says so.
 3. Everything is created as that user, in the root folder.
 
 ## What the admin agrees to
@@ -124,8 +124,35 @@ connection, so no feature is sent twice.
 
 ## First live run
 
-Not done yet. To check the model against a real organization, with a
-test ArcGIS Online organization (a free trial is enough) and a portal
+Run on 23 December 2026 against an ArcGIS Online organization, from a
+portal on release 2.6.0 plus the fix for the first finding below. One
+layer item (two layers: 34 trees with points and 44 inspection rows) with
+9 and 10 photo attachments, and the map that draws it. Layers and the web
+map were sent; groups, sharing and uploaded files were not part of this
+run.
+
+| Check | Result |
+| --- | --- |
+| Sign-in (authorization code with PKCE, redirect address registered on a developer credentials item) | Worked. |
+| Dry run | Worked, after fix 1. It listed 1 layer item, 78 features, 19 attachments, 1 web map. |
+| Run | Succeeded in 25 seconds, nothing failed or was skipped, no throttling. |
+| Hosted feature service | Created. The layer has 34 features and the table 44, as sent. |
+| Field types | Right: text, integer, double, date, object id, global id, and the `gratis_id` field. A field with several choices arrives as one comma separated text, as the dry run said. |
+| Attachments | All 19 accepted by ArcGIS. |
+| Pick lists | **Lost** on the first run (finding 2). The fix is not yet confirmed live. |
+| Web map | Created, but opened as a blank map with no basemap (finding 3). The fix is not yet confirmed live. |
+
+Findings and what was done about each:
+
+1. **Wrong privilege name.** The dry run asked for `portal:user:publishFeatures`, which does not exist, and so blocked every account. The name is `portal:publisher:publishFeatures`. Fixed.
+2. **Pick lists did not arrive.** The layer reader shared with the organization export dropped each field's pick list or range before the export saw it, so none was sent (the yes/no lists, which are built on the way, did arrive). The reader now keeps them, and a field that uses a shared pick list item gets that list's entries as its pick list (a list that is missing or empty is named in the dry run and not sent). A field that holds several choices as one text is sent without a list, and the dry run says so. Not yet confirmed live.
+3. **Blank web map.** A web map with an empty list of base layers draws nothing, so when the map has no basemap of its own the web map now names ArcGIS's topographic basemap. That alone was not enough: the map still opened blank. Test web maps in the same account showed the cause was the starting view, written as a point and a scale. Map Viewer shows nothing for that. It now writes the starting view as an extent, as Map Viewer itself saves it, and a test web map written that way drew the layer with its colours.
+
+Fix 2 and the full fix 3 are **not yet confirmed in a send from the portal** (the extent view was confirmed on a hand-made test map). Fields that hold several choices carry the list of choices in their field description (also unconfirmed live). Still to check after a run with them: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view, and a long text value over 4000 characters (unlimited text is sent as 4000 characters, so check what happens to a longer one).
+
+Not yet run live: uploaded files, groups, sharing, a second run that sends nothing, a deleted service created again, and markup in a text value. The steps for those are the list below, which remains the plan for the next live run.
+
+Steps for a live run, with a test ArcGIS Online organization (a free trial is enough) and a portal
 that has one small data layer with a few features and an attachment,
 and one PDF:
 
@@ -152,8 +179,3 @@ shared with groups too; if the organization share stays, tell us and the
 run will send it. Also take an item out of a group here and check it
 leaves that group in ArcGIS.
 
-Things the live run is the check for: the web map document as written
-(layer definition, renderer and popup shapes, the basemap tile address,
-the starting scale), the field widths for long text
-(unlimited text is sent as 4000 characters), the yes/no pick list, and
-that hosted layers accept the layer definition as written.

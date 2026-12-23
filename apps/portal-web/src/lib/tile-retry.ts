@@ -2,7 +2,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
 /**
- * Retry map tiles that the API refused with 429 (Too Many Requests).
+ * Retry map tiles that the API refused with 429 (Too Many Requests) or
+ * 503 (its tile workers were busy).
  *
  * Without this a rate-limited tile stays a permanent blank until the
  * person pans away and back. The API's tile routes have their own,
@@ -68,7 +69,10 @@ export function tileRetryDelayMs(
   return Math.round(base + base * 0.2 * random());
 }
 
-/** True for the 'error' event of a tile the API answered with 429. */
+/**
+ * True for the 'error' event of a tile the API answered with 429, or
+ * with 503 when its tile workers were all busy (it sends Retry-After).
+ */
 export function isRateLimitedTileError(event: unknown): boolean {
   if (!event || typeof event !== 'object') return false;
   const e = event as { sourceId?: unknown; error?: unknown };
@@ -76,9 +80,9 @@ export function isRateLimitedTileError(event: unknown): boolean {
     return false;
   }
   const err = e.error as { status?: unknown; message?: unknown };
-  if (err.status === 429) return true;
+  if (err.status === 429 || err.status === 503) return true;
   // The PMTiles reader reports a refused range read as plain text.
-  return typeof err.message === 'string' && /\b429\b/.test(err.message);
+  return typeof err.message === 'string' && /\b(429|503)\b/.test(err.message);
 }
 
 /** The part of a MapLibre Map this module uses, as MapLibre declares it. */

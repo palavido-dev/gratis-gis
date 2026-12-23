@@ -1,0 +1,12 @@
+[Unit]
+Description=GratisGIS file backup - write health metrics
+After=docker.service
+ConditionPathExists=/opt/gratis-gis/infra/.env.files-backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/gratis-gis
+# Exit 1 means an ALERT line was printed. The leading "-" keeps that
+# from marking the unit failed; the alert is in the journal and in
+# gg_files_backup_alert in the metrics file, which the monitor reads.
+ExecStart=-/opt/gratis-gis/infra/files-backup.sh --status --textfile /var/lib/gratis-gis/files-backup/status.prom

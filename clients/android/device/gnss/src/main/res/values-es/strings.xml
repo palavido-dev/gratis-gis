@@ -64,4 +64,11 @@
     <string name="fix_manual">Manual</string>
     <string name="fix_simulation">Simulación</string>
     <string name="loc_usb_allow_again">Permitir USB de nuevo</string>
+    <string name="link_ble_connect_failed">No se pudo conectar con %1$s. ¿Está encendido y al alcance?</string>
+    <string name="link_ble_no_uart">%1$s no envía su posición por Bluetooth LE.</string>
+    <string name="link_ble_permission">Permita el Bluetooth para esta app en Ajustes para usar un receptor.</string>
+    <string name="loc_scan">Buscar receptores</string>
+    <string name="loc_none_found_ble">No se encontraron receptores Bluetooth LE cerca.</string>
+    <string name="loc_receivers_help_ble">Encienda el receptor, acérquelo y busque. En iPhone solo funcionan los receptores Bluetooth LE; los receptores Bluetooth clásico y USB no funcionan.</string>
+    <string name="loc_track_off_by_org">Su organización desactivó el registro de recorridos. Los recorridos ya grabados se conservan hasta que se envíen.</string>
 </resources>

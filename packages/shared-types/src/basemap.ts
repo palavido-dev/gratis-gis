@@ -84,6 +84,14 @@ export interface BasemapData {
    */
   keyConfigured?: boolean;
   /**
+   * Server-set on the response copy of a raster basemap: the deepest
+   * zoom the imagery holds, from `basemapImageryCeiling`. A client sets
+   * it as the source's max zoom so the map stretches the last level
+   * instead of asking for tiles that do not exist. Absent when the
+   * deepest level is not known. Never stored: writes drop it.
+   */
+  imageryMaxZoom?: number;
+  /**
    * Server-set, read-only: `tileUrl` / `styleUrl` with the key filled
    * in. Only present for readers allowed to use the key (the owning
    * org, or anyone when the basemap is public). Renderers use these
@@ -113,6 +121,7 @@ export const BASEMAP_SERVER_FIELDS = [
   'keyConfigured',
   'resolvedTileUrl',
   'resolvedStyleUrl',
+  'imageryMaxZoom',
 ] as const;
 
 /**

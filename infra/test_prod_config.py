@@ -45,6 +45,13 @@ class ProdComposeTests(unittest.TestCase):
             self.assertIn("no-new-privileges:true", block, name)
             self.assertRegex(block, r"cap_drop:\n\s+- ALL", name)
 
+    def test_default_capability_services_drop_net_raw(self):
+        # These keep Docker's default capabilities (they start as root or
+        # bind low ports) but must not hold raw sockets, so none of them
+        # can forge another container's address on a shared network.
+        for name in ("keycloak", "minio", "script-runner", "caddy"):
+            self.assertRegex(service_block(name), r"cap_drop:\n\s+- NET_RAW", name)
+
     def test_routing_is_off_unless_asked_for(self):
         block = service_block("routing")
         self.assertIn('profiles: ["routing"]', block)
@@ -66,13 +73,19 @@ class ProdComposeTests(unittest.TestCase):
         for name in ("portal-api", "portal-worker"):
             self.assertIn("ROUTING_URL: ${ROUTING_URL:-http://routing:8002}", service_block(name), name)
 
-    def test_chromium_is_pinned(self):
-        pins = set()
+    def test_chromium_is_our_own_image(self):
+        # Built from infra/chromium/Dockerfile, never a third-party
+        # wrapper image (the one used before was SSPL licensed).
         for name in ("chromium-1", "chromium-2"):
-            pin = re.search(r"image: (\S*chromium:v[\d.]+@sha256:[0-9a-f]{64})", service_block(name))
-            self.assertIsNotNone(pin, name)
-            pins.add(pin.group(1))
-        self.assertEqual(len(pins), 1, pins)
+            block = uncommented(service_block(name))
+            self.assertIn("image: gratis-gis/chromium:latest", block, name)
+            self.assertIn("dockerfile: infra/chromium/Dockerfile", block, name)
+            self.assertNotIn("browserless", block, name)
+            self.assertIn("cap_drop:\n      - ALL", block, name)
+            self.assertIn("no-new-privileges:true", block, name)
+            self.assertIn("read_only: true", block, name)
+            self.assertIn("gg-render-net", block, name)
+            self.assertNotIn("gratis-net", block, name)
 
     def test_chromium_endpoints_allow_software_webgl(self):
         # Chrome 160 draws no map without this flag.
@@ -135,9 +148,28 @@ class ProdComposeTests(unittest.TestCase):
 
 
 class CaddyTests(unittest.TestCase):
-    def test_trusts_no_upstream_proxy(self):
+    def test_trusts_no_upstream_proxy_by_default(self):
+        # Behind a WAF the operator names the proxy's addresses in
+        # TRUSTED_PROXY_CIDRS. Unset, the only trusted range is one no
+        # connection can come from, and the chain is read from the
+        # right, so a forged X-Forwarded-For is never believed.
         caddy = uncommented((INFRA / "Caddyfile").read_text(encoding="utf-8"))
-        self.assertNotIn("trusted_proxies", caddy)
+        lines = [l.strip() for l in caddy.splitlines() if "trusted_proxies" in l]
+        self.assertEqual(
+            lines,
+            [
+                "trusted_proxies static {$TRUSTED_PROXY_CIDRS:127.255.255.254/32}",
+                "trusted_proxies_strict",
+            ],
+        )
+        self.assertNotIn("private_ranges", caddy)
+        # Keycloak gets one address, not the chain.
+        self.assertIn("header_up X-Forwarded-For {client_ip}", caddy)
+
+    def test_proxy_settings_reach_both_ends(self):
+        # Caddy and portal-api must be told about the same proxies.
+        self.assertIn("TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}", uncommented(service_block("caddy")))
+        self.assertIn("TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}", uncommented(service_block("portal-api")))
 
 
 class BootstrapTests(unittest.TestCase):
@@ -234,17 +266,32 @@ class PitrOverlayTests(unittest.TestCase):
         self.assertNotIn("archive_mode", uncommented(service_block("postgres")))
 
     def test_secrets_stay_out_of_the_repo(self):
-        example = (INFRA / "pitr" / "pitr.env.example").read_text(encoding="utf-8")
-        for line in example.splitlines():
-            if line.startswith("PGBACKREST_"):
-                self.assertTrue(line.endswith("=CHANGE_ME"), line)
+        for name in ("pitr.env.example", "pitr.env.azure.example"):
+            example = (INFRA / "pitr" / name).read_text(encoding="utf-8")
+            for line in example.splitlines():
+                # The repository type and the Azure key type are choices,
+                # not secrets.
+                if line.startswith("PGBACKREST_") and not line.startswith(
+                    ("PGBACKREST_REPO1_TYPE=", "PGBACKREST_REPO1_AZURE_KEY_TYPE=")
+                ):
+                    self.assertTrue(line.endswith("=CHANGE_ME"), f"{name}: {line}")
         conf = uncommented((INFRA / "pitr" / "pgbackrest.conf").read_text(encoding="utf-8"))
-        for word in ("cipher-pass", "s3-key", "s3-bucket", "s3-endpoint"):
+        for word in ("cipher-pass", "s3-key", "s3-bucket", "s3-endpoint", "azure-key", "azure-account"):
             self.assertNotIn(word, conf)
         ignored = subprocess.run(
             ["git", "check-ignore", "-q", "infra/.env.pitr"], cwd=INFRA.parent, check=False
         )
         self.assertEqual(ignored.returncode, 0, "infra/.env.pitr must be git-ignored")
+
+    def test_s3_stays_the_default_repository(self):
+        # An .env.pitr written before Azure support sets no type, so the
+        # conf must still name s3, and the S3 example must not set one.
+        conf = uncommented((INFRA / "pitr" / "pgbackrest.conf").read_text(encoding="utf-8"))
+        self.assertRegex(conf, r"(?m)^repo1-type=s3$")
+        s3 = uncommented((INFRA / "pitr" / "pitr.env.example").read_text(encoding="utf-8"))
+        self.assertNotIn("PGBACKREST_REPO1_TYPE", s3)
+        azure = uncommented((INFRA / "pitr" / "pitr.env.azure.example").read_text(encoding="utf-8"))
+        self.assertRegex(azure, r"(?m)^PGBACKREST_REPO1_TYPE=azure$")
 
     def test_queue_limit_and_alert_agree(self):
         # The status alert is set at a quarter of the queue limit. If one
@@ -258,6 +305,108 @@ class PitrOverlayTests(unittest.TestCase):
         deploy = (INFRA / "deploy.sh").read_text(encoding="utf-8")
         self.assertIn("if [[ -f infra/.env.pitr ]]; then", deploy)
         self.assertIn("-f infra/docker-compose.pitr.yml", deploy)
+
+
+class ExternalDatabaseTests(unittest.TestCase):
+    OVERRIDE = (INFRA / "docker-compose.external-db.yml").read_text(encoding="utf-8")
+
+    def services_waiting_for_postgres(self):
+        section = re.split(r"(?m)^[a-z]", PROD.split("\nservices:\n", 1)[1], maxsplit=1)[0]
+        names = re.findall(r"^  ([A-Za-z0-9_-]+):\n", section, re.M)
+        return [n for n in names if re.search(r"(?m)^      postgres:\n", service_block(n))]
+
+    def test_override_stops_every_service_waiting_for_the_bundled_database(self):
+        # A service missed here would wait for a container that is not
+        # started, and `up` would fail.
+        waiting = self.services_waiting_for_postgres()
+        self.assertTrue(waiting)
+        for name in waiting:
+            self.assertRegex(
+                self.OVERRIDE,
+                rf"(?m)^  {re.escape(name)}:\n    depends_on:\n      postgres: !reset null\n",
+                f"{name} still waits for postgres in docker-compose.external-db.yml",
+            )
+
+    def test_override_parks_the_bundled_service(self):
+        self.assertRegex(self.OVERRIDE, r'(?m)^  postgres:\n    profiles: \["bundled-db"\]\n')
+
+    def test_every_connection_string_can_point_elsewhere(self):
+        text = uncommented(PROD)
+        self.assertNotIn("@postgres:5432", text)
+        self.assertNotIn("//postgres:5432", text)
+        self.assertEqual(text.count("${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}"), 6)
+        self.assertIn("jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/keycloak${POSTGRES_URL_PARAMS:-}", text)
+
+    def test_override_mounts_the_server_certificate_where_the_database_is_used(self):
+        for name in self.services_waiting_for_postgres():
+            self.assertRegex(
+                self.OVERRIDE,
+                rf"(?m)^  {re.escape(name)}:\n    depends_on:\n      postgres: !reset null\n    volumes:\n      - \$\{{POSTGRES_CA_FILE:-/dev/null\}}:/etc/gratisgis/db-ca.crt:ro\n",
+                f"{name} does not get the database certificate",
+            )
+
+    def test_deploy_and_doctor_know_the_external_mode(self):
+        deploy = (INFRA / "deploy.sh").read_text(encoding="utf-8")
+        doctor = (INFRA / "doctor.sh").read_text(encoding="utf-8")
+        self.assertIn("-f infra/docker-compose.external-db.yml", deploy)
+        self.assertIn("if gg_db_external_in infra/.env.prod; then", deploy)
+        self.assertIn("-f \"${SCRIPT_DIR}/docker-compose.external-db.yml\"", doctor)
+        # No probe goes straight into a container named postgres any more.
+        self.assertNotIn('"$PG_CTR" \\\n      psql', doctor)
+
+    def test_migration_tool_can_have_its_own_connection_parameters(self):
+        text = uncommented(PROD)
+        self.assertEqual(text.count("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}"), 1)
+        # Only the migrate service: every other client takes the shared one.
+        block = service_block("portal-migrate")
+        self.assertIn("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}", block)
+
+    def test_tools_that_need_the_bundled_database_refuse_an_external_one(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            self.assertIn("gg_db_refuse_external", text, f"{name} would try to use a database container that is not there")
+
+    def test_upgrade_does_not_copy_a_volume_that_is_not_there(self):
+        text = (INFRA / "upgrade.sh").read_text(encoding="utf-8")
+        self.assertIn("GG_KEEP_VOLUMES=(miniodata portal-api-backups caddy-data)", text)
+        self.assertIn("GG_EXTERNAL_DB_BACKUP_OK", text)
+        self.assertIn("-f infra/docker-compose.external-db.yml", text)
+
+    def test_refusals_come_before_the_first_docker_call(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            lines = text.splitlines()
+            refuse = next(i for i, l in enumerate(lines) if l.startswith("gg_db_refuse_external") or l.strip().startswith("gg_db_refuse_external"))
+            docker = [
+                i for i, l in enumerate(lines)
+                if re.search(r"(^|[^#\w-])(docker|dc|ggo_compose|ggo_psql)\s", l) and not l.lstrip().startswith("#") and i < refuse
+            ]
+            # Function bodies defined above the refusal are not calls; only
+            # top-level statements matter, which all start in column 0.
+            top = [i for i in docker if lines[i][:1] not in (" ", "\t", "}")]
+            self.assertEqual(top, [], f"{name}: a docker call runs before the external-database refusal")
+
+    def test_external_host_detection_reads_what_compose_reads(self):
+        import subprocess, tempfile, os
+        cases = [
+            ("POSTGRES_HOST=db.example\n", True),
+            ("  POSTGRES_HOST=db.example\n", True),
+            ("export POSTGRES_HOST=db.example\n", True),
+            ("POSTGRES_HOST=postgres\n", False),
+            ("POSTGRES_PASSWORD=x\n", False),
+        ]
+        for text, want in cases:
+            with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+                f.write(text)
+            try:
+                env = {k: v for k, v in os.environ.items() if k != "POSTGRES_HOST"}
+                rc = subprocess.run(
+                    ["bash", "-c", f'. "{INFRA}/lib-db-mode.sh"; gg_db_external_in "{f.name}"'],
+                    env=env,
+                ).returncode
+            finally:
+                os.unlink(f.name)
+            self.assertEqual(rc == 0, want, text)
 
 
 if __name__ == "__main__":

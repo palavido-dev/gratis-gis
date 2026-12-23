@@ -28,6 +28,7 @@ internal object MapStyleInstaller {
     visible: Set<String>,
     sketchJson: String,
     deviceJson: String,
+    traceJson: Triple<String, String, String> = Triple(MapController.EMPTY, MapController.EMPTY, MapController.EMPTY),
     glyphsUrl: String? = null,
   ): Style.Builder {
     val builder = Style.Builder()
@@ -164,6 +165,7 @@ internal object MapStyleInstaller {
     }
     addSketch(builder, sketchJson)
     addDevice(builder, deviceJson)
+    addTrace(builder, traceJson)
     return builder
   }
 
@@ -247,6 +249,43 @@ internal object MapStyleInstaller {
           PropertyFactory.circleStrokeColor(Color.parseColor("#2563eb")),
           PropertyFactory.circleStrokeWidth(3f),
         ),
+    )
+  }
+
+  /** A utility network trace: the pipes it found in orange, the valves to close as red dots, the tapped spot as a ring. */
+  private fun addTrace(builder: Style.Builder, json: Triple<String, String, String>) {
+    val found = GeoJsonSource(MapController.TRACE_SOURCE)
+    found.setGeoJson(json.first)
+    builder.withSource(found)
+    val close = GeoJsonSource(MapController.TRACE_CLOSE_SOURCE)
+    close.setGeoJson(json.second)
+    builder.withSource(close)
+    val tap = GeoJsonSource(MapController.TRACE_TAP_SOURCE)
+    tap.setGeoJson(json.third)
+    builder.withSource(tap)
+    builder.withLayer(
+      LineLayer("gg-trace-line", MapController.TRACE_SOURCE).withProperties(
+        PropertyFactory.lineColor(Color.parseColor("#f08a00")),
+        PropertyFactory.lineWidth(5f),
+        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+      ),
+    )
+    builder.withLayer(
+      CircleLayer("gg-trace-close", MapController.TRACE_CLOSE_SOURCE).withProperties(
+        PropertyFactory.circleColor(Color.parseColor("#d62828")),
+        PropertyFactory.circleRadius(9f),
+        PropertyFactory.circleStrokeColor(Color.WHITE),
+        PropertyFactory.circleStrokeWidth(2.5f),
+      ),
+    )
+    builder.withLayer(
+      CircleLayer("gg-trace-tap", MapController.TRACE_TAP_SOURCE).withProperties(
+        PropertyFactory.circleColor(Color.TRANSPARENT),
+        PropertyFactory.circleRadius(11f),
+        PropertyFactory.circleStrokeColor(Color.parseColor("#1d4ed8")),
+        PropertyFactory.circleStrokeWidth(3f),
+      ),
     )
   }
 

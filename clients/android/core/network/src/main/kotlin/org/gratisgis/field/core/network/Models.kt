@@ -18,6 +18,8 @@ data class PortalInfo(
   val version: String,
   val api: Api,
   val auth: Auth,
+  /** Voice capture and track logging, as the portal allows them. Absent on a portal that predates the setting. */
+  val fieldPolicy: FieldPolicyWire? = null,
 ) {
   @Serializable
   data class Api(val baseUrl: String)

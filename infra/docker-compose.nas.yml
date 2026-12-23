@@ -444,6 +444,7 @@ services:
             return [one("org"), one("org_role")]
 
 
+
         # Same realm-management roles the dev realm and deploy.sh grant.
         # manage-users is what lets the Users page list people. Without it
         # Keycloak answers 403. The service account cannot grant these to
@@ -510,6 +511,62 @@ services:
             return hosts
 
 
+        # Sign-in and admin events. Mirrors infra/keycloak/events-config.json,
+        # which the compose realm files and deploy.sh use; a test keeps them equal.
+        KEYCLOAK_EVENT_TYPES = (
+            "LOGIN",
+            "LOGIN_ERROR",
+            "LOGOUT",
+            "LOGOUT_ERROR",
+            "REFRESH_TOKEN_ERROR",
+            "CODE_TO_TOKEN_ERROR",
+            "CLIENT_LOGIN",
+            "CLIENT_LOGIN_ERROR",
+            "RESET_PASSWORD",
+            "RESET_PASSWORD_ERROR",
+            "UPDATE_PASSWORD",
+            "UPDATE_PASSWORD_ERROR",
+            "UPDATE_TOTP",
+            "UPDATE_TOTP_ERROR",
+            "REMOVE_TOTP",
+            "REMOVE_TOTP_ERROR",
+            "CUSTOM_REQUIRED_ACTION",
+            "CUSTOM_REQUIRED_ACTION_ERROR",
+            "EXECUTE_ACTIONS",
+            "EXECUTE_ACTIONS_ERROR",
+            "VERIFY_EMAIL",
+            "VERIFY_EMAIL_ERROR",
+            "IDENTITY_PROVIDER_LOGIN",
+            "IDENTITY_PROVIDER_LOGIN_ERROR",
+            "IDENTITY_PROVIDER_FIRST_LOGIN",
+            "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR",
+            "USER_DISABLED_BY_PERMANENT_LOCKOUT",
+            "USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+        )
+        KEYCLOAK_EVENTS_DEFAULT_DAYS = 90
+
+
+        def keycloak_events_config(days: int = KEYCLOAK_EVENTS_DEFAULT_DAYS) -> dict:
+            """Login and admin events: stored for `days`, and logged to stdout."""
+            return {
+                "eventsEnabled": True,
+                "eventsListeners": ["jboss-logging"],
+                "eventsExpiration": days * 86400,
+                "enabledEventTypes": list(KEYCLOAK_EVENT_TYPES),
+                "adminEventsEnabled": True,
+                "adminEventsDetailsEnabled": False,
+            }
+
+
+        def keycloak_events_days(values: dict[str, str]) -> int:
+            raw = (values.get("KEYCLOAK_EVENTS_RETENTION_DAYS") or "").strip()
+            try:
+                days = int(raw) if raw else KEYCLOAK_EVENTS_DEFAULT_DAYS
+            except ValueError:
+                return KEYCLOAK_EVENTS_DEFAULT_DAYS
+            return min(3650, max(1, days))
+
+
         def build_realm(values: dict[str, str]) -> dict:
             public = values["PUBLIC_URL"]
             auth = values["KEYCLOAK_URL"]
@@ -529,6 +586,7 @@ services:
                 "offlineSessionIdleTimeout": 2592000,
                 "bruteForceProtected": True,
                 "failureFactor": 8,
+                **keycloak_events_config(keycloak_events_days(values)),
                 "attributes": {"frontendUrl": auth} if len(origins) == 1 else {},
                 "clients": [
                     {
@@ -1391,6 +1449,7 @@ services:
         		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), midi=(), magnetometer=(), accelerometer=(), gyroscope=()"
         		Cross-Origin-Opener-Policy same-origin
         		-Server
+        		-Via
         	}}
         }}
 
@@ -1405,17 +1464,23 @@ services:
         	header {{
         		X-Content-Type-Options nosniff
         		Referrer-Policy strict-origin-when-cross-origin
-        		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+        		>Strict-Transport-Security "max-age=63072000; includeSubDomains"
         		-Server
+        		-Via
         	}}
         }}
 
         {storage} {{
+        	@crossdomain path /crossdomain.xml /clientaccesspolicy.xml
+        	handle @crossdomain {{
+        		respond 404
+        	}}
         	reverse_proxy minio:9000
         	header {{
         		X-Content-Type-Options nosniff
         		Strict-Transport-Security "max-age=63072000; includeSubDomains"
         		-Server
+        		-Via
         	}}
         }}
         """
@@ -1605,6 +1670,9 @@ services:
                 "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
                 "KC_BOOTSTRAP_ADMIN_PASSWORD": secret["KEYCLOAK_ADMIN_PASSWORD"],
                 "KC_HEALTH_ENABLED": "true",
+                # Successful sign-ins are logged at debug by default; a log
+                # shipper needs them. KC_LOG_CONSOLE_OUTPUT=json gives JSON lines.
+                "KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL": "info",
                 "MINIO_ROOT_USER": "gratisgis",
                 "MINIO_ROOT_PASSWORD": minio_pass,
                 # Browser uploads hit the upload port from the web port.
@@ -1883,6 +1951,34 @@ services:
             print("New users can sign in to the field app and QGIS (offline_access).", flush=True)
 
 
+        def ensure_realm_events(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
+            """Turn on login and admin events for a realm that was imported earlier.
+
+            `--import-realm` does not touch a realm that already exists, so an
+            install made before events were on needs this. Setting the same values
+            again changes nothing.
+            """
+            headers = {**auth, "Content-Type": "application/json"}
+            url = f"{internal}/admin/realms/gratis-gis/events/config"
+            config = keycloak_events_config(keycloak_events_days(values))
+            # Keep any listener an operator added; add ours to the list.
+            status, raw = _request(url, "GET", None, auth)
+            if status == 200:
+                try:
+                    listeners = list(json.loads(raw).get("eventsListeners") or [])
+                except ValueError:
+                    listeners = []
+                if "jboss-logging" not in listeners:
+                    listeners.append("jboss-logging")
+                config["eventsListeners"] = listeners
+            body = json.dumps(config).encode()
+            status, _ = _request(url, "PUT", body, headers)
+            if status not in (200, 204):
+                print(f"WARN: could not turn on Keycloak login events (HTTP {status}).")
+                return
+            print("Keycloak login and admin events are on.", flush=True)
+
+
         def sync_sign_in_address(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
             """Rewrite the imported realm when the public URL changes.
 
@@ -1976,6 +2072,7 @@ services:
             grant_admin_api_scope(internal, auth)
             ensure_clients(internal, auth, values)
             ensure_default_offline_access(internal, auth)
+            ensure_realm_events(internal, auth, values)
             sync_sign_in_address(internal, auth, values)
             status, raw = _request(f"{internal}/admin/realms/gratis-gis/users/profile", "GET", None, auth)
             if status != 200:
@@ -2475,15 +2572,35 @@ services:
       PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
       # DNS servers for custom-address checks (comma list, or `system`).
       GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
+      # Sign-in through one provider only (single organization). Empty means
+      # the setting in Admin > Security applies; `off` forces the requirement off.
+      GRATIS_SIGN_IN_PROVIDER_ONLY: ${GRATIS_SIGN_IN_PROVIDER_ONLY:-}
+      # The one local admin exempt from it, by username, and an optional
+      # comma list of addresses or ranges that admin may sign in from.
+      GRATIS_BREAK_GLASS_USER: ${GRATIS_BREAK_GLASS_USER:-}
+      GRATIS_BREAK_GLASS_IPS: ${GRATIS_BREAK_GLASS_IPS:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      PUBLIC_CORS_ORIGINS: ${PUBLIC_CORS_ORIGINS:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
+      # Proxies in front of the NAS stack's own proxy, and per-person limits.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
+      RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # One JSON line per request on stdout, for a log shipper. Off unless
+      # REQUEST_LOG=1. REQUEST_LOG_TILES=off leaves tile requests out.
+      # See docs/operations/request-log.md.
+      REQUEST_LOG: ${REQUEST_LOG:-}
+      REQUEST_LOG_TILES: ${REQUEST_LOG_TILES:-}
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
+      # Adds the arcgis-pro-addin client to the default JWT_ALLOWED_AZP. Off unless set to 1.
+      ENABLE_ARCGIS_PRO_ADDIN: ${ENABLE_ARCGIS_PRO_ADDIN:-}
       OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Page cap of a PDF map book (default 250, 1 to 2000).
       MAP_BOOK_MAX_PAGES: ${MAP_BOOK_MAX_PAGES:-}
       # PDF map books are off until this is 1.
       PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
+      PORTAL_FIELD_VOICE: ${PORTAL_FIELD_VOICE:-}
+      PORTAL_FIELD_TRACK_LOGS: ${PORTAL_FIELD_TRACK_LOGS:-}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-}
       GRATIS_OPERATOR_ORG_ID: ${GRATIS_OPERATOR_ORG_ID:-}
@@ -2576,6 +2693,8 @@ services:
       # the cron lock and portal-api's scheduled jobs would not run.
       # PDF map books are made here (Chromium comes from /boot/env).
       PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
+      PORTAL_FIELD_VOICE: ${PORTAL_FIELD_VOICE:-}
+      PORTAL_FIELD_TRACK_LOGS: ${PORTAL_FIELD_TRACK_LOGS:-}
       MAP_BOOK_WORK_DIR: ${MAP_BOOK_WORK_DIR:-}
       ENABLE_CRONS: "false"
       NOTIFICATIONS_ENABLED: ${NOTIFICATIONS_ENABLED:-}
@@ -2813,12 +2932,21 @@ services:
       - gratis-net
 
   chromium:
-    image: ghcr.io/browserless/chromium:v2.66.1@sha256:1355e223cb9c211630a6dd3df22e5c4b1a91472c49e56426a30ed4d609c31c60
+    # Debian's chromium plus a small gateway that checks the token and
+    # limits sessions (infra/chromium/Dockerfile).
+    image: ghcr.io/palavido-dev/gratis-gis/chromium:${GG_IMAGE_TAG:-edge}
+    pull_policy: always
     restart: unless-stopped
-    mem_limit: ${CHROMIUM_MEM_LIMIT:-1280m}
-    # Chrome's namespace sandbox needs SYS_ADMIN.
-    cap_add:
-      - SYS_ADMIN
+    mem_limit: ${CHROMIUM_MEM_LIMIT:-1536m}
+    # No capabilities: Chrome runs with --no-sandbox as the unprivileged
+    # node user, inside this container and on its own network.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -2833,14 +2961,11 @@ services:
         export TOKEN="$$CHROMIUM_TOKEN"
         # A map book keeps one session open for the whole book (up to hours).
         export TIMEOUT=21600000
-        if [ -f /usr/src/app/scripts/start.sh ]; then cd /usr/src/app && exec ./scripts/start.sh; fi
-        if [ -f /usr/src/app/start.sh ]; then cd /usr/src/app && exec ./start.sh; fi
-        echo "Chromium start script was not found. Printing will not work." >&2
-        exec sleep infinity
+        exec /usr/bin/tini -- node /opt/gateway/gateway.mjs
     volumes:
       - chromium-env:/svc:ro
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/3000'"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 18

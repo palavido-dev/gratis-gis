@@ -33,6 +33,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +98,9 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 
+/** How long a map may open before the screen says it is still working (the same four seconds as iOS). */
+private const val SLOW_OPEN_MS = 4_000L
+
 /**
  * The Map tab (design 1d): the collection's layers over its basemap.
  *
@@ -133,6 +138,8 @@ fun MapScreen(
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   offlineInActions: Boolean = false,
+  /** True while a shape is being placed or moved: the title is then plain text, as on iOS, so the collection cannot change under it. */
+  collectionSwitchLocked: Boolean = false,
   /** Height of a panel across the bottom (placing, moving): the thumb stack lifts above it. */
   bottomObstruction: Dp = 0.dp,
   /** Opens the app's More menu. The header shows its button only when this is set. */
@@ -150,12 +157,20 @@ fun MapScreen(
   listOpen: Boolean = false,
   /** False for the form's Location picker, so a spot picked in a form is not where the map opens next time. */
   rememberCamera: Boolean = true,
+  /** Turns the utility network trace on and off. The thumb stack shows its button only when this is set. */
+  onTrace: (() -> Unit)? = null,
+  /** True while the trace is on, so its button reads as on. */
+  traceOn: Boolean = false,
+  /** How far a panel at the bottom (the trace) lifts the Add button, so the two never overlap. */
+  addLift: Dp = 0.dp,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
   var content by remember { mutableStateOf<MapContent?>(null) }
   // The selected collection is one the portal draws, and it could not be loaded.
   var onlineLoadFailed by remember { mutableStateOf(false) }
+  var opening by remember { mutableStateOf(false) }
+  var slowOpen by remember { mutableStateOf(false) }
   // A collection that is not on the phone is live. A downloaded one opens on its copy (it shows unsent edits and
   // opens at once); the pill at the top flips it to live and back.
   var viewLive by rememberSaveable(selectedId) { mutableStateOf(false) }
@@ -193,20 +208,33 @@ fun MapScreen(
     val id = selectedId
     val entry = list?.firstOrNull { it.id == id }
     onlineLoadFailed = false
-    content = when {
-      id == null -> null
-      entry != null && (!entry.downloaded || (viewLive && online)) -> {
-        val live = repository.loadOnline(id)
-        if (live == null && entry.downloaded) {
-          // The portal did not answer: stay on the copy on this phone.
-          viewLive = false
-          repository.load(id)
-        } else {
-          onlineLoadFailed = live == null
-          live
+    opening = true
+    try {
+      content = when {
+        id == null -> null
+        entry != null && (!entry.downloaded || (viewLive && online)) -> {
+          val live = repository.loadOnline(id)
+          if (live == null && entry.downloaded) {
+            // The portal did not answer: stay on the copy on this phone.
+            viewLive = false
+            repository.load(id)
+          } else {
+            onlineLoadFailed = live == null
+            live
+          }
         }
+        else -> repository.load(id)
       }
-      else -> repository.load(id)
+    } finally {
+      opening = false
+    }
+  }
+  // A map that takes a while says so (a download of the same collection can hold the read it waits on).
+  LaunchedEffect(opening) {
+    slowOpen = false
+    if (opening) {
+      delay(SLOW_OPEN_MS)
+      slowOpen = true
     }
   }
 
@@ -223,6 +251,22 @@ fun MapScreen(
     }
     when {
       list == null -> Text(stringResource(R.string.map_loading), Modifier.align(Alignment.Center))
+      loaded == null && opening -> Column(
+        Modifier.align(Alignment.Center).padding(Spacing.s16),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s12),
+      ) {
+        Text(stringResource(R.string.map_loading))
+        if (slowOpen) {
+          Text(
+            stringResource(R.string.map_loading_slow),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("map.loading.slow"),
+          )
+        }
+      }
       loaded == null && onlineLoadFailed -> Text(
         stringResource(R.string.map_online_only_failed),
         Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.online_only_failed"),
@@ -248,6 +292,7 @@ fun MapScreen(
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
+        collectionSwitchLocked = collectionSwitchLocked,
         bottomObstruction = bottomObstruction,
         onMore = onMore,
         onDownloadArea = onDownloadArea,
@@ -257,6 +302,9 @@ fun MapScreen(
         onList = onList,
         listOpen = listOpen,
         rememberCamera = rememberCamera,
+        onTrace = onTrace,
+        traceOn = traceOn,
+        addLift = addLift,
       )
     }
   }
@@ -280,6 +328,7 @@ private fun MapContentView(
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean,
+  collectionSwitchLocked: Boolean,
   bottomObstruction: Dp,
   onMore: (() -> Unit)?,
   onDownloadArea: (() -> Unit)?,
@@ -289,6 +338,9 @@ private fun MapContentView(
   onList: (() -> Unit)?,
   listOpen: Boolean,
   rememberCamera: Boolean,
+  onTrace: (() -> Unit)?,
+  traceOn: Boolean,
+  addLift: Dp,
 ) {
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -393,6 +445,12 @@ private fun MapContentView(
         // Placing with the crosshair: a tap brings that spot under it. Pans and pinches never reach here.
         if (controller.tapToPlace) {
           controller.panTo(latLng)
+          return@addOnMapClickListener true
+        }
+        // A utility network trace is on: the tap picks the spot to trace, not a feature to open.
+        controller.onTraceTap?.let { trace ->
+          val perPx = m.projection.getMetersPerPixelAtLatitude(latLng.latitude)
+          trace(latLng.latitude, latLng.longitude, (perPx * with(density) { 40.dp.toPx() }).coerceIn(15.0, 250.0))
           return@addOnMapClickListener true
         }
         val point: PointF = m.projection.toScreenLocation(latLng)
@@ -510,6 +568,7 @@ private fun MapContentView(
       visible = controller.visible.toSet(),
       sketchJson = controller.sketchJsonNow(),
       deviceJson = controller.deviceJsonNow(),
+      traceJson = controller.traceJsonNow(),
       glyphsUrl = content.glyphsUrl,
     )
     m.setStyle(builder) { style ->
@@ -583,6 +642,7 @@ private fun MapContentView(
       onBack = onBack,
       actions = headerActions,
       offlineInActions = offlineInActions,
+      switchLocked = collectionSwitchLocked,
       onMore = onMore,
       modifier = Modifier.align(Alignment.TopCenter),
     )
@@ -646,9 +706,18 @@ private fun MapContentView(
         .align(hand.stackCorner)
         .padding(horizontal = Spacing.s16 + (Spacing.fab - Spacing.mapControl) / 2)
         // Above the Add button; above a placement or Move panel when one is up, as the web app keeps Locate above its sheet.
-        .padding(bottom = maxOf(ThumbStackBottom + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
+        .padding(bottom = maxOf(ThumbStackBottom + addLift + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
+      if (onTrace != null) {
+        MapControl(
+          FieldIcons.route,
+          stringResource(R.string.map_trace),
+          onClick = onTrace,
+          modifier = Modifier.testTag("map.trace"),
+          active = traceOn,
+        )
+      }
       MapControl(
         FieldIcons.compass,
         stringResource(R.string.map_compass),
@@ -749,10 +818,12 @@ fun MapHeader(
   onBack: (() -> Unit)?,
   actions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean = false,
+  switchLocked: Boolean = false,
   onMore: (() -> Unit)?,
   modifier: Modifier,
 ) {
   var menu by remember { mutableStateOf(false) }
+  val canSwitch = collections.size > 1 && !switchLocked
   // On a phone the chips shrink to an icon and a number, so back, a readable title and More always fit.
   BoxWithConstraints(modifier.fillMaxWidth()) {
   val compact = maxWidth < COMPACT_HEADER_WIDTH
@@ -764,11 +835,11 @@ fun MapHeader(
     titleSlot = {
       Box {
         TextButton(
-          onClick = { if (collections.size > 1) menu = true },
+          onClick = { if (canSwitch) menu = true },
           modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("map.title"),
         ) {
           Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-          if (collections.size > 1) {
+          if (canSwitch) {
             FieldIcon(FieldIcons.chevronDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
           }
         }

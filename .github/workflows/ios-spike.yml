@@ -145,6 +145,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/test.log" | tail -n 200
 
+      # The TestFlight archive is a Release build for a device, which compiles differently from the Debug build the tests
+      # use: code inside `#if DEBUG` is gone. Build exactly that here, unsigned, so a Release-only compile error fails the
+      # pull request and not the release tag. This is the same scheme and destination the archive uses.
+      - name: Release build for a device (unsigned)
+        working-directory: clients/ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project GratisField.xcodeproj \
+            -scheme GratisField \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee "$RUNNER_TEMP/release-build.log" | tail -n 100
+
       # The step above shows only the end of the log, so a failure early in the alphabet can scroll away. Say which tests failed.
       - name: Say which unit tests failed
         if: failure()
@@ -186,12 +201,10 @@ jobs:
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
+      # The iPad job is not a required check and macOS runners are scarce, so a pull request runs only the
+      # iPhone job. Tags (the release path) and manual runs still run both, so iPad is covered before a release.
       matrix:
-        include:
-          - device: iPhone
-            suffix: ''
-          - device: iPad
-            suffix: ' (iPad)'
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"device":"iPhone","suffix":""}]' || '[{"device":"iPhone","suffix":""},{"device":"iPad","suffix":" (iPad)"}]') }}
     permissions:
       # Only to push the screenshots to the ci-screenshots branch. A pull request from a fork gets a read-only
       # token whatever is asked here, and skips that step.

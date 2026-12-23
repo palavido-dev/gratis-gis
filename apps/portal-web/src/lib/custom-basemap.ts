@@ -8,7 +8,7 @@ import type { PMTiles } from 'pmtiles';
 // handler shape are unchanged from 0.8.
 import { cogProtocol } from '@geomatico/maplibre-cog-protocol';
 import type { BasemapData } from '@gratis-gis/shared-types';
-import { sanitizeAttributionHtml } from '@gratis-gis/shared-types';
+import { basemapImageryCeiling, sanitizeAttributionHtml } from '@gratis-gis/shared-types';
 
 // Register the pmtiles:// AND cog:// protocols with MapLibre
 // once per page load.
@@ -116,7 +116,31 @@ export interface CustomBasemap {
   attribution: string;
   thumbnailUrl: string | null;
   config: Record<string, unknown> | null;
+  /**
+   * Deepest zoom the imagery holds, as the portal sent it on the basemap item (`imageryMaxZoom`: the owner's
+   * own max zoom or what the provider is known to serve). Preferred over working it out from the URL here.
+   */
+  imageryMaxZoom?: number | undefined;
   isDefault: boolean;
+}
+
+/**
+ * `maxzoom` for a raster tile source, or nothing when the deepest level is
+ * not known. With it, MapLibre stretches the deepest tile past that level.
+ * Without it MapLibre asks for tiles down to level 22, a provider that stops
+ * earlier (USGS imagery stops at 16) answers 404, and the basemap goes blank
+ * once the map is zoomed in further than the imagery goes, which a printed
+ * page at 1 inch = 100 ft or closer always is.
+ */
+function rasterMaxZoom(data: BasemapData): { maxzoom?: number } {
+  // The portal's own figure first: it already folds in the owner's max zoom. Without it (an older portal, or a
+  // basemap built here from a bare URL) work it out the same way the portal does.
+  const sent = data.imageryMaxZoom;
+  const ceiling =
+    typeof sent === 'number' && Number.isInteger(sent) && sent >= 0 && sent <= 24
+      ? sent
+      : basemapImageryCeiling(data);
+  return ceiling === undefined ? {} : { maxzoom: ceiling };
 }
 
 // The bundled Noto Sans under public/basemap/fonts, so no basemap depends
@@ -196,6 +220,12 @@ export function customBasemapToStyle(b: CustomBasemap): CustomStyle {
             type: 'raster',
             tiles: [b.url],
             tileSize: 256,
+            ...rasterMaxZoom({
+              version: 1,
+              kind: 'tile-url',
+              tileUrl: b.url,
+              ...(b.imageryMaxZoom !== undefined ? { imageryMaxZoom: b.imageryMaxZoom } : {}),
+            }),
             attribution,
           },
         },
@@ -374,6 +404,7 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
             type: 'raster',
             tiles: [tileUrl],
             tileSize: 256,
+            ...rasterMaxZoom(d),
             attribution,
           },
         },

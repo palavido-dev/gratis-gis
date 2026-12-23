@@ -52,6 +52,11 @@ dates and times all work. Choices come from
 the pick lists downloaded with the collection, so they work offline.
 Also supported:
 
+- **Sliders, ratings and scales.** A slider shows **Slide to answer** until you
+  touch it, then the number it is on. A rating is a row of stars, hearts or
+  thumbs. A likert question is a row of numbered points with a word at
+  each end, and a Net Promoter Score question is a 0 to 10 scale. **Clear**
+  takes the answer back.
 - **Photos.** See below.
 - **Audio.** **Record audio** records a clip on the phone. The count shows
   under it. Allow the microphone when asked.
@@ -68,9 +73,11 @@ Also supported:
 
 ![A repeating group with two entries](/help/android/form-repeat-two-entries.png)
 
-A question the app cannot show yet says **Fill this question on the web**.
-If that question is required, the form cannot be sent from the phone
-yet.
+A few question types cannot be answered on the phone yet: grids
+(matrix questions), ranking, name and address, the "I agree" consent box, video, sketch, image choice
+and hotspot, and the line, area, route and feature-pick questions. They say
+**Fill this question on the web**. If one of them is required, the form
+cannot be sent from the phone yet.
 
 ## Photos
 

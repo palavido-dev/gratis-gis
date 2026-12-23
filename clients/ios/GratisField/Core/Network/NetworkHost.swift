@@ -74,6 +74,15 @@ final class NetworkHost {
         })
     }
 
+    /// Delete the saved copies of networks that no collection links to any more, so a network nobody can reach does not
+    /// keep tens of megabytes on the phone. Pass every network id the person's collections link to.
+    func keepOnly(_ linked: Set<String>) async {
+        guard let s = await scope() else { return }
+        let stale = savedIds(Self.key(userId: s.userId, portal: s.portal)).filter { !linked.contains($0) }
+        // Only start the engine when there is something to delete.
+        if !stale.isEmpty, let loader = try? await loader() { for id in stale { await loader.forget(id) } }
+    }
+
     /// The networks this person can open. Kept for a minute so going back to the list does not ask again.
     func list(fresh: Bool = false) async -> Listing {
         guard let s = await scope() else { return Listing(entries: [], fromPhone: true) }

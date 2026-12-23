@@ -3,6 +3,7 @@ import { UnauthorizedException } from '@nestjs/common';
 
 import {
   DEFAULT_JWT_ALLOWED_AZP,
+  arcgisProAddinEnabled,
   assertAllowedAzp,
   parseJwtAllowedAzp,
 } from './jwt-allowed-azp.js';
@@ -27,6 +28,18 @@ describe('jwt-allowed-azp', () => {
     expect(() => assertAllowedAzp('portal-web')).not.toThrow();
     expect(() => assertAllowedAzp('field-app')).not.toThrow();
     expect(() => assertAllowedAzp('qgis-plugin')).not.toThrow();
+  });
+
+  it('allows the ArcGIS Pro add-in client only when switched on', () => {
+    expect(parseJwtAllowedAzp(undefined, false).has('arcgis-pro-addin')).toBe(false);
+    expect(parseJwtAllowedAzp(undefined, true).has('arcgis-pro-addin')).toBe(true);
+    expect(parseJwtAllowedAzp(' ', true).has('arcgis-pro-addin')).toBe(true);
+    expect(parseJwtAllowedAzp('portal-web', true).has('arcgis-pro-addin')).toBe(false);
+    expect(arcgisProAddinEnabled(undefined)).toBe(false);
+    expect(arcgisProAddinEnabled('')).toBe(false);
+    expect(arcgisProAddinEnabled('0')).toBe(false);
+    expect(arcgisProAddinEnabled('1')).toBe(true);
+    expect(arcgisProAddinEnabled(' TRUE ')).toBe(true);
   });
 
   it('rejects missing or unknown azp', () => {

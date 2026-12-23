@@ -45,6 +45,18 @@ gg_sweep_orphans() {
   fi
 }
 
+# Wait until a container reports Running (a recreate returns before the
+# new container has started). GG_CADDY_WAIT_TRIES and GG_CADDY_WAIT_SLEEP
+# tune it for tests.
+gg_wait_container_running() {
+  local container="$1" i
+  for ((i = 0; i < ${GG_CADDY_WAIT_TRIES:-15}; i++)); do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" == "true" ]] && return 0
+    sleep "${GG_CADDY_WAIT_SLEEP:-1}"
+  done
+  return 1
+}
+
 # Make the running Caddy read the Caddyfile that is on disk.
 #
 # The compose file bind-mounts the single file ./Caddyfile. A git
@@ -72,11 +84,31 @@ gg_sync_caddyfile() {
     echo "Caddy is serving the current Caddyfile."
     return 0
   fi
+  # A Caddyfile that does not parse would leave Caddy crash-looping and
+  # every site on the box down. Check the new file with the running
+  # container's own environment (the {$PORTAL_DOMAIN} placeholders and
+  # certificate paths) before touching it; the old Caddy keeps serving.
+  if ! docker exec -i "$container" caddy validate --adapter caddyfile --config /dev/stdin < "$host_file" >/dev/null 2>&1; then
+    echo "WARN: the new Caddyfile ($host_file) does not validate; Caddy keeps serving the old one." >&2
+    docker exec -i "$container" caddy validate --adapter caddyfile --config /dev/stdin < "$host_file" 2>&1 | tail -5 >&2 || true
+    return 1
+  fi
   echo "Caddy is serving an older Caddyfile; restarting it to pick up the new one."
   "$@" restart caddy
+  gg_wait_container_running "$container"
   have="$(docker exec "$container" sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1)"
   if [[ "$have" != "$want" ]]; then
-    echo "WARN: Caddy still sees a different Caddyfile after the restart. Check the bind mount." >&2
+    # The Caddyfile is a single-file bind mount. When a checkout replaces
+    # the file (a new inode), the container keeps the old one for as long
+    # as it lives, and a restart or `caddy reload` does not change that.
+    # Only a new container mounts the new file.
+    echo "Caddy still sees the old Caddyfile after a restart; recreating the container."
+    "$@" up -d --force-recreate --no-deps caddy
+    gg_wait_container_running "$container"
+    have="$(docker exec "$container" sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1)"
+  fi
+  if [[ "$have" != "$want" ]]; then
+    echo "WARN: Caddy still sees a different Caddyfile after recreating it (or is not running). Check the bind mount and 'docker logs $container'." >&2
     return 1
   fi
   echo "Caddy now serves the current Caddyfile."
@@ -236,11 +268,149 @@ gg_web_image() {
   return 1
 }
 
+# The cosign image used when the host has no cosign of its own. Pinned
+# by digest, so what checks the signatures is itself fixed. Docker is
+# always present on a deploy host, which is why this is the fallback
+# and not a requirement to install cosign.
+GG_COSIGN_IMAGE_DEFAULT="ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
+
+# Verify the signed release manifest of a release tag and leave a copy
+# of it in <dest dir>. publish-images.yml signs release-manifest.json
+# (cosign, keyless) and attaches it, with its bundle, to the GitHub
+# release. This runs the same check the workflow runs after signing:
+# the signature must come from this repository's publish workflow run
+# for exactly this tag and commit, and the manifest must name the same
+# tag and commit. Once it passes, the digests inside are trustworthy,
+# and gg_image_ref pulls by them. The postgres image is built on the
+# server and is not covered.
+#
+# Needs python3 (the installer already requires it), curl, and either
+# cosign on PATH or Docker, which runs the pinned cosign image. The
+# check reaches github.com (the release files) and, for the signature,
+# tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev.
+#
+# Environment:
+#   GG_MANIFEST_DIR   a directory holding release-manifest.json and
+#                     release-manifest.json.sigstore.json, instead of
+#                     downloading them (offline or mirrored installs)
+#   GG_RELEASE_REPO   owner/name of the repository that published the
+#                     release (default palavido-dev/gratis-gis)
+#   GG_COSIGN_IMAGE   cosign image to run when there is no cosign on PATH
+#
+# Usage: gg_verify_release_manifest <tag> <commit> <dest dir>
+gg_verify_release_manifest() {
+  local tag="$1" commit="$2" dest="$3"
+  local repo="${GG_RELEASE_REPO:-palavido-dev/gratis-gis}"
+  local src="${GG_MANIFEST_DIR:-}" m b err
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "FATAL: python3 is needed to verify the signed release ${tag} and is not installed." >&2
+    echo "  Install it, or skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+    return 1
+  fi
+  if ! command -v cosign >/dev/null 2>&1 && ! command -v docker >/dev/null 2>&1; then
+    echo "FATAL: neither cosign nor docker is available to verify the signed release ${tag}." >&2
+    echo "  Skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+    return 1
+  fi
+  mkdir -p "$dest"
+  # World-readable on purpose: the cosign container runs as another user.
+  chmod 755 "$dest"
+  m="${dest}/release-manifest.json"
+  b="${dest}/release-manifest.json.sigstore.json"
+  if [[ -n "$src" ]]; then
+    cp "${src}/release-manifest.json" "$m" 2>/dev/null \
+      && cp "${src}/release-manifest.json.sigstore.json" "$b" 2>/dev/null \
+      || { echo "FATAL: no release manifest and bundle in GG_MANIFEST_DIR=${src}." >&2; return 1; }
+  else
+    local base="https://github.com/${repo}/releases/download/${tag}"
+    if ! { curl -fsSL --retry 3 -o "$m" "${base}/release-manifest.json" \
+        && curl -fsSL --retry 3 -o "$b" "${base}/release-manifest.json.sigstore.json"; }; then
+      echo "FATAL: could not download the signed release manifest for ${tag} from ${base}/." >&2
+      echo "  Releases before the signed manifest was introduced have none. Check the network," >&2
+      echo "  or skip the check with GG_VERIFY_RELEASE=0 and pull by tag as before." >&2
+      return 1
+    fi
+  fi
+  chmod 644 "$m" "$b"
+  local identity="^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish-images\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+\$"
+  local -a args=(verify-blob
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+    --certificate-identity-regexp "$identity"
+    --certificate-github-workflow-repository "$repo"
+    --certificate-github-workflow-ref "refs/tags/${tag}"
+    --certificate-github-workflow-sha "$commit")
+  local rc=0
+  if command -v cosign >/dev/null 2>&1; then
+    err="$(cosign "${args[@]}" --bundle "$b" "$m" 2>&1 >/dev/null)" || rc=$?
+  else
+    err="$(docker run --rm -v "${dest}:/gg-manifest:ro" "${GG_COSIGN_IMAGE:-$GG_COSIGN_IMAGE_DEFAULT}" \
+      "${args[@]}" --bundle /gg-manifest/release-manifest.json.sigstore.json \
+      /gg-manifest/release-manifest.json 2>&1 >/dev/null)" || rc=$?
+  fi
+  if [[ "$rc" -ne 0 ]]; then
+    echo "FATAL: the signature on the release manifest for ${tag} did not verify." >&2
+    echo "  It must come from ${repo}'s publish workflow for this tag and commit (${commit:0:12})." >&2
+    echo "  A forged manifest fails this way, and so does a server that cannot reach" >&2
+    echo "  tuf-repo-cdn.sigstore.dev or rekor.sigstore.dev, or cannot pull the cosign image." >&2
+    echo "  What cosign said:" >&2
+    printf '%s\n' "$err" | tail -n 5 | sed 's/^/    /' >&2
+    return 1
+  fi
+  if ! python3 -I - "$m" "$tag" "$commit" <<'PY'
+import json, sys
+path, tag, commit = sys.argv[1:4]
+try:
+    d = json.load(open(path))
+    ok = (d.get("schema") == 1 and d.get("tag") == tag
+          and d.get("version") == tag.lstrip("v") and d.get("commit") == commit
+          and isinstance(d.get("images"), dict) and len(d["images"]) > 0)
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+PY
+  then
+    echo "FATAL: the release manifest does not describe ${tag} at commit ${commit:0:12}." >&2
+    return 1
+  fi
+}
+
+# The image reference one deploy pulls for an image name. Without a
+# manifest it is the registry tag, as before. With GG_RELEASE_MANIFEST
+# set (a manifest gg_verify_release_manifest accepted), it is the
+# registry path plus the digest the signed manifest lists, so the bytes
+# are the ones that were signed even if the tag moves. A mirror that
+# keeps digests (skopeo copy, registry replication) works with the same
+# digests, because only the registry prefix is replaced.
+# Prints nothing and fails when the manifest has no usable digest.
+# Usage: gg_image_ref <registry path> <image name> <tag>
+gg_image_ref() {
+  local registry="$1" name="$2" tag="$3" digest
+  if [[ -z "${GG_RELEASE_MANIFEST:-}" ]]; then
+    printf '%s/%s:%s\n' "$registry" "$name" "$tag"
+    return 0
+  fi
+  digest="$(python3 -I - "$GG_RELEASE_MANIFEST" "$name" <<'PY'
+import json, re, sys
+try:
+    ref = json.load(open(sys.argv[1]))["images"].get(sys.argv[2], "")
+    d = ref.rsplit("@", 1)[1] if "@" in ref else ""
+    print(d if re.fullmatch(r"sha256:[0-9a-f]{64}", d) else "")
+except Exception:
+    print("")
+PY
+)"
+  if [[ -z "$digest" ]]; then
+    echo "FATAL: the signed release manifest has no digest for ${name}." >&2
+    return 1
+  fi
+  printf '%s/%s@%s\n' "$registry" "$name" "$digest"
+}
+
 # The "<image name>:<local name>" pairs one deploy needs.
 # Usage: gg_image_pairs <web image> <with scripts 0|1> [with routing 0|1]
 gg_image_pairs() {
   local web="$1" scripts="$2" routing="${3:-0}"
-  printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "${web}:portal-web"
+  printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "chromium:chromium" "${web}:portal-web"
   [[ "$scripts" == "1" ]] && printf '%s\n' "script-runner:script-runner"
   [[ "$routing" == "1" ]] && printf '%s\n' "routing:routing"
   return 0
@@ -251,10 +421,11 @@ gg_image_pairs() {
 # run ahead of `git reset --hard`.
 # Usage: gg_check_images <registry path> <tag> <web image> <with scripts> [with routing]
 gg_check_images() {
-  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair missing=0
+  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair missing=0 ref
   while IFS= read -r pair; do
-    if ! docker manifest inspect "${registry}/${pair%%:*}:${tag}" >/dev/null 2>&1; then
-      echo "FATAL: ${registry}/${pair%%:*}:${tag} is not in the registry." >&2
+    ref="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
+    if ! docker manifest inspect "$ref" >/dev/null 2>&1; then
+      echo "FATAL: ${ref} is not in the registry." >&2
       missing=1
     fi
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
@@ -274,7 +445,7 @@ gg_check_images() {
 gg_pull_images() {
   local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair remote
   while IFS= read -r pair; do
-    remote="${registry}/${pair%%:*}:${tag}"
+    remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
     # A dropped connection to the registry is the usual cause of a
     # failed pull, so try again a couple of times before giving up.
     local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
@@ -291,7 +462,7 @@ gg_pull_images() {
     done
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
   while IFS= read -r pair; do
-    remote="${registry}/${pair%%:*}:${tag}"
+    remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
     docker tag "$remote" "gratis-gis/${pair##*:}:latest"
     docker rmi "$remote" >/dev/null 2>&1 || true
     echo "  ${pair%%:*} ${tag} -> gratis-gis/${pair##*:}:latest"

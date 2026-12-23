@@ -10,6 +10,7 @@
     <string name="map_hit_navigate">Naviguer</string>
     <string name="map_hit_back">Retour à la vue précédente</string>
     <string name="map_list">Enregistrements dans la vue</string>
+    <string name="map_trace">Tracer un réseau</string>
     <string name="map_layer_zoom_to">Zoomer sur %1$s</string>
     <string name="map_zoom_in">Zoom avant</string>
     <string name="map_zoom_out">Zoom arrière</string>

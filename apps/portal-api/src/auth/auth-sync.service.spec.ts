@@ -793,6 +793,15 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     expect(user.orgRole).toBe('contributor');
   });
 
+  it('lets a group mapping decide for an existing organization when the token role is unknown', async () => {
+    const prisma = mapped();
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'editor' as never, idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('contributor');
+    expect(prisma.organization.upsert).not.toHaveBeenCalled();
+  });
+
   it('gives the default role to someone in no mapped group, even if the token says more', async () => {
     const prisma = mapped(makeUserRow({ orgRole: 'contributor' }));
     const user = await svc(prisma).upsertFromClaims(
@@ -860,5 +869,40 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
       makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: [] }),
     );
     expect(user.orgRole).toBe('admin');
+  });
+});
+
+describe('AuthSyncService.upsertFromClaims unknown role', () => {
+  it('refuses a role the portal does not know with a plain 401 and writes nothing for the user', async () => {
+    const prisma = makePrisma();
+    const err = await svc(prisma)
+      .upsertFromClaims(makeClaims({ org_role: 'editor' as never }))
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+    expect(err).toBeInstanceOf(UnauthorizedException);
+    const body = (err as UnauthorizedException).getResponse() as { message: string; code: string };
+    expect(body.code).toBe('invalid_org_role');
+    expect(body.message).toMatch(/"editor"/);
+    expect(body.message).toMatch(/viewer, contributor or admin/);
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('creates no organization row for an unknown role on a first sign-in', async () => {
+    const prisma = makePrisma({ org: null });
+    await expect(
+      svc(prisma).upsertFromClaims(makeClaims({ org_role: 'editor' as never })),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.organization.upsert).not.toHaveBeenCalled();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('still accepts the four known roles', async () => {
+    for (const role of ['guest', 'viewer', 'contributor', 'admin'] as const) {
+      const prisma = makePrisma({ user: makeUserRow({ orgRole: role }) });
+      const p = await svc(prisma).upsertFromClaims(makeClaims({ org_role: role }));
+      expect(p.orgRole).toBe(role);
+    }
   });
 });

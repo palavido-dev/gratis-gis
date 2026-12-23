@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// Voice answers for the open form: the mic starts a recognizer, and what is said fills the same form on screen,
+/// so the person sees each value land and can correct it by hand. `supported` is false when there is nothing to
+/// say (no voiceable questions), the phone cannot recognise speech with no signal, or the phone's language is
+/// not English (the number words are English only for now).
+///
+/// A form opened on its own has its own microphone and stops it when left. A hands-free session passes its own
+/// microphone, so listening carries on from one form to the next.
+@MainActor
+final class VoiceInput: ObservableObject {
+    @Published private(set) var mic: VoiceMic
+    private var ownsMic: Bool
+    private var pointStartsNext: Bool
+    private var vocab = VoiceVocabulary.empty
+    private var controller: VoiceFormController
+    private weak var form: FormController?
+    private var submit: (() async -> Bool)?
+    private var close: (() -> Void)?
+    private var onNextPoint: (() -> Void)?
+    @Published private(set) var supported = false
+
+    init() {
+        mic = VoiceMic()
+        ownsMic = true
+        pointStartsNext = false
+        controller = VoiceFormController(vocab: .empty)
+    }
+
+    /// Connect to the open form. `submit` validates and saves (true when saved); `close` leaves the screen. With a
+    /// hands-free `session` the microphone is the map's: this form only takes over what is heard while it is open,
+    /// listening carries on when it closes, and "point" saves the record and calls `onNextPoint`.
+    func attach(form: FormController, session: VoiceMic? = nil, onNextPoint: (() -> Void)? = nil,
+                submit: @escaping () async -> Bool, close: @escaping () -> Void) {
+        if let session, session !== mic {
+            mic.clearHandler(self)
+            mic = session
+        }
+        let sameForm = self.form === form && pointStartsNext == (session != nil)
+        ownsMic = session == nil
+        pointStartsNext = session != nil
+        self.onNextPoint = onNextPoint
+        self.form = form
+        self.submit = submit
+        self.close = close
+        if !sameForm {
+            vocab = VoiceVocabulary.from(form.model)
+            controller = VoiceFormController(vocab: vocab, pointStartsNext: pointStartsNext)
+        }
+        controller.paused = mic.paused
+        supported = !vocab.fields.isEmpty && VoiceSupport.available
+        mic.setHints(vocab.hints)
+        mic.setHandler(self) { [weak self] heard in self?.process(heard) }
+        // Words said right after "point" were carried from the last record: they are for this one.
+        if let carried = mic.carry, !vocab.fields.isEmpty {
+            mic.carry = nil
+            process(Heard(alternatives: [carried], confidences: []))
+        }
+    }
+
+    func toggle() {
+        if mic.active { mic.stop() } else { mic.start() }
+    }
+
+    /// The form is left or the app goes to the background: a form's own microphone is never open unseen.
+    func stopOwn() {
+        if ownsMic { mic.stop() }
+    }
+
+    /// The form is not in front any more: nothing is heard for it, and a form's own microphone is closed.
+    func detach() {
+        mic.clearHandler(self)
+        stopOwn()
+    }
+
+    private func process(_ heard: Heard) {
+        guard let form else { return }
+        let snap = form.snapshot
+        let filled = Set(snap.response.filter { _, v in
+            if case .null = v { return false }
+            if case .string(let s) = v, s.isEmpty { return false }
+            return true
+        }.keys)
+        let context = snap.states.isEmpty ? ParseContext(filled: filled) : ParseContext.from(filled: filled, states: Array(snap.states.values))
+        let chosen = controller.choose(heard.alternatives, context: context)
+        let results = controller.handle(chosen.text, snapshot: snap, context: context, fallback: chosen.fallback)
+        mic.paused = controller.paused
+        let feedback = mic.feedback
+        for r in results {
+            for w in r.writes { form.answer(w.path, w.value) }
+            // With the app off screen the person cannot see the form, so every answer is read aloud, not only guesses.
+            var shown = r
+            if !mic.appVisible && !r.writes.isEmpty && r.speak == nil { shown.speak = r.line }
+            feedback.play(shown)
+            mic.addLine(r.line)
+            if r.done { save(next: r.next, carry: r.carry) }
+        }
+    }
+
+    private func save(next: Bool, carry: String?) {
+        guard let form, let submit, !form.submitting else { return }
+        // What followed "point" is for the next record's form.
+        if next { mic.carry = carry }
+        Task { @MainActor in
+            if await submit() {
+                if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved") }
+                if next { onNextPoint?() }
+                close?()
+            } else {
+                if next { mic.carry = nil }
+                let text = VoiceFormController.notSaved(model: form.model, errors: form.snapshot.errors, message: nil)
+                mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: text, line: text))
+                mic.addLine(text)
+            }
+        }
+    }
+}
+
+/// The strip under the form's title: the mic button and what was just heard.
+struct VoiceBar: View {
+    @ObservedObject var mic: VoiceMic
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Button(action: toggle) {
+                Text(LocalizedStringKey(mic.active ? "voice_stop" : "voice_start"))
+                    .font(FieldFont.rowTitle)
+                    .foregroundStyle(mic.active ? Contour.accentInk : Contour.accent)
+                    .frame(minHeight: Spacing.touchTarget)
+                    .padding(.horizontal, Spacing.s16)
+                    .background(mic.active ? Contour.accent : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
+            }
+            .accessibilityIdentifier("form.voice.toggle")
+            if let stopped = mic.stopped {
+                Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
+                    .accessibilityIdentifier("voice.stopped")
+            }
+            if let status = mic.status {
+                Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    .accessibilityIdentifier("form.voice.status")
+            }
+            ForEach(Array(mic.lines.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).font(FieldFont.body).foregroundStyle(Contour.ink)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s4)
+    }
+
+    static func text(_ status: SpeechStatus) -> LocalizedStringKey {
+        switch status {
+        case .listening: return "voice_status_listening"
+        case .hearing: return "voice_status_hearing"
+        case .working: return "voice_status_working"
+        case .unavailable: return "voice_status_unavailable"
+        case .noPermission: return "voice_status_no_permission"
+        case .noLanguagePack: return "voice_status_no_language_ios"
+        }
+    }
+}

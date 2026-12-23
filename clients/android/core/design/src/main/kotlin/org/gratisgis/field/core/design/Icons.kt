@@ -68,6 +68,7 @@ object FieldIcons {
   val loader = R.drawable.ic_lucide_loader
   val navigation = R.drawable.ic_lucide_navigation
   val move = R.drawable.ic_lucide_move
+  val route = R.drawable.ic_lucide_route
 }
 
 /**

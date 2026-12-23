@@ -6,6 +6,7 @@ import UIKit
 /// tools/android_icons_to_assets.py), so the two apps look alike. Names are the asset names.
 enum FieldIcons {
     static let arrowLeft = "lucide_arrow_left"
+    static let battery = "lucide_battery"
     static let chevronDown = "lucide_chevron_down"
     static let chevronRight = "lucide_chevron_right"
     /// The needle points straight up, so the turned control shows where north is.
@@ -19,6 +20,7 @@ enum FieldIcons {
     static let minus = "lucide_minus"
     static let moreVertical = "lucide_ellipsis_vertical"
     static let navigation = "lucide_navigation"
+    static let route = "lucide_route"
     static let move = "lucide_move"
     static let plus = "lucide_plus"
     static let search = "lucide_search"
@@ -31,11 +33,13 @@ enum FieldIcons {
     static let check = "lucide_check"
     static let account = "lucide_circle_user_round"
     static let cloudUpload = "lucide_cloud_upload"
+    static let mic = "lucide_mic"
     static let pencil = "lucide_pencil"
     static let alertTriangle = "lucide_triangle_alert"
     static let checkCircle = "lucide_circle_check"
     static let image = "lucide_image"
     static let listChecks = "lucide_list_checks"
+    static let satellite = "lucide_satellite"
 }
 
 /// One Lucide icon, drawn in the surrounding foreground colour. 24 pt by default, like Android.

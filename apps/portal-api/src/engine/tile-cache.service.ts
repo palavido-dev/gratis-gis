@@ -145,6 +145,10 @@ export class TileCacheService implements OnModuleDestroy {
   private rejectedOverload = 0;
   private abandoned = 0;
   private activeComputes = 0;
+  /** Leaders waiting a short while for a compute slot; see `takeSlot`. */
+  private readonly slotWaiters: SlotWaiter[] = [];
+  private readonly slotWaitMs: number;
+  private readonly slotWaitMax: number;
   /** Running lane slots per organization, per lane. */
   private readonly laneByOrg = new Map<string, LaneTurnCounter>();
   private invalidations = 0;
@@ -237,6 +241,12 @@ export class TileCacheService implements OnModuleDestroy {
       'TILE_CACHE_MAX_CONCURRENT',
       8,
     );
+    // A map view asks for a dozen tiles at once, so a few people opening
+    // uncached maps can pass the cap for a moment. A tile that finds the
+    // cap full waits this long for a slot before it is turned away. The
+    // cap itself, which protects the database pool, does not change.
+    this.slotWaitMs = parseIntEnv('TILE_CACHE_SLOT_WAIT_MS', 3000, { min: 0 });
+    this.slotWaitMax = Math.max(0, this.maxConcurrentComputes * 8);
     this.computeTimeoutMs = parseIntEnv(
       'TILE_CACHE_COMPUTE_TIMEOUT_MS',
       35_000,
@@ -577,12 +587,21 @@ export class TileCacheService implements OnModuleDestroy {
     // of answering most of its tiles with 503 while eight compute.
     const disk = opts.persist && this.disk?.enabled ? this.disk : null;
     const capNow = counted && !disk;
+    // Under the cap the slot is taken here, at once. At the cap the
+    // leader waits for one inside its compute (`takeSlot`), so tiles
+    // that join it still coalesce while it waits; with no wait
+    // configured, or a full waiting list, it is turned away right here.
+    let needsSlot = false;
     if (capNow && this.activeComputes >= this.maxConcurrentComputes) {
-      this.rejectedOverload += 1;
-      throw new TileCacheOverloadError(
-        this.activeComputes,
-        this.maxConcurrentComputes,
-      );
+      if (this.slotWaitMs > 0 && this.slotWaiters.length < this.slotWaitMax) {
+        needsSlot = true;
+      } else {
+        this.rejectedOverload += 1;
+        throw new TileCacheOverloadError(
+          this.activeComputes,
+          this.maxConcurrentComputes,
+        );
+      }
     }
     // The lane's turn-taking bucket (aggregate-lane-turns.ts).
     const bucket = lane ? laneBucket() : '';
@@ -595,8 +614,8 @@ export class TileCacheService implements OnModuleDestroy {
     // onto it instead of queueing their own copy.
     // A laned compute is bounded by its lane, not by the tile cap, so
     // queued aggregates never make the map's tiles 503.
-    if (capNow) this.activeComputes += 1;
-    let holdsSlot = capNow;
+    if (capNow && !needsSlot) this.activeComputes += 1;
+    let holdsSlot = capNow && !needsSlot;
     const seqAtStart = this.invalidationSeq;
     const entry: InFlightEntry = {
       promise: undefined as unknown as Promise<CacheHit>,
@@ -621,16 +640,13 @@ export class TileCacheService implements OnModuleDestroy {
           return { buf: stored, etag };
         }
         if (counted) {
-          if (this.activeComputes >= this.maxConcurrentComputes) {
-            this.rejectedOverload += 1;
-            throw new TileCacheOverloadError(
-              this.activeComputes,
-              this.maxConcurrentComputes,
-            );
-          }
-          this.activeComputes += 1;
+          await this.takeSlot(entry);
           holdsSlot = true;
         }
+      }
+      if (needsSlot) {
+        await this.takeSlot(entry);
+        holdsSlot = true;
       }
       // Acquiring the lane is the only step that can be withdrawn
       // (see `awaitEntry`), and a withdrawn acquire never held a slot,
@@ -693,7 +709,7 @@ export class TileCacheService implements OnModuleDestroy {
         return { buf, etag };
       } finally {
         if (lane) this.releaseLane(lane.name, bucket);
-        else if (holdsSlot) this.activeComputes -= 1;
+        else if (holdsSlot) this.releaseSlot();
       }
     })().finally(() => {
       this.inFlight.delete(key);
@@ -916,6 +932,58 @@ export class TileCacheService implements OnModuleDestroy {
         if (isMultiTenant()) this.serveLane(held, heldByOrg);
       };
     });
+  }
+
+  /**
+   * Take one of the compute slots, waiting up to `slotWaitMs` for one to
+   * free when all are busy. Rejects with the same overload answer a full
+   * cap always gave, after the wait or when the waiting list is full, so
+   * the cap still bounds the work on the database pool. While waiting,
+   * `entry.withdraw` lets a leader nobody is waiting for any more leave.
+   */
+  private takeSlot(entry: InFlightEntry): Promise<void> {
+    if (this.activeComputes < this.maxConcurrentComputes) {
+      this.activeComputes += 1;
+      return Promise.resolve();
+    }
+    if (this.slotWaitMs <= 0 || this.slotWaiters.length >= this.slotWaitMax) {
+      this.rejectedOverload += 1;
+      return Promise.reject(
+        new TileCacheOverloadError(this.activeComputes, this.maxConcurrentComputes),
+      );
+    }
+    return new Promise<void>((resolve, reject) => {
+      const waiter: SlotWaiter = {
+        grant: () => {
+          clearTimeout(waiter.timer);
+          entry.withdraw = null;
+          this.activeComputes += 1;
+          resolve();
+        },
+        timer: setTimeout(() => {
+          const at = this.slotWaiters.indexOf(waiter);
+          if (at >= 0) this.slotWaiters.splice(at, 1);
+          entry.withdraw = null;
+          this.rejectedOverload += 1;
+          reject(new TileCacheOverloadError(this.activeComputes, this.maxConcurrentComputes));
+        }, this.slotWaitMs),
+      };
+      waiter.timer.unref?.();
+      this.slotWaiters.push(waiter);
+      entry.withdraw = () => {
+        clearTimeout(waiter.timer);
+        const at = this.slotWaiters.indexOf(waiter);
+        if (at >= 0) this.slotWaiters.splice(at, 1);
+        entry.withdraw = null;
+        reject(new TileCacheAbortedError());
+      };
+    });
+  }
+
+  /** Give a slot back and hand it to the longest waiting tile, if any. */
+  private releaseSlot(): void {
+    this.activeComputes -= 1;
+    if (this.activeComputes < this.maxConcurrentComputes) this.slotWaiters.shift()?.grant();
   }
 
   /**
@@ -1205,7 +1273,7 @@ export function viaKeysCacheKey(parentScope: string, request: unknown): string {
  * must not also feed the fingerprint. Everything else in the options
  * object does, whether or not this file has heard of it.
  */
-const FINGERPRINT_IGNORED = new Set(['itemId', 'layerId', 'z', 'x', 'y']);
+const FINGERPRINT_IGNORED = new Set(['itemId', 'layerId', 'z', 'x', 'y', 'signal']);
 
 /**
  * Compute a stable fingerprint over the per-tile options that change
@@ -1300,6 +1368,11 @@ interface Lane {
   maxQueued: number;
   active: number;
   waiters: LaneWaiter[];
+}
+
+interface SlotWaiter {
+  grant: () => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 /**

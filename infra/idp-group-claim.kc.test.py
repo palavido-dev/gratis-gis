@@ -80,7 +80,9 @@ def claims_of(token: str) -> dict:
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
 
 
-def sign_in_via_corp(scope: str = "openid") -> dict:
+def sign_in_via_corp(
+    scope: str = "openid", username: str = "alice", password: str = "alice-pass", hint: str | None = "corp"
+) -> dict:
     """Authorization code login on portal-web through the corp broker.
 
     Cookies are kept by hand, by name and path, whatever their domain or
@@ -112,13 +114,29 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
                 cookies[(name.strip(), cpath)] = parts[0]
         return resp.status if hasattr(resp, "status") else resp.code, resp.headers, resp.read().decode("utf-8", "replace")
 
+    def finish(url: str) -> dict:
+        code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code"][0]
+        _, _, tok = form_post(
+            f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+            {
+                "client_id": "portal-web",
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT,
+            },
+        )
+        out = json.loads(tok)
+        # The browser session, for tests that need to act as this person.
+        out["_fetch"] = fetch
+        return out
+
     url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
         {
             "client_id": "portal-web",
             "response_type": "code",
             "scope": scope,
             "redirect_uri": REDIRECT,
-            "kc_idp_hint": "corp",
+            **({"kc_idp_hint": hint} if hint else {}),
         }
     )
     posted = False
@@ -130,28 +148,20 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
         if status in (301, 302, 303, 307):
             url = urllib.parse.urljoin(url, headers.get("Location"))
             if url.startswith(REDIRECT):
-                code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code"][0]
-                _, _, tok = form_post(
-                    f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
-                    {
-                        "client_id": "portal-web",
-                        "grant_type": "authorization_code",
-                        "code": code,
-                        "redirect_uri": REDIRECT,
-                    },
-                )
-                return json.loads(tok)
+                return finish(url)
             continue
         m = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', body)
         if status == 200 and m and not posted:
             action = html.unescape(m.group(1))
             status, headers, body = fetch(
-                action, {"username": "alice", "password": "alice-pass", "credentialId": ""}
+                action, {"username": username, "password": password, "credentialId": ""}
             )
             posted = True
             trace.append(f"posted login -> {status}")
             if status in (301, 302, 303, 307):
                 url = urllib.parse.urljoin(action, headers.get("Location"))
+                if url.startswith(REDIRECT):
+                    return finish(url)
                 continue
         msg = re.search(r'id="kc-error-message"[^>]*>(.*?)</div>', body, re.S)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", msg.group(1) if msg else body))[:400]

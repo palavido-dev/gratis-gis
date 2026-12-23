@@ -12,6 +12,7 @@
 //   POST /__fixture/reset      clear that log
 //   POST /__fixture/fail?path=<fragment>&status=500&times=1   refuse the next matching requests
 //   POST /__fixture/set?attachments=<n>   how many attachments every feature reports having
+//   POST /__fixture/set?storedfiles=<n>   how many files a record's Document question already holds
 import { createServer } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,6 +41,8 @@ const bytes = (name) => readFileSync(join(fixtures, name));
 let log = [];
 let failures = [];
 let attachments = 0;
+// How many files the one record already holds for its document question (/__fixture/set?storedfiles=<n>).
+let storedFiles = 0;
 // A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
 const PHOTO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let uploads = 0;
@@ -194,6 +197,8 @@ function itemsRoute(req, res, url, body, parts) {
       // The shared form has no location question; the iOS tests add one so the form can be placed on a map (pick on map).
       const form = JSON.parse(text(files[id]));
       form.data.questions.push({ id: 'where', type: 'geopoint', label: 'Where' });
+      // A document question, only for the tests that take a stored file off a record (it lengthens every form).
+      if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
       return ok(res, JSON.stringify(form));
     }
     return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);
@@ -221,6 +226,14 @@ function itemsRoute(req, res, url, body, parts) {
       // The single-feature lookup the live map's details use: `?entity=<global id>`.
       const entity = url.searchParams.get('entity');
       const found = entity ? JSON.parse(text(`layer-${key}-geojson.json`)).features.filter((f) => f.properties?._global_id === entity) : [];
+      if (storedFiles > 0) {
+        for (const f of found) {
+          f.properties.doc = Array.from({ length: storedFiles }, (_, i) => ({
+            name: `survey-${i + 1}.pdf`, mimeType: 'application/pdf', sizeBytes: 1024, key: `feature-attachment/survey-${i + 1}.pdf`,
+            url: `${base}/api/storage/survey-${i + 1}.pdf`,
+          }));
+        }
+      }
       return ok(res, JSON.stringify({ type: 'FeatureCollection', features: found }));
     }
     if ((method === 'PATCH' || method === 'DELETE') && tail[0] === 'features' && tail.length === 2) {
@@ -266,12 +279,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
     const body = Buffer.concat(chunks).toString('utf8');
     if (url.pathname.startsWith('/__fixture/')) {
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
-      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {
         failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
         return ok(res, '{}');
       }
-      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); return ok(res, '{}'); }
       return refuse(res, 404, 'no such hook');
     }
     const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };

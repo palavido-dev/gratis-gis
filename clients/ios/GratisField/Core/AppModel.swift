@@ -11,6 +11,30 @@ import UIKit
 @MainActor
 final class AppModel: ObservableObject {
     @Published var portalUrl: String
+    /// True when the organization fixes the portal address: the box is then read-only and links to other portals are refused.
+    @Published private(set) var portalLocked = false
+    /// Unsent work held after the portal removed accounts, one entry per account. The sign-in screen shows it until the person is done with it.
+    @Published private(set) var heldWorks: [HeldWork] = []
+    /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
+    @Published private(set) var pendingSwitch: PendingSwitch?
+    struct PendingSwitch: Equatable {
+        let newHost: String
+        let oldHost: String
+        let waiting: Int
+        let drafts: Int
+        let unreachable: Bool
+        let needsSignIn: Bool
+        /// The person closed the notice. It comes back on the next return to the app.
+        var dismissed = false
+        /// The "switch anyway" confirmation is up.
+        var confirming = false
+    }
+    private var switchHosts: (new: String, old: String) = ("", "")
+    /// The old portal, as the database keys its rows: unsent work for any account on it is what holds the switch.
+    private var switchPortalKey: String?
+    /// The account that owns the waiting work, so a copy can be saved even when nobody is signed in.
+    private var switchScope: AccountScope?
+    private var managedSwitch: ManagedSwitch?
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private(set) var portal: PortalInfo?
@@ -31,6 +55,9 @@ final class AppModel: ObservableObject {
     /// The record Undo took back last, so a screen that lists what was just captured can drop it.
     @Published var undoneGlobalId: String?
     var drainRunning = false
+    /// The wait before the next automatic retry of rows that did not go, and how many in a row have waited (see RetryBackoff).
+    var retryTask: Task<Void, Never>?
+    var retryAttempt = 0
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
     var drainAgainManual = false
@@ -42,20 +69,31 @@ final class AppModel: ObservableObject {
 
     let auth: AuthSession
     let database: FieldDatabase
+    /// The collection whose map should carry on a saved half-drawn shape as soon as it opens (set when Resume is tapped on another).
+    var resumeShapeFor: String?
     /// The bytes of captured files, next to the database.
     /// Nil only when the app's own folder cannot be made, which already stops the app on the storage error screen:
     /// photos never fall back to a temporary folder the system may empty.
     private(set) lazy var blobStore: BlobStore? = (try? FieldDatabase.supportDirectory()).map { BlobStore(supportDir: $0, db: database) }
     /// The device position, shared by every screen that places or navigates.
     let location = LocationService()
+    /// The Bluetooth receiver, when the person picked one. It feeds `location`, so capture, streaming and the map read
+    /// its fix without knowing which source it came from. Nothing connects until something holds the location.
+    private(set) lazy var gnss = ExternalGnssSource(
+        store: DefaultsReceiverStore(),
+        transport: { _ in BleUartTransport() },
+        decoder: { [weak self] in
+            guard let self else { throw CancellationError() }
+            if self.engine == nil { self.engine = try FieldEngine.load() }
+            guard let engine = self.engine else { throw CancellationError() }
+            return EngineNmeaDecoder(engine: engine)
+        })
     /// Set when the on-device database could not be opened. The app then blocks instead of
     /// quietly using memory, because from the download slice on that would lose data.
     let storageError: String?
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
-    /// A valve a trace asked to open: the collection's map shows its record, where an inspection or exercising note can be added.
-    @Published var pendingRecord: PendingRecord?
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
@@ -66,10 +104,41 @@ final class AppModel: ObservableObject {
     private enum Key {
         static let portalUrl = "app.portalUrl"
         static let portalInfo = "app.portalInfo"
+        static let lastManagedPortal = "app.lastManagedPortal"
+        /// The portal's last word on voice and track logs, kept apart so a refresh can update just this.
+        static let fieldPolicy = "app.fieldPolicy"
+    }
+
+    /// What this phone may do with voice and track logs right now: the portal's setting, made stricter by managed config.
+    @Published private(set) var fieldPolicy = FieldPolicy.default
+
+    /// Works out the policy from what is stored on the phone (the last portal answer and the managed limits), so it holds
+    /// with no signal, and hands it to voice and the track log. Cheap; called at launch, on return and after a refresh.
+    /// Turning track logging off stops a recording in progress and keeps every recorded track until it is sent.
+    func applyFieldPolicy() {
+        let stored = defaults.data(forKey: Key.fieldPolicy).flatMap { try? JSONDecoder().decode(FieldPolicyWire.self, from: $0) }
+        let effective = FieldPolicy.fromPortal(stored ?? portal?.fieldPolicy).stricter(than: managed().fieldLimits)
+        fieldPolicy = effective
+        VoicePolicy.allowed = effective.voiceAllowed
+        trackLog.setAllowed(effective.trackLogs)
+    }
+
+    /// Remembers what the portal just said, then applies it. Used at sign-in and after each refresh online.
+    private func rememberFieldPolicy(_ info: PortalInfo) {
+        if let data = try? JSONEncoder().encode(info.fieldPolicy ?? FieldPolicyWire()) { defaults.set(data, forKey: Key.fieldPolicy) }
+        applyFieldPolicy()
+    }
+
+    /// Asks the portal again, so a changed setting arrives on the next refresh online and not only at the next sign-in.
+    /// A portal that cannot be reached changes nothing: the last known policy stays. A portal that predates the setting sends none, and the phone goes back to on, as before.
+    func refreshFieldPolicy() async {
+        guard !portalUrl.isEmpty, let info = try? await PortalDiscovery.discover(portalUrl: portalUrl, session: session) else { return }
+        rememberFieldPolicy(info)
     }
 
     init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = PortalClient.noCacheSession,
-         database: FieldDatabase? = nil, storageError: String? = nil) {
+         database: FieldDatabase? = nil, storageError: String? = nil, managed: @escaping () -> ManagedConfig = { ManagedConfig.current() }) {
+        self.managed = managed
         self.auth = auth
         // In memory only for tests; when the disk fails, storageError blocks the app (see RootView).
         self.database = database ?? (try! FieldDatabase())
@@ -80,7 +149,154 @@ final class AppModel: ObservableObject {
         portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
         savedPortals = SavedPortals.load(defaults)
+        heldWorks = HeldWork.loadAll(defaults)
+        Task { [weak self] in await auth.setRevocationHandler { await self?.accountRevoked() } }
         if let portal { connect(to: portal) }
+        location.attach(external: gnss)
+        applyManagedConfig()
+        applyFieldPolicy()
+    }
+
+    private let managed: () -> ManagedConfig
+
+    /// Apply the address device management pushed. With a lock, this phone only ever talks to that portal: a different
+    /// one that was signed in is signed out (its tokens go; copies and unsent work stay on the phone under their own
+    /// account, so a changed address never clears anything). Without a lock, the address only pre-fills the box, once
+    /// per value the organization sets, so a person's own edit afterwards is kept. Safe to call again on every return
+    /// to the app.
+    func applyManagedConfig(reopen: Bool = true) {
+        let cfg = managed()
+        guard let target = cfg.portalUrl else { portalLocked = false; return }
+        let different = !cfg.isManagedPortal(portalUrl)
+        if cfg.locked, different {
+            if managedSwitch != nil {
+                recheckSwitch(reopen: reopen)
+            } else {
+                // Decided by the work on the phone, not by being signed in: an expired session, or a restart while a switch is
+                // held, must not move the phone past unsent work nobody was told about. The old address stays in settings until
+                // the switch happens, so a restart finds the same state and holds again.
+                beginManagedSwitch(to: target)
+            }
+        } else if !cfg.locked, different, !isSignedIn, defaults.string(forKey: Key.lastManagedPortal) != target {
+            portalUrl = target
+            portal = nil
+            defaults.removeObject(forKey: Key.portalInfo)
+            defaults.removeObject(forKey: Key.fieldPolicy)
+            defaults.set(target, forKey: Key.portalUrl)
+        }
+        defaults.set(target, forKey: Key.lastManagedPortal)
+        portalLocked = cfg.locked
+    }
+
+    private func moveToManaged(_ target: String) {
+        portalUrl = target
+        portal = nil
+        defaults.removeObject(forKey: Key.portalInfo)
+        defaults.removeObject(forKey: Key.fieldPolicy)
+        defaults.set(target, forKey: Key.portalUrl)
+        savedPortals = []
+        pendingLink = nil
+        pendingSwitch = nil
+    }
+
+    /// The lock arrived while signed in to another portal. Sign out first, then move, but only once nothing is waiting for
+    /// the old portal, or the person says to switch anyway. The notice can be closed and comes back on each return.
+    private func beginManagedSwitch(to target: String) {
+        guard managedSwitch == nil else { return }
+        let oldHost = URL(string: portalUrl)?.host ?? portalUrl
+        let newHost = URL(string: target)?.host ?? target
+        switchHosts = (newHost, oldHost)
+        switchPortalKey = portal.map { AccountScope.portalKey($0.api.baseUrl) }
+        Task {
+            let ms = ManagedSwitch(
+                counts: { [weak self] in await self?.unsentForSwitch() ?? ManagedUnsent(waiting: 0, drafts: 0) },
+                sendNow: { [weak self] in
+                    guard let self else { return .failed }
+                    let r = await self.syncOutbox(manual: true)
+                    if await !self.auth.isSignedIn { return .needsSignIn }
+                    return r == nil ? .failed : .sent
+                },
+                doSwitch: { [weak self] in
+                    guard let self else { return }
+                    if self.isSignedIn { await self.signOut() }
+                    self.moveToManaged(target)
+                    self.managedSwitch = nil
+                })
+            managedSwitch = ms
+            showSwitch(await ms.apply(), reopen: true)
+        }
+    }
+
+    private func recheckSwitch(reopen: Bool) {
+        guard let ms = managedSwitch else { return }
+        Task { showSwitch(await ms.apply(), reopen: reopen) }
+    }
+
+    func sendNowForSwitch() {
+        guard let ms = managedSwitch else { return }
+        Task { showSwitch(await ms.sendAndRetry(), reopen: false) }
+    }
+
+    func dismissSwitchNotice() { pendingSwitch?.dismissed = true; pendingSwitch?.confirming = false }
+    func askSwitchAnyway() { pendingSwitch?.confirming = true }
+    func cancelSwitchAnyway() { pendingSwitch?.confirming = false }
+
+    /// The person confirmed. Signs out and switches; nothing is deleted and the work stays under the old account.
+    func switchAnyway() {
+        guard let ms = managedSwitch else { return }
+        Task { showSwitch(await ms.switchAnyway(), reopen: false) }
+    }
+
+    /// The old sign-in expired: sign in again to the old portal, allowed only so the waiting work can go out.
+    func signInAgainForSwitch() {
+        dismissSwitchNotice()
+        Task { await signIn() }
+    }
+
+    /// The outbox used to save a copy of the unsent work (the same rescue file as the Outbox screen).
+    func makeSwitchOutboxViewModel() -> OutboxViewModel {
+        return OutboxViewModel(db: database, blobs: blobStore, scope: { [weak self] in
+            if let s = await self?.accountScope() { return s }
+            return self?.switchScope
+        }, sync: { _ in nil })
+    }
+
+    private func showSwitch(_ state: ManagedSwitch.State, reopen: Bool) {
+        switch state {
+        case .switched:
+            pendingSwitch = nil
+        case .held(let c, let unreachable, let needsSignIn):
+            let old = pendingSwitch
+            pendingSwitch = PendingSwitch(newHost: switchHosts.new, oldHost: switchHosts.old, waiting: c.waiting, drafts: c.drafts,
+                                          unreachable: unreachable, needsSignIn: needsSignIn || !isSignedIn,
+                                          dismissed: reopen ? false : (old?.dismissed ?? false), confirming: old?.confirming ?? false)
+        }
+    }
+
+    /// What is still on the phone for the old portal, for any account on it: changes waiting (edits, photos) and unfinished forms.
+    private func unsentForSwitch() async -> ManagedUnsent {
+        guard let key = switchPortalKey else { return ManagedUnsent(waiting: 0, drafts: 0) }
+        var ids = Set((try? await database.collectionIdsWithWork()) ?? [])
+        for c in ((try? await database.allCollections()) ?? []) { ids.insert(c.id) }
+        var edits = 0, drafts = 0
+        var queuedKeys = Set<String>(), photoKeys = Set<String>()
+        var owner: String?
+        let sendable: Set<String> = [BlobStates.pending, BlobStates.uploading, BlobStates.failed, BlobStates.insertSent]
+        for id in ids {
+            let rows = ((try? await database.queuedRows(collectionId: id)) ?? []).filter { $0.portal == key }
+            edits += rows.count
+            for r in rows { queuedKeys.insert("\(r.dataLayerId)|\(r.layerKey)|\(r.globalId.lowercased())"); owner = owner ?? r.ownerUserId }
+            for b in ((try? await database.blobs(collectionId: id)) ?? []) where b.portal == key && sendable.contains(b.state) {
+                photoKeys.insert("\(b.dataLayerId)|\(b.layerKey)|\(b.globalId.lowercased())")
+            }
+            let ds = ((try? await database.drafts(collectionId: id)) ?? []).filter { $0.portal == key }
+            drafts += ds.count
+            for d in ds { owner = owner ?? d.ownerUserId }
+        }
+        // A sent record whose photos still wait counts once; a record still queued is already counted as its row.
+        let photos = photoKeys.subtracting(queuedKeys).count
+        switchScope = owner.map { AccountScope(userId: $0, portal: key) }
+        return ManagedUnsent(waiting: edits + photos, drafts: drafts)
     }
 
     private func rememberPortal(username: String?) {
@@ -101,6 +317,7 @@ final class AppModel: ObservableObject {
 
     /// Sign out of this portal and start the sign-in at `p`. This phone's copies and queued edits for each account are kept.
     func switchPortal(to p: SavedPortal) async {
+        guard !portalLocked else { return }
         await signOut()
         await signIn(to: p)
     }
@@ -119,11 +336,17 @@ final class AppModel: ObservableObject {
 
     func makeCollectionsViewModel() -> CollectionsViewModel {
         let previews = CollectionPreviews()
-        return CollectionsViewModel(repository: CollectionsRepository(
+        let model = CollectionsViewModel(repository: CollectionsRepository(
             db: database,
             scope: { [weak self] in await self?.accountScope() },
             api: { [weak self] in self?.client },
             previews: previews), previews: previews)
+        model.onLiveCatalogue = { [weak self] collections in
+            // A full page may be only part of the list: drop saved networks only when the list is clearly whole.
+            guard let self, collections.count < 200 else { return }
+            await self.networks.keepOnly(Set(collections.compactMap { CollectionNetwork.id(dataJson: $0.dataJson) }))
+        }
+        return model
     }
 
     private var downloadModels: [String: DownloadModel] = [:]
@@ -196,7 +419,8 @@ final class AppModel: ObservableObject {
                 onPreparing: { onPhase(.preparing) },
                 onBytes: { received, total in onPhase(.map); onBytes(received, total) },
                 onMap: { reused in onPhase(reused ? .reused : .fetched) },
-                onPrepared: onPrepared)
+                onPrepared: onPrepared,
+                onImageryFailed: { onPhase(.imageryFailed($0)) })
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {
@@ -241,7 +465,11 @@ final class AppModel: ObservableObject {
     @discardableResult
     func provision(collectionId: String) async -> Bool {
         guard let client, let scope = await accountScope() else { return false }
-        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) { return true }
+        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) {
+            // In the background: a weak signal must not hold the map back. The link shows from the next open.
+            if stored.downloadedAt == nil { Task { await self.refreshNetworkLink(stored, client: client) } }
+            return true
+        }
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
         do {
@@ -266,6 +494,20 @@ final class AppModel: ObservableObject {
             MapOpenLog.note("provision: failed: \(error)")
             return false
         }
+    }
+
+    /// A live collection kept from before an owner linked a network (or unlinked it) learns the change here, so Trace shows
+    /// on the map without a download. One small read; a failure leaves the stored link as it was.
+    private func refreshNetworkLink(_ stored: CollectionRecord, client: PortalClient) async {
+        guard let item = try? await client.getItem(id: stored.id),
+              case .object(let fresh)? = item.data,
+              case .object(var data)? = JSONValue.parse(stored.dataJson) else { return }
+        let now = fresh["networkId"] ?? .null
+        if data["networkId"] == now || (data["networkId"] == nil && now == .null) { return }
+        data["networkId"] = now
+        var record = stored
+        record.dataJson = JSONValue.object(data).jsonString
+        try? await database.upsert(record)
     }
 
     /// What a form-first collection's start screen shows: the tables a new record can go on, and this account's records
@@ -372,6 +614,17 @@ final class AppModel: ObservableObject {
         layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
     }
 
+    /// The portal's related summary for a record of a collection that is not downloaded, or nil offline or when it does not
+    /// answer. It returns at most 20 records per table; the count is the whole.
+    private func fetchLiveRelated(collectionId: String, parent: LoadedRecord) async -> JSONValue? {
+        guard let client else { return nil }
+        let layer = parent.layer
+        return await MapRepository.withTimeout(MapRepository.fetchTimeout) {
+            try await client.getRelated(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, globalId: parent.globalId, latest: 20,
+                                        collectionId: collectionId)
+        }
+    }
+
     /// The related tables under a record, each with its records read from the copy and the unsent inserts, newest first.
     func relatedCards(collectionId: String, parent: LoadedRecord) async -> [RelatedCard] {
         let db = database
@@ -379,10 +632,12 @@ final class AppModel: ObservableObject {
         let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
         if children.isEmpty { return [] }
         let account = await accountScope()
+        guard let account else { return [] }
         // The records are read from the copy on the phone. A collection that is not downloaded (or is another account's)
-        // has none here, and a card saying "0" would be wrong, so it shows none until it asks the portal.
-        guard let account, let collection = try? await db.collection(id: collectionId), collection.downloadedAt != nil,
-              account.ownsCollection(collection) else { return [] }
+        // has none here, so it asks the portal's related summary instead, as Android does.
+        let collection = try? await db.collection(id: collectionId)
+        let downloaded = collection.map { $0.downloadedAt != nil && account.ownsCollection($0) } ?? false
+        let live: JSONValue? = downloaded ? nil : await fetchLiveRelated(collectionId: collectionId, parent: parent)
         let layers = (try? await db.layers(collectionId: collectionId)) ?? []
         // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
@@ -390,8 +645,27 @@ final class AppModel: ObservableObject {
         }
         var cards: [RelatedCard] = []
         for link in children {
-            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
             let child = layers.first { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+            let childAddable = (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)
+            if !downloaded {
+                // Not on this phone: the portal's summary, plus this phone's unsent records. A summary that could not be read
+                // (offline, no answer) shows only the unsent ones, with a note that the rest cannot load.
+                let entry = live?["related"]?.arrayValue?.first { $0["layerId"]?.stringValue == link.childLayerKey }
+                // The portal leaves out a related table this person may not read.
+                if live != nil, entry == nil { continue }
+                let built = LiveRelated.build(entry: entry ?? .object([:]), queued: queued, link: link, parentId: parent.globalId)
+                let lines = built.rows.map { row in
+                    RelatedCardRow(globalId: row.globalId,
+                                   title: RelatedRows.rowTitle(row, sortField: link.sortField, recordName: link.recordName, formatMoment: Self.formatMoment),
+                                   subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
+                                   pending: row.pending)
+                }
+                cards.append(RelatedCard(link: link, rows: lines, canAdd: childAddable && (entry == nil || built.canAdd), unavailable: live == nil,
+                                         portalCount: entry == nil ? lines.count - built.rows.filter(\.pending).count : built.portalCount,
+                                         capped: built.capped))
+                continue
+            }
+            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
             let ordered = RelatedRows.order(rows, sortField: link.sortField)
             let lines = ordered.map { row in
                 RelatedCardRow(globalId: row.globalId,
@@ -399,7 +673,7 @@ final class AppModel: ObservableObject {
                                subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
                                pending: row.pending)
             }
-            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)))
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: childAddable))
         }
         return cards
     }
@@ -565,12 +839,32 @@ final class AppModel: ObservableObject {
                         undone: $undoneGlobalId.compactMap { $0 }.eraseToAnyPublisher())
     }
 
+    /// The Location and instruments screen's position source. The Bluetooth receiver slice swaps in a merged source here.
+    func makeInstrumentsModel() -> InstrumentsModel { InstrumentsModel(source: instrumentsSource) }
+
+    /// The position the Location screen and the track log read. `location` already folds in the Bluetooth receiver (its fix while fresh, the phone's otherwise).
+    var instrumentsSource: InstrumentsSource { location }
+
+    /// The track log, one for the whole app so a recording goes on while the screen is closed.
+    private(set) lazy var trackLog = TrackLog(source: instrumentsSource, location: location, database: database,
+                                              scope: { [weak self] in await self?.accountScope() })
+
+    /// The cards the other slices add to the Location screen (receivers, track log).
+    func makeInstrumentsSections() -> InstrumentsSections {
+        InstrumentsSections(receivers: AnyView(ReceiversCard(source: gnss)), tracks: AnyView(TrackLogCard(log: trackLog)), recent: AnyView(RecentTracksCard(log: trackLog)))
+    }
+
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
         let db = database
         let blobStore = self.blobStore
         let titles = makeMapRepository()
+        // The half-drawn shape is kept in one small file beside the database, for the signed-in account only.
+        let checkpoints: PlacementCheckpoints = (try? FieldDatabase.supportDirectory()).map {
+            FilePlacementCheckpoints(url: $0.appendingPathComponent("placement-checkpoint.json"),
+                                     owner: { [weak self] in await self?.accountScope().map { "\($0.userId)|\($0.portal)" } })
+        } ?? NoPlacementCheckpoints()
         return CaptureSupport(
             location: location,
             setup: { collectionId in
@@ -596,7 +890,7 @@ final class AppModel: ObservableObject {
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
-                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
+                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, checkpoints: checkpoints, onPlaced: onPlaced)
             },
             makeForm: { [weak self] placed, collectionId, scanned in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_fill")) }
@@ -656,6 +950,11 @@ final class AppModel: ObservableObject {
                     built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
+                    // A record still on this phone is always its person's own, so no window applies to it.
+                    if !record.queued {
+                        built.window = EditRules.window(layer: record.layer, properties: record.properties, userId: scope.userId,
+                                                        collectionData: collectionData, access: access)
+                    }
                     // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.
                     built.canDelete = record.onlyOnPhone
                         || EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
@@ -1060,6 +1359,23 @@ final class AppModel: ObservableObject {
         _ = try? await SharedPackages.releaseIfUnused(db: database, supportDir: supportDir, filePath: path)
     }
 
+    /// What taking a collection off this phone would lose, for the confirmation.
+    func removalPreview(collectionId: String) async -> RemovalPreview? {
+        guard let scope = await accountScope(), let supportDir = try? FieldDatabase.supportDirectory() else { return nil }
+        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
+    }
+
+    /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
+    func removeCollection(collectionId: String) async throws -> Bool {
+        guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
+        let supportDir = try FieldDatabase.supportDirectory()
+        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
+        // Under the collection's lock, so a download of it is not mid-way through writing.
+        return try await collectionLocks.withLock(collectionId) {
+            try await removal.remove(scope: scope, collectionId: collectionId)
+        }
+    }
+
     /// What the account holds on this device, for the Account screen's storage block.
     func storageReport() async -> StorageReport? {
         guard let scope = await accountScope() else { return nil }
@@ -1069,7 +1385,15 @@ final class AppModel: ObservableObject {
         let features = (try? await database.featureBytes()) ?? []
         let schema = (try? await database.schemaBytes()) ?? []
         let files = ((try? await database.allPackages()) ?? []).map { PackageFile(collectionId: $0.collectionId, path: $0.filePath, bytes: $0.sizeBytes) }
-        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, packageFiles: files)
+        // Work not yet sent: what is queued (the answers and the shape) and the files waiting to go.
+        let queuedRows = ((try? await database.queuedRows(scope: scope)) ?? [])
+        let queued = Dictionary(grouping: queuedRows, by: \.collectionId).map { id, rows in
+            CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + Int64(($1.propertiesJson ?? "").utf8.count + ($1.geometryJson ?? "").utf8.count) })
+        }
+        let held = Dictionary(grouping: (try? await database.blobs(scope: scope)) ?? [], by: \.collectionId).map { id, rows in
+            CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + $1.sizeBytes })
+        }
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, queued: queued, blobs: held, packageFiles: files)
     }
 
     /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the
@@ -1095,6 +1419,11 @@ final class AppModel: ObservableObject {
             apiBase: { [weak self] in self?.client?.apiBaseUrl })
     }
 
+    /// Only a managed phone whose organization asked for clearing watches for a removed account. Read once per launch.
+    private static func revocationWatch() -> RevocationWatch? {
+        ManagedConfig.current().clearsOnRevoke ? RevocationWatch(store: DefaultsRevocationStore()) : nil
+    }
+
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
     static func live() -> AppModel {
         #if DEBUG
@@ -1105,10 +1434,73 @@ final class AppModel: ObservableObject {
         let store = KeychainTokenStore()
         store.wipeOnFreshInstall()
         do {
-            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), database: try FieldDatabase.openDefault())
+            return AppModel(auth: AuthSession(store: store, revocation: revocationWatch()), web: WebAuthenticator(), database: try FieldDatabase.openDefault())
         } catch {
-            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), storageError: String(describing: error))
+            return AppModel(auth: AuthSession(store: store, revocation: revocationWatch()), web: WebAuthenticator(), storageError: String(describing: error))
         }
+    }
+
+    /// The portal confirmed, twice, that the signed-in account was removed. Runs before the session is signed out so the
+    /// account is still known. It first writes a marker saying which account is being cleared (so a kill halfway is resumed
+    /// at the next launch), then clears this account's downloaded data and holds what was not sent.
+    func accountRevoked() async {
+        guard let scope = await accountScope() else { return }
+        let host = URL(string: portalUrl)?.host ?? portalUrl
+        ClearingMarker.save(ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: host, since: Date(),
+                                           clearUnsent: managed().clearsUnsent), defaults)
+        await resumeClearing()
+    }
+
+    /// Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone.
+    func resumeClearing() async {
+        guard let marker = ClearingMarker.load(defaults), let dir = try? FieldDatabase.supportDirectory() else { return }
+        let found = await RevokeClear(db: database, blobs: blobStore, supportDir: dir)
+            .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
+        downloadModels = [:]
+        LayerVisibility.clearAll()
+        CameraMemory.clearAll()
+        clearSessionCaches()
+        var list = HeldWork.removing(heldWorks, scope: marker.scope)
+        if let found { list = HeldWork.replacing(list, with: found) }
+        saveHeld(list)
+        // The held record is saved before the marker goes, so a kill in between only repeats the clear.
+        ClearingMarker.save(nil, defaults)
+    }
+
+    private func saveHeld(_ list: [HeldWork]) {
+        HeldWork.saveAll(list, defaults)
+        heldWorks = list
+    }
+
+    /// The person is done with one account's held work. Wiped when the organization asked for that, otherwise just hidden.
+    func finishHeld(_ held: HeldWork) async {
+        if held.clearUnsent, let dir = try? FieldDatabase.supportDirectory() {
+            // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
+            if await RevokeClear(db: database, blobs: blobStore, supportDir: dir).clearHeld(held) {
+                saveHeld(HeldWork.removing(heldWorks, scope: held.scope))
+            }
+        } else {
+            var hidden = held
+            hidden.dismissed = true
+            saveHeld(HeldWork.replacing(heldWorks, with: hidden))
+        }
+    }
+
+    /// Held work is dropped when its account is back (enabled again, or signed in as it) so it sends as usual, and wiped
+    /// once its 14 days are up when the organization asked for that.
+    private func settleHeld(subject: String?) async {
+        if let subject, heldWorks.contains(where: { $0.userId == subject }) {
+            saveHeld(heldWorks.filter { $0.userId != subject })
+        }
+        for h in heldWorks where h.clearUnsent && managed().clearsUnsent && Date() >= h.until {
+            await finishHeld(h)
+        }
+    }
+
+    /// The outbox for one account's held work: the rescue file is made under that account even though nobody is signed in.
+    func makeHeldOutboxViewModel(_ held: HeldWork) -> OutboxViewModel {
+        let scope = held.scope
+        return OutboxViewModel(db: database, blobs: blobStore, scope: { scope }, sync: { _ in nil })
     }
 
     /// Read the stored session at launch.
@@ -1117,6 +1509,11 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        // A clear that was cut short by the app being killed finishes first.
+        await resumeClearing()
+        await settleHeld(subject: tokens?.subject)
+        // A locked address that differs from the one this session belongs to ends that session.
+        applyManagedConfig()
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
         if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if let held = linkHold.release() { acceptLink(held) }
@@ -1146,6 +1543,10 @@ final class AppModel: ObservableObject {
         // Not before the stored session is restored: until then everyone looks signed out.
         guard let link = linkHold.offer(offered, restoring: isRestoring) else { return }
         let same = CollectionLink.samePortal(portalUrl, link.portal)
+        if portalLocked && !same {
+            error = String(format: String(localized: "link_managed_other_portal"), portalUrl)
+            return
+        }
         if isSignedIn && !same {
             error = String(format: String(localized: "link_other_portal"), link.portal)
             return
@@ -1169,6 +1570,7 @@ final class AppModel: ObservableObject {
     }
 
     func setPortalUrl(_ text: String) {
+        guard !portalLocked else { return }
         portalUrl = text
         error = nil
     }
@@ -1205,8 +1607,13 @@ final class AppModel: ObservableObject {
     /// Discover the portal, open the sign-in sheet, and finish the exchange. A sign-in server not seen before for this
     /// portal is confirmed first.
     func signIn() async {
+        applyManagedConfig(reopen: false)
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
+        guard SignInTrust.looksLikeAddress(url) else {
+            error = String(localized: "signin_bad_address")
+            return
+        }
         guard SignInTrust.isAllowedAddress(url) else {
             error = String(localized: "signin_https_only")
             return
@@ -1220,7 +1627,7 @@ final class AppModel: ObservableObject {
             config = try await auth.discover(issuer: info.auth.issuer)
         } catch {
             // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
-            if case PortalError.notFound = error { self.error = String(localized: "error_no_portal_here") } else { self.error = Self.friendly(error) }
+            self.error = Self.discoveryFailure(error)
             busy = false
             return
         }
@@ -1246,6 +1653,7 @@ final class AppModel: ObservableObject {
             connect(to: info)
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
+            rememberFieldPolicy(info)
             let authorization = try await auth.beginSignIn(config: config)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
             let tokens = try await auth.completeSignIn(redirect: redirect)
@@ -1253,6 +1661,9 @@ final class AppModel: ObservableObject {
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
+            await settleHeld(subject: tokens.subject)
+            // Signed in again to the old portal so waiting work can go out: look again whether the switch can happen.
+            if managedSwitch != nil { recheckSwitch(reopen: true) }
         } catch SignInError.cancelled {
             // The person closed the sheet. Nothing to say.
         } catch {
@@ -1292,6 +1703,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// What the person is told when finding the portal at a typed address fails: a plain sentence for the few causes they can
+    /// act on, never the system's own wording (Android `SignInProblems`). The portal's own refusals and the sign-in checks'
+    /// sentences are shown as they are.
+    nonisolated static func discoveryFailure(_ error: Error) -> String {
+        switch error {
+        case PortalError.notFound:
+            return String(localized: "error_no_portal_here")
+        case let e as URLError:
+            switch e.code {
+            case .cannotFindHost, .dnsLookupFailed:
+                return String(localized: "signin_host_unknown")
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+                 .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:
+                return String(localized: "signin_tls_failed")
+            case .appTransportSecurityRequiresSecureConnection:
+                return String(localized: "signin_https_only")
+            case .badURL, .unsupportedURL:
+                return String(localized: "signin_bad_address")
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+                return String(localized: "error_no_connection")
+            default:
+                return String(localized: "signin_unreachable")
+            }
+        case is DecodingError:
+            // An answer the app cannot read: a web page, not the portal's JSON.
+            return String(localized: "error_no_portal_here")
+        default:
+            return friendly(error)
+        }
+    }
+
     nonisolated static func describe(_ error: Error) -> String {
         switch error {
         case let e as PortalError: return "\(e.status): \(e.message)"
@@ -1316,12 +1758,3 @@ struct StartInfo: Equatable {
     var waiting: [Waiting] = []
 }
 
-/// A record a trace asked the collection's map to open, with where it sits so the map can centre on it.
-struct PendingRecord: Equatable {
-    let collectionId: String
-    /// "dataLayerId/layerKey"
-    let layerId: String
-    let globalId: String
-    let lat: Double
-    let lon: Double
-}

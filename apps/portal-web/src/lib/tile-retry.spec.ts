@@ -55,6 +55,7 @@ describe('isRateLimitedTileError', () => {
     ).toBe(true);
   });
   it('ignores other errors, 404 tiles, and errors with no source', () => {
+    expect(isRateLimitedTileError({ sourceId: 's', error: { status: 503 } })).toBe(true);
     expect(isRateLimitedTileError({ sourceId: 's', error: { status: 404 } })).toBe(false);
     expect(isRateLimitedTileError({ error: { status: 429 } })).toBe(false);
     expect(isRateLimitedTileError(null)).toBe(false);

@@ -21,6 +21,9 @@ final class FormController: ObservableObject {
     let session: FormSession
     /// What the engine said about each question when the form opened (for `EditDiff.nullable`).
     private(set) var statesAtOpen: [String: QuestionState] = [:]
+    /// The file questions the person took a stored file off, so a save knows a shorter list is a removal and not an answer
+    /// that went missing.
+    private(set) var removedStored: Set<String> = []
     private var generation = 0
     private var chain: Task<Void, Never>?
     /// A new record's calculation rules, shown as the person picks. Set once its pick lists are on hand.
@@ -66,6 +69,13 @@ final class FormController: ObservableObject {
     func setBlobs(_ path: String, ids: [String], facts: [String: BlobFacts]) {
         for (id, f) in facts { session.blobFacts[id] = f }
         answer(path, AnswerCodec.blobAnswer(keepingStoredFrom: snapshot.response[path], ids: ids))
+    }
+
+    /// Take the `index`th file the record already holds off a file question's answer. It leaves the record when the edit is
+    /// saved; the files added in this edit stay.
+    func removeStored(_ path: String, at index: Int) {
+        removedStored.insert(path)
+        answer(path, AnswerCodec.removingStored(snapshot.response[path], at: index))
     }
 
     func addEntry(_ groupPath: String) {

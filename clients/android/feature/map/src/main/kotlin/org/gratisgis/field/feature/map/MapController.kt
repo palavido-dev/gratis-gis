@@ -222,6 +222,33 @@ class MapController {
   private fun liveSource(id: String): GeoJsonSource? =
     runCatching { style?.getSource(id) as? GeoJsonSource }.getOrNull()
 
+  /**
+   * Set while a utility network trace is on: a tap on the map then asks for a trace at that spot (latitude,
+   * longitude, and how many metres a finger's width covers) instead of opening a feature's details.
+   */
+  var onTraceTap: ((lat: Double, lon: Double, reachMetres: Double) -> Unit)? = null
+
+  private var traceHighlightJson: String = EMPTY
+  private var traceCloseJson: String = EMPTY
+  private var traceTapJson: String = EMPTY
+
+  /**
+   * What a trace draws over the map: the pipes it found ([highlight]), the valves to close ([close]), both GeoJSON
+   * feature collections, and the spot that was tapped ([tap]). Null clears that part.
+   */
+  fun setTrace(highlight: String?, close: String?, tap: LatLon?) {
+    traceHighlightJson = highlight ?: EMPTY
+    traceCloseJson = close ?: EMPTY
+    traceTapJson = if (tap == null) EMPTY else MapSketch.points(listOf(tap))
+    ifMain {
+      liveSource(TRACE_SOURCE)?.setGeoJson(traceHighlightJson)
+      liveSource(TRACE_CLOSE_SOURCE)?.setGeoJson(traceCloseJson)
+      liveSource(TRACE_TAP_SOURCE)?.setGeoJson(traceTapJson)
+    }
+  }
+
+  internal fun traceJsonNow(): Triple<String, String, String> = Triple(traceHighlightJson, traceCloseJson, traceTapJson)
+
   /** The device's own position, drawn as a blue dot. Null removes it. M2 feeds this. */
   fun setDeviceLocation(position: LatLon?) {
     deviceJson = if (position == null) EMPTY else MapSketch.points(listOf(position))
@@ -405,6 +432,9 @@ class MapController {
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
     const val SKETCH_SOURCE = "gg-sketch"
     const val DEVICE_SOURCE = "gg-device"
+    const val TRACE_SOURCE = "gg-trace"
+    const val TRACE_CLOSE_SOURCE = "gg-trace-close"
+    const val TRACE_TAP_SOURCE = "gg-trace-tap"
 
     /** The furthest the map zooms in (about 15 cm a pixel). */
     const val MAX_ZOOM = 20.0

@@ -4,6 +4,10 @@
     <string name="form_yes">Oui</string>
     <string name="form_no">Non</string>
     <string name="form_clear">Effacer</string>
+    <string name="form_slider_unanswered">Faites glisser pour répondre</string>
+    <string name="form_scale_point">%1$d sur %2$d</string>
+    <string name="form_nps_low">Pas du tout probable</string>
+    <string name="form_nps_high">Extrêmement probable</string>
     <string name="form_choose">Choisir</string>
     <string name="form_search">Rechercher</string>
     <string name="form_decrease">Diminuer</string>
@@ -83,6 +87,7 @@
     <string name="voice_status_no_permission">Autorisez le micro pour utiliser la voix</string>
     <string name="voice_status_no_language">Installez le pack vocal hors ligne de votre langue dans les réglages de l\'app Google</string>
     <string name="voice_status_needs_signal">La voix a besoin de réseau ou du pack vocal hors ligne de votre langue</string>
+    <string name="voice_status_no_language_ios">La reconnaissance vocale hors ligne n\'est pas disponible pour votre langue sur cet iPhone</string>
     <string name="voice_channel_name">Voix mains libres</string>
     <string name="voice_notification_title">Voix mains libres</string>
     <string name="voice_notification_text">À l\'écoute de « point ». Ouvrez l\'app pour poser des points ou arrêter.</string>

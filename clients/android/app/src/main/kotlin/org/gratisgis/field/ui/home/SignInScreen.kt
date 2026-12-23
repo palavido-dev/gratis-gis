@@ -51,6 +51,13 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+    state.held.forEach { h ->
+      Text(stringResource(R.string.held_title, h.portalHost), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("held.title"))
+      Text(stringResource(R.string.held_body, h.edits, h.drafts, h.photos), style = MaterialTheme.typography.bodyMedium)
+      if (h.clearUnsent) Text(stringResource(R.string.held_will_clear), style = MaterialTheme.typography.bodyMedium)
+      Button(onClick = { viewModel.saveHeldRescue(h) }, modifier = Modifier.testTag("held.save")) { Text(stringResource(R.string.held_save)) }
+      OutlinedButton(onClick = { viewModel.finishHeld(h) }, modifier = Modifier.testTag("held.done")) { Text(stringResource(R.string.held_done)) }
+    }
     state.engineError?.let {
       Text(stringResource(R.string.signin_engine_failed, it), color = MaterialTheme.colorScheme.error)
     }
@@ -59,18 +66,27 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
       Text(stringResource(R.string.link_sign_in_first, java.net.URI(link.portal).host ?: link.portal), style = MaterialTheme.typography.bodyMedium)
     }
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    OutlinedTextField(
-      value = state.portalUrl,
-      onValueChange = viewModel::setPortalUrl,
-      label = { Text(stringResource(R.string.signin_portal_url)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth().testTag("signin.portal_url"),
-    )
+    if (state.portalLocked) {
+      // The organization fixes the address: it is shown, not typed.
+      Text(
+        stringResource(R.string.signin_managed_address, java.net.URI(state.portalUrl).host ?: state.portalUrl),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag("signin.managed_address"),
+      )
+    } else {
+      OutlinedTextField(
+        value = state.portalUrl,
+        onValueChange = viewModel::setPortalUrl,
+        label = { Text(stringResource(R.string.signin_portal_url)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("signin.portal_url"),
+      )
+    }
     state.portal?.let { Text("${it.name} (v${it.version})", style = MaterialTheme.typography.bodyMedium) }
     Button(onClick = viewModel::signIn, enabled = !state.busy, modifier = Modifier.testTag("signin.button")) {
       Text(stringResource(R.string.signin_button))
     }
-    OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
+    if (!state.portalLocked) OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
       Text(stringResource(R.string.signin_scan))
     }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -94,7 +110,7 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
         },
       )
     }
-    if (state.savedPortals.isNotEmpty()) {
+    if (state.savedPortals.isNotEmpty() && !state.portalLocked) {
       Text(stringResource(R.string.signin_saved_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
       org.gratisgis.field.feature.offline.SavedPortalCards(
         portals = state.savedPortals,

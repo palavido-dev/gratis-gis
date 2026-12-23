@@ -46,6 +46,7 @@ internal class FormPhotoFollowUp(
   private val blobs: BlobStore,
   private val blobDrain: BlobDrain,
   private val sessionMatches: (AccountScope) -> Boolean,
+  private val onProgress: () -> Unit = {},
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -70,6 +71,7 @@ internal class FormPhotoFollowUp(
     var remaining = 0
     val errors = mutableListOf<SyncError>()
     for ((feature, rows) in waiting.groupBy { Triple(it.dataLayerId, it.layerKey, it.globalId) }) {
+      onProgress()
       if (!sessionMatches(scope)) break
       if (feature in queuedFeatures) continue
       val result = sendFeature(collectionId, feature, rows, scope, manual)
@@ -96,6 +98,7 @@ internal class FormPhotoFollowUp(
     val ready = mutableListOf<Pair<BlobEntity, JsonObject>>()
 
     for (original in rows) {
+      onProgress()
       if (original.state == BlobStates.REJECTED) continue
       // An older build marked the photos an insert took with it; the insert has landed, so they are plain pending ones.
       val row = if (original.state == BlobStates.INSERT_SENT) original.copy(state = BlobStates.PENDING).also { db.blobs().upsert(it) } else original

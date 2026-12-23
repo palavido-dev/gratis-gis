@@ -1,0 +1,57 @@
+# Use a database that is not part of this stack (Azure Database for
+# PostgreSQL, a database on another VM, a DBA-run cluster).
+#
+#   docker compose -f infra/docker-compose.prod.yml \
+#     -f infra/docker-compose.external-db.yml --env-file infra/.env.prod ...
+#
+# It takes the bundled `postgres` service out of the stack: the service
+# goes into a profile nobody turns on, and the services that waited for
+# it stop waiting. Every service already reaches its database through
+# POSTGRES_HOST, POSTGRES_PORT and POSTGRES_URL_PARAMS in
+# infra/.env.prod (defaults: the bundled container), so set those.
+# Without this file nothing here applies and the stack is unchanged.
+#
+# The server's root certificate: set POSTGRES_CA_FILE in infra/.env.prod to
+# a file on this host. It is mounted read-only at /etc/gratisgis/db-ca.crt in
+# every service that talks to the database, so one connection setting works
+# for all of them (see docs/cloud/external-database.md, Encryption).
+# Unset, an empty file is mounted and nothing uses it.
+#
+# `!reset` needs Docker Compose 2.24.4 or newer.
+#
+# First-time setup of the server: infra/init-external-db.sh.
+# Guide: docs/cloud/external-database.md.
+
+services:
+  postgres:
+    profiles: ["bundled-db"]
+  keycloak:
+    depends_on:
+      postgres: !reset null
+    volumes:
+      - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro
+  portal-migrate:
+    depends_on:
+      postgres: !reset null
+    volumes:
+      - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro
+  portal-api:
+    depends_on:
+      postgres: !reset null
+    volumes:
+      - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro
+  portal-worker:
+    depends_on:
+      postgres: !reset null
+    volumes:
+      - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro
+  script-runner:
+    depends_on:
+      postgres: !reset null
+    volumes:
+      - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro
+  pointcloud-worker:
+    depends_on:
+      postgres: !reset null
+    volumes:
+      - ${POSTGRES_CA_FILE:-/dev/null}:/etc/gratisgis/db-ca.crt:ro

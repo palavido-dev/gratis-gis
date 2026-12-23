@@ -137,7 +137,10 @@ class FieldUITestCase: XCTestCase {
         // The first connection to the fixture portal sometimes fails on a busy runner. The app shows its own
         // "error_no_connection" string ("No connection to the portal.") from AppModel.friendly(_:)
         // when the sign-in request fails with a URLError (cannot connect, connection lost); pressing again connects. Any other message is still a fault.
-        let noConnection = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'No connection to the portal'")).firstMatch
+        // A connection that could not be made at all reads "We couldn't reach the portal" (signin_unreachable): the same stall.
+        let noConnection = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] 'No connection to the portal' OR label CONTAINS[c] 'reach the portal'")
+        ).firstMatch
         if noConnection.exists { return true }
         // Any other message on the sign-in screen is the portal's or the app's own answer, a fault to report.
         return !element("signin.error").exists
@@ -239,7 +242,7 @@ class FieldUITestCase: XCTestCase {
 
 /// Talks to the fixture portal's test hooks (`ci/fixture-portal.mjs`) from the test runner.
 enum FixtureHooks {
-    struct Request: Decodable { let method: String; let path: String; let status: Int }
+    struct Request: Decodable { let method: String; let path: String; let status: Int; let body: String? }
 
     private final class TrustLocalhost: NSObject, URLSessionDelegate {
         func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,

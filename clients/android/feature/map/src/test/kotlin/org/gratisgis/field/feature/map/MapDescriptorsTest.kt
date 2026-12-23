@@ -77,6 +77,16 @@ class MapDescriptorsTest {
   }
 
   @Test
+  fun basemapItemCarriesTheDeepestImageryLevelWhenThePortalSendsIt() {
+    val url = "https://t/{z}/{x}/{y}.png"
+    assertEquals(16, MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"tile-url","tileUrl":"$url","imageryMaxZoom":16}}"""))?.maxZoom)
+    // An older portal sends nothing, and a value that is not a sane level is ignored.
+    assertNull(MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"tile-url","tileUrl":"$url"}}"""))?.maxZoom)
+    assertNull(MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"tile-url","tileUrl":"$url","imageryMaxZoom":"deep"}}"""))?.maxZoom)
+    assertNull(MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"tile-url","tileUrl":"$url","imageryMaxZoom":99}}"""))?.maxZoom)
+  }
+
+  @Test
   fun aMapWithNoBasemapTakesThePortalDefault() {
     fun item(id: String, data: String) = id to obj("""{"title":"$id","data":$data}""")
     val hosted = item("hosted", """{"kind":"style-url","styleUrl":"https://s/style.json"}""")
@@ -100,6 +110,12 @@ class MapDescriptorsTest {
   fun theCacheRoundTrips() {
     val (refs, id) = MapDescriptors.parseMapItem(mapItem)
     val d = MapDescriptor(refs, id, OnlineBasemap(tileUrl = "https://t/{z}/{x}/{y}.png", attribution = "x"))
+    assertEquals(d, MapDescriptors.decode(obj(MapDescriptors.encode(d))))
+  }
+
+  @Test
+  fun theCacheKeepsTheDeepestImageryLevel() {
+    val d = MapDescriptor(emptyList(), null, OnlineBasemap(tileUrl = "https://t/{z}/{x}/{y}.png", maxZoom = 16))
     assertEquals(d, MapDescriptors.decode(obj(MapDescriptors.encode(d))))
   }
 

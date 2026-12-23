@@ -7,6 +7,9 @@ struct FormCaptureScreen: View {
     @ObservedObject var model: FormCaptureModel
     let title: String
     let location: LocationService
+    /// A hands-free session's microphone, and what to do after "point" has saved this record.
+    var voiceSession: VoiceMic?
+    var onNextPoint: (() -> Void)?
     let onDone: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var app: AppModel
@@ -28,7 +31,7 @@ struct FormCaptureScreen: View {
                 }
                 if let parent = model.setup.relatedTo {
                     // Which feature this record is for, fixed at the top of the form.
-                    Text(verbatim: "For " + parent.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    Text(verbatim: String(format: String(localized: "related_parent_banner"), parent.title)).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
                         .background(Contour.surface1)
                         .accessibilityIdentifier("form.related_banner")
@@ -43,11 +46,15 @@ struct FormCaptureScreen: View {
                         model.tookReceiverFix(f)
                         return (f.lat, f.lon)
                     }, pickOnMap: { key in pickingKey = key }, photos: model.photos, attachments: model.attachments),
-                    title: title,
+                    title: model.setup.editing == nil ? title : String(format: String(localized: "edit_title"), title),
                     submit: { await model.submit() },
+                    // An edit says what it does ("Save changes"); a new record also offers a quiet "Save draft" under Submit.
+                    submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
+                    onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
                     onClose: onDone,
                     // An edit keeps no draft, so it has nothing to discard: Back asks before leaving a changed form.
-                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil)
+                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,
+                    voiceSession: voiceSession, onNextPoint: onNextPoint)
             }
         }
         .background(Contour.surface0.ignoresSafeArea())

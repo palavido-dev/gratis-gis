@@ -34,6 +34,32 @@ enum PersonalAreaBuild: Equatable {
         }
         return waiting ? .waiting : .ready
     }
+
+    /// Like `of`, but an imagery map that failed does not stop the rest: the streets map is the first row, and only its
+    /// failure fails the download. A failed imagery map is left out (see `failedImagery`) so the maps that are ready
+    /// still arrive, and the sheet can say what went wrong with the imagery.
+    static func lenient(_ rows: [OfflineAreaWithPackage], rebuilding: Bool = false) -> PersonalAreaBuild {
+        if rows.isEmpty { return .missing }
+        var waiting = false
+        for (index, row) in rows.enumerated() {
+            let ready = row.current.map { $0.status == "ready" } ?? false
+            if rebuilding && row.pending != nil {
+                waiting = true
+            } else if ready {
+                continue
+            } else if row.pending == nil, let failure = row.lastFailure {
+                if index == 0 { return .failed(failure.error) }
+            } else {
+                waiting = true
+            }
+        }
+        return waiting ? .waiting : .ready
+    }
+
+    /// The imagery rows (not the first) whose build failed with nothing newer pending, and are not ready.
+    static func failedImagery(_ rows: [OfflineAreaWithPackage]) -> [OfflineAreaWithPackage] {
+        rows.dropFirst().filter { ($0.current?.status != "ready") && $0.pending == nil && $0.lastFailure != nil }
+    }
 }
 
 /// How far the portal's build is, for the progress bar. `done` and `total` are tiles over all the area's maps.

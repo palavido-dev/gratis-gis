@@ -57,6 +57,20 @@ GG_SNAPSHOT_ROOT="${GG_SNAPSHOT_DIR:-/var/backups/gratisgis}"
 # volumes are skipped on purpose: deleting them only costs a rebuild.
 GG_KEEP_VOLUMES=(pgdata miniodata portal-api-backups caddy-data)
 
+# An image with tar and sh that is on this server, to copy volumes with.
+# The bundled database image is used when there is one; with a database
+# outside the stack there is none, so use the image the portal runs.
+gg_pick_helper_image() {
+  if [[ "${GG_DB_EXTERNAL:-0}" == "1" ]]; then
+    local ctr img
+    ctr="$("${COMPOSE[@]}" ps -q portal-api 2>/dev/null | head -n 1)"
+    [[ -n "$ctr" ]] && img="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
+    gg_helper_image "${img:-}"
+  else
+    gg_helper_image gratis-gis-postgres:prod
+  fi
+}
+
 # State shared with the exit handler.
 GG_PHASE=""        # copy, deploy, manual, or empty (nothing to undo)
 GG_DIR=""          # the safety copy folder of this run
@@ -213,7 +227,7 @@ gg_restart_services() {
     if ! gg_running_services | grep -qxF -- "$svc"; then
       say "      starting $svc again"
       "${COMPOSE[@]}" --profile '*' up -d --no-deps "$svc" >/dev/null 2>&1 \
-        || say "      could not start $svc; start it with: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod --profile '*' up -d $svc"
+        || say "      could not start $svc; start it with: ${COMPOSE[*]} --profile '*' up -d $svc"
     fi
   done < "$listfile"
 }
@@ -337,6 +351,88 @@ gg_emergency_space() {
   fi
 }
 
+# External database: run one query in the portal-api image and print the
+# last line of its output (stderr goes to the log, so an "unknown" can be
+# explained). The migration login is used when one is set (multi mode: the
+# portal's own DATABASE_URL is the restricted login, which may not read the
+# migrations table).
+gg_db_query() {
+  "${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+    'psql "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" -Atc "$1"' sh "$1" 2>>"${GG_LOG:-/dev/null}" \
+    | tail -n 1 | tr -d '[:space:]' || true
+}
+
+# The database's own clock and migration count, as "YYYY-MM-DD HH24:MI:SS|n"
+# (no spaces survive gg_db_query, so the time uses a T). Empty when it cannot
+# be read. Taken at the stop so the check later does not depend on the
+# clock of this server.
+gg_db_stop_snapshot() {
+  local out
+  out="$(gg_db_query "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') || '|' || count(*) FROM _prisma_migrations")"
+  [[ "$out" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}\|[0-9]+$ ]] && printf '%s' "$out" || true
+}
+
+# External database: did any migration start since the site stopped? Prints
+# the number, or "unknown" when the database cannot be read (treated as
+# "yes" by the caller). With the count taken at the stop, any increase means
+# a migration ran, and no clock is involved. Without it (the read failed at
+# the stop) it falls back to the stop time on this server's clock, with two
+# minutes of margin.
+# Usage: gg_db_migrations_since <safety copy folder>
+gg_db_migrations_since() {
+  local before since out
+  before="$(sed -n 's/^DB_MIGRATIONS_AT_STOP=//p' "$1/STATE" 2>/dev/null)"
+  if [[ "$before" =~ ^[0-9]+$ ]]; then
+    out="$(gg_db_query "SELECT count(*) FROM _prisma_migrations")"
+    if [[ "$out" =~ ^[0-9]+$ ]]; then
+      if (( out >= before )); then echo $(( out - before )); else echo unknown; fi
+    else
+      echo unknown
+    fi
+    return 0
+  fi
+  since="$(sed -n 's/^DB_RESTORE_BEFORE=//p' "$1/STATE" 2>/dev/null)"
+  [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || { echo unknown; return 0; }
+  out="$(gg_db_query "SELECT count(*) FROM _prisma_migrations WHERE started_at >= '$since+00'::timestamptz - interval '2 minutes'")"
+  [[ "$out" =~ ^[0-9]+$ ]] && echo "$out" || echo unknown
+}
+
+# External database only: the site is put back from the copy, but the
+# database is not. If a migration ran since the site stopped, the old code
+# must not start on it: real users would write into a schema the old code
+# does not know, and a later restore to before the stop would wipe those
+# writes. Returns 0 when the old version may start, 4 when it must not
+# (the message is printed here).
+gg_external_db_gate() {
+  [[ "${GG_DB_EXTERNAL:-0}" == "1" ]] || return 0
+  local n at
+  at="$(sed -n 's/^DB_RESTORE_BEFORE=//p' "$1/STATE" 2>/dev/null)"
+  if [[ -z "$at" ]]; then
+    # The site never stopped under this run, so nothing touched the database.
+    return 0
+  fi
+  n="$(gg_db_migrations_since "$1")"
+  if [[ "$n" == "0" ]]; then
+    say "      no database migration ran since the site stopped, so the database is as it was"
+    return 0
+  fi
+  say ""
+  say "      The site is left STOPPED on purpose."
+  if [[ "$n" == "unknown" ]]; then
+    say "      The database could not be read to check whether a migration ran, so it is assumed one did."
+  else
+    say "      $n database migration(s) ran since the site stopped. Your database is outside this server,"
+  fi
+  say "      so putting the files back did not undo them, and the old version must not start on that schema."
+  say "      The site stopped at ${at:-an unknown time} UTC. Two ways forward:"
+  say "        a) Restore the database server to just before $at UTC (on Azure a point-in-time restore"
+  say "           makes a NEW server: set POSTGRES_HOST, and the certificate if its name changes, in"
+  say "           infra/.env.prod to the new one, and check its network access), then start the old"
+  say "           version: ${COMPOSE[*]} up -d"
+  say "        b) Fix the problem and run the upgrade again; it will go on from the migrated database."
+  return 4
+}
+
 # Put the old version back. Used after a failed or interrupted upgrade
 # and by --rollback. The site is stopped by now.
 #   $1 safety copy folder
@@ -367,6 +463,8 @@ gg_recover() {
     || { say "      could not put the old code back; see $log"; return 1; }
   cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
   chmod 600 infra/.env.prod
+
+  gg_external_db_gate "$dir" || return 4
 
   if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
     say "      starting the old site again"
@@ -442,7 +540,7 @@ gg_on_exit() {
       keep_list="$(mktemp)"
       cp "$GG_DIR/running-services" "$keep_list" 2>/dev/null || : > "$keep_list"
       [[ -n "$GG_DIR" && "$GG_DIR" == "$GG_SNAPSHOT_ROOT"/pre-upgrade-* ]] && rm -rf "$GG_DIR"
-      gg_start_previous "$keep_list" >/dev/null 2>&1 || say "      could not start the site; run: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d"
+      gg_start_previous "$keep_list" >/dev/null 2>&1 || say "      could not start the site; run: ${COMPOSE[*]} up -d"
       [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
       [[ "$rc" -eq 0 ]] && rc=1
       ;;
@@ -450,10 +548,20 @@ gg_on_exit() {
       say ""
       say "The upgrade stopped before it was checked. Going back to the old version."
       gg_save_failure_logs
-      if gg_recover "$GG_DIR" 1; then
+      local rrc=0
+      gg_recover "$GG_DIR" 1 || rrc=$?
+      if [[ "$rrc" -eq 0 ]]; then
         [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
-        say "You are back on the old version with your data as it was. The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        if [[ "${GG_DB_EXTERNAL:-0}" == "1" ]]; then
+          say "You are back on the old version. The database was not changed. The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        else
+          say "You are back on the old version with your data as it was. The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        fi
         rc=2
+      elif [[ "$rrc" -eq 4 ]]; then
+        [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
+        say "The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        rc=4
       else
         manual_help "$GG_DIR"
         rc=3
@@ -493,6 +601,19 @@ main() {
   ROOT="$(gg_find_root)" || die "cannot find a GratisGIS install. Run this from the install folder, or set GRATIS_DIR=/path/to/gratis-gis."
   cd "$ROOT"
   COMPOSE=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod)
+  # A database outside this stack (docs/cloud/external-database.md). An
+  # older checkout has no such mode, so only look when the helper exists.
+  GG_DB_EXTERNAL=0
+  if [[ -f infra/lib-db-mode.sh ]]; then
+    # shellcheck source=infra/lib-db-mode.sh
+    . infra/lib-db-mode.sh
+    if gg_db_external_in infra/.env.prod; then
+      GG_DB_EXTERNAL=1
+      COMPOSE=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.external-db.yml --env-file infra/.env.prod)
+      # There is no pgdata volume to copy: the database is somewhere else.
+      GG_KEEP_VOLUMES=(miniodata portal-api-backups caddy-data)
+    fi
+  fi
   GG_OWNER="$(stat -c %U "$ROOT" 2>/dev/null || true)"
   # Run from inside a safety copy: its parent folder is where copies live.
   if [[ -n "$SCRIPT_SRC" && "$(basename "$(dirname "$SCRIPT_SRC")")" == pre-upgrade-* && "$ROLLBACK" == "1" && -z "${GG_SNAPSHOT_DIR:-}" ]]; then
@@ -564,11 +685,16 @@ EOF
     [[ "$phase" == "copy" ]] && restore=0
     GG_DIR="$ROLLBACK_DIR"
     GG_LOG="$GG_DIR/rollback.log"
-    HELPER_IMAGE="$(gg_helper_image gratis-gis-postgres:prod)" || die "the database image is missing, so the copy cannot be unpacked."
+    HELPER_IMAGE="$(gg_pick_helper_image)" || die "the helper image is missing, so the copy cannot be unpacked."
     local back_to made
     back_to="$(sed -n 's/^FROM_REF=//p' "$ROLLBACK_DIR/STATE")"
     made="$(sed -n 's/^CREATED=//p' "$ROLLBACK_DIR/STATE")"
     say "Going back to $back_to using the safety copy made $made in $ROLLBACK_DIR"
+    if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+      say "Your database is outside this server, so this does NOT put it back. If the upgrade changed"
+      say "its tables, the old version may not run on them. To undo that, restore the database"
+      say "server to a point in time just before: $(sed -n 's/^DB_RESTORE_BEFORE=//p' "$ROLLBACK_DIR/STATE") UTC (when the site stopped)."
+    fi
     if [[ "$restore" == "1" ]]; then
       say "Anything saved since that copy was made is lost, except the backup archives in Admin, Backup: those are kept."
     else
@@ -579,13 +705,20 @@ EOF
     say "Going back"
     GG_PHASE=manual
     gg_write_marker rollback
-    if gg_recover "$GG_DIR" "$restore"; then
+    local rrc=0
+    gg_recover "$GG_DIR" "$restore" || rrc=$?
+    if [[ "$rrc" -eq 0 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
       [[ "$restore" == "0" ]] && rm -rf "$GG_DIR"
       say ""
       say "Done. The site is back on $back_to."
       exit 0
+    fi
+    if [[ "$rrc" -eq 4 ]]; then
+      GG_PHASE=""
+      rm -f "$GG_MARKER"
+      exit 4
     fi
     exit 3
   fi
@@ -596,7 +729,7 @@ EOF
   docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is missing."
   [[ -f infra/.env.prod ]] || die "infra/.env.prod is missing, so this does not look like a finished install. Run ./infra/bootstrap.sh first."
   [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$GG_PROJECT")" ]] \
-    || die "GratisGIS is not running here (no containers in project $GG_PROJECT). Start it again with: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod start   and run this again."
+    || die "GratisGIS is not running here (no containers in project $GG_PROJECT). Start it again with: ${COMPOSE[*]} start   and run this again."
   grep -q 'GG_DEPLOY_REEXEC' infra/deploy.sh \
     || die "this install is older than v1.6.0, whose deploy script this upgrade cannot work with. Move to v1.7.0 first: GG_REF=v1.7.0 ./infra/deploy.sh, then run this again."
 
@@ -637,8 +770,19 @@ EOF
   say "  Upgrading to: $to_ref"
 
   gg_load_lib
-  HELPER_IMAGE="$(gg_helper_image gratis-gis-postgres:prod)" \
-    || die "the database image (gratis-gis-postgres:prod) is not on this server, so a safety copy cannot be made. Run ./infra/deploy.sh once, then try again."
+  HELPER_IMAGE="$(gg_pick_helper_image)" \
+    || die "the image used to copy volumes is not on this server, so a safety copy cannot be made. Run ./infra/deploy.sh once, then try again."
+  if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+    say ""
+    say "  Your database is outside this server. The safety copy covers files, backups and"
+    say "  certificates, but NOT the database, and a rollback does not undo the upgrade's"
+    say "  changes to it. Before going on, check that the database server's own point-in-time"
+    say "  backups are on and recent."
+    if [[ "${GG_EXTERNAL_DB_BACKUP_OK:-0}" != "1" ]]; then
+      die "stopped. When the server's backups are confirmed, run this again as: GG_EXTERNAL_DB_BACKUP_OK=1 ./infra/upgrade.sh"
+    fi
+    say "  The time to restore the database server to is recorded when the site stops (step 3)."
+  fi
 
   # 2.0 reads the credential key more strictly than 1.7 did. Say so now,
   # while nothing has changed. Never printed or changed here.
@@ -757,6 +901,26 @@ EOF
   GG_PHASE=copy
   say "  stopping the site"
   "${COMPOSE[@]}" --profile '*' stop >> "$GG_LOG" 2>&1 || die "could not stop the site. Nothing was changed."
+  if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+    # The moment nothing writes to the database any more. A point-in-time
+    # restore to just before it loses nothing; a time taken earlier would
+    # lose everything written while the checks were running.
+    # The database's own time is what a point-in-time restore uses, so it
+    # is preferred; this server's clock is the fallback.
+    local snap db_time db_count
+    snap="$(gg_db_stop_snapshot)"
+    if [[ -n "$snap" ]]; then
+      db_time="${snap%%|*}"; db_time="${db_time/T/ }"; db_count="${snap##*|}"
+      DB_STOPPED_AT="$db_time"
+      echo "DB_MIGRATIONS_AT_STOP=$db_count" >> "$GG_DIR/STATE"
+    else
+      DB_STOPPED_AT="$(date -u '+%Y-%m-%d %H:%M:%S')"
+      say "  could not read the database's own clock; using this server's clock instead"
+    fi
+    echo "DB_RESTORE_BEFORE=$DB_STOPPED_AT" >> "$GG_DIR/STATE"
+    say "  the site stopped at $DB_STOPPED_AT UTC. To undo this upgrade's database changes, restore the database server to just before this time."
+    echo "DB_RESTORE_BEFORE=$DB_STOPPED_AT" >> "$GG_LOG"
+  fi
   say "  copying (this can take several minutes on a big database)..."
   if ! gg_bg gg_snapshot_volumes "$HELPER_IMAGE" "$GG_PROJECT" "$GG_DIR" "${GG_KEEP_VOLUMES[@]}" >> "$GG_LOG" 2>&1; then
     # A half-written copy is worth nothing, and on a full disk it would
@@ -838,14 +1002,26 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
     say "The upgrade did not work: $problem"
     gg_save_failure_logs
     step 6 "Going back to $from_desc"
-    if gg_recover "$GG_DIR" 1; then
+    local rrc=0
+    gg_recover "$GG_DIR" 1 || rrc=$?
+    if [[ "$rrc" -eq 4 ]]; then
+      GG_PHASE=""
+      rm -f "$GG_MARKER"
+      say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      exit 4
+    fi
+    if [[ "$rrc" -eq 0 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
       local back_ok=0
       bash infra/doctor.sh > "$GG_DIR/doctor-rollback.txt" 2>&1 || back_ok=$?
       say ""
       if [[ "$back_ok" -eq 0 ]]; then
-        say "You are back on $from_desc and the site is healthy. Nothing was lost."
+        if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+          say "You are back on $from_desc and the site is healthy. The database was not changed."
+        else
+          say "You are back on $from_desc and the site is healthy. Nothing was lost."
+        fi
       else
         say "You are back on $from_desc, but doctor.sh reports problems; see $GG_DIR/doctor-rollback.txt."
       fi

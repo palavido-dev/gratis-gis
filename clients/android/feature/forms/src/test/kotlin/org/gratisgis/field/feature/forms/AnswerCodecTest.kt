@@ -107,4 +107,16 @@ class AnswerCodecTest {
     assertEquals("38.5" to "-78.25", AnswerCodec.geopointText(AnswerCodec.geopoint("38.5", "-78.25")))
     assertEquals("" to "", AnswerCodec.geopointText(null))
   }
+
+  @Test
+  fun aPickedNumberIsWholeWhenItIsWhole() {
+    assertEquals(JsonPrimitive(4L), AnswerCodec.fromNumber(4.0))
+    assertEquals(JsonPrimitive(2.5), AnswerCodec.fromNumber(2.5))
+    assertEquals(JsonPrimitive(0L), AnswerCodec.fromNumber(0.0))
+    assertNull(AnswerCodec.fromNumber(null))
+    assertNull(AnswerCodec.fromNumber(Double.NaN))
+    assertEquals(4.0, AnswerCodec.toNumber(JsonPrimitive(4L))!!, 0.0)
+    assertNull(AnswerCodec.toNumber(null))
+    assertNull(AnswerCodec.toNumber(JsonPrimitive("abc")))
+  }
 }

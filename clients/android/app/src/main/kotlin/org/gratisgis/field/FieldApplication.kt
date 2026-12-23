@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import io.ktor.client.engine.HttpClientEngine
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStore
@@ -23,6 +24,8 @@ import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.engine.loadFromAssets
 import java.io.File
 import org.gratisgis.field.core.network.PortalClient
+import org.gratisgis.field.core.network.FieldPolicy
+import org.gratisgis.field.core.network.FieldPolicyWire
 import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.core.location.LocationSource
 import org.gratisgis.field.core.location.CompositeLocationSource
@@ -107,9 +110,6 @@ class FieldApplication : Application() {
 
   /** The camera's results by form question; see [PhotoResultHolder]. */
   val photoResults: PhotoResultHolder = InMemoryPhotoResultHolder()
-
-  /** A record a trace asked the map to open (a [org.gratisgis.field.ui.details.FeatureRef] as JSON); the map takes it and clears it. */
-  val pendingRecord = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
   /** Whether the device has a network. Tests override it (the radio cannot be switched off from a test). */
   val connectivity: Connectivity by lazy { Connectivity(this) }
@@ -199,10 +199,19 @@ class FieldApplication : Application() {
       }
     }
     settings = PortalSettings(this)
-    auth = AuthSession(KeystoreTokenStore(this))
+    // Only a managed phone whose organization asked for clearing watches for a removed account. Read once per launch.
+    val managed = managedConfig()
+    auth = AuthSession(
+      KeystoreTokenStore(this),
+      revocation = if (managed.clearsOnRevoke) org.gratisgis.field.feature.auth.RevocationWatch(settings.revocationStore) else null,
+      onRevoked = ::onAccountRevoked,
+    )
     db = FieldDatabase.open(this)
     startTrackLog()
+    applyFieldPolicy()
+    watchFieldPolicy()
     startBackgroundSync()
+    watchHeldWork(managed)
     // Held photos of an edit the system killed, with no draft to lead back to them (#1367).
     appScope.launch { runCatching { blobStore.sweepOrphanedHeld(java.time.Instant.now().minus(java.time.Duration.ofDays(7))) } }
   }
@@ -221,6 +230,54 @@ class FieldApplication : Application() {
       }
     }
     appScope.launch { Tracks.closeInterrupted(db.tracks()) }
+  }
+
+  private val _fieldPolicy = kotlinx.coroutines.flow.MutableStateFlow(FieldPolicy.DEFAULT)
+
+  /** What this phone may do with voice and track logs right now: the portal's setting, made stricter by managed config. */
+  val fieldPolicy: kotlinx.coroutines.flow.StateFlow<FieldPolicy> get() = _fieldPolicy
+
+  /**
+   * Works out the policy from what is stored on the phone (the last portal answer and the managed limits), so it holds
+   * with no signal, and hands it to voice and the track log. Cheap; called at start, on resume and after a refresh.
+   * Turning track logging off stops a recording in progress and keeps every recorded track until it is sent.
+   */
+  fun applyFieldPolicy() {
+    val wire = settings.fieldPolicyJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(FieldPolicyWire.serializer(), it) }.getOrNull() }
+      ?: settings.portalInfoJson
+        ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() }
+        ?.fieldPolicy
+    val effective = FieldPolicy.fromPortal(wire).stricterThan(managedConfig().fieldLimits)
+    _fieldPolicy.value = effective
+    org.gratisgis.field.feature.forms.voice.VoicePolicy.allowed = effective.voiceAllowed
+    org.gratisgis.field.feature.forms.voice.VoicePolicy.onDeviceOnly = effective.voiceOnDeviceOnly
+    TrackLogHost.setAllowed(this, effective.trackLogs)
+  }
+
+  /** Remembers what the portal just said, then applies it. Used at sign-in and after each refresh online. */
+  fun rememberFieldPolicy(info: PortalInfo) {
+    settings.fieldPolicyJson = Json.encodeToString(FieldPolicyWire.serializer(), info.fieldPolicy ?: FieldPolicyWire())
+    applyFieldPolicy()
+  }
+
+  /**
+   * Asks the portal again whenever the phone comes online, so a changed setting arrives on the next refresh and not only
+   * at the next sign-in. A portal that cannot be reached changes nothing: the last known policy stays. A portal that
+   * predates the setting sends none, and the phone goes back to on, as before.
+   */
+  fun refreshFieldPolicy() {
+    appScope.launch {
+      val url = settings.portalUrl
+      val info = runCatching { discover(url) }.getOrNull() ?: return@launch
+      rememberFieldPolicy(info)
+    }
+  }
+
+  private fun watchFieldPolicy() {
+    appScope.launch {
+      connectivity.online.collect { if (it) refreshFieldPolicy() }
+    }
   }
 
   /**
@@ -281,12 +338,89 @@ class FieldApplication : Application() {
     return true
   }
 
+  /** Unsent work kept on the phone after the portal removed accounts, one entry per account and portal. The sign-in screen shows it. */
+  val heldWork = kotlinx.coroutines.flow.MutableStateFlow<List<org.gratisgis.field.feature.offline.HeldWork>>(emptyList())
+
+  /** The account whose work holds a managed-portal switch, so a copy can be saved even when nobody is signed in. */
+  @Volatile
+  var switchScopeFallback: AccountScope? = null
+
+  /** The held account whose rescue file is being saved, so the Outbox can find its work with nobody signed in. */
+  @Volatile var heldRescueScope: AccountScope? = null
+
+  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore) }
+  private val clearMutex = kotlinx.coroutines.sync.Mutex()
+
+  /**
+   * The portal confirmed, twice, that the signed-in account was removed. Runs before the session is signed out so the
+   * account is still known. It first writes a marker saying which account is being cleared (so a kill halfway is resumed
+   * at the next launch), then clears in the background and holds what was not sent.
+   */
+  private fun onAccountRevoked() {
+    val scope = accountScope() ?: return
+    val cfg = managedConfig()
+    val host = runCatching { java.net.URI(settings.portalUrl).host }.getOrNull() ?: settings.portalUrl
+    settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker(
+      scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent,
+    ).encode()
+    appScope.launch { resumeClearing() }
+  }
+
+  /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
+  private suspend fun resumeClearing() { clearMutex.withLock {
+    val marker = org.gratisgis.field.feature.offline.ClearingMarker.decode(settings.clearingJson) ?: return@withLock
+    val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
+    clearSessionCaches()
+    org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+    org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+    org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+    var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
+    if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
+    saveHeld(list)
+    // The held record is saved before the marker goes, so a kill in between only repeats the clear.
+    settings.clearingJson = null
+  } }
+
+  private fun saveHeld(list: List<org.gratisgis.field.feature.offline.HeldWork>) {
+    settings.heldWorkJson = if (list.isEmpty()) null else org.gratisgis.field.feature.offline.HeldWork.encodeAll(list)
+    heldWork.value = list
+  }
+
+  /** At launch: finish a clear that was cut short, show held work, wipe what is past its 14 days, and drop an account's held work when it signs in again. */
+  private fun watchHeldWork(managed: org.gratisgis.field.feature.auth.ManagedConfig) {
+    heldWork.value = org.gratisgis.field.feature.offline.HeldWork.decodeAll(settings.heldWorkJson)
+    appScope.launch {
+      resumeClearing()
+      val now = System.currentTimeMillis()
+      for (h in heldWork.value) if (h.clearUnsent && managed.clearsUnsent && now >= h.untilMs) finishHeld(h)
+    }
+    appScope.launch {
+      auth.tokens.collect { t ->
+        val back = heldWork.value.filter { it.userId == t?.subject }
+        // The account is back (enabled again, or the person signed in as it): its held work sends as usual.
+        if (back.isNotEmpty()) saveHeld(heldWork.value - back.toSet())
+      }
+    }
+  }
+
+  /** The person finished with one account's held work. Wiped when the organization asked for that, otherwise just hidden. */
+  suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) { clearMutex.withLock {
+    if (held.clearUnsent) {
+      // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
+      if (revokeClear.clearHeld(held)) saveHeld(org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, held.scope))
+    } else {
+      saveHeld(org.gratisgis.field.feature.offline.HeldWork.replace(heldWork.value, held.copy(dismissed = true)))
+    }
+  } }
+
   /** What the Outbox screen and its tab badge need. */
   val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
     override val db: FieldDatabase get() = this@FieldApplication.db
     override fun accountScope(): AccountScope? {
       connectFromCache()
-      return this@FieldApplication.accountScope()
+      // A held managed-portal switch, or held revoked-account work, is saved under the account that owns it, even though
+      // nobody is signed in.
+      return this@FieldApplication.accountScope() ?: switchScopeFallback ?: heldRescueScope
     }
     override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
     override suspend fun onDiscarded(row: QueueEntity) {
@@ -453,6 +587,21 @@ class FieldApplication : Application() {
     return client.also { portal = it }
   }
 
+  /**
+   * What device management has pushed (portal address, lock). Read on every call because the organization
+   * can change it while the app is installed; a test can set [testManagedConfig] instead.
+   */
+  fun managedConfig(): org.gratisgis.field.feature.auth.ManagedConfig {
+    testManagedConfig?.let { return it }
+    val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager
+      ?: return org.gratisgis.field.feature.auth.ManagedConfig.NONE
+    val bundle = runCatching { rm.applicationRestrictions }.getOrNull() ?: return org.gratisgis.field.feature.auth.ManagedConfig.NONE
+    return org.gratisgis.field.feature.auth.ManagedConfig.parse { key -> bundle.get(key) }
+  }
+
+  @Volatile
+  internal var testManagedConfig: org.gratisgis.field.feature.auth.ManagedConfig? = null
+
   /** `GET /api/portal-info` through whichever engine the process uses. */
   suspend fun discover(portalUrl: String): PortalInfo =
     testEngine?.let { PortalClient.discover(portalUrl, it()) } ?: PortalClient.discover(portalUrl)
@@ -486,6 +635,33 @@ class PortalSettings(context: Context) {
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
+  /** Unsent work held after the portal removed accounts (see HeldWork), as a JSON list. */
+  var heldWorkJson: String?
+    get() = prefs.getString("heldWork", null)
+    set(value) = prefs.edit().putString("heldWork", value).commit().let { }
+
+  /** An account whose data is being cleared (see ClearingMarker). Written with commit: it must be on disk before any delete. */
+  var clearingJson: String?
+    get() = prefs.getString("clearing", null)
+    set(value) = prefs.edit().putString("clearing", value).commit().let { }
+
+  /** When the portal first said an account was removed, and whose it was, so a second look can follow (see RevocationWatch). */
+  val revocationStore = object : org.gratisgis.field.feature.auth.RevocationStore {
+    override var sighting: org.gratisgis.field.feature.auth.Sighting?
+      get() = if (prefs.contains("revocationAt")) {
+        prefs.getString("revocationAccount", null)?.let { org.gratisgis.field.feature.auth.Sighting(prefs.getLong("revocationAt", 0L), it) }
+      } else null
+      set(value) = prefs.edit().apply {
+        if (value == null) remove("revocationAt").remove("revocationAccount")
+        else putLong("revocationAt", value.atMs).putString("revocationAccount", value.account)
+      }.apply()
+  }
+
+  /** The managed portal address this phone last applied, so a person's own edit survives until the organization changes it. */
+  var lastManagedPortal: String?
+    get() = prefs.getString("lastManagedPortal", null)
+    set(value) = prefs.edit().putString("lastManagedPortal", value).apply()
+
   /** The sign-in server this phone last signed in through for a portal, so a changed one is asked about. */
   fun trustedIssuer(portalUrl: String): String? = prefs.getString("trustedIssuer:" + portalKey(portalUrl), null)
 
@@ -502,6 +678,11 @@ class PortalSettings(context: Context) {
 
   /** Cached discovery for the portal above, so a cold start offline
    *  still knows the issuer and API base. */
+  /** The portal's last word on voice and track logs (see FieldPolicy), kept apart so a refresh can update just this. */
+  var fieldPolicyJson: String?
+    get() = prefs.getString("fieldPolicy", null)
+    set(value) = prefs.edit().putString("fieldPolicy", value).apply()
+
   var portalInfoJson: String?
     get() = prefs.getString("portalInfo", null)
     set(value) = prefs.edit().putString("portalInfo", value).apply()

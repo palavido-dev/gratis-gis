@@ -75,6 +75,7 @@ function basemapItemToCustomBasemap(
     attribution: d.attribution ?? '',
     thumbnailUrl: d.thumbnailUrl ?? it.thumbnailUrl ?? null,
     config,
+    imageryMaxZoom: d.imageryMaxZoom,
     isDefault: false,
   };
 }

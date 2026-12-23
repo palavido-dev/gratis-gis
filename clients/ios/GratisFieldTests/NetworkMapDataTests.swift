@@ -16,29 +16,14 @@ final class NetworkMapDataTests: XCTestCase {
         return url
     }
 
-    func testDrawsPipesAndValvesWithOnlyTheirIds() async throws {
-        let g = try await NetworkGeometry.read(url: file([header, pipes, valves, end]), valveLabelField: "NAME")
-        guard case .array(let p)? = JSONValue.parse(g.pipes)?["features"] else { return XCTFail("no pipes") }
-        XCTAssertEqual(p.count, 2, "a pipe with no coordinates is left out")
-        XCTAssertEqual(p[0]["properties"], .object(["id": .string("p1")]))
-        guard case .array(let v)? = JSONValue.parse(g.valves)?["features"] else { return XCTFail("no valves") }
-        XCTAssertEqual(v.count, 2)
+    func testValveNamesComeFromTheLabelFieldAndBlanksAreSkipped() async throws {
+        let labels = try await NetworkLabels.read(url: file([header, pipes, valves, end]), valveLabelField: "NAME")
+        XCTAssertEqual(labels, ["v1": "V-12"], "a blank name is not a name")
     }
 
-    func testBoundsCoverEverythingDrawnAndValveNamesComeFromTheLabelField() async throws {
-        let g = try await NetworkGeometry.read(url: file([header, pipes, valves, end]), valveLabelField: "NAME")
-        let b = try XCTUnwrap(g.bounds)
-        XCTAssertEqual(b[0], -80.6, accuracy: 1e-9)
-        XCTAssertEqual(b[1], 43.3, accuracy: 1e-9)
-        XCTAssertEqual(b[2], -80.4, accuracy: 1e-9)
-        XCTAssertEqual(b[3], 43.5, accuracy: 1e-9)
-        XCTAssertEqual(g.valveLabels, ["v1": "V-12"], "a blank name is not a name")
-    }
-
-    func testAnEmptyNetworkHasNoBounds() async throws {
-        let g = try await NetworkGeometry.read(url: file([header, end]), valveLabelField: nil)
-        XCTAssertNil(g.bounds)
-        XCTAssertTrue(g.pipes.contains("\"features\":[]"))
+    func testNoLabelFieldMeansNoNames() async throws {
+        let labels = try await NetworkLabels.read(url: file([header, pipes, valves, end]), valveLabelField: nil)
+        XCTAssertTrue(labels.isEmpty)
     }
 
     func testTheRequestCarriesTheTapModeAndReach() {
@@ -96,7 +81,7 @@ final class NetworkMapDataTests: XCTestCase {
     }
 
     func testCloseValvesBecomePoints() throws {
-        let json = NetworkTraceView.closeJson([TraceValve(id: "v1", lon: -80.5, lat: 43.4)])
+        let json = NetworkTraceBody.closeJson([TraceValve(id: "v1", lon: -80.5, lat: 43.4)])
         guard case .array(let features)? = JSONValue.parse(json)?["features"] else { return XCTFail("no features") }
         XCTAssertEqual(features.count, 1)
         XCTAssertEqual(features[0]["geometry"]?["coordinates"], .array([.number(-80.5), .number(43.4)]))

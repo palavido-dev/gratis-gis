@@ -66,13 +66,17 @@ async function loadSpatial(db: AsyncDuckDB): Promise<void> {
         `SET custom_extension_repository = '${window.location.origin}/duckdb-ext'`,
       );
       await conn.query('INSTALL spatial');
-    } catch {
+    } catch (err) {
+      console.warn('DuckDB spatial is not on this portal; trying the official repository', err);
       await conn.query('RESET custom_extension_repository');
       await conn.query('INSTALL spatial');
     }
     await conn.query('LOAD spatial');
     spatialAvailable = true;
-  } catch {
+  } catch (err) {
+    // Without this line a blocked eval (the page policy) or a missing
+    // file only shows as spatial choices quietly missing from Analyze.
+    console.warn('DuckDB spatial could not be loaded; Analyze runs attribute-only', err);
     spatialAvailable = false;
   } finally {
     await conn.close();

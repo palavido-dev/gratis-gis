@@ -55,6 +55,15 @@ class BasemapStylesTest {
   }
 
   @Test
+  fun onlineRasterStopsAskingForTilesPastTheDeepestLevel() {
+    val limited = parse(BasemapStyles.onlineRaster(OnlineBasemap(tileUrl = "https://t/{z}/{x}/{y}.png", maxZoom = 16)))
+    assertEquals(16, limited["sources"]!!.jsonObject[BasemapStyles.SOURCE_ID]!!.jsonObject["maxzoom"]!!.jsonPrimitive.content.toInt())
+    // A portal that sends no level leaves the source as it was.
+    val open = parse(BasemapStyles.onlineRaster(OnlineBasemap(tileUrl = "https://t/{z}/{x}/{y}.png")))
+    assertFalse(open["sources"]!!.jsonObject[BasemapStyles.SOURCE_ID]!!.jsonObject.containsKey("maxzoom"))
+  }
+
+  @Test
   fun blankStyleIsJustABackground() {
     val style = parse(BasemapStyles.blank())
     assertTrue(style["sources"]!!.jsonObject.isEmpty())

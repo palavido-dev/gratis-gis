@@ -3,35 +3,33 @@ package org.gratisgis.field.ui.network
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +40,8 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapController
 import java.text.NumberFormat
 
 /**
@@ -50,45 +50,68 @@ import java.text.NumberFormat
  */
 class RecordLink(val layers: Set<String>, val open: (dataLayerId: String, layerKey: String, globalId: String) -> Unit)
 
-/** The map of one loaded network, with the trace modes above it and the answer below. */
+/**
+ * The trace of one loaded network, drawn on the collection's own map so search, edit and capture stay at hand:
+ * the modes above, the answer below. While it is shown a tap on the map picks the spot to trace; what the trace
+ * found is drawn over the map and goes when this leaves.
+ */
 @Composable
-fun NetworkTraceScreen(
+fun NetworkTraceBody(
   app: FieldApplication,
   networkId: String,
   info: NetworkInfo,
   reloadKey: Boolean,
+  controller: MapController,
   modifier: Modifier = Modifier,
   record: RecordLink? = null,
+  /** True while something else owns the map (a move, a placement, the list): its taps are not trace taps then. */
+  hidden: Boolean = false,
   /** A long press on the hint: switches the developer's load-timings line on or off (not shown to crews). */
   onHintLongPress: () -> Unit = {},
 ) {
-  val geometry by produceState<NetworkGeometry?>(null, networkId, reloadKey) {
+  val labels by produceState<Map<String, String>?>(null, networkId, reloadKey) {
     value = try {
       val loader = app.networks.loader()
-      withContext(Dispatchers.Default) { loader.readCopy(networkId) { NetworkGeometry.read(it, info.valveLabelField) } }
+      withContext(Dispatchers.Default) { loader.readCopy(networkId) { NetworkLabels.read(it, info.valveLabelField) } } ?: emptyMap()
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      null
+      emptyMap()
     }
   }
   val modes = remember(info.kind) {
     if (info.kind == "water") listOf(TraceMode.ShutOff, TraceMode.Connected) else TraceMode.entries.toList()
   }
   var mode by rememberSaveable(info.kind) { mutableStateOf(if (info.kind == "water") TraceMode.ShutOff else TraceMode.Downstream) }
-  var spot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-  var reach by remember { mutableStateOf<Double?>(null) }
+  // Kept across a screen pushed over the map (a valve's record, the camera), so the crew comes back to the same answer.
+  var spot by rememberSaveable(stateSaver = SpotSaver) { mutableStateOf<Pair<Double, Double>?>(null) }
+  var reach by rememberSaveable { mutableStateOf<Double?>(null) }
   // Valves the crew found stuck at this spot. A new spot starts clean: a valve that would not turn here says nothing about there.
-  var broken by remember { mutableStateOf<List<String>>(emptyList()) }
+  var broken by rememberSaveable(stateSaver = BrokenSaver) { mutableStateOf<List<String>>(emptyList()) }
   // Each valve's number for the crew: steady while the same spot and mode are worked, so marking one stuck never renumbers.
-  var numbers by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+  var numbers by rememberSaveable(stateSaver = NumbersSaver) { mutableStateOf<Map<String, Int>>(emptyMap()) }
   var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
   var busy by remember { mutableStateOf(false) }
-  var focus by remember { mutableStateOf<MapFocus?>(null) }
-  var focusSerial by remember { mutableIntStateOf(0) }
+
+  // Leaving puts the map back as it was.
+  DisposableEffect(controller) {
+    onDispose { controller.setTrace(null, null, null) }
+  }
+  // While this is shown a tap on the map picks the spot; while something else owns the map it does not.
+  DisposableEffect(controller, hidden) {
+    if (!hidden) {
+      controller.onTraceTap = { lat, lon, metres ->
+        reach = metres
+        broken = emptyList()
+        numbers = emptyMap()
+        spot = lat to lon
+      }
+    }
+    onDispose { controller.onTraceTap = null }
+  }
 
   // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
-  LaunchedEffect(spot, mode, geometry, broken) {
+  LaunchedEffect(spot, mode, labels, broken) {
     val at = spot ?: return@LaunchedEffect
     // The old answer goes at once: a crew must never read it as the answer for the new spot.
     outcome = null
@@ -106,8 +129,15 @@ fun NetworkTraceScreen(
   }
 
   val found = outcome as? TraceOutcome.Found
-  val geo = geometry
-  Column(modifier.fillMaxSize()) {
+  // What the trace found, over the map: the pipes in orange, the valves to close in red, the tapped spot ringed.
+  LaunchedEffect(found, spot) {
+    controller.setTrace(
+      found?.highlight,
+      found?.takeIf { it.mode == TraceMode.ShutOff }?.let { closeJson(it.toClose) },
+      spot?.let { LatLon(it.first, it.second) },
+    )
+  }
+  Column(modifier.fillMaxWidth()) {
     Row(
       Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
       horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
@@ -121,41 +151,15 @@ fun NetworkTraceScreen(
         )
       }
     }
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-      if (geo == null) {
-        Row(Modifier.padding(Spacing.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
-          CircularProgressIndicator()
-          Text(stringResource(R.string.network_loading), style = MaterialTheme.typography.bodyLarge)
-        }
-      } else {
-        NetworkMap(
-          geometry = geo,
-          highlightJson = found?.highlight,
-          closeJson = found?.takeIf { it.mode == TraceMode.ShutOff }?.let { closeJson(it.toClose) },
-          focus = focus,
-          tap = spot,
-          onTap = { lat, lon, metres ->
-            reach = metres
-            broken = emptyList()
-            numbers = emptyMap()
-            spot = lat to lon
-          },
-          modifier = Modifier.testTag("network.map"),
-        )
-      }
-    }
     Panel(
       outcome = outcome,
       hasSpot = spot != null,
       busy = busy,
-      labels = geo?.valveLabels.orEmpty(),
+      labels = labels.orEmpty(),
       broken = broken,
       numbers = numbers,
       onToggleBroken = { id -> broken = if (id in broken) broken - id else broken + id },
-      onShow = { v ->
-        focusSerial += 1
-        focus = MapFocus(v.lat, v.lon, focusSerial)
-      },
+      onShow = { v -> controller.centerOn(LatLon(v.lat, v.lon), controller.focusZoom(18.0)) },
       // Only a copy that says where the valves live can open one's record.
       onOpenRecord = info.valvesLayer?.let { (layerItem, layerKey) ->
         // Only when the collection holds the valves layer on this phone; otherwise its record cannot open here.
@@ -166,6 +170,16 @@ fun NetworkTraceScreen(
     )
   }
 }
+
+private val SpotSaver = listSaver<Pair<Double, Double>?, Double>(
+  save = { it?.let { p -> listOf(p.first, p.second) } ?: emptyList() },
+  restore = { if (it.size == 2) it[0] to it[1] else null },
+)
+private val BrokenSaver = listSaver<List<String>, String>(save = { it }, restore = { it })
+private val NumbersSaver = listSaver<Map<String, Int>, Any>(
+  save = { m -> m.flatMap { (k, v) -> listOf<Any>(k, v) } },
+  restore = { l -> l.chunked(2).associate { (it[0] as String) to (it[1] as Int) } },
+)
 
 private fun modeLabel(m: TraceMode): Int = when (m) {
   TraceMode.ShutOff -> R.string.network_mode_shut_off
@@ -181,7 +195,6 @@ internal fun closeJson(valves: List<TraceValve>): String =
   }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun Panel(
   outcome: TraceOutcome?,
   hasSpot: Boolean,
@@ -210,7 +223,7 @@ private fun Panel(
           stringResource(R.string.network_click_hint),
           style = MaterialTheme.typography.bodyLarge,
           modifier = Modifier
-            .combinedClickable(onClick = {}, onLongClick = onHintLongPress)
+            .pointerInput(onHintLongPress) { detectTapGestures(onLongPress = { onHintLongPress() }) }
             .testTag("network.hint"),
         )
       outcome == null && busy ->

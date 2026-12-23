@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="managed_voice_entries">
+    <item>Activada</item>
+    <item>Solo en este teléfono</item>
+    <item>Desactivada</item>
+  </string-array>
+</resources>

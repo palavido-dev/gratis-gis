@@ -36,6 +36,41 @@
         }
       }
     },
+    "about_field_app": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Field app"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application terrain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App de campo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feld-App"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App de campo"
+          }
+        }
+      }
+    },
     "about_license_body": {
       "extractionState": "manual",
       "localizations": {
@@ -872,6 +907,146 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ dos mapas são compartilhados entre coleções e contados uma só vez."
+          }
+        }
+      }
+    },
+    "account_policy_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set by your organization"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Défini par votre organisation"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definido por su organización"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von Ihrer Organisation festgelegt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definido pela sua organização"
+          }
+        }
+      }
+    },
+    "account_policy_tracks_off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track logging is turned off. Tracks already recorded are kept until they are sent."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'enregistrement des traces est désactivé. Les traces déjà enregistrées sont conservées jusqu'à leur envoi."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El registro de recorridos está desactivado. Los recorridos ya grabados se conservan hasta que se envíen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Aufzeichnen von Tracks ist ausgeschaltet. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O registro de trilhas está desativado. As trilhas já gravadas são mantidas até serem enviadas."
+          }
+        }
+      }
+    },
+    "account_policy_voice_off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice capture is turned off."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La saisie vocale est désactivée."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La captura por voz está desactivada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracheingabe ist ausgeschaltet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A captura por voz está desativada."
+          }
+        }
+      }
+    },
+    "account_policy_voice_on_device": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice capture runs only on this phone. If your phone cannot do that, voice is not offered."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La saisie vocale fonctionne uniquement sur ce téléphone. Si votre téléphone ne le permet pas, elle n'est pas proposée."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La captura por voz funciona solo en este teléfono. Si su teléfono no puede hacerlo, la voz no se ofrece."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracheingabe läuft nur auf diesem Telefon. Kann Ihr Telefon das nicht, wird sie nicht angeboten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A captura por voz funciona apenas neste telefone. Se o seu telefone não puder, a voz não é oferecida."
           }
         }
       }
@@ -12334,6 +12509,41 @@
         }
       }
     },
+    "draft_preview_handle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brouillon"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rascunho"
+          }
+        }
+      }
+    },
     "edit_discard_body": {
       "extractionState": "manual",
       "localizations": {
@@ -14539,6 +14749,76 @@
         }
       }
     },
+    "form_nps_high": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extremely likely"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrêmement probable"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extremadamente probable"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Äußerst wahrscheinlich"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extremamente provável"
+          }
+        }
+      }
+    },
+    "form_nps_low": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not at all likely"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas du tout probable"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada probable"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überhaupt nicht wahrscheinlich"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada provável"
+          }
+        }
+      }
+    },
     "form_page_of": {
       "extractionState": "manual",
       "localizations": {
@@ -15029,6 +15309,41 @@
         }
       }
     },
+    "form_scale_point": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld sur %2$lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld"
+          }
+        }
+      }
+    },
     "form_scan": {
       "extractionState": "manual",
       "localizations": {
@@ -15305,6 +15620,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limpar esta assinatura?"
+          }
+        }
+      }
+    },
+    "form_slider_unanswered": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slide to answer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser pour répondre"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desliza para responder"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Antworten schieben"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslize para responder"
           }
         }
       }
@@ -15690,6 +16040,181 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sim"
+          }
+        }
+      }
+    },
+    "held_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sent: %1$lld records, %2$lld drafts, %3$lld photos. They are still on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non envoyés : %1$lld enregistrements, %2$lld brouillons, %3$lld photos. Ils sont toujours sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin enviar: %1$lld registros, %2$lld borradores, %3$lld fotos. Siguen en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gesendet: %1$lld Datensätze, %2$lld Entwürfe, %3$lld Fotos. Sie sind noch auf diesem Telefon."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não enviados: %1$lld registros, %2$lld rascunhos, %3$lld fotos. Eles ainda estão neste telefone."
+          }
+        }
+      }
+    },
+    "held_done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir"
+          }
+        }
+      }
+    },
+    "held_save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a rescue file"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer un fichier de secours"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar un archivo de rescate"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rettungsdatei speichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar um arquivo de resgate"
+          }
+        }
+      }
+    },
+    "held_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your access to %1$@ was removed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre accès à %1$@ a été supprimé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminó tu acceso a %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Zugriff auf %1$@ wurde entfernt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu acesso a %1$@ foi removido"
+          }
+        }
+      }
+    },
+    "held_will_clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you tap Done, or after 14 days, they are removed from this phone. Save them to a file first if you need them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand vous touchez Terminé, ou après 14 jours, ils sont supprimés de ce téléphone. Enregistrez-les d'abord dans un fichier si besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al tocar Listo, o pasados 14 días, se eliminan de este teléfono. Guárdalos antes en un archivo si los necesitas."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie auf Fertig tippen, oder nach 14 Tagen, werden sie von diesem Telefon entfernt. Speichern Sie sie vorher in einer Datei, falls Sie sie brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao tocar em Concluir, ou após 14 dias, eles são removidos deste telefone. Salve em um arquivo antes, se precisar."
           }
         }
       }
@@ -16464,6 +16989,111 @@
         }
       }
     },
+    "link_ble_connect_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect to %1$@. Is it on and in range?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de se connecter à %1$@. Est-il allumé et à portée ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con %1$@. ¿Está encendido y al alcance?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung mit %1$@ fehlgeschlagen. Ist es eingeschaltet und in Reichweite?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível conectar a %1$@. Está ligado e ao alcance?"
+          }
+        }
+      }
+    },
+    "link_ble_no_uart": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ does not send its position over Bluetooth LE."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ n'envoie pas sa position en Bluetooth LE."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ no envía su posición por Bluetooth LE."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sendet seine Position nicht über Bluetooth LE."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ não envia sua posição por Bluetooth LE."
+          }
+        }
+      }
+    },
+    "link_ble_permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Bluetooth for this app in Settings to use a receiver."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez le Bluetooth pour cette app dans les Réglages pour utiliser un récepteur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita el Bluetooth para esta app en Ajustes para usar un receptor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlauben Sie Bluetooth für diese App in den Einstellungen, um einen Empfänger zu verwenden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o Bluetooth para este app em Ajustes para usar um receptor."
+          }
+        }
+      }
+    },
     "link_bt_bad_address": {
       "extractionState": "manual",
       "localizations": {
@@ -16635,6 +17265,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Permita que dispositivos próximos usem um receptor Bluetooth."
+          }
+        }
+      }
+    },
+    "link_managed_other_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization allows only %1$@ on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation n'autorise que %1$@ sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización solo permite %1$@ en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation erlaubt auf diesem Telefon nur %1$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização permite apenas %1$@ neste telefone."
           }
         }
       }
@@ -17479,6 +18144,41 @@
         }
       }
     },
+    "loc_none_found_ble": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Bluetooth LE receivers found nearby."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun récepteur Bluetooth LE trouvé à proximité."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron receptores Bluetooth LE cerca."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Bluetooth-LE-Empfänger in der Nähe gefunden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum receptor Bluetooth LE encontrado por perto."
+          }
+        }
+      }
+    },
     "loc_pdop": {
       "extractionState": "manual",
       "localizations": {
@@ -17619,6 +18319,41 @@
         }
       }
     },
+    "loc_receivers_help_ble": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the receiver on, bring it close and search. Only receivers that connect over Bluetooth LE work on iPhone; classic Bluetooth and USB receivers do not."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allumez le récepteur, rapprochez-le et lancez la recherche. Seuls les récepteurs Bluetooth LE fonctionnent sur iPhone; les récepteurs Bluetooth classique et USB ne fonctionnent pas."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encienda el receptor, acérquelo y busque. En iPhone solo funcionan los receptores Bluetooth LE; los receptores Bluetooth clásico y USB no funcionan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalten Sie den Empfänger ein, halten Sie ihn nah und suchen Sie. Auf dem iPhone funktionieren nur Bluetooth-LE-Empfänger; klassische Bluetooth- und USB-Empfänger funktionieren nicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue o receptor, aproxime-o e procure. No iPhone só funcionam receptores Bluetooth LE; receptores Bluetooth clássico e USB não funcionam."
+          }
+        }
+      }
+    },
     "loc_receivers_title": {
       "extractionState": "manual",
       "localizations": {
@@ -17724,6 +18459,41 @@
         }
       }
     },
+    "loc_scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search for receivers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des récepteurs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar receptores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Empfängern suchen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurar receptores"
+          }
+        }
+      }
+    },
     "loc_stop_using": {
       "extractionState": "manual",
       "localizations": {
@@ -17825,6 +18595,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Permita a localização para gravar uma trilha."
+          }
+        }
+      }
+    },
+    "loc_track_off_by_org": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization has turned off track logging. Tracks already recorded are kept until they are sent."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation a désactivé l'enregistrement des traces. Les traces déjà enregistrées sont conservées jusqu'à leur envoi."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su organización desactivó el registro de recorridos. Los recorridos ya grabados se conservan hasta que se envíen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation hat das Aufzeichnen von Tracks ausgeschaltet. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização desativou o registro de trilhas. As trilhas já gravadas são mantidas até serem enviadas."
           }
         }
       }
@@ -18568,6 +19373,1001 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "managed_clear_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the portal confirms the account was disabled or deleted, clear this phone's copies of its data. Work that was not sent is kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque le portail confirme que le compte a été désactivé ou supprimé, le téléphone efface ses copies des données du compte. Le travail non envoyé est conservé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando el portal confirma que la cuenta fue desactivada o eliminada, el teléfono borra sus copias de los datos de la cuenta. El trabajo no enviado se conserva."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn das Portal bestätigt, dass das Konto deaktiviert oder gelöscht wurde, löscht das Telefon seine Kopien der Kontodaten. Nicht gesendete Arbeit bleibt erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o portal confirma que a conta foi desativada ou excluída, o telefone apaga suas cópias dos dados da conta. O trabalho não enviado é mantido."
+          }
+        }
+      }
+    },
+    "managed_clear_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear data when access is removed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les données lorsque l'accès est retiré"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar datos cuando se retira el acceso"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten löschen, wenn der Zugriff entfernt wird"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar dados quando o acesso é removido"
+          }
+        }
+      }
+    },
+    "managed_clear_unsent_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After the person saves it to a file or taps Done, and at the latest after 14 days. Needs the setting above."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Après que la personne l'a enregistré dans un fichier ou a touché Terminé, et au plus tard après 14 jours. Nécessite le réglage ci-dessus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después de que la persona lo guarde en un archivo o toque Listo, y como máximo a los 14 días. Requiere el ajuste anterior."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachdem die Person sie in einer Datei gespeichert oder auf Fertig getippt hat, spätestens nach 14 Tagen. Benötigt die Einstellung oben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois que a pessoa salvar em um arquivo ou tocar em Concluir, e no máximo após 14 dias. Requer a configuração acima."
+          }
+        }
+      }
+    },
+    "managed_clear_unsent_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also clear work that was not sent"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer aussi le travail non envoyé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar también el trabajo no enviado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch nicht gesendete Arbeit löschen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar também o trabalho não enviado"
+          }
+        }
+      }
+    },
+    "managed_lock_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, people cannot type a different address or open another portal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si activé, les personnes ne peuvent ni saisir une autre adresse ni ouvrir un autre portail."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está activado, las personas no pueden escribir otra dirección ni abrir otro portal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn aktiv, können Personen keine andere Adresse eingeben und kein anderes Portal öffnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando ativo, as pessoas não podem digitar outro endereço nem abrir outro portal."
+          }
+        }
+      }
+    },
+    "managed_lock_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock the portal address"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller l'adresse du portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear la dirección del portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portaladresse sperren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear o endereço do portal"
+          }
+        }
+      }
+    },
+    "managed_portal_url_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The address people sign in to, for example https://gis.example.org"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'adresse où les personnes se connectent, par exemple https://gis.example.org"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dirección en la que las personas inician sesión, por ejemplo https://gis.example.org"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Adresse, bei der sich Personen anmelden, zum Beispiel https://gis.example.org"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O endereço em que as pessoas entram, por exemplo https://gis.example.org"
+          }
+        }
+      }
+    },
+    "managed_portal_url_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portal address"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse du portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dirección del portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portaladresse"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endereço do portal"
+          }
+        }
+      }
+    },
+    "managed_switch_anyway": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch anyway"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer quand même"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar de todos modos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem wechseln"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar mesmo assim"
+          }
+        }
+      }
+    },
+    "managed_switch_changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld change for %2$@ hasn't been sent yet."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld changes for %2$@ haven't been sent yet."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld modification pour %2$@ n'a pas encore été envoyée."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld modifications pour %2$@ n'ont pas encore été envoyées."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld cambio para %2$@ aún no se ha enviado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld cambios para %2$@ aún no se han enviado."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Änderung für %2$@ wurde noch nicht gesendet."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Änderungen für %2$@ wurden noch nicht gesendet."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld alteração para %2$@ ainda não foi enviada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld alterações para %2$@ ainda não foram enviadas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "managed_switch_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
+    "managed_switch_confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld changes stay on this phone and can't be sent to %2$@. Save a copy first?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld modifications restent sur ce téléphone et ne peuvent pas être envoyées à %2$@. Enregistrer d'abord une copie ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cambios se quedan en este teléfono y no se pueden enviar a %2$@. ¿Guardar una copia primero?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Änderungen bleiben auf diesem Telefon und können nicht an %2$@ gesendet werden. Zuerst eine Kopie speichern?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld alterações ficam neste telefone e não podem ser enviadas para %2$@. Salvar uma cópia antes?"
+          }
+        }
+      }
+    },
+    "managed_switch_forms": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld unfinished form."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld unfinished forms."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld formulaire inachevé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld formulaires inachevés."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld formulario sin terminar."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld formularios sin terminar."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld unfertiges Formular."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld unfertige Formulare."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld formulário inacabado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld formulários inacabados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "managed_switch_intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization now uses %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation utilise désormais %1$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización ahora usa %1$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation nutzt jetzt %1$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização agora usa %1$@."
+          }
+        }
+      }
+    },
+    "managed_switch_more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More options"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus d'options"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más opciones"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Optionen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais opções"
+          }
+        }
+      }
+    },
+    "managed_switch_open_unsent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open my unsent work"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir mon travail non envoyé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir mi trabajo sin enviar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine ungesendete Arbeit öffnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir meu trabalho não enviado"
+          }
+        }
+      }
+    },
+    "managed_switch_save_copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a copy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer une copie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar una copia"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie speichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar uma cópia"
+          }
+        }
+      }
+    },
+    "managed_switch_send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send now"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer maintenant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar ahora"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar agora"
+          }
+        }
+      }
+    },
+    "managed_switch_sign_in_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in again to %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se reconnecter à %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar sesión de nuevo en %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut bei %1$@ anmelden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar de novo em %1$@"
+          }
+        }
+      }
+    },
+    "managed_switch_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization changed the portal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation a changé de portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización cambió el portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation hat das Portal geändert"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização mudou o portal"
+          }
+        }
+      }
+    },
+    "managed_switch_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ could not be reached. Your changes are kept on this phone. Try again when you have a connection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ est injoignable. Vos modifications restent sur ce téléphone. Réessayez quand vous avez une connexion."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con %1$@. Tus cambios se quedan en este teléfono. Inténtalo de nuevo cuando tengas conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ war nicht erreichbar. Ihre Änderungen bleiben auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar %1$@. Suas alterações ficam neste telefone. Tente de novo quando tiver conexão."
+          }
+        }
+      }
+    },
+    "managed_track_logs_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, new track logging is stopped. Tracks already recorded are kept until they are sent. It can only be made stricter than the portal's own setting."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si désactivé, l'enregistrement de nouvelles traces s'arrête. Les traces déjà enregistrées sont conservées jusqu'à leur envoi. Uniquement plus strict que le réglage du portail."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está desactivado, se detiene el nuevo registro de recorridos. Los ya grabados se conservan hasta que se envíen. Solo puede ser más estricto que el ajuste del portal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn aus, wird neues Aufzeichnen gestoppt. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten. Nur strenger als die Portal-Einstellung möglich."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando desativado, novos registros de trilha são interrompidos. As trilhas já gravadas são mantidas até serem enviadas. Só pode ser mais restrito que a configuração do portal."
+          }
+        }
+      }
+    },
+    "managed_track_logs_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow track logs"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser les traces"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir registro de recorridos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track-Aufzeichnung erlauben"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir registro de trilhas"
+          }
+        }
+      }
+    },
+    "managed_voice_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limits voice capture on this phone. It can only be made stricter than the portal's own setting, never looser."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite la saisie vocale sur ce téléphone. Elle ne peut être que plus stricte que le réglage du portail, jamais plus souple."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limita la captura por voz en este teléfono. Solo puede ser más estricta que el ajuste del portal, nunca más laxa."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Begrenzt die Spracheingabe auf diesem Telefon. Sie kann nur strenger als die Einstellung des Portals sein, nie lockerer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limita a captura por voz neste telefone. Só pode ser mais restrita que a configuração do portal, nunca mais livre."
+          }
+        }
+      }
+    },
+    "managed_voice_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice capture"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisie vocale"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captura por voz"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracheingabe"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captura por voz"
           }
         }
       }
@@ -20054,6 +21854,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ao vivo do portal. Toque para baixar."
+          }
+        }
+      }
+    },
+    "map_trace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trace a network"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracer un réseau"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazar una red"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netz verfolgen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traçar uma rede"
           }
         }
       }
@@ -22924,181 +24759,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salva neste celular, funciona sem conexão."
-          }
-        }
-      }
-    },
-    "networks_cant_reach": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The portal can't be reached, and no network is saved on this phone yet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le portail est injoignable et aucun réseau n'est enregistré sur ce téléphone."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede acceder al portal y no hay ninguna red guardada en este teléfono."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Portal ist nicht erreichbar, und auf diesem Telefon ist kein Netz gespeichert."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível acessar o portal e nenhuma rede está salva neste celular."
-          }
-        }
-      }
-    },
-    "networks_empty": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "There are no utility networks to open yet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun réseau à ouvrir pour le moment."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todavía no hay redes que abrir."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Es gibt noch keine Netze zum Öffnen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ainda não há redes para abrir."
-          }
-        }
-      }
-    },
-    "networks_from_phone": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Showing the networks saved on this phone."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réseaux enregistrés sur ce téléphone."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrando las redes guardadas en este teléfono."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auf diesem Telefon gespeicherte Netze."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrando as redes salvas neste celular."
-          }
-        }
-      }
-    },
-    "networks_saved": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved on this phone"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistré sur ce téléphone"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardada en este teléfono"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auf diesem Telefon gespeichert"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Salva neste celular"
-          }
-        }
-      }
-    },
-    "networks_title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utility networks"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réseaux"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Redes"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Netze"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Redes"
           }
         }
       }
@@ -29313,6 +30973,41 @@
         }
       }
     },
+    "signin_bad_address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That doesn't look like a portal address. Try something like portal.example.org."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela ne ressemble pas à une adresse de portail. Essayez par exemple portal.example.org."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eso no parece una dirección de portal. Prueba con algo como portal.example.org."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das sieht nicht wie eine Portaladresse aus. Versuchen Sie zum Beispiel portal.example.org."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso não parece um endereço de portal. Tente algo como portal.example.org."
+          }
+        }
+      }
+    },
     "signin_button": {
       "extractionState": "manual",
       "localizations": {
@@ -29523,6 +31218,41 @@
         }
       }
     },
+    "signin_host_unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We couldn't find that portal. Check the address for typing mistakes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nous n'avons pas trouvé ce portail. Vérifiez que l'adresse ne contient pas de faute de frappe."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pudimos encontrar ese portal. Revisa que la dirección no tenga errores de escritura."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Portal wurde nicht gefunden. Prüfen Sie die Adresse auf Tippfehler."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos esse portal. Verifique se o endereço tem erros de digitação."
+          }
+        }
+      }
+    },
     "signin_https_only": {
       "extractionState": "manual",
       "localizations": {
@@ -29554,6 +31284,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O login precisa de um endereço seguro (https)."
+          }
+        }
+      }
+    },
+    "signin_managed_address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization sets this address: %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation définit cette adresse : %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización fija esta dirección: %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation legt diese Adresse fest: %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização define este endereço: %1$@"
           }
         }
       }
@@ -29694,6 +31459,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entre para ver as coleções deste dispositivo"
+          }
+        }
+      }
+    },
+    "signin_tls_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The portal's secure connection couldn't be verified. Check the address."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion sécurisée du portail n'a pas pu être vérifiée. Vérifiez l'adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo verificar la conexión segura del portal. Revisa la dirección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die sichere Verbindung zum Portal konnte nicht überprüft werden. Prüfen Sie die Adresse."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a conexão segura do portal. Verifique o endereço."
+          }
+        }
+      }
+    },
+    "signin_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We couldn't reach the portal. Check the address and your connection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nous n'avons pas pu joindre le portail. Vérifiez l'adresse et votre connexion."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pudimos conectar con el portal. Revisa la dirección y tu conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Portal ist nicht erreichbar. Prüfen Sie die Adresse und Ihre Verbindung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar o portal. Verifique o endereço e sua conexão."
           }
         }
       }
@@ -31193,6 +33028,391 @@
         }
       }
     },
+    "voice_problem_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
+    "voice_problem_needs_signal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice needs a phone signal, or the offline speech pack. Install the pack in the Google app settings, or try again with a signal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix a besoin d’un signal, ou du pack vocal hors ligne. Installez le pack dans les réglages de l’application Google, ou réessayez avec un signal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz necesita señal o el paquete de voz sin conexión. Instale el paquete en los ajustes de la app de Google, o vuelva a intentarlo con señal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache braucht ein Signal oder das Offline-Sprachpaket. Installieren Sie das Paket in den Einstellungen der Google-App oder versuchen Sie es mit Signal erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz precisa de sinal ou do pacote de voz offline. Instale o pacote nas configurações do app Google ou tente de novo com sinal."
+          }
+        }
+      }
+    },
+    "voice_problem_no_language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs offline English speech. Install the offline speech pack in the Google app settings, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin de la reconnaissance vocale hors ligne en anglais. Installez le pack vocal hors ligne dans les réglages de l’application Google, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita reconocimiento de voz sin conexión en inglés. Instale el paquete de voz sin conexión en los ajustes de la app de Google y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht Offline-Spracherkennung auf Englisch. Installieren Sie das Offline-Sprachpaket in den Einstellungen der Google-App und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa de reconhecimento de fala offline em inglês. Instale o pacote de voz offline nas configurações do app Google e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_language_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs offline English speech, which this iPhone does not have. Turn on Dictation in Settings, General, Keyboard, wait for the download, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin de la reconnaissance vocale hors ligne en anglais, que cet iPhone n’a pas. Activez la dictée dans Réglages, Général, Clavier, attendez le téléchargement, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita reconocimiento de voz sin conexión en inglés, que este iPhone no tiene. Active el dictado en Ajustes, General, Teclado, espere la descarga y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht Offline-Spracherkennung auf Englisch, die dieses iPhone nicht hat. Schalten Sie das Diktieren unter Einstellungen, Allgemein, Tastatur ein, warten Sie den Download ab und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa de reconhecimento de fala offline em inglês, que este iPhone não tem. Ative o ditado em Ajustes, Geral, Teclado, espere o download e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs the microphone. Allow it in Settings, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin du micro. Autorisez-le dans les Réglages, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita el micrófono. Permítalo en Ajustes y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht das Mikrofon. Erlauben Sie es in den Einstellungen und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa do microfone. Permita em Ajustes e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_permission_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-free voice needs speech recognition. Allow it in Settings, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voix mains libres a besoin de la reconnaissance vocale. Autorisez-la dans les Réglages, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz manos libres necesita el reconocimiento de voz. Permítalo en Ajustes y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freihändige Sprache braucht die Spracherkennung. Erlauben Sie sie in den Einstellungen und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voz mãos livres precisa do reconhecimento de fala. Permita em Ajustes e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_no_point_layer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This collection has no point layer, and hands-free voice only drops points."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette collection n’a pas de couche de points, et la voix mains libres ne pose que des points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta colección no tiene capa de puntos, y la voz manos libres solo coloca puntos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Sammlung hat keine Punktebene, und freihändige Sprache setzt nur Punkte."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta coleção não tem camada de pontos, e a voz mãos livres só solta pontos."
+          }
+        }
+      }
+    },
+    "voice_problem_restricted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition is turned off on this iPhone by Screen Time or a device policy. Ask whoever manages the phone, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reconnaissance vocale est désactivée sur cet iPhone par Temps d’écran ou une politique de l’appareil. Demandez à la personne qui gère le téléphone, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El reconocimiento de voz está desactivado en este iPhone por Tiempo de uso o una política del dispositivo. Pregunte a quien administra el teléfono y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Spracherkennung ist auf diesem iPhone durch Bildschirmzeit oder eine Geräterichtlinie ausgeschaltet. Fragen Sie, wer das Telefon verwaltet, und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de fala está desativado neste iPhone pelo Tempo de Uso ou por uma política do aparelho. Pergunte a quem administra o telefone e tente de novo."
+          }
+        }
+      }
+    },
+    "voice_problem_stopped_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice points stopped"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les points vocaux se sont arrêtés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos por voz se detuvieron"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachpunkte wurden gestoppt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos por voz pararam"
+          }
+        }
+      }
+    },
+    "voice_problem_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice points did not start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les points vocaux n’ont pas démarré"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos por voz no se iniciaron"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachpunkte wurden nicht gestartet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos por voz não iniciaram"
+          }
+        }
+      }
+    },
+    "voice_problem_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone cannot listen for speech right now. Close anything else using the microphone, such as a call, then try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce téléphone ne peut pas écouter pour le moment. Fermez tout ce qui utilise le micro, comme un appel, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este teléfono no puede escuchar ahora. Cierre cualquier cosa que use el micrófono, como una llamada, y vuelva a intentarlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Telefon kann gerade nicht zuhören. Schließen Sie alles, was das Mikrofon nutzt, etwa einen Anruf, und versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este telefone não consegue ouvir agora. Feche tudo que use o microfone, como uma chamada, e tente de novo."
+          }
+        }
+      }
+    },
     "voice_start": {
       "extractionState": "manual",
       "localizations": {
@@ -31364,6 +33584,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Instale o pacote de voz offline do seu idioma nas configurações do app do Google"
+          }
+        }
+      }
+    },
+    "voice_status_no_language_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline speech is not available for your language on this iPhone"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reconnaissance vocale hors ligne n'est pas disponible pour votre langue sur cet iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El reconocimiento de voz sin conexión no está disponible para tu idioma en este iPhone"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Spracherkennung ohne Internet ist für deine Sprache auf diesem iPhone nicht verfügbar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de voz offline não está disponível para o seu idioma neste iPhone"
           }
         }
       }

@@ -4965,6 +4965,8 @@ export class DataLayerEngine {
      * viewer.
      */
     ownRowsOnly?: { userId: string };
+    /** Aborts when the client hangs up; a tile still waiting for a compute slot then leaves. Not part of the cache key. */
+    signal?: AbortSignal;
     /**
      * Layer's declared field schema. Each entry's name is projected
      * into the MVT as a feature property so MapLibre expressions
@@ -5067,7 +5069,7 @@ export class DataLayerEngine {
       // cache with the aggregate TTL, so after a write nobody heard (a
       // restore, a raw DELETE) it can be older than the parent version
       // the file would be named by, and the disk would keep it forever.
-      { dependsOn, persist: !args.via },
+      { dependsOn, persist: !args.via, ...(args.signal ? { signal: args.signal } : {}) },
     );
     return { mvt: result.buf, etag: result.etag };
   }

@@ -2,7 +2,9 @@
 import { Injectable } from '@nestjs/common';
 import {
   BASEMAP_KEY_PLACEHOLDER,
+  basemapImageryCeiling,
   stripBasemapServerFields,
+  type BasemapData,
 } from '@gratis-gis/shared-types';
 
 import { CredentialService } from './credential.service.js';
@@ -55,6 +57,26 @@ function isKeyedBasemap(row: BasemapRowLike): boolean {
   return !!d && typeof d === 'object' && !!d.keyed && typeof d.keyed === 'object';
 }
 
+/**
+ * A raster basemap's response copy with `imageryMaxZoom` set from the
+ * deepest zoom its imagery is known to hold (the owner's `maxZoom`, or
+ * what the provider serves), so a client can stop asking for tiles that
+ * do not exist. A copy that arrives with the field already set has it
+ * replaced: the field is the server's, never a client's. Rows that are
+ * not raster basemaps come back as the same object.
+ */
+export function withImageryMaxZoom<T extends BasemapRowLike>(row: T): T {
+  if (row.type !== 'basemap') return row;
+  const d = row.data as Record<string, unknown> | null | undefined;
+  if (!d || typeof d !== 'object' || d.kind !== 'tile-url' || typeof d.tileUrl !== 'string') {
+    return row;
+  }
+  const { imageryMaxZoom: _stale, ...rest } = d;
+  const ceiling = basemapImageryCeiling(rest as unknown as BasemapData);
+  if (ceiling === undefined && !('imageryMaxZoom' in d)) return row;
+  return { ...row, data: ceiling === undefined ? rest : { ...rest, imageryMaxZoom: ceiling } };
+}
+
 @Injectable()
 export class BasemapKeyResolver {
   constructor(private readonly credentials: CredentialService) {}
@@ -69,22 +91,25 @@ export class BasemapKeyResolver {
     viewerOrgId: string | null,
   ): Promise<T[]> {
     const keyed = rows.filter(isKeyedBasemap);
-    if (keyed.length === 0) return rows;
+    if (keyed.length === 0) {
+      const out = rows.map(withImageryMaxZoom);
+      return out.every((r, i) => r === rows[i]) ? rows : out;
+    }
     const allowed = keyed.filter(
       (r) => r.access === 'public' || (viewerOrgId !== null && r.orgId === viewerOrgId),
     );
     const keys = await this.credentials.getBasemapKeys(allowed.map((r) => r.id));
     const allowedIds = new Set(allowed.map((r) => r.id));
     return rows.map((row) => {
-      if (!isKeyedBasemap(row)) return row;
+      if (!isKeyedBasemap(row)) return withImageryMaxZoom(row);
       // Whatever a client or an old write put in the server-set fields
       // is not trusted: start clean.
       const data = stripBasemapServerFields(
         row.data as Record<string, unknown>,
       ) as Record<string, unknown>;
-      if (!allowedIds.has(row.id)) return { ...row, data };
+      if (!allowedIds.has(row.id)) return withImageryMaxZoom({ ...row, data });
       const stored = keys.get(row.id);
-      if (!stored) return { ...row, data: { ...data, keyConfigured: false } };
+      if (!stored) return withImageryMaxZoom({ ...row, data: { ...data, keyConfigured: false } });
       const next: Record<string, unknown> = { ...data, keyConfigured: true };
       if (typeof data.tileUrl === 'string') {
         next.resolvedTileUrl = fillBasemapKey(data.tileUrl, stored.key);
@@ -92,7 +117,7 @@ export class BasemapKeyResolver {
       if (typeof data.styleUrl === 'string') {
         next.resolvedStyleUrl = fillBasemapKey(data.styleUrl, stored.key);
       }
-      return { ...row, data: next };
+      return withImageryMaxZoom({ ...row, data: next });
     });
   }
 

@@ -39,16 +39,16 @@ final class LowercaseIdsTests: XCTestCase {
             try db.execute(sql: "INSERT INTO draft (id, collectionId, formId, responseJson, updatedAt) VALUES (?, 'c', 'f', '{}', 't')", arguments: [upper])
             try db.execute(sql: """
                 INSERT INTO blob (id, collectionId, dataLayerId, layerKey, globalId, fieldKey, fileName, mimeType, sizeBytes, capturedAt, state, retryCount)
-                VALUES ('b1','c','d','main',?, 'report','a.pdf','application/pdf',3,'t','held',0)
+                VALUES ('b1','c','d','main',?, 'report','a.pdf','application/pdf',3,'2026-12-01T00:00:00Z','held',0)
                 """, arguments: [upper])
             // Before the upgrade the two spellings were different words, so the cleanup took the file.
-            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db), [])
+            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db, before: "2026-12-10T00:00:00Z"), [])
             try FieldDatabase.lowercaseGlobalIds(db)
             XCTAssertEqual(try String.fetchAll(db, sql: "SELECT id FROM draft"), [lower])
-            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db), [])
+            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db, before: "2026-12-10T00:00:00Z"), [])
             // A file whose draft and queued record are gone is still swept.
             try db.execute(sql: "DELETE FROM draft")
-            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db), ["b1"])
+            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db, before: "2026-12-10T00:00:00Z"), ["b1"])
         }
     }
 
@@ -59,9 +59,9 @@ final class LowercaseIdsTests: XCTestCase {
             try db.execute(sql: "INSERT INTO draft (id, collectionId, formId, responseJson, updatedAt) VALUES (?, 'c', 'f', '{}', 't')", arguments: [lower])
             try db.execute(sql: """
                 INSERT INTO blob (id, collectionId, dataLayerId, layerKey, globalId, fieldKey, fileName, mimeType, sizeBytes, capturedAt, state, retryCount)
-                VALUES ('b1','c','d','main',?, 'voice','n.m4a','audio/mp4',3,'t','held',0)
+                VALUES ('b1','c','d','main',?, 'voice','n.m4a','audio/mp4',3,'2026-12-01T00:00:00Z','held',0)
                 """, arguments: [upper])
-            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db), [])
+            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db, before: "2026-12-10T00:00:00Z"), [])
         }
     }
 

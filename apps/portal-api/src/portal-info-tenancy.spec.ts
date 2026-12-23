@@ -24,7 +24,7 @@ function controller() {
       ),
     },
   };
-  return new PortalInfoController(prisma as unknown as PrismaService);
+  return new PortalInfoController(prisma as unknown as PrismaService, { policyFor: async () => null } as never);
 }
 
 const req = (orgId?: string): Request =>
@@ -72,5 +72,32 @@ describe.each(['single', 'multi'] as const)('portal-info (%s mode)', (mode) => {
     } else {
       expect(info).toMatchObject({ name: 'Alpha Maps', timeZone: 'Europe/Paris' });
     }
+  });
+});
+
+describe('portal-info field app policy', () => {
+  const saved = { voice: process.env.PORTAL_FIELD_VOICE, tracks: process.env.PORTAL_FIELD_TRACK_LOGS };
+  afterEach(() => {
+    for (const [key, env] of [
+      ['PORTAL_FIELD_VOICE', saved.voice],
+      ['PORTAL_FIELD_TRACK_LOGS', saved.tracks],
+    ] as const) {
+      if (env === undefined) delete process.env[key];
+      else process.env[key] = env;
+    }
+  });
+
+  it('says everything is on by default, so an upgrade changes nothing', async () => {
+    delete process.env.PORTAL_FIELD_VOICE;
+    delete process.env.PORTAL_FIELD_TRACK_LOGS;
+    const info = await controller().info(req());
+    expect(info.fieldPolicy).toEqual({ voice: 'on', trackLogs: 'on' });
+  });
+
+  it('carries the operator\'s switches to a signed-out app too, so they hold from the first sign-in', async () => {
+    process.env.PORTAL_FIELD_VOICE = 'on_device';
+    process.env.PORTAL_FIELD_TRACK_LOGS = 'off';
+    const info = await controller().info(req());
+    expect(info.fieldPolicy).toEqual({ voice: 'on_device', trackLogs: 'off' });
   });
 });

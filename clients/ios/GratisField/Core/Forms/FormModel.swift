@@ -13,6 +13,8 @@ enum QuestionKind: Hashable {
     /// A group the person adds entries to: each entry is an object of the children.
     case repeatGroup
     case signature, geopoint, barcode, audio, file
+    /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
+    case slider, rating, likert, nps
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
@@ -61,6 +63,20 @@ struct FormQuestion: Equatable {
     var formats: [String] = []
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
     var capture: String?
+    /// True when the question has a `calculate` expression: the engine fills it, a person does not.
+    var calculated = false
+    /// A slider's step; nil reads as 1.
+    var step: Double?
+    /// A likert question's number of points; nil reads as 5.
+    var points: Int?
+    /// A rating's icon: star, heart or thumb (nil reads as star).
+    var shape: String?
+    /// The words at the left end, the middle and the right end of a likert scale.
+    var leftLabel: String?
+    var centerLabel: String?
+    var rightLabel: String?
+    /// The line an NPS question shows above its scale.
+    var caption: String?
 }
 
 /// One screen of a form in form mode: a title and the questions up to the next page break.
@@ -157,10 +173,18 @@ enum FormModelParser {
         question.addLabel = str(repeatObj?["addLabel"])
         question.accept = str(q["accept"])
         question.capture = str(q["capture"])
+        question.calculated = calculated
         question.maxDurationSec = int(q["maxDurationSec"])
         question.maxBytes = int(q["maxBytes"]).map { Int64($0) }
         question.min = num(q["min"])
         question.max = num(q["max"])
+        question.step = num(q["step"])
+        question.points = int(q["points"])
+        question.shape = str(q["shape"])
+        question.leftLabel = str(q["leftLabel"])
+        question.centerLabel = str(q["centerLabel"])
+        question.rightLabel = str(q["rightLabel"])
+        question.caption = str(q["caption"])
         question.pickListId = str(q["pickListId"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
@@ -192,6 +216,10 @@ enum FormModelParser {
         case "file": return insideRepeat ? .unsupported : .file
         case "geopoint": return .geopoint
         case "barcode": return .barcode
+        case "slider": return .slider
+        case "rating": return .rating
+        case "likert": return .likert
+        case "nps": return .nps
         case "group": return isRepeat ? .repeatGroup : .group
         case "page": return insideRepeat ? .skipped : .page
         case "hidden", "image-display": return .skipped

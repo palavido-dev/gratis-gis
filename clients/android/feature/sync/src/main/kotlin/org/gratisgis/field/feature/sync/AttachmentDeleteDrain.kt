@@ -44,6 +44,7 @@ internal class AttachmentDeleteDrain(
   private val engine: FieldEngine,
   private val portal: PortalClient,
   private val sessionMatches: (AccountScope) -> Boolean,
+  private val onProgress: () -> Unit = {},
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): AttachmentDeleteResult {
@@ -54,6 +55,7 @@ internal class AttachmentDeleteDrain(
     var rejected = 0
     val errors = mutableListOf<SyncError>()
     for (row in mine) {
+      onProgress()
       if (!sessionMatches(scope)) break
       if (!claimable(row, manual)) continue
       if (db.attachmentDeletes().claim(row.id, row.state, row.lastAttemptAt, Instant.now().toString()) != 1) continue

@@ -82,6 +82,100 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertFalse(tiles.isEmpty, "the live map never asked the portal for a tile")
     }
 
+    /// A hands-free session started from More stays on while a point's form opens over the map and closes again.
+    func testTheHandsFreeSessionSurvivesAPointForm() {
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        // One point layer starts the session; several ask which first.
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        startPointForm()
+        // Name is required: a Submit with it empty is refused and the form stays open.
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
+        app.buttons["Submit"].tap()
+        let formGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Submit"])
+        XCTAssertEqual(XCTWaiter().wait(for: [formGone], timeout: 30), .completed, "the form did not close after Submit")
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the map did not come back after Submit")
+        XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
+        // While the session is on, the menu does not offer it again.
+        let outbox = app.buttons["Outbox"]
+        for attempt in 1...2 where !outbox.exists {
+            app.buttons["More"].tap()
+            if outbox.waitForExistence(timeout: 15) { break }
+            shot("more-did-not-open-\(attempt)")
+        }
+        XCTAssertTrue(outbox.exists, "the More menu did not open")
+        XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
+        // Leave the menu by opening "Saved today" and closing it: a swipe does not close a sheet on an iPad.
+        app.buttons["Saved today"].tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 15), "the saved-today list did not open")
+        close.tap()
+        // Both sheets must be gone before Stop is pressed: while one is up a press lands on its backdrop, not on Stop.
+        let menuGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter().wait(for: [menuGone], timeout: 10), .completed, "the saved-today list did not close")
+        element("voice.points.stop").tap()
+        // The Stop button goes with the bar.
+        let stopGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("voice.points.stop"))
+        XCTAssertEqual(XCTWaiter().wait(for: [stopGone], timeout: 5), .completed, "the Stop button stayed after Stop")
+        // Stopped: the menu offers the session again, which it only does while none is on.
+        app.buttons["More"].tap()
+        if !waitFor(element("more.voice_points"), 10) { shot("voice-stop-failed") }
+        XCTAssertTrue(element("more.voice_points").exists, "Stop did not end the session")
+    }
+
+    /// Tapping hands-free voice points when the phone cannot listen says why, in words, and starts nothing.
+    func testHandsFreeVoiceSaysWhyItCannotStart() {
+        for (outcome, words, settings) in [("denied", "speech recognition", true), ("nomic", "microphone", true), ("unavailable", "cannot listen", false), ("nolanguage", "offline English", false)] {
+            app.launchEnvironment["GG_UITEST_VOICE"] = outcome
+            launchAndSignIn()
+            openMap()
+            app.buttons["More"].tap()
+            let row = element("more.voice_points")
+            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points (\(outcome))")
+            row.tap()
+            let pick = button(startingWith: "Sample points")
+            if waitFor(pick, 3) { pick.tap() }
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(waitFor(alert, 10), "tapping voice points ended in silence (\(outcome))")
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", words)).count > 0, "the message did not say what is wrong (\(outcome))")
+            XCTAssertEqual(alert.buttons["Open settings"].exists, settings, "the Settings button for \(outcome)")
+            XCTAssertFalse(element("voice.points.bar").exists, "a session started anyway (\(outcome))")
+            alert.buttons["Close"].tap()
+            app.terminate()
+        }
+    }
+
+    /// The microphone gives out while a point's form is open: the form says listening stopped, and the map says it
+    /// again, as an alert, once the form is closed (an alert cannot show from the map while the form covers it).
+    func testHandsFreeStopWhileTheFormIsOpenIsSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_in_form"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        startPointForm()
+        XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
+        app.buttons["Submit"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 30), "the stop was not said on the map once the form closed")
+        XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+        XCTAssertFalse(element("voice.points.bar").exists, "the session stayed on with nothing listening")
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)
@@ -138,6 +232,8 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
         // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
+        // A record with no pictures has no count and no strip to wait for.
+        guard photos > 0 else { return }
         XCTAssertTrue(waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'photo'")).firstMatch, 30, "the details sheet shows no picture count"))
         // The picture itself must come through the portal's download route (the fixture refuses it without the token).
         XCTAssertTrue(waitFor(element("feature.photo.loaded.0"), 30, "the picture did not load (a failed tile reads feature.photo.failed.0)"))
@@ -177,6 +273,51 @@ final class FieldFlowTests: FieldUITestCase {
         shot("edit-attachments-section")
         XCTAssertTrue(app.buttons["From gallery"].exists, "the edit form's photo question has no way to add a picture")
         XCTAssertTrue(waitFor(app.staticTexts["Other photos on this record"], 20, "the edit form does not list the photos the record has"))
+    }
+
+    /// Editing a record that already holds files: each is listed by name with Remove, Remove asks first, Keep leaves it, and
+    /// saving sends the list that is left (the portal is asked nothing before Save).
+    func testAStoredFileIsRemovedOnlyAfterTheConfirmAndTheSave() {
+        FixtureHooks.call("set", query: "storedfiles=2")
+        openPoolADetails(photos: 0)
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))
+        edit.tap()
+        let remove = element("form.stored.remove.doc.0")
+        for _ in 0..<6 where !remove.exists { app.swipeUp() }
+        XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
+        XCTAssertTrue(app.staticTexts["survey-1.pdf"].exists && app.staticTexts["survey-2.pdf"].exists, "the stored files are not listed by name")
+        shot("stored-files-listed")
+        // Keep leaves the file where it is.
+        remove.tap()
+        XCTAssertTrue(waitFor(app.alerts.staticTexts["Remove this file?"], 10, "Remove did not ask first"))
+        shot("stored-file-remove-asks")
+        app.alerts.buttons["Keep"].tap()
+        XCTAssertTrue(app.staticTexts["survey-1.pdf"].waitForExistence(timeout: 5), "Keep took the file off")
+        // Remove takes it off the list, but nothing has gone to the portal.
+        remove.tap()
+        XCTAssertTrue(waitFor(app.alerts.buttons["Remove"], 10, "the second Remove did not ask"))
+        app.alerts.buttons["Remove"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.staticTexts["survey-1.pdf"])], timeout: 10)
+        XCTAssertTrue(app.staticTexts["survey-2.pdf"].exists, "the other file went too")
+        shot("stored-file-removed")
+        XCTAssertFalse(FixtureHooks.requests().contains { $0.method == "PATCH" }, "the portal was changed before Save")
+        // An edit's button says what it does, as on Android.
+        app.buttons["Save changes"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Save changes")
+        let patched = (0..<30).contains { _ in
+            sleep(1)
+            return FixtureHooks.requests().contains { $0.method == "PATCH" && $0.status == 200 }
+        }
+        XCTAssertTrue(patched, "the edit was never sent")
+        // What was sent names exactly the file that stayed: the removed one is not in the list.
+        let sent = FixtureHooks.requests().filter { $0.method == "PATCH" && $0.status == 200 }.compactMap { $0.body }
+        let docs = sent.compactMap { body -> [[String: Any]]? in
+            guard let data = body.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return ((json["properties"] as? [String: Any]) ?? json)["doc"] as? [[String: Any]]
+        }
+        XCTAssertTrue(docs.contains { $0.map { $0["name"] as? String } == ["survey-2.pdf"] }, "the update did not carry exactly the file that stayed: \(sent)")
     }
 
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
@@ -280,8 +421,16 @@ final class FieldFlowTests: FieldUITestCase {
         let lines = app.switches["Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        // The row's middle is its label; the switch itself is at the right end of the toggle.
-        lines.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        // The row's middle is its label; the knob is at the right end of the toggle, a fixed distance from its edge (a share of the
+        // width lands beside it on a wide iPad row). The frame is read once the sheet has stopped moving, right before the tap.
+        var frame = lines.frame
+        for _ in 0..<10 {
+            Thread.sleep(forTimeInterval: 0.3)
+            let now = lines.frame
+            if now == frame { break }
+            frame = now
+        }
+        lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
         let off = NSPredicate(format: "value == '0'")
         wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
         XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")

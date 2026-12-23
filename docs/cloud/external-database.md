@@ -1,0 +1,277 @@
+# Using a database outside the stack
+
+> **Status: draft.** The compose layer, the setup script, `deploy.sh`,
+> `doctor.sh`, `upgrade.sh` and the certificate checks are in and tested
+> against a plain Postgres. Nothing here has been run against Azure
+> Database for PostgreSQL yet; points that need that are marked "Check on
+> first run". See "Limits" for what still does not work.
+
+By default the stack runs its own Postgres in a container on the same
+machine. Some IT teams want the database on a separate server: a managed
+service such as Azure Database for PostgreSQL, or a Postgres on another
+VM. This page is how to point GratisGIS at one. The bundled database stays
+the default, and an install that does not follow this page is unchanged.
+
+## What you need
+
+- PostgreSQL 17 with PostGIS (3.6 or newer) and these extensions allowed:
+  `postgis`, `postgis_topology`, `uuid-ossp`, `pgcrypto`, `pg_trgm`,
+  `btree_gin`, `pg_partman`. `postgis_topology` and `pg_stat_statements`
+  are optional (Azure always preloads `pg_stat_statements`).
+- An administrator login that can create roles, databases and extensions
+  (a superuser, or on Azure the administrator login). It is used once and
+  never stored in `.env.prod`.
+- The portal host must reach the server on its port. Use a private
+  network (see "Encryption" below).
+- Docker Compose 2.24.4 or newer (the override file uses `!reset`).
+
+On Azure, set the server parameter `azure.extensions` to include the
+extensions above before the first step, or `CREATE EXTENSION` is refused.
+
+## Steps
+
+1. Run the setup script once, from any machine that can reach the server:
+
+   ```sh
+   ADMIN_DATABASE_URL='postgresql://admin:...@myserver.example:5432/postgres?sslmode=require' \
+   POSTGRES_USER=gratisgis POSTGRES_DB=gratisgis \
+   POSTGRES_PASSWORD='...' KEYCLOAK_DB_PASSWORD='...' \
+   infra/init-external-db.sh
+   ```
+
+   It creates the owner login, the app database, the `keycloak` login and
+   database, installs the extensions and gives the owner what it needs.
+   It is safe to run again.
+
+2. In `infra/.env.prod` set the same `POSTGRES_USER`, `POSTGRES_DB`,
+   `POSTGRES_PASSWORD` and `KEYCLOAK_DB_PASSWORD`, and add:
+
+   ```sh
+   POSTGRES_HOST=myserver.example
+   POSTGRES_PORT=5432
+   POSTGRES_URL_PARAMS=?sslmode=require
+   ```
+
+   `POSTGRES_URL_PARAMS` is added to the portal's and Keycloak's
+   connection strings.
+
+3. Add the override file to every compose command:
+
+   ```sh
+   docker compose -f infra/docker-compose.prod.yml \
+     -f infra/docker-compose.external-db.yml --env-file infra/.env.prod up -d
+   ```
+
+   The bundled `postgres` service is not started, and nothing waits for it.
+
+## Encryption: read this first
+
+With `sslmode=require` the connection is encrypted, but most clients do not
+check who they are talking to. Keycloak (its JDBC driver), `pg_dump` and
+`pg_restore` accept any certificate; only the portal's own Node driver
+verifies it. To check the server's identity everywhere:
+
+1. Save the server's root certificate chain on this host (for Azure
+   Database for PostgreSQL, the root certificates Microsoft publishes for
+   the service, as one PEM file) and set `POSTGRES_CA_FILE` in
+   `infra/.env.prod` to its path.
+2. Set `POSTGRES_URL_PARAMS=?sslmode=verify-full&sslrootcert=/etc/gratisgis/db-ca.crt`.
+   The file shows up at that path inside every container, so the same
+   setting serves the portal, Keycloak and the backup tools.
+3. Set `POSTGRES_MIGRATE_URL_PARAMS=?sslmode=require&sslaccept=strict&sslcert=/etc/gratisgis/db-ca.crt`.
+   The migration tool (Prisma) ignores `sslrootcert` and `verify-full` and
+   would accept any certificate; these are its own names for the same
+   check. Do not skip this line.
+
+`verify-full` also checks that the host name matches the certificate, so
+`POSTGRES_HOST` must be the server's own name, not an IP address.
+
+`deploy.sh` stops if `POSTGRES_CA_FILE` is missing or empty, or if you use
+`verify-full` (or a certificate) without the migration line above, and prints
+the line to add. Both `deploy.sh` and `doctor.sh` warn when the mode is
+anything but `verify-full`.
+`infra/external-db-tls.test.sh` checks these settings against a server with a
+private CA: for psql, the portal's Node driver, Keycloak's JDBC driver and
+Prisma, the right CA connects and a different CA, no CA and a wrong host
+name are refused. What is not covered is Azure's own certificate chain
+(its root certificates change over time); that is part of the trial on a
+real server. Keycloak is tested through its driver, not the full container.
+
+## On Azure: let the template create the server
+
+`infra/azure/main.bicep` can create the server for you. Add
+`"databaseMode": { "value": "flexible" }` and `"pgAdminPassword": { "value": "..." }`
+to the parameters file (the other `pg...` parameters have defaults: size,
+storage, version, backup days, tuning). It then also creates:
+
+- a subnet (`db`) delegated to the database service, and a private DNS zone
+  linked to the network, so the server has **no public address** and only
+  machines in the virtual network can reach it;
+- the server, with point-in-time backups for the days you set (7 to 35),
+  the extensions the portal needs allowed, and the settings from
+  `docker-compose.prod.yml` (planner, memory, logging) applied as server
+  parameters;
+- a delete lock on the server (turn off with `deleteLocks=false` for a test).
+
+Give the password on the command line without putting it in shell history
+or a file you keep: `-p pgAdminPassword="$(read -rs p; echo "$p")"`, or a Key
+Vault reference in the parameters file. Do not commit the parameters file.
+
+The server has no public address, and the `db` subnet only accepts the
+database port from the app subnet. Transport is pinned to TLS 1.2 or newer.
+`sslmode=require` encrypts but does not check the server's identity; the
+target for a real install is `verify-full` with a certificate file that holds
+both of the roots Azure uses (DigiCert Global Root G2 and Microsoft RSA Root
+CA 2017, because they rotate), as in "Encryption" above.
+
+Geo-redundant backup (`pgGeoRedundantBackup`) is a decision to make before
+creating the server you will keep: it cannot be changed afterwards. It is off
+by default.
+
+Alerts: with an alert email set, the template alerts when the server stops
+answering (`is_db_alive`), when storage passes 85 percent, and when Azure
+reports the server unhealthy. The alerts for the VM's own backup tool stay on
+until you set `vmDatabaseRetired` to `true` after moving the data (below), so
+a failing backup of the database that still holds your data is not silent.
+
+The default, `"databaseMode": "vm"`, changes nothing: the database stays in
+Docker on the VM. The output `databaseHost` is the server's name inside the
+network.
+
+Then, on the VM (through Bastion), as the installation steps above:
+
+1. Run `infra/init-external-db.sh` with the administrator login and
+   `sslmode=require`. The administrator password is not stored in Key Vault:
+   the VM can read the whole vault and never needs that login after this.
+2. Put `POSTGRES_HOST` (the `databaseHost` output) and
+   `POSTGRES_URL_PARAMS=?sslmode=require` in `infra/.env.prod`, then
+   seed Key Vault (`infra/azure/scripts/gg-seed-keyvault.sh`) so the boot step
+   keeps them.
+3. `./infra/deploy.sh`. It sees the external host and uses the override.
+
+Check on first run: that every server parameter the template sets is
+accepted at this version and size, and that the parameters take effect
+without a restart where the template assumes it.
+
+## Moving an existing install
+
+For an install that already runs the bundled database. Do this at a quiet
+time; the portal is unavailable from step 2 until step 6 finishes.
+
+1. Create the server and set it up (the steps above) but do not point the
+   stack at it yet. If the install uses the multi-organization logins
+   (`GRATIS_TENANCY=multi`), also run `infra/postgres/create-db-roles.sh`
+   against the server now. The dump grants to those logins, so they must exist
+   before the restore. A dump does not carry passwords (logins are not part of
+   a database dump), so `.env.prod` must use the passwords set on the server.
+   `deploy.sh` refuses to start while the old data volume exists and the server
+   lacks migrations, organizations or users, so a mistake here cannot create a
+   second, empty or half-filled portal. If the install used another Compose
+   project name than `gratis-gis-prod`, set `GG_COMPOSE_PROJECT` to it so that
+   check can find the old volume.
+2. Stop every service that writes, then start only the database. Stopping
+   only the portal is not enough: Keycloak (sessions, users, events),
+   the script runner and the point cloud worker write too.
+   `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod stop`
+   then `... start postgres`.
+3. Dump both databases from the bundled container, in custom format:
+   `docker exec <postgres container> pg_dump -Fc -U gratisgis -d gratisgis > portal.dump`
+   and the same for Keycloak with `-d keycloak` and its login, into
+   `keycloak.dump`.
+4. Restore into the server as each database's own login, not the
+   administrator. The dump contains `COMMENT ON EXTENSION` lines that only an
+   extension's owner may run, and `--exit-on-error` would stop on them, so
+   leave them out with a filtered list:
+   `pg_restore -l portal.dump | grep -v 'COMMENT - EXTENSION' > portal.toc`
+   then
+   `pg_restore -L portal.toc --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`.
+   Do the same for Keycloak (`keycloak.toc`, `--role=keycloak`, `-d keycloak`).
+   Give the connection in `PG*` variables as the setup script does. The
+   extensions already exist from the setup script. PostGIS on the server may be
+   an older minor version than the bundled 3.7; the trial restores a real dump
+   to check that this works.
+5. Check the result against the old database. Counts must match for
+   `SELECT count(*) FROM _prisma_migrations`, `organization`, `"user"`, `item`
+   and `observation`. Check that partition settings came across:
+   `SELECT parent_table FROM partman.part_config` lists the same tables as on
+   the old database, and `CALL partman.run_maintenance_proc()` runs as the
+   owner login. The portal runs that call itself, so no job needs moving.
+6. Set `POSTGRES_HOST` and the other external settings in `infra/.env.prod`
+   and run `./infra/deploy.sh`. It checks that the server holds the data.
+7. When the install has run on the new server for a while, set
+   `vmDatabaseRetired` to `true` and redeploy the template, which replaces
+   the VM-backup alerts with the server alerts. The old `pgdata` volume stays
+   until you remove it by hand. Keep it until you have restored from the
+   server's own backups at least once.
+
+For a deliberate fresh start on a new server, set `GG_EXTERNAL_DB_EMPTY_OK=1`
+for the first deploy.
+
+## Passwords and server logs
+
+The setup script sends `CREATE ROLE ... PASSWORD` and `ALTER ROLE ... PASSWORD`
+to the server in plain text (inside the TLS connection). If statement
+logging is on, they can appear in the server log, and in the error log when
+the statement fails. Keep statement logging off while you run it, or rotate
+the two passwords afterward. The script itself keeps passwords out of the
+process list: it passes the administrator login to `psql` through
+environment variables and needs `psql` 15 or newer.
+
+## Why a separate owner login
+
+The portal and its migrations run as an ordinary login that owns the
+tables. It is not a superuser and does not need to be. This matters on
+Azure: the table that `pg_partman` manages must not be owned by the
+administrator (a member of `azure_pg_admin`), because partition
+maintenance must not run as that role. The setup script therefore creates
+the owner itself and the migrations create everything as it. Continuous
+integration runs all migrations and partition maintenance this way
+(`infra/init-external-db.pg.test.sh`).
+
+## Limits (this part)
+
+- `deploy.sh`, `doctor.sh`, `upgrade.sh` and `restore-maintenance.sh` work
+  with an external database. `deploy.sh` and `doctor.sh` use the override
+  file, skip the database image, check that the server is reachable, and
+  run their database checks through the portal container. `deploy.sh`
+  refuses to run if `infra/.env.pitr` exists.
+- `upgrade.sh` copies files, backups and certificates but cannot copy the
+  database. It stops until you confirm the server's own backups are on
+  (`GG_EXTERNAL_DB_BACKUP_OK=1`), prints the time it starts, and its
+  `--rollback` does not put the database back. It records the time the
+  site stopped (the moment nothing writes any more) and, after a failed
+  upgrade, starts the old version only if no migration ran since then.
+  Otherwise it puts the files back and leaves the site stopped, with the
+  time and two ways forward. To undo an upgrade's database changes,
+  restore the server to just before that time. On Azure a point-in-time
+  restore creates a **new server with a new name**, so you also need to:
+  change `POSTGRES_HOST` (and the certificate, if its name changes) to the
+  new server; set up its private network access and firewall, which are not
+  copied; and check that the portal's logins came across (they do, because
+  the whole server is restored).
+  The check counts database migrations only. Data the new version writes
+  when it starts (one-time backfills) is not counted; it is additive, and the
+  old version ignores it.
+- `restore-from-offsite.sh`, `pitr-restore.sh`, `restore-golden.sh` and
+  `snapshot-golden.sh` refuse to run: they drop and recreate the database
+  or use the bundled container, and a managed server's owner login cannot
+  do either. Use the server's point-in-time restore, or restore a dump by
+  hand as the server administrator.
+- The continuous backup overlay (`pitr`) belongs to the bundled container
+  and is not used. On a managed server, use its own point-in-time restore.
+  On your own VM, run the overlay on that VM.
+- The portal's own admin backup (`pg_dump`) works over the connection.
+- Do not put a transaction-mode connection pooler in front of the
+  database. The portal elects a leader with session advisory locks.
+- The tuning flags in `docker-compose.prod.yml` (memory, planner, logging)
+  apply to the bundled container only. Set the equivalents as server
+  parameters; the list will be added with the Azure template.
+- The collation and PostGIS upgrade step at start-up needs a superuser and
+  skips itself otherwise, so a managed server's PostGIS version follows the
+  provider's schedule.
+
+Check on first run (Azure): that `pg_partman` creates without
+`shared_preload_libraries` (if it refuses, add `pg_partman_bgw` to
+`shared_preload_libraries`, which needs a restart, and leave
+`pg_partman_bgw.dbname` unset so the background worker does nothing), that the migrations pass as a non-administrator
+owner, and the latency of a round trip over the private network.

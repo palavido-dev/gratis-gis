@@ -32,8 +32,17 @@ actor AuthSession {
     /// refresh finds the session dead, so the UI never shows a user who is no longer signed in.
     nonisolated let changes: AsyncStream<Bool>
 
+    /// Set only on a managed phone whose organization asked for clearing. Without it a refused refresh signs the person
+    /// out and nothing is cleared.
+    private let revocation: RevocationWatch?
+    /// Called once, when the portal has confirmed twice that the account was removed, before the session is signed out.
+    private var onRevoked: (@Sendable () async -> Void)?
+
+    func setRevocationHandler(_ handler: @escaping @Sendable () async -> Void) { onRevoked = handler }
+
     init(store: TokenStore, clientId: String = AuthSession.clientId, redirectUri: String = AuthSession.redirectUri,
-         session: URLSession = .shared, clock: @escaping () -> Date = Date.init) {
+         session: URLSession = .shared, clock: @escaping () -> Date = Date.init, revocation: RevocationWatch? = nil) {
+        self.revocation = revocation
         self.store = store
         self.clientId = clientId
         self.redirectUri = redirectUri
@@ -128,6 +137,7 @@ actor AuthSession {
         guard let issued = set.issuer, issued.trimmingTrailingSlashes() == pending.issuer.trimmingTrailingSlashes() else {
             throw SignInError.failed(String(localized: "msg_signin_mismatch"))
         }
+        revocation?.clear()
         store.save(set)
         tokens = set
         changeContinuation.yield(true)
@@ -137,10 +147,37 @@ actor AuthSession {
     /// Forget the session locally. The Keycloak offline session stays revocable
     /// server-side; ending it from the device is later work.
     func signOut() {
+        // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
+        revocation?.clear()
         store.clear()
         store.savePending(nil)
         tokens = nil
         changeContinuation.yield(false)
+    }
+
+    /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
+    /// as disabled or deleted is a sighting. Does nothing without a revocation watch.
+    func noteResponse(status: Int, code: String?) async {
+        guard let revocation else { return }
+        if (200..<300).contains(status) {
+            revocation.clear()
+        } else if RevocationSignal.fromApi(status: status, code: code) {
+            guard let account = accountKey() else { return }
+            await confirmed(revocation.signal(account: account))
+        }
+    }
+
+    /// Who the signed-in session belongs to: the person and the sign-in server, so a sighting is only ever counted for them.
+    private func accountKey() -> String? {
+        guard let sub = tokens?.subject, let iss = tokens?.issuer else { return nil }
+        return "\(sub)|\(iss.trimmingTrailingSlashes())"
+    }
+
+    private func confirmed(_ outcome: RevocationWatch.Outcome) async {
+        guard outcome == .confirmed else { return }
+        revocation?.clear()
+        await onRevoked?()
+        signOut()
     }
 
     /// The access token held now, fresh or not, without any refresh.
@@ -182,6 +219,12 @@ actor AuthSession {
             ("client_id", clientId),
             ("refresh_token", refresh),
         ]) else { return nil }
+        if let revocation, RevocationSignal.fromRefresh(status: status, error: Self.oauthError(data), description: Self.oauthDescription(data)) {
+            // The sign-in server says the user is disabled. Look twice before acting; the tokens stay until then.
+            guard tokens == current, let account = accountKey() else { return nil }
+            await confirmed(revocation.signal(account: account))
+            return nil
+        }
         if status == 401 || (status == 400 && Self.oauthError(data) == "invalid_grant") {
             // The offline session was revoked or idled out, or the client is no
             // longer accepted: the refresh token is dead.
@@ -239,6 +282,10 @@ actor AuthSession {
         ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
     }
 
+    nonisolated static func oauthDescription(_ data: Data) -> String? {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error_description"] as? String
+    }
+
     nonisolated static func describe(_ data: Data) -> String {
         if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let text = (obj["error_description"] ?? obj["error"]) as? String { return text }
@@ -274,6 +321,15 @@ enum SignInTrust {
         guard let a = URL(string: issuer), let b = URL(string: endpoint), let ah = a.host, let bh = b.host else { return false }
         func port(_ u: URL) -> Int? { u.port ?? (u.scheme == "https" ? 443 : u.scheme == "http" ? 80 : nil) }
         return a.scheme?.lowercased() == b.scheme?.lowercased() && ah.lowercased() == bh.lowercased() && port(a) == port(b)
+    }
+
+    /// Whether `url` (as `AppModel.normalized` made it) names a host at all. Text with a space in it, or nothing after the
+    /// scheme, is not an address; it is told apart from a real address that simply is not reachable.
+    static func looksLikeAddress(_ url: String) -> Bool {
+        let t = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.contains(where: { $0.isWhitespace }) { return false }
+        guard let u = URL(string: t), u.scheme != nil, let host = u.host else { return false }
+        return !host.isEmpty
     }
 
     /// The apps sign in over https. Plain http is for a test server on this machine or the local network only.

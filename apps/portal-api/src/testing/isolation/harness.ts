@@ -49,7 +49,8 @@ import {
 import { AuthSyncService } from '../../auth/auth-sync.service.js';
 import { SystemSettingsService } from '../../notifications/system-settings.service.js';
 import { LeaderElectionService } from '../../cron/leader-election.service.js';
-import { JwtStrategy, type KeycloakClaims } from '../../auth/jwt.strategy.js';
+import { JwtStrategy, type KeycloakClaims, type ProviderOnlyRequest } from '../../auth/jwt.strategy.js';
+import { ProviderOnlyService } from '../../auth/provider-only.service.js';
 import { parseJwtAllowedAzp } from '../../auth/jwt-allowed-azp.js';
 import { configureBodyParsers, rejectRepeatedQueryKeys } from '../../common/body-limits.js';
 import { requestIdMiddleware } from '../../common/public-error.js';
@@ -93,8 +94,73 @@ export function databaseUrl(base: string, name: string): string {
   return url.toString();
 }
 
+/**
+ * ISOLATION_MANAGED_ADMIN=1 builds the multi-org test database the way a
+ * managed server (Azure Database for PostgreSQL) hands it over: the
+ * tables belong to an ordinary owner login, not a superuser, and the app
+ * and system logins are made by an administrator that is not a superuser
+ * either (CREATEROLE and BYPASSRLS, a member of the owner). The same
+ * suite then runs through those logins. It is a stand-in: the real
+ * administrator is checked on a real server.
+ */
+const MANAGED_ADMIN = process.env.ISOLATION_MANAGED_ADMIN === '1';
+
+type ManagedLogins = { ownerRole: string; adminRole: string; ownerUrl: string; adminUrl: string };
+const managedLogins = new Map<string, ManagedLogins>();
+
+function withLogin(base: string, name: string, user: string, password: string): string {
+  const u = new URL(databaseUrl(base, name));
+  u.username = user;
+  u.password = password;
+  return u.toString();
+}
+
+async function createManagedDatabase(baseUrl: string, name: string): Promise<string> {
+  const ownerRole = `${name}_own`.slice(0, 40);
+  const adminRole = `${name}_adm`.slice(0, 40);
+  const ownerPw = randomUUID().replaceAll('-', '');
+  const adminPw = randomUUID().replaceAll('-', '');
+  const admin = new Pool({ connectionString: baseUrl, max: 1 });
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    for (const role of [adminRole, ownerRole]) {
+      await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
+    }
+    await admin.query(`CREATE ROLE ${ownerRole} LOGIN PASSWORD '${ownerPw}' NOSUPERUSER`);
+    await admin.query(
+      `CREATE ROLE ${adminRole} LOGIN PASSWORD '${adminPw}' NOSUPERUSER CREATEROLE BYPASSRLS`,
+    );
+    await admin.query(`GRANT ${ownerRole} TO ${adminRole}`);
+    await admin.query(`CREATE DATABASE ${name} OWNER ${ownerRole}`);
+  } finally {
+    await admin.end();
+  }
+  // The platform installs extensions; the owner may not.
+  const db = new Pool({ connectionString: databaseUrl(baseUrl, name), max: 1 });
+  try {
+    for (const ext of ['postgis', '"uuid-ossp"', 'pgcrypto', 'pg_trgm', 'btree_gin']) {
+      await db.query(`CREATE EXTENSION IF NOT EXISTS ${ext}`);
+    }
+    await db.query(`CREATE SCHEMA IF NOT EXISTS tiles AUTHORIZATION ${ownerRole}`);
+  } finally {
+    await db.end();
+  }
+  const ownerUrl = withLogin(baseUrl, name, ownerRole, ownerPw);
+  applyTestMigrations(ownerUrl, join(__dirname, '../../../prisma/migrations'));
+  managedLogins.set(name, {
+    ownerRole,
+    adminRole,
+    ownerUrl,
+    adminUrl: withLogin(baseUrl, name, adminRole, adminPw),
+  });
+  return ownerUrl;
+}
+
 /** A fresh database with the repo's migrations applied. */
 export async function createMigratedDatabase(baseUrl: string, name: string): Promise<string> {
+  if (MANAGED_ADMIN && name.startsWith('gg_isolation_multi')) {
+    return createManagedDatabase(baseUrl, name);
+  }
   const admin = new Pool({ connectionString: baseUrl, max: 1 });
   try {
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
@@ -131,12 +197,22 @@ export function createLockLogins(baseUrl: string, name: string): LockLogins {
   const systemRole = `${name}_sys`.slice(0, 40);
   const appPw = randomUUID().replaceAll('-', '');
   const sysPw = randomUUID().replaceAll('-', '');
+  // With the managed flag on, never fall back to the superuser setup: a
+  // renamed database would otherwise pass without testing what it claims.
+  if (MANAGED_ADMIN && !managedLogins.has(name)) {
+    throw new Error(
+      `ISOLATION_MANAGED_ADMIN=1 but ${name} was not built with the managed logins; ` +
+        'the managed run would silently test the superuser setup.',
+    );
+  }
   const script = join(__dirname, '../../../../../infra/postgres/create-db-roles.sh');
   const result = spawnSync('bash', [script], {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH ?? '',
-      OWNER_DATABASE_URL: databaseUrl(baseUrl, name),
+      // On a managed-style run the script is driven by the administrator
+      // login, not a superuser.
+      OWNER_DATABASE_URL: managedLogins.get(name)?.adminUrl ?? databaseUrl(baseUrl, name),
       APP_DB_PASSWORD: appPw,
       SYSTEM_DB_PASSWORD: sysPw,
       APP_ROLE: appRole,
@@ -166,6 +242,16 @@ export async function dropLockLogins(baseUrl: string, logins: LockLogins): Promi
   try {
     for (const role of [logins.appRole, logins.systemRole]) {
       await admin.query(`DROP ROLE IF EXISTS ${role}`);
+    }
+    // Managed-style run: the administrator granted the memberships and
+    // owned the logins, so it goes after them, and the owner last.
+    const managedName = [...managedLogins.keys()].find((n) => logins.appRole === `${n}_app`.slice(0, 40));
+    if (managedName) {
+      const m = managedLogins.get(managedName)!;
+      for (const role of [m.adminRole, m.ownerRole]) {
+        await admin.query(`DROP ROLE IF EXISTS ${role}`);
+      }
+      managedLogins.delete(managedName);
     }
   } finally {
     await admin.end();
@@ -210,8 +296,12 @@ export function signTestToken(claims: Omit<KeycloakClaims, 'azp'> & { azp?: stri
 class TestJwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   private readonly allowedAzp = parseJwtAllowedAzp();
 
-  constructor(private readonly authSync: AuthSyncService) {
+  constructor(
+    private readonly authSync: AuthSyncService,
+    private readonly providerOnly: ProviderOnlyService,
+  ) {
     super({
+      passReqToCallback: true,
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       algorithms: ['RS256'],
       issuer: TEST_ISSUER,
@@ -219,8 +309,8 @@ class TestJwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  validate(payload: KeycloakClaims): ReturnType<JwtStrategy['validate']> {
-    return JwtStrategy.prototype.validate.call(this as unknown as JwtStrategy, payload);
+  validate(req: ProviderOnlyRequest, payload: KeycloakClaims): ReturnType<JwtStrategy['validate']> {
+    return JwtStrategy.prototype.validate.call(this as unknown as JwtStrategy, req, payload);
   }
 }
 
@@ -479,8 +569,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(JwtStrategy)
     .useFactory({
-      factory: (a: AuthSyncService) => new TestJwtStrategy(a),
-      inject: [AuthSyncService],
+      factory: (a: AuthSyncService, p: ProviderOnlyService) => new TestJwtStrategy(a, p),
+      inject: [AuthSyncService, ProviderOnlyService],
     })
     .overrideProvider(KeycloakAdminService)
     .useFactory({

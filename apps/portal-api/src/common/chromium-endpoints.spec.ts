@@ -4,7 +4,7 @@ import { chromiumEndpoints } from './chromium-endpoints.js';
 const LAUNCH = 'launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D';
 
 describe('chromiumEndpoints', () => {
-  it('adds the software WebGL flag to a browserless URL', () => {
+  it('adds the software WebGL flag to a Chromium service URL', () => {
     expect(chromiumEndpoints('ws://a:3000?token=x+y, ws://b:3000,wss://c/chromium')).toEqual([
       `ws://a:3000?token=x+y&${LAUNCH}`,
       `ws://b:3000?${LAUNCH}`,
