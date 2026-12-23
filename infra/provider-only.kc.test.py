@@ -67,8 +67,13 @@ def lock_linking(lock: bool) -> None:
     links = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account-links")[1]
     manage = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account")[1]
     api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
-    default = api("GET", "/gratis-gis/roles/default-roles-gratis-gis")[1]
+    # The realm's default role, as keycloak-admin.service.ts reads it: the prod
+    # template names it "viewer", a bare realm "default-roles-<realm>".
+    default = api("GET", "/gratis-gis")[1]["defaultRole"]
     api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{default['id']}/composites", [manage], expect=(200, 201, 204, 404, 409))
+    if lock:
+        left = api("GET", f"/gratis-gis/roles-by-id/{default['id']}/composites")[1]
+        check("3c manage-account is gone from the default role", all(r.get("id") != manage["id"] for r in left), str([r.get("name") for r in left]))
     flow = "gratis provider-only first login"
     if lock:
         api("POST", "/gratis-gis/authentication/flows", {
@@ -172,7 +177,7 @@ def main() -> int:
     )
 
     # the portal realm, set up the way deploy and Admin > Sign-in do
-    api("POST", "", {"realm": "gratis-gis", "enabled": True, "resetPasswordAllowed": True})
+    api("POST", "", {"realm": "gratis-gis", "enabled": True, "resetPasswordAllowed": True, "defaultRole": {"name": "viewer"}})
     patch = gc.load_patch()
     schema = api("GET", "/gratis-gis/users/profile")[1]
     patch.ensure_org_attributes(schema)

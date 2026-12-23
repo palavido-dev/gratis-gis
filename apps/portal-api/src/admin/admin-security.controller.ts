@@ -327,6 +327,15 @@ export class AdminSecurityController {
           'That proves the method works for you, so you cannot lock yourself out.',
       );
     }
+    const holders = await this.keycloak.accountRoleHolders();
+    if (holders.users.length > 0 || holders.groups.length > 0) {
+      throw new ConflictException(
+        'These people or groups hold the Keycloak account role directly, which would let them link a ' +
+          'provider identity to an account. Remove the role from them first: ' +
+          [...holders.users.map((n) => `user ${n}`), ...holders.groups.map((n) => `group ${n}`)].slice(0, 20).join(', ') +
+          '.',
+      );
+    }
     await this.keycloak.setAccountLinking(alias, true);
     await this.keycloak.setResetPasswordAllowed(false);
     await this.prisma.organization.update({

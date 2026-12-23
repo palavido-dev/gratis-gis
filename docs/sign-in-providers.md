@@ -301,13 +301,19 @@ Link them **before** you turn it on:
    it on. If someone is missed, choose **Turn off**, have them sign in once
    through the provider as above, and turn it on again.
 
-If a person's provider sign-in name does not match their portal username
-they end up with a second, empty account. To tidy up: sign in as an admin,
-open **Admin -> Users**, find the duplicate (it has none of their items),
-move their items, group memberships and shares to the account they use
-(change the owner of each item, add the new account to their groups), and
-then remove the duplicate. Do this before turning the switch on, or turn it
-off for the few minutes it takes.
+If a person's provider sign-in does not match their portal account (by
+username or email) they end up on a second, empty account, and the provider
+is linked to that empty one. To fix it:
+
+1. Choose **Turn off**.
+2. In **Admin -> Users**, find the duplicate (it has none of their items)
+   and remove it. That also removes its link to the provider.
+3. Have the person sign in once through the provider and confirm their
+   original portal password when asked. This links the provider to their
+   original account. Their provider email or sign-in name must match the
+   original account's email or username, otherwise the same thing happens
+   again; change the original account's email first if it differs.
+4. Choose **Turn on** again.
 
 ### Turning it on
 

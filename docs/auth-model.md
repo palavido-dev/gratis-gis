@@ -216,7 +216,12 @@ every client at once:
 - Keycloak's own routes to a provider identity are closed while on:
   `manage-account-links` is taken out of the `manage-account` role, and the
   method's first-login flow is replaced by one that only creates new users
-  (it fails for an existing user instead of linking after a password).
+  (it fails for an existing user instead of linking after a password). The
+  default role is read from the realm, since a templated install names it
+  `viewer`. Turning on is refused while anyone holds the account role
+  directly or through a group, and fails (rather than skips) if the role
+  cannot be removed. The manage-account role is put back on the default
+  role when it is turned off.
 - Turning it on also sets the realm's `resetPasswordAllowed` to false and
   the portal's sign-in page sends `kc_idp_hint=<alias>` (from
   `portal-info` `auth.providerOnly`). It never changes the realm's browser

@@ -16,6 +16,7 @@ describe('AdminSecurityController provider-only switch', () => {
     setResetPasswordAllowed: jest.fn(),
     deleteIdentityProvider: jest.fn(),
     setAccountLinking: jest.fn(),
+    accountRoleHolders: jest.fn(async (): Promise<{ users: string[]; groups: string[] }> => ({ users: [], groups: [] })),
     getMfaRequired: jest.fn(async () => false),
   };
   const prisma = {
@@ -76,6 +77,13 @@ describe('AdminSecurityController provider-only switch', () => {
     await expect(
       ctrl.putProviderOnly(admin(null), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' }),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('refuses to turn on while someone holds the account role directly', async () => {
+    kc.accountRoleHolders.mockResolvedValueOnce({ users: ['ann'], groups: ['staff'] });
+    await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).rejects.toThrow(/user ann, group staff/);
+    expect(kc.setAccountLinking).not.toHaveBeenCalled();
+    expect(prisma.organization.update).not.toHaveBeenCalled();
   });
 
   it('saves the break-glass admin and address list', async () => {

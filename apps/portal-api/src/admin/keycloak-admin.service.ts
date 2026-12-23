@@ -239,7 +239,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         await this.setResetPasswordAllowed(false);
         await this.setAccountLinking(forced, true);
       } catch (err) {
-        failed(err, `Could not close account linking for provider-only sign-in: ${String(err)}.`);
+        this.logger.error(`Could not close account linking for provider-only sign-in: ${String(err)}. Retrying.`);
+        // Retry on the next attempt: a half-closed switch must not stay quiet.
+        refused = true;
       }
     }
     // Skip the sync when SMTP isn't configured yet (no DB row, no
@@ -1353,14 +1355,48 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     };
     await write(manageRole.id, linksRole);
     // Keycloak's older "client initiated linking" address accepts manage-account
-    // as well, and every person has it through the default roles, so it comes
-    // off the default roles too. Nobody needs the account page here: their
-    // password and sessions belong to the provider.
-    const def = await fetch(this.adminUrl(`/roles/${encodeURIComponent(`default-roles-${this.realm}`)}`), { headers });
-    if (def.ok) {
-      const defRole = (await def.json()) as { id?: string };
-      if (defRole.id) await write(defRole.id, manageRole);
+    // as well, and every person has it through the realm's default role, so it
+    // comes off that role too. Nobody needs the account page here: their
+    // password and sessions belong to the provider. The default role is read
+    // from the realm (a templated install names it "viewer", not
+    // "default-roles-<realm>") and a failure here is an error, never a skip,
+    // because skipping would leave linking open.
+    const realmRes = await fetch(this.adminUrl(''), { headers });
+    if (!realmRes.ok) throw new BadGatewayException(`Could not read the realm (${realmRes.status}).`);
+    const realmRep = (await realmRes.json()) as { defaultRole?: { id?: string } };
+    const defaultId = realmRep.defaultRole?.id;
+    if (!defaultId) throw new BadGatewayException('Could not find the realm default role.');
+    await write(defaultId, manageRole);
+    if (lock) {
+      const left = await fetch(this.adminUrl(`/roles-by-id/${defaultId}/composites`), { headers });
+      const rows = left.ok ? ((await left.json()) as Array<{ id?: string }>) : [];
+      if (!left.ok || rows.some((r) => r.id === manageRole.id)) {
+        throw new BadGatewayException('manage-account could not be removed from the default role.');
+      }
     }
+  }
+
+  /**
+   * Who holds the account roles directly or through a group, outside the
+   * default role. They would keep the way round provider-only sign-in, so the
+   * switch is refused until an admin takes the role away from them.
+   */
+  async accountRoleHolders(): Promise<{ users: string[]; groups: string[] }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
+    const client = ((await found.json()) as Array<{ id?: string }>)[0];
+    const users = new Set<string>();
+    const groups = new Set<string>();
+    if (!client?.id) return { users: [], groups: [] };
+    for (const role of ['manage-account', 'manage-account-links']) {
+      const u = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/users?first=0&max=50`), { headers });
+      if (u.ok) for (const r of (await u.json()) as Array<{ username?: string }>) if (r.username) users.add(r.username);
+      const g = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/groups?first=0&max=50`), { headers });
+      if (g.ok) for (const r of (await g.json()) as Array<{ name?: string }>) if (r.name) groups.add(r.name);
+    }
+    return { users: [...users], groups: [...groups] };
   }
 
   /** A first-broker-login flow that creates a new user or fails, and never links. */
