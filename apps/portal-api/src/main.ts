@@ -21,6 +21,7 @@ import { logTenancyMode } from './common/tenancy.js';
 import { checkOperatorOrgConfig } from './backup/operator-org.js';
 import { checkTenantScheme } from './operator/operator-config.js';
 import { checkEsriSigningSecret } from './auth/esri-signing-secret.js';
+import { normalizeForwardedFor, trustProxySetting, trustedProxyHops } from './common/client-address.js';
 
 // Process-level safety net (#117). Node >= 16 exits the process on an
 // uncaughtException OR an unhandledRejection by default; in prod that
@@ -121,7 +122,13 @@ async function bootstrap() {
   // rate-limit budget per forged header. That is the same trap
   // feedback.controller.ts documents for its own clientIp() (#0.9.13);
   // keep the two consistent if the proxy topology ever changes.
-  app.set('trust proxy', 1);
+  //
+  // Behind another proxy (a WAF or load balancer in front of Caddy) the
+  // operator sets TRUSTED_PROXY_HOPS to how many proxies that is, and
+  // Caddy trusts them with TRUSTED_PROXY_CIDRS. See client-address.ts
+  // and docs/operations/behind-a-waf.md.
+  app.set('trust proxy', trustProxySetting());
+  if (trustedProxyHops() > 0) app.use(normalizeForwardedFor());
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );

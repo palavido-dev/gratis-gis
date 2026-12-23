@@ -2567,6 +2567,9 @@ services:
       GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
+      # Proxies in front of the NAS stack's own proxy, and per-person limits.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
+      RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # One JSON line per request on stdout, for a log shipper. Off unless
       # REQUEST_LOG=1. REQUEST_LOG_TILES=off leaves tile requests out.

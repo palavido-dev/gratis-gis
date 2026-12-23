@@ -8,6 +8,7 @@ import { Public } from '../auth/public.decorator.js';
 import { EsriErrorFilter, EsriHttpError } from './esri-error.filter.js';
 import { param, type RawParams } from './esri-query-params.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { ThrottleByAddress } from '../common/tenant-throttler.guard.js';
 
 /**
  * `/api/geoservices/tokens/generateToken`, where Esri clients sign in
@@ -25,6 +26,7 @@ export class FeatureServerTokensController {
 
   // Tight: this endpoint checks credentials.
   @Public()
+  @ThrottleByAddress()
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('generateToken')
   @HttpCode(200)
@@ -36,6 +38,7 @@ export class FeatureServerTokensController {
   // Some clients ask with GET. The key then sits in the URL, as it
   // would with any Esri server; POST is what Pro uses.
   @Public()
+  @ThrottleByAddress()
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Get('generateToken')
   async generateGet(@Query() q: RawParams) {
