@@ -53,18 +53,18 @@ const dLon = opts.radiusKm / (111 * Math.cos((lat0 * Math.PI) / 180));
 const bbox = [lon0 - dLon, lat0 - dLat, lon0 + dLon, lat0 + dLat];
 const created = [];
 
-const field = (name, label, type, extra = {}) => ({ name, label, type, ...extra });
+const field = (name, label, type, extra = {}) => ({ name, label, type, nullable: true, ...extra });
 
 async function main() {
   const layer = {
     id: 'points', name: 'points', label: 'Load test points', geometryType: 'point',
     editingEnabled: true, attachmentsEnabled: true,
     fields: [
-      field('asset_id', 'Asset ID', 'text'),
-      field('condition', 'Condition', 'text'),
-      field('notes', 'Notes', 'text'),
-      field('inspector', 'Inspector', 'text'),
-      field('visited_at', 'Visited', 'text'),
+      field('asset_id', 'Asset ID', 'string'),
+      field('condition', 'Condition', 'string'),
+      field('notes', 'Notes', 'string'),
+      field('inspector', 'Inspector', 'string'),
+      field('visited_at', 'Visited', 'string'),
     ],
   };
   const dl = await api.post('/items', {
@@ -79,7 +79,12 @@ async function main() {
     type: 'map', title, description: 'Created by tools/loadtest.', tags: ['loadtest'], access: opts.access,
     data: {
       version: 1, basemap: '', center: [lon0, lat0], zoom: 12, bearing: 0, pitch: 0,
-      layers: [{ id: 'points', itemId: dl.id, layerKey: 'points', visible: true }],
+      // The collection records which layers a map draws when it is created, and lends a collector edit
+      // rights only on those, so the layer has to be named the way the map editor names it.
+      layers: [{
+        id: 'points', title: 'Load test points', visible: true, opacity: 1,
+        source: { kind: 'data-layer', itemId: dl.id, layerKey: 'points' },
+      }],
       search: { enabled: false, geocoding: false },
     },
   });
