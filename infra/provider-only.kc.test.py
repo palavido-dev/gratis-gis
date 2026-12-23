@@ -102,6 +102,52 @@ def link_roles_held() -> list:
     return sorted(r["name"] for r in roles if r["name"] in ("manage-account", "manage-account-links"))
 
 
+def idp_link_reaches_provider() -> str:
+    """Ask Keycloak, as a password-signed-in person, to link their account to `corp`.
+
+    This is the supported route (application-initiated action `idp_link`): the
+    request goes to the realm with kc_action=idp_link:corp inside the person's own
+    browser session. Keycloak sends them to the provider's sign-in page when
+    linking is allowed. Returns "provider" when it does, otherwise a short
+    description of where the request ended.
+    """
+    try:
+        tok = gc.sign_in_via_corp(hint=None, username="rescue", password="rescue-pass")
+    except (OSError, SystemExit) as exc:
+        return f"no password session ({type(exc).__name__}: {str(exc)[:160]})"
+    fetch = tok["_fetch"]
+    url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
+        {
+            "client_id": "portal-web",
+            "response_type": "code",
+            "scope": "openid",
+            "redirect_uri": gc.REDIRECT,
+            "kc_action": "idp_link:corp",
+        }
+    )
+    trail = []
+    for _ in range(8):
+        if "/realms/upstream/" in url:
+            return "provider"
+        if not url.startswith(BASE):
+            return "left to " + url.split("?")[0]
+        try:
+            status, headers, _body = fetch(url)
+        except OSError as exc:
+            return f"{' > '.join(trail)} then {type(exc).__name__} at {url.split('?')[0]}"
+        trail.append(f"{status} {url.split('?')[0].replace(BASE, '')}")
+        if status in (301, 302, 303, 307):
+            url = urllib.parse.urljoin(url, headers.get("Location") or "")
+            continue
+        return " > ".join(trail)
+    return "too many redirects: " + " > ".join(trail)
+
+
+def linked_identities() -> list:
+    uid = api("GET", "/gratis-gis/users?username=rescue&exact=true")[1][0]["id"]
+    return api("GET", f"/gratis-gis/users/{uid}/federated-identity")[1] or []
+
+
 def restart_keycloak() -> None:
     name = os.environ["KC_TEST_CONTAINER"]
     subprocess.run(["docker", "restart", name], check=True, capture_output=True)
@@ -274,8 +320,13 @@ def main() -> int:
     default_id = api("GET", "/gratis-gis")[1]["defaultRole"]["id"]
     api("POST", f"/gratis-gis/roles-by-id/{default_id}/composites", [manage_role], expect=(200, 201, 204, 409))
     check("3c before: a password session holds the linking roles", "manage-account" in link_roles_held(), str(link_roles_held()))
+    where = idp_link_reaches_provider()
+    check("3c before: the idp_link action sends a password session to the provider", where == "provider", where)
     lock_linking(True)
     check("3c switch on: a password session holds no linking role", link_roles_held() == [], str(link_roles_held()))
+    where = idp_link_reaches_provider()
+    check("3c switch on: the idp_link action no longer reaches the provider", where != "provider" and not where.startswith("no password session"), where)
+    check("3c switch on: nothing was linked", linked_identities() == [], str(linked_identities()))
 
     # 3d. First sign-in: a new person is created, an existing local account is never linked.
     api("POST", "/upstream/users", {
@@ -310,6 +361,8 @@ def main() -> int:
     api("PUT", "/gratis-gis", {"resetPasswordAllowed": True})
     lock_linking(False)
     check("4 switch off: the linking roles are back", "manage-account" in link_roles_held(), str(link_roles_held()))
+    where = idp_link_reaches_provider()
+    check("4 switch off: the idp_link action reaches the provider again", where == "provider", where)
     check("4 switch off: password reset is back", reset_marker in login_page())
 
     failed = [n for n, ok, _ in gc.results if not ok]
