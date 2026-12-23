@@ -155,8 +155,8 @@ var filesContainerName = 'portalfiles'
 var createBastion = bastionMode != 'none'
 
 // Built-in role definition IDs.
-var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0f2c66ed7f09'
-var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2d9f0ccd'
+var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
+var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 
 var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
 var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
