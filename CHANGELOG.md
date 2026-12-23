@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - The Android and iOS apps read the portal address from device management (Intune and other managed app configuration, managed Google Play). With a lock on, the sign-in screen shows the address instead of a box, and a link or code for another portal is refused. See docs/mobile-device-management.md.
+- Improved: deploying a release tag with `infra/deploy.sh` now verifies the signed release manifest (cosign) and pulls every image except the database image by the digest in it. If the check fails it stops before pulling anything and leaves the checkout on the running commit. It needs Docker (it runs a pinned cosign image when the server has no cosign) and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev. A commit that is not a release is pulled by its sha tag as before. `GG_VERIFY_RELEASE=0` skips the check for mirrored or offline installs. See docs/UPGRADING.md.
 
 ## [2.6.0] - 2026-12-22
 
