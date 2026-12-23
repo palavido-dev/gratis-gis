@@ -198,6 +198,25 @@ interface LayerDef {
 }
 
 /** The layers a data_layer item declares, from its v3 data. */
+/** A field's pick list or range, kept only when it has the documented shape. */
+function fieldDomain(raw: unknown): FeatureField['domain'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const d = raw as Record<string, unknown>;
+  if (d.type === 'coded-value' && Array.isArray(d.values)) {
+    const values = d.values.flatMap((v) => {
+      if (!v || typeof v !== 'object') return [];
+      const e = v as { code?: unknown; label?: unknown };
+      if (typeof e.code !== 'string' && typeof e.code !== 'number') return [];
+      // An entry with no label shows its code.
+      return [{ code: e.code, label: typeof e.label === 'string' && e.label !== '' ? e.label : String(e.code) }];
+    });
+    return values.length > 0 ? { type: 'coded-value', values } : undefined;
+  }
+  if (d.type === 'coded-value-ref' && typeof d.pickListItemId === 'string') return { type: 'coded-value-ref', pickListItemId: d.pickListItemId };
+  if (d.type === 'range' && typeof d.min === 'number' && typeof d.max === 'number') return { type: 'range', min: d.min, max: d.max };
+  return undefined;
+}
+
 export function layerDefs(data: unknown): LayerDef[] {
   if (!data || typeof data !== 'object') return [];
   const d = data as { version?: unknown; layers?: unknown };
@@ -229,6 +248,7 @@ export function layerDefs(data: unknown): LayerDef[] {
           ...(field.storage && typeof field.storage === 'object'
             ? { storage: field.storage as FeatureField['storage'] }
             : {}),
+          ...(fieldDomain(field.domain) ? { domain: fieldDomain(field.domain) } : {}),
         } as FeatureField);
       }
     }

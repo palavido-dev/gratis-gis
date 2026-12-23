@@ -18,6 +18,7 @@
     "vaultImmutability": { "value": "Disabled" },
     "budgetContactEmails": { "value": ["you@example.org"] },
     "budgetAmount": { "value": 150 },
-    "autoShutdownTimeUtc": { "value": "" }
+    "autoShutdownTimeUtc": { "value": "" },
+    "databaseMode": { "value": "vm" }
   }
 }

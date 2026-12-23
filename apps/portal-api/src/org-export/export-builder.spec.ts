@@ -9,6 +9,7 @@ import type { FeatureRecord } from '@gratis-gis/shared-types';
 import { loadGdalHardened } from '../common/gdal-load.js';
 import {
   buildExport,
+  layerDefs,
   redactSecrets,
   type ExportItem,
   type ExportSource,
@@ -176,5 +177,29 @@ describe('redactSecrets', () => {
       expect(out[k]).toBe('[removed]');
     }
     expect(out.theme).toEqual({ tokens: { color: '#fff' } });
+  });
+});
+
+describe('layerDefs', () => {
+  it('keeps a field pick list and range, and drops a malformed one', () => {
+    const defs = layerDefs({
+      version: 3,
+      layers: [
+        {
+          id: 'a',
+          fields: [
+            { name: 'cond', type: 'string', domain: { type: 'coded-value', values: [{ code: 'g', label: 'Good' }, { code: 1 }] } },
+            { name: 'pct', type: 'number', domain: { type: 'range', min: 0, max: 100 } },
+            { name: 'bad', type: 'string', domain: { type: 'coded-value', values: 'nope' } },
+            { name: 'plain', type: 'string' },
+          ],
+        },
+      ],
+    });
+    const f = defs[0]!.fields;
+    expect(f[0]!.domain).toEqual({ type: 'coded-value', values: [{ code: 'g', label: 'Good' }, { code: 1, label: '1' }] });
+    expect(f[1]!.domain).toEqual({ type: 'range', min: 0, max: 100 });
+    expect(f[2]!.domain).toBeUndefined();
+    expect(f[3]!.domain).toBeUndefined();
   });
 });

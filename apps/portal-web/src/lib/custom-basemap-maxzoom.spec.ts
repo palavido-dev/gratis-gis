@@ -33,6 +33,27 @@ describe('basemap raster max zoom', () => {
     expect(src.maxzoom).toBe(16);
   });
 
+  it('prefers the level the portal sent, on the item and on the row', () => {
+    const own = 'https://tiles.example.org/{z}/{x}/{y}.png';
+    expect(rasterSource(basemapDataToStyle({ version: 1, kind: 'tile-url', tileUrl: own, imageryMaxZoom: 17 })).maxzoom).toBe(17);
+    const row = customBasemapToStyle({
+      id: 'b',
+      orgId: 'o',
+      label: 'Own',
+      description: '',
+      url: own,
+      sourceKind: 'xyz',
+      attribution: '',
+      thumbnailUrl: null,
+      config: null,
+      imageryMaxZoom: 18,
+      isDefault: false,
+    });
+    expect(rasterSource(row).maxzoom).toBe(18);
+    // A value that is not a sane level is ignored.
+    expect('maxzoom' in rasterSource(basemapDataToStyle({ version: 1, kind: 'tile-url', tileUrl: own, imageryMaxZoom: 99 }))).toBe(false);
+  });
+
   it('uses the level the owner states, and leaves an unknown source alone', () => {
     const own = 'https://tiles.example.org/{z}/{x}/{y}.png';
     expect(rasterSource(basemapDataToStyle({ version: 1, kind: 'tile-url', tileUrl: own, maxZoom: 18 })).maxzoom).toBe(18);

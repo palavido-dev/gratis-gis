@@ -31,6 +31,10 @@ set -euo pipefail
 # shellcheck source=infra/pitr/common.sh
 . "$(cd "$(dirname "$0")" && pwd)/pitr/common.sh"
 
+# shellcheck source=infra/lib-db-mode.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib-db-mode.sh"
+gg_db_refuse_external "$(cd "$(dirname "$0")" && pwd)/.env.prod" "pitr-restore.sh" \
+  "It restores the bundled database from pgBackRest. Restore a database outside the stack to a point in time with its own server (for Azure, a point-in-time restore creates a new server; see docs/cloud/external-database.md)."
 CONFIRM="" MODE="" TARGET="" PROMOTE=0 NEW_SERVER=0 DRILL=0 SET="" ACCEPT_UNARCHIVED=0
 while [[ $# -gt 0 ]]; do
   case "$1" in

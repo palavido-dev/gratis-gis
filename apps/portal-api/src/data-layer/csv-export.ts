@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { FeatureField, FeatureRecord } from '@gratis-gis/shared-types';
 import { csvCell } from '@gratis-gis/shared-types';
+import type { ExtraColumn } from './composite-export.js';
 
 /**
  * RFC-4180 CSV exporter for data_layer features.
@@ -40,6 +41,8 @@ export interface CsvExportOptions {
   /** When set on a point layer, emit `geometry_lon` and
    *  `geometry_lat` columns. Defaults to true for points. */
   emitLonLat?: boolean;
+  /** Columns for form answers the layer has no declared field for (consent, name, address, grids), after the declared fields. */
+  extraColumns?: ExtraColumn[];
 }
 
 /** The resolved column shape for one export, computed once up front so
@@ -49,6 +52,7 @@ export interface CsvColumnPlan {
   includeGeometry: boolean;
   emitWkt: boolean;
   emitLonLat: boolean;
+  extra: ExtraColumn[];
 }
 
 /**
@@ -69,12 +73,14 @@ export function csvColumnPlan(
     includeGeometry,
     emitWkt: opts.emitWkt ?? !isPoint,
     emitLonLat: opts.emitLonLat ?? isPoint,
+    extra: opts.extraColumns ?? [],
   };
 }
 
 /** The header row (no trailing newline) for a column plan. */
 export function csvHeaderRow(plan: CsvColumnPlan): string {
   const headers: string[] = plan.fields.map((f) => f.label || f.name);
+  for (const c of plan.extra) headers.push(c.header);
   if (plan.includeGeometry) {
     if (plan.emitLonLat) headers.push('geometry_lon', 'geometry_lat');
     if (plan.emitWkt) headers.push('geometry_wkt');
@@ -92,6 +98,7 @@ export function csvFeatureRow(
   for (const field of plan.fields) {
     cells.push(formatField(props[field.name], field));
   }
+  for (const c of plan.extra) cells.push(csvCell(c.get(props)));
   if (plan.includeGeometry) {
     if (plan.emitLonLat) {
       const pt = pointCoords(feat.geometry);

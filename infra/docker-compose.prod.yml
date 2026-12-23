@@ -413,7 +413,10 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-gratisgis}${POSTGRES_URL_PARAMS:-}
+      # Prisma's migration tool reads TLS settings differently from every other
+      # client (sslaccept=strict and sslcert=<root certificate>), so it can have
+      # its own parameters. Unset, it uses POSTGRES_URL_PARAMS like the rest.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-gratisgis}${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}
     # Run prisma migrate deploy and exit. Idempotent: a current DB
     # no-ops in seconds. The container will be in `exited` state
     # afterwards, which is what `service_completed_successfully` waits

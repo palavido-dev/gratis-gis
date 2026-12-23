@@ -949,7 +949,9 @@ interface DividerQuestion extends QuestionBase {
  * respondent checks the box the runtime stamps an ISO timestamp so
  * the system has an audit trail of when consent was given.
  *
- * Response shape: `{ acknowledged: boolean, at?: string }`.
+ * Response shape: `{ acknowledged: boolean, at?: string, body?: string,
+ * agreeLabel?: string }`. `body` and `agreeLabel` are the words that were
+ * on screen when the box was ticked (absent on older records).
  */
 interface AcknowledgeQuestion extends QuestionBase {
   type: 'acknowledge';

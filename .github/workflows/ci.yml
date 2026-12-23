@@ -341,6 +341,62 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/init-external-db.pg.test.sh
 
+      - name: Upgrade safety gate (real migrations table)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/upgrade-external.test.sh
+
+      - name: Deploy guard against an empty external database
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/deploy-external.test.sh
+
+  external-db-tls:
+    name: External database certificate checks (psql, Node, JDBC, Prisma)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A Postgres that requires TLS with a certificate from a private CA.
+    # Every client the stack uses must connect with the documented settings
+    # and refuse a different CA, no CA and a wrong host name.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install the portal API's dependencies
+        run: pnpm install --frozen-lockfile --filter @gratis-gis/portal-api...
+
+      - name: Install a Postgres client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Start a database that requires TLS
+        run: |
+          bash infra/external-db-tls.test.sh certs "$RUNNER_TEMP/tls"
+          sudo chown 999:999 "$RUNNER_TEMP/tls/server.key" "$RUNNER_TEMP/tls/server.crt"
+          sudo chmod 600 "$RUNNER_TEMP/tls/server.key"
+          echo "127.0.0.1 db.test.local" | sudo tee -a /etc/hosts
+          docker run -d --name gg-pg-tls -e POSTGRES_PASSWORD=tlspw -e POSTGRES_DB=tlsdb \
+            -p 5432:5432 -v "$RUNNER_TEMP/tls:/certs:ro" mirror.gcr.io/postgis/postgis:17-3.6 \
+            -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key
+          for i in $(seq 1 60); do
+            PGPASSWORD=tlspw psql "host=db.test.local user=postgres dbname=tlsdb sslmode=require" -c 'select 1' >/dev/null 2>&1 && break
+            sleep 2
+          done
+
+      - name: Check each client
+        env:
+          TLS_DB_USER: postgres
+          TLS_DB_PASSWORD: tlspw
+          TLS_DB_NAME: tlsdb
+        run: bash infra/external-db-tls.test.sh run "$RUNNER_TEMP/tls"
+
   recovery-scripts:
     name: Backup and password recovery scripts
     runs-on: ubuntu-latest

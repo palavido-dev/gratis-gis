@@ -308,6 +308,41 @@ if [[ -f infra/.env.pitr ]]; then
   echo "Continuous backups: on (infra/.env.pitr found)."
 fi
 
+# A database outside this stack (docs/cloud/external-database.md): the
+# bundled postgres service is left out, and the continuous backup overlay
+# (which belongs to that container) cannot be used.
+# shellcheck source=infra/lib-db-mode.sh
+. infra/lib-db-mode.sh
+GG_DB_EXTERNAL=0
+if gg_db_external_in infra/.env.prod; then
+  GG_DB_EXTERNAL=1
+  if [[ -f infra/.env.pitr ]]; then
+    echo "FATAL: infra/.env.pitr is set, but POSTGRES_HOST points at a database outside this stack." >&2
+    echo "  The continuous backup overlay only works with the bundled database. Use the" >&2
+    echo "  database server's own point-in-time backups, and remove infra/.env.pitr." >&2
+    exit 1
+  fi
+  COMPOSE=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.external-db.yml --env-file infra/.env.prod)
+  GG_DB_HOST="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
+  GG_DB_PORT="$(gg_env_file_value infra/.env.prod POSTGRES_PORT)"; GG_DB_PORT="${GG_DB_PORT:-5432}"
+  echo "Database: external, ${GG_DB_HOST}:${GG_DB_PORT} (the bundled postgres service is not started)."
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    case "$line" in
+      FAIL*) echo "FATAL: ${line#FAIL }" >&2; GG_DB_TLS_FATAL=1 ;;
+      WARN*) echo "WARNING: ${line#WARN }" >&2 ;;
+    esac
+  done < <(gg_db_tls_problems infra/.env.prod)
+  [[ "${GG_DB_TLS_FATAL:-0}" == "0" ]] || exit 1
+  # Fail now, with a clear message, rather than after the stack is half up.
+  if ! timeout 10 bash -c "exec 3<>/dev/tcp/${GG_DB_HOST}/${GG_DB_PORT}" 2>/dev/null; then
+    echo "FATAL: this server cannot reach the database at ${GG_DB_HOST}:${GG_DB_PORT}." >&2
+    echo "  Check POSTGRES_HOST and POSTGRES_PORT in infra/.env.prod, the database firewall or" >&2
+    echo "  private endpoint, and DNS." >&2
+    exit 1
+  fi
+fi
+
 # shellcheck source=infra/lib-deploy.sh
 . infra/lib-deploy.sh
 
@@ -332,7 +367,9 @@ GG_BUILD_SERVICES=()
 GG_PG_BUILT_FROM="$(docker image inspect gratis-gis-postgres:prod \
   --format '{{ index .Config.Labels "org.gratisgis.pg-inputs" }}' 2>/dev/null || true)"
 GG_PG_CURRENT=0
-if [[ "$GG_PG_BUILT_FROM" == "$GG_PG_INPUTS" ]]; then
+if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  GG_PG_CURRENT=1   # there is no database image to build
+elif [[ "$GG_PG_BUILT_FROM" == "$GG_PG_INPUTS" ]]; then
   GG_PG_CURRENT=1
   echo "Database image inputs unchanged; not rebuilding it."
 fi
@@ -355,6 +392,41 @@ else
 fi
 
 echo "=== Bringing up stack ==="
+if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  # Switching an install that has data to an external database: the new
+  # server is empty until the data is moved. Starting the portal on it would
+  # make a fresh first-run portal while the real data sits in the old volume.
+  GG_PROJECT="${COMPOSE_PROJECT_NAME:-${GG_COMPOSE_PROJECT:-gratis-gis-prod}}"
+  GG_OLD_PGDATA="$(docker volume ls -q \
+    --filter "label=com.docker.compose.project=${GG_PROJECT}" \
+    --filter "label=com.docker.compose.volume=pgdata" 2>/dev/null | head -n 1 || true)"
+  if [[ -z "$GG_OLD_PGDATA" ]] && [[ -n "$(docker ps -a -q --filter 'name=postgres' 2>/dev/null | head -n 1 || true)" ]]; then
+    echo "WARNING: a container with 'postgres' in its name exists, but no pgdata volume was found for project '${GG_PROJECT}'." >&2
+    echo "  If this install used another project name, set GG_COMPOSE_PROJECT to it so the empty-server check can run." >&2
+  fi
+  if [[ -n "$GG_OLD_PGDATA" && "${GG_EXTERNAL_DB_EMPTY_OK:-0}" != "1" ]]; then
+    # Migrations, organizations and users must all be present: a restore that
+    # stopped half way loads _prisma_migrations early and would otherwise pass.
+    GG_EXT_COUNTS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+      'psql "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" -Atc "SELECT CASE WHEN to_regclass('"'"'public._prisma_migrations'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public._prisma_migrations'"'"', false, true, '"'"''"'"')))[1]::text::int END, CASE WHEN to_regclass('"'"'public.organization'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public.organization'"'"', false, true, '"'"''"'"')))[1]::text::int END, CASE WHEN to_regclass('"'"'public.\"user\"'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public.\"user\"'"'"', false, true, '"'"''"'"')))[1]::text::int END"' \
+      2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+    if [[ ! "$GG_EXT_COUNTS" =~ ^[0-9]+\|[0-9]+\|[0-9]+$ ]]; then
+      echo "FATAL: this install still has data in the bundled database (volume $GG_OLD_PGDATA), and the external database could not be read to check it." >&2
+      echo "  Fix the connection, or set GG_EXTERNAL_DB_EMPTY_OK=1 if the external database is meant to start empty." >&2
+      exit 1
+    fi
+    if [[ "$GG_EXT_COUNTS" =~ (^|\|)0(\||$) ]]; then
+      echo "FATAL: this install's data is still in the bundled database (volume $GG_OLD_PGDATA), and the external database is empty or only partly restored (migrations|organizations|users = $GG_EXT_COUNTS)." >&2
+      echo "  Starting now would make a fresh or partial portal and leave your data behind." >&2
+      echo "  Move the data first: docs/cloud/external-database.md, \"Moving an existing install\"." >&2
+      echo "  Or, for a new empty install that is meant to start fresh, set GG_EXTERNAL_DB_EMPTY_OK=1." >&2
+      exit 1
+    fi
+  fi
+  # The database server keeps its own backups. If this release's migrations
+  # go wrong, a point-in-time restore to just before them needs this time.
+  echo "Migrations start after $(date -u '+%Y-%m-%d %H:%M:%S') UTC. A point-in-time restore to just before that time undoes them."
+fi
 "${COMPOSE[@]}" up -d --remove-orphans
 # Drop the layers of the release that was just replaced.
 [[ "$GG_BUILD_ON_BOX" == "1" ]] || docker image prune -f >/dev/null 2>&1 || true

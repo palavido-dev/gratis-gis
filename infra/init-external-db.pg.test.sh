@@ -107,6 +107,19 @@ refuses_membership() {  # $1 = script URL, $2 = granted role, $3 = login
   grep -q "belongs to another role" <<<"$out" || fail "the script failed for another reason: $out"
 }
 
+# A login that owns a table skips the organization lock; the script refuses.
+refuses_ownership() {  # $1 = script URL, $2 = login
+  local appdb="${server}/${POSTGRES_DB}${query}"
+  psql "$appdb" -v ON_ERROR_STOP=1 -q -c "DROP TABLE IF EXISTS public.gg_own_probe" \
+    -c "CREATE TABLE public.gg_own_probe (id int)" \
+    -c "ALTER TABLE public.gg_own_probe OWNER TO $2" >/dev/null
+  local out rc=0
+  out="$(OWNER_DATABASE_URL="$1" "$here/postgres/create-db-roles.sh" 2>&1)" || rc=$?
+  psql "$appdb" -v ON_ERROR_STOP=1 -q -c "DROP TABLE public.gg_own_probe" >/dev/null
+  [[ $rc -ne 0 ]] || fail "the script accepted $2 owning a table"
+  grep -q "owns objects" <<<"$out" || fail "the script failed for another reason: $out"
+}
+
 export APP_DB_PASSWORD=app-test-pw SYSTEM_DB_PASSWORD=sys-test-pw
 # 1. A superuser (as before).
 OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" >/dev/null \
@@ -114,6 +127,8 @@ OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-
 check_roles
 refuses_membership "${server}/${POSTGRES_DB}${query}" "$POSTGRES_USER" "$APP_ROLE"
 refuses_membership "${server}/${POSTGRES_DB}${query}" "$SYSTEM_ROLE" "$APP_ROLE"
+refuses_ownership "${server}/${POSTGRES_DB}${query}" "$APP_ROLE"
+refuses_ownership "${server}/${POSTGRES_DB}${query}" "$SYSTEM_ROLE"
 psql "${server}/${POSTGRES_DB}${query}" -v ON_ERROR_STOP=1 -q \
   -c "DROP OWNED BY ${APP_ROLE}, ${SYSTEM_ROLE}" >/dev/null
 admin_db -c "DROP ROLE ${APP_ROLE}, ${SYSTEM_ROLE}" >/dev/null
@@ -133,5 +148,6 @@ done
 check_roles
 refuses_membership "$(roles_url "$ADMIN2" admin2-test-pw)" "$POSTGRES_USER" "$APP_ROLE"
 refuses_membership "$(roles_url "$ADMIN2" admin2-test-pw)" "$POSTGRES_USER" "$SYSTEM_ROLE"
+refuses_ownership "$(roles_url "$ADMIN2" admin2-test-pw)" "$APP_ROLE"
 
 echo "ok: external database setup, migrations and partition maintenance as a non-superuser owner"

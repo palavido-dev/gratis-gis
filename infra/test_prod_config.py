@@ -337,6 +337,77 @@ class ExternalDatabaseTests(unittest.TestCase):
         self.assertEqual(text.count("${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}"), 6)
         self.assertIn("jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/keycloak${POSTGRES_URL_PARAMS:-}", text)
 
+    def test_override_mounts_the_server_certificate_where_the_database_is_used(self):
+        for name in self.services_waiting_for_postgres():
+            self.assertRegex(
+                self.OVERRIDE,
+                rf"(?m)^  {re.escape(name)}:\n    depends_on:\n      postgres: !reset null\n    volumes:\n      - \$\{{POSTGRES_CA_FILE:-/dev/null\}}:/etc/gratisgis/db-ca.crt:ro\n",
+                f"{name} does not get the database certificate",
+            )
+
+    def test_deploy_and_doctor_know_the_external_mode(self):
+        deploy = (INFRA / "deploy.sh").read_text(encoding="utf-8")
+        doctor = (INFRA / "doctor.sh").read_text(encoding="utf-8")
+        self.assertIn("-f infra/docker-compose.external-db.yml", deploy)
+        self.assertIn("if gg_db_external_in infra/.env.prod; then", deploy)
+        self.assertIn("-f \"${SCRIPT_DIR}/docker-compose.external-db.yml\"", doctor)
+        # No probe goes straight into a container named postgres any more.
+        self.assertNotIn('"$PG_CTR" \\\n      psql', doctor)
+
+    def test_migration_tool_can_have_its_own_connection_parameters(self):
+        text = uncommented(PROD)
+        self.assertEqual(text.count("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}"), 1)
+        # Only the migrate service: every other client takes the shared one.
+        block = service_block("portal-migrate")
+        self.assertIn("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}", block)
+
+    def test_tools_that_need_the_bundled_database_refuse_an_external_one(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            self.assertIn("gg_db_refuse_external", text, f"{name} would try to use a database container that is not there")
+
+    def test_upgrade_does_not_copy_a_volume_that_is_not_there(self):
+        text = (INFRA / "upgrade.sh").read_text(encoding="utf-8")
+        self.assertIn("GG_KEEP_VOLUMES=(miniodata portal-api-backups caddy-data)", text)
+        self.assertIn("GG_EXTERNAL_DB_BACKUP_OK", text)
+        self.assertIn("-f infra/docker-compose.external-db.yml", text)
+
+    def test_refusals_come_before_the_first_docker_call(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            lines = text.splitlines()
+            refuse = next(i for i, l in enumerate(lines) if l.startswith("gg_db_refuse_external") or l.strip().startswith("gg_db_refuse_external"))
+            docker = [
+                i for i, l in enumerate(lines)
+                if re.search(r"(^|[^#\w-])(docker|dc|ggo_compose|ggo_psql)\s", l) and not l.lstrip().startswith("#") and i < refuse
+            ]
+            # Function bodies defined above the refusal are not calls; only
+            # top-level statements matter, which all start in column 0.
+            top = [i for i in docker if lines[i][:1] not in (" ", "\t", "}")]
+            self.assertEqual(top, [], f"{name}: a docker call runs before the external-database refusal")
+
+    def test_external_host_detection_reads_what_compose_reads(self):
+        import subprocess, tempfile, os
+        cases = [
+            ("POSTGRES_HOST=db.example\n", True),
+            ("  POSTGRES_HOST=db.example\n", True),
+            ("export POSTGRES_HOST=db.example\n", True),
+            ("POSTGRES_HOST=postgres\n", False),
+            ("POSTGRES_PASSWORD=x\n", False),
+        ]
+        for text, want in cases:
+            with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+                f.write(text)
+            try:
+                env = {k: v for k, v in os.environ.items() if k != "POSTGRES_HOST"}
+                rc = subprocess.run(
+                    ["bash", "-c", f'. "{INFRA}/lib-db-mode.sh"; gg_db_external_in "{f.name}"'],
+                    env=env,
+                ).returncode
+            finally:
+                os.unlink(f.name)
+            self.assertEqual(rc == 0, want, text)
+
 
 if __name__ == "__main__":
     unittest.main()

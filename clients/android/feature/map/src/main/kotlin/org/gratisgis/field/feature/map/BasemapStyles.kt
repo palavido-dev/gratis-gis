@@ -100,6 +100,8 @@ object BasemapStyles {
           put("type", "raster")
           put("tiles", buildJsonArray { add(JsonPrimitive(requireNotNull(basemap.tileUrl))) })
           put("tileSize", 256)
+          // Past this level the map stretches the last tile instead of asking for ones that do not exist.
+          basemap.maxZoom?.let { put("maxzoom", it) }
           basemap.attribution?.takeIf { it.isNotBlank() }?.let { put("attribution", it) }
         },
       )
