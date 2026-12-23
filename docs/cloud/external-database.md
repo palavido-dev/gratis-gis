@@ -271,6 +271,9 @@ integration runs all migrations and partition maintenance this way
 
 ## Limits (this part)
 
+- On installs with separate app and system logins, `deploy.sh` refuses and
+  `doctor.sh` fails if either login can write `feature_current` or read one of
+  its partitions directly (run `infra/postgres/create-db-roles.sh` again).
 - `deploy.sh`, `doctor.sh`, `upgrade.sh` and `restore-maintenance.sh` work
   with an external database. `deploy.sh` and `doctor.sh` use the override
   file, skip the database image, check that the server is reachable, and
