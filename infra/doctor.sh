@@ -542,6 +542,40 @@ else
   warn "skipped migrate status (stack down)"
 fi
 
+# Azure managed server: the template sets 20 server parameters, and a server
+# restored from a backup (a new server, outside the template) comes back with
+# Azure's defaults. Compare what the server reports with the template's list.
+PARAMS_SCRIPT="${SCRIPT_DIR}/azure/scripts/gg-pg-params.sh"
+if [ "$DB_EXTERNAL" -eq 1 ] && [ -f "${GG_AZURE_CONF:-/etc/gratisgis/azure.env}" ] && [ -f "$PARAMS_SCRIPT" ] && [ -n "${PG_CTR:-}" ]; then
+  section "Database server settings"
+  _want="$(bash "$PARAMS_SCRIPT" --list 2>/dev/null || true)"
+  _names="$(printf '%s\n' "$_want" | cut -d= -f1 | paste -sd, -)"
+  if [ -z "$_want" ]; then
+    warn "could not read the template's parameter list"
+  elif _got="$(pgx "${POSTGRES_PASSWORD:-}" -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At \
+      -v "names=${_names}" \
+      -c "SELECT name || '=' || setting FROM pg_settings WHERE name = ANY(string_to_array(:'names', ','))" 2>/dev/null)"; then
+    _bad=0
+    while IFS='=' read -r _n _w; do
+      [ -n "$_n" ] || continue
+      _g="$(printf '%s\n' "$_got" | grep -m1 "^${_n}=" | cut -d= -f2- || true)"
+      if [ "$_g" != "$_w" ]; then
+        _bad=$((_bad + 1))
+        if [ "$_n" = "log_parameter_max_length" ]; then
+          fail "$_n is ${_g:-unknown}, the template sets $_w (logged statements can carry people's data); run infra/azure/scripts/gg-pg-params.sh --apply"
+        else
+          warn "$_n is ${_g:-unknown}, the template sets $_w"
+        fi
+      fi
+    done <<WANT
+$_want
+WANT
+    [ "$_bad" -gt 0 ] || pass "the server settings match the template"
+  else
+    warn "could not read the server settings"
+  fi
+fi
+
 section "Partition maintenance"
 # #758: pg_partman's background worker errors on every run on Postgres
 # 17.12, so check that partitions still run ahead of the data. Rows in

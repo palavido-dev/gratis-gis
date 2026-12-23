@@ -329,7 +329,15 @@ integration runs all migrations and partition maintenance this way
   change `POSTGRES_HOST` (and the certificate, if its name changes) to the
   new server; set up its private network access and firewall, which are not
   copied; and check that the portal's logins came across (they do, because
-  the whole server is restored).
+  the whole server is restored). A restored server sits **outside the
+  template**: its server parameters come back as Azure's defaults (in the
+  trial, 10 of the template's 20, among them `log_parameter_max_length`, which
+  at its default lets logged statements carry people's data), and its backup
+  and alert settings need checking too. Before pointing the portal at it, run
+  `infra/azure/scripts/gg-pg-params.sh --check <group> <server>` and then
+  `--apply` where the Azure CLI is signed in; the list is read from the
+  template, so the two cannot differ. `doctor.sh` warns on any difference
+  and fails on `log_parameter_max_length`.
   The check counts database migrations only. Data the new version writes
   when it starts (one-time backfills) is not counted; it is additive, and the
   old version ignores it.
