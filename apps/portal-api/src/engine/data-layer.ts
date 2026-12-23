@@ -67,6 +67,7 @@ import {
   GateTimeoutError,
   KeyedGate,
   currentRequestSignal,
+  setRetryAfterOnRequest,
 } from '../common/keyed-gate.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -1345,6 +1346,10 @@ export class DataLayerEngine {
       );
     } catch (e) {
       if (e instanceof GateTimeoutError || e instanceof GateAbortedError) {
+        // 2 to 5 s with jitter, so phones that were refused together do
+        // not all come back together. Apps treat a 503 with Retry-After
+        // as "back off", not as a fault.
+        setRetryAfterOnRequest(2 + Math.floor(Math.random() * 4));
         throw new ServiceUnavailableException({
           message: 'This layer is busy with other edits. Try again in a moment.',
           code: 'layer_write_busy',

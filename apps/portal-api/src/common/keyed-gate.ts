@@ -12,6 +12,9 @@ import type { NextFunction, Request, Response } from 'express';
  * read. Waiting here costs no connection, so at most one writer per key
  * waits in the database.
  *
+ * The lines are per process: with several API replicas each keeps its
+ * own, so up to one writer per replica per key waits in the database.
+ *
  * A waiter leaves the line when its wait times out or its signal
  * aborts, and frees its place without ever holding the key. Keys are
  * independent: a busy key never delays another. An idle key keeps no
@@ -124,11 +127,17 @@ export class KeyedGate {
   }
 }
 
-/** Abort signal of the HTTP request being served, when there is one. */
-const requestSignal = new AsyncLocalStorage<AbortSignal>();
+/** Abort signal and a way to set a response header, for the HTTP request being served. */
+const requestStore = new AsyncLocalStorage<{ signal: AbortSignal; res: Response }>();
 
 export function currentRequestSignal(): AbortSignal | undefined {
-  return requestSignal.getStore();
+  return requestStore.getStore()?.signal;
+}
+
+/** Retry-After for the request being served, if there is one and headers are still open. */
+export function setRetryAfterOnRequest(seconds: number): void {
+  const res = requestStore.getStore()?.res;
+  if (res && !res.headersSent) res.setHeader('Retry-After', String(seconds));
 }
 
 /**
@@ -142,6 +151,6 @@ export function requestAbortMiddleware() {
     res.once('close', () => {
       if (!res.writableFinished) ac.abort();
     });
-    requestSignal.run(ac.signal, next);
+    requestStore.run({ signal: ac.signal, res }, next);
   };
 }
