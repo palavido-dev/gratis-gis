@@ -4,8 +4,11 @@ Every release tag (`vX.Y.Z`) is built and signed by this repository's
 `Publish images` workflow. This page shows how to check the signatures
 and how to download the software bill of materials (SBOM) for each image.
 
-You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
-v2.4 or newer, `jq`, and `curl`. Replace `v2.6.0` with the release you
+You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
+`jq`, and `curl`. Checking an image or an SBOM attestation needs cosign
+v3 or newer, because the signatures are stored in the new bundle
+format. The `verify-blob` checks (the manifest and the SBOM archive)
+also work with v2.4. Replace `v2.6.0` with the release you
 are checking. The checks reach `github.com`, `ghcr.io`,
 `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`.
 

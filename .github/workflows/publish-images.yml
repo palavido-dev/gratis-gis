@@ -454,7 +454,7 @@ jobs:
           mkdir sboms
           for name in $(jq -r '.images | keys[]' release-manifest.json); do
             ref="$(jq -r --arg n "$name" '.images[$n]' release-manifest.json)"
-            docker run --rm "$SYFT_IMAGE" "$ref" -o cyclonedx-json > "sboms/sbom-${name}.cdx.json"
+            docker run --rm -e SYFT_CHECK_FOR_APP_UPDATE=false "$SYFT_IMAGE" "registry:$ref" -o cyclonedx-json > "sboms/sbom-${name}.cdx.json"
             test -s "sboms/sbom-${name}.cdx.json"
             jq -e '.bomFormat == "CycloneDX" and (.components | length) > 0' "sboms/sbom-${name}.cdx.json" >/dev/null
           done
