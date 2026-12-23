@@ -14,6 +14,7 @@ export interface SecurityState {
     groupMapping?: GroupMapping | null;
   }>;
   mfaRequired: boolean;
+  offlineSessions?: { idleDays: number; maxDays: number };
 }
 
 const EMPTY_FORM = {
@@ -133,6 +134,38 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
     }));
   }
 
+  const [idleDays, setIdleDays] = useState(String(state.offlineSessions?.idleDays ?? 30));
+  const [maxDays, setMaxDays] = useState(String(state.offlineSessions?.maxDays ?? 0));
+  const [offlineMsg, setOfflineMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [offlineSaving, setOfflineSaving] = useState(false);
+
+  async function saveOffline() {
+    setOfflineMsg(null);
+    const idle = Number(idleDays);
+    const max = Number(maxDays);
+    if (!Number.isInteger(idle) || idle < 1 || idle > 365 || !Number.isInteger(max) || max < 0 || max > 730) {
+      setOfflineMsg({ ok: false, text: t('adminSecurity.errOffline') });
+      return;
+    }
+    if (max > 0 && max < idle) {
+      setOfflineMsg({ ok: false, text: t('adminSecurity.errOfflineOrder') });
+      return;
+    }
+    setOfflineSaving(true);
+    const res = await fetch('/api/portal/admin/security/offline-sessions', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idleDays: idle, maxDays: max }),
+    }).catch(() => null);
+    setOfflineSaving(false);
+    if (!res || !res.ok) {
+      setOfflineMsg({ ok: false, text: t('adminSecurity.errOffline') });
+      return;
+    }
+    setState((prev) => ({ ...prev, offlineSessions: { idleDays: idle, maxDays: max } }));
+    setOfflineMsg({ ok: true, text: t('adminSecurity.offlineSaved') });
+  }
+
   async function toggleMfa(required: boolean) {
     setError(null);
     const res = await fetch('/api/portal/admin/security/mfa', {
@@ -177,6 +210,56 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
           {t('adminSecurity.requireAuthenticator')}
         </label>
       </section>
+
+      {state.offlineSessions ? (
+        <section className="rounded-md border border-border bg-surface-1 p-4">
+          <h2 className="text-sm font-semibold text-ink-0">
+            {t('adminSecurity.offlineTitle')}
+          </h2>
+          <p className="mt-1 text-sm text-ink-1">{t('adminSecurity.offlineIntro')}</p>
+          <label className="mt-3 block text-sm text-ink-0">
+            {t('adminSecurity.offlineIdle')}
+            <input
+              type="number"
+              min={1}
+              max={365}
+              className={`${field} max-w-[8rem]`}
+              value={idleDays}
+              onChange={(event) => setIdleDays(event.target.value)}
+            />
+          </label>
+          <label className="mt-3 block text-sm text-ink-0">
+            {t('adminSecurity.offlineMax')}
+            <input
+              type="number"
+              min={0}
+              max={730}
+              className={`${field} max-w-[8rem]`}
+              value={maxDays}
+              onChange={(event) => setMaxDays(event.target.value)}
+            />
+          </label>
+          <p className="mt-1 text-xs text-ink-1">{t('adminSecurity.offlineMaxWarn')}</p>
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              disabled={offlineSaving}
+              className="rounded-md bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-60"
+              onClick={() => void saveOffline()}
+            >
+              {offlineSaving ? t('adminSecurity.offlineSaving') : t('adminSecurity.offlineSave')}
+            </button>
+            {offlineMsg ? (
+              <span
+                role="status"
+                className={`text-sm ${offlineMsg.ok ? 'text-ink-1' : 'text-red-600'}`}
+              >
+                {offlineMsg.text}
+              </span>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <section>
         <h2 className="text-sm font-semibold text-ink-0">
