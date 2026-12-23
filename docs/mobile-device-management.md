@@ -14,6 +14,8 @@ Both apps read the same two settings from managed app configuration.
 | Key | Type | What it does |
 |---|---|---|
 | `portal_url` | string | The portal address, for example `https://gis.example.org`. A bare host name means https. Only https addresses are used (plain http only for a test server on a private network). A value that is not usable is ignored. |
+| `clear_on_revoke` | boolean | Default false. When true, and the portal confirms the account was disabled or deleted, the phone clears its copies of that account's data. See "When access is removed" below. Only counts when `portal_url` is also set. |
+| `clear_unsent_on_revoke` | boolean | Default false. Needs `clear_on_revoke`. Also clears work that was not sent, after the person has saved it to a file or tapped Done, and after 14 days at the latest. |
 | `lock_portal_url` | boolean | When true, the address cannot be changed on the phone. The sign-in screen shows the address instead of a box, the QR scan and the saved portals list are hidden, and a collection link for another portal is refused. A lock without a `portal_url` does nothing. |
 
 ### Intune
@@ -26,3 +28,31 @@ Both apps read the same two settings from managed app configuration.
 - With only `portal_url`, the address is filled in on the sign-in screen once per value you set. The person can still change it. Changing the value later fills it in again.
 - With the lock, the phone only ever talks to that portal. If the phone was signed in to another portal, that session is signed out and the sign-in screen opens on the managed address. Records and unsent work on the phone are not deleted by an address change; they stay under their own account.
 - The apps check the setting each time they are opened or brought to the front, so a change in the console takes effect without reinstalling.
+
+## When access is removed
+
+Both switches are off unless you turn them on in the managed configuration, and neither does anything on a phone that has no managed `portal_url`. A phone someone installed from the store on their own is never cleared.
+
+### What triggers it
+
+Only the portal itself saying the account is gone, seen twice at least ten minutes apart:
+
+- an API answer with the code `account_disabled` or `account_deleted`, or
+- the sign-in server refusing a refresh because the user is disabled.
+
+Nothing else counts. An expired or idled-out sign-in, a session signed out everywhere, no network, a timeout, a server error (5xx), a rate limit (429), a 401 without the code, or a changed portal address never clears anything. A person who was offline for weeks comes back with everything intact. If the account is switched back on between the two looks, the first sighting is forgotten.
+
+### What happens
+
+With `clear_on_revoke` on, the phone clears the downloaded layers, records, offline maps, previews and caches of that one account on that one portal. Other accounts and portals on the same phone are not touched.
+
+Work that was not sent (records, drafts and photos) is held, not cleared. The sign-in screen says how many records, drafts and photos are being held, and offers Save a rescue file and Done. If the account is enabled again and the person signs in, the held work sends normally.
+
+With `clear_unsent_on_revoke` also on, the held work is removed when the person taps Done, or after 14 days if they do not.
+
+### Things to decide before you turn this on
+
+- A person whose account was disabled can still save their own unsent records and photos to a file from the phone, because that file is made from what is on the phone and does not need the portal. If that is not acceptable for your organization, turn on `clear_unsent_on_revoke` so the held work is removed after the person is done or after 14 days, and use your device manager's own wipe for a phone you need cleared at once.
+- A phone that never reaches the portal never learns that the account was removed. The phone's own remote wipe from your device manager covers a lost phone. This setting is the app level clear for a phone that still connects.
+- Photos a person saved to the phone's own gallery, outside the app, are not touched.
+- The setting is read when the app starts, so a change takes effect the next time the app is opened.

@@ -9,6 +9,11 @@
     <string name="signin_button">Anmelden</string>
     <string name="signin_managed_address">Ihre Organisation legt diese Adresse fest: %1$s</string>
     <string name="link_managed_other_portal">Ihre Organisation erlaubt auf diesem Telefon nur %1$s.</string>
+    <string name="held_title">Ihr Zugriff auf %1$s wurde entfernt</string>
+    <string name="held_body">Nicht gesendet: %1$d Datensätze, %2$d Entwürfe, %3$d Fotos. Sie sind noch auf diesem Telefon.</string>
+    <string name="held_will_clear">Wenn Sie auf Fertig tippen, oder nach 14 Tagen, werden sie von diesem Telefon entfernt. Speichern Sie sie vorher in einer Datei, falls Sie sie brauchen.</string>
+    <string name="held_save">Rettungsdatei speichern</string>
+    <string name="held_done">Fertig</string>
     <string name="signin_saved_title">Deine Portale</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>

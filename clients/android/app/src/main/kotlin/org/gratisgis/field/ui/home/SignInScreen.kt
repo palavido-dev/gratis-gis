@@ -51,6 +51,13 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+    state.held?.let { h ->
+      Text(stringResource(R.string.held_title, h.portalHost), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("held.title"))
+      Text(stringResource(R.string.held_body, h.edits, h.drafts, h.photos), style = MaterialTheme.typography.bodyMedium)
+      if (h.clearUnsent) Text(stringResource(R.string.held_will_clear), style = MaterialTheme.typography.bodyMedium)
+      Button(onClick = viewModel::saveHeldRescue, modifier = Modifier.testTag("held.save")) { Text(stringResource(R.string.held_save)) }
+      OutlinedButton(onClick = viewModel::finishHeld, modifier = Modifier.testTag("held.done")) { Text(stringResource(R.string.held_done)) }
+    }
     state.engineError?.let {
       Text(stringResource(R.string.signin_engine_failed, it), color = MaterialTheme.colorScheme.error)
     }

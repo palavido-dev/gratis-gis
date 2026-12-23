@@ -9,6 +9,11 @@
     <string name="signin_button">Se connecter</string>
     <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>
     <string name="link_managed_other_portal">Votre organisation n\'autorise que %1$s sur ce téléphone.</string>
+    <string name="held_title">Votre accès à %1$s a été supprimé</string>
+    <string name="held_body">Non envoyés : %1$d enregistrements, %2$d brouillons, %3$d photos. Ils sont toujours sur ce téléphone.</string>
+    <string name="held_will_clear">Quand vous touchez Terminé, ou après 14 jours, ils sont supprimés de ce téléphone. Enregistrez-les d\'abord dans un fichier si besoin.</string>
+    <string name="held_save">Enregistrer un fichier de secours</string>
+    <string name="held_done">Terminé</string>
     <string name="signin_saved_title">Vos portails</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>

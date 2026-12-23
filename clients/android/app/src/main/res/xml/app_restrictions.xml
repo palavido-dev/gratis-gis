@@ -11,4 +11,16 @@
         android:description="@string/managed_lock_description"
         android:restrictionType="bool"
         android:defaultValue="false" />
+    <restriction
+        android:key="clear_on_revoke"
+        android:title="@string/managed_clear_title"
+        android:description="@string/managed_clear_description"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+    <restriction
+        android:key="clear_unsent_on_revoke"
+        android:title="@string/managed_clear_unsent_title"
+        android:description="@string/managed_clear_unsent_description"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
 </restrictions>

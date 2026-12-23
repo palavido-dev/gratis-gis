@@ -90,8 +90,14 @@ class PortalClient(
     }
     HttpResponseValidator {
       validateResponse { response ->
+        val apiAnswer = isApiUrl(apiBaseUrl, response.request.url)
+        if (apiAnswer && response.status.value < 400) tokens.noteResponse(response.status.value, null)
         if (response.status.value >= 400) {
           val text = runCatching { response.bodyAsText() }.getOrDefault("")
+          val parsed = runCatching { defaultJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
+          if (apiAnswer) {
+            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+          }
           throw PortalError.forStatus(
             status = response.status.value,
             message = errorMessage(response.status, text),

@@ -32,8 +32,17 @@ actor AuthSession {
     /// refresh finds the session dead, so the UI never shows a user who is no longer signed in.
     nonisolated let changes: AsyncStream<Bool>
 
+    /// Set only on a managed phone whose organization asked for clearing. Without it a refused refresh signs the person
+    /// out and nothing is cleared.
+    private let revocation: RevocationWatch?
+    /// Called once, when the portal has confirmed twice that the account was removed, before the session is signed out.
+    private var onRevoked: (@Sendable () async -> Void)?
+
+    func setRevocationHandler(_ handler: @escaping @Sendable () async -> Void) { onRevoked = handler }
+
     init(store: TokenStore, clientId: String = AuthSession.clientId, redirectUri: String = AuthSession.redirectUri,
-         session: URLSession = .shared, clock: @escaping () -> Date = Date.init) {
+         session: URLSession = .shared, clock: @escaping () -> Date = Date.init, revocation: RevocationWatch? = nil) {
+        self.revocation = revocation
         self.store = store
         self.clientId = clientId
         self.redirectUri = redirectUri
@@ -143,6 +152,24 @@ actor AuthSession {
         changeContinuation.yield(false)
     }
 
+    /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
+    /// as disabled or deleted is a sighting. Does nothing without a revocation watch.
+    func noteResponse(status: Int, code: String?) async {
+        guard let revocation else { return }
+        if (200..<300).contains(status) {
+            revocation.clear()
+        } else if RevocationSignal.fromApi(status: status, code: code) {
+            await confirmed(revocation.signal())
+        }
+    }
+
+    private func confirmed(_ outcome: RevocationWatch.Outcome) async {
+        guard outcome == .confirmed else { return }
+        revocation?.clear()
+        await onRevoked?()
+        signOut()
+    }
+
     /// The access token held now, fresh or not, without any refresh.
     func currentAccessToken() -> String? { tokens?.accessToken }
 
@@ -182,6 +209,12 @@ actor AuthSession {
             ("client_id", clientId),
             ("refresh_token", refresh),
         ]) else { return nil }
+        if let revocation, RevocationSignal.fromRefresh(status: status, error: Self.oauthError(data), description: Self.oauthDescription(data)) {
+            // The sign-in server says the user is disabled. Look twice before acting; the tokens stay until then.
+            guard tokens == current else { return nil }
+            await confirmed(revocation.signal())
+            return nil
+        }
         if status == 401 || (status == 400 && Self.oauthError(data) == "invalid_grant") {
             // The offline session was revoked or idled out, or the client is no
             // longer accepted: the refresh token is dead.
@@ -237,6 +270,10 @@ actor AuthSession {
 
     nonisolated static func oauthError(_ data: Data) -> String? {
         ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
+    }
+
+    nonisolated static func oauthDescription(_ data: Data) -> String? {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error_description"] as? String
     }
 
     nonisolated static func describe(_ data: Data) -> String {

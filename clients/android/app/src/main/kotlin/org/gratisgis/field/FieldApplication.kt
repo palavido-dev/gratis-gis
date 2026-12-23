@@ -196,10 +196,17 @@ class FieldApplication : Application() {
       }
     }
     settings = PortalSettings(this)
-    auth = AuthSession(KeystoreTokenStore(this))
+    // Only a managed phone whose organization asked for clearing watches for a removed account. Read once per launch.
+    val managed = managedConfig()
+    auth = AuthSession(
+      KeystoreTokenStore(this),
+      revocation = if (managed.clearsOnRevoke) org.gratisgis.field.feature.auth.RevocationWatch(settings.revocationStore) else null,
+      onRevoked = ::onAccountRevoked,
+    )
     db = FieldDatabase.open(this)
     startTrackLog()
     startBackgroundSync()
+    watchHeldWork(managed)
     // Held photos of an edit the system killed, with no draft to lead back to them (#1367).
     appScope.launch { runCatching { blobStore.sweepOrphanedHeld(java.time.Instant.now().minus(java.time.Duration.ofDays(7))) } }
   }
@@ -278,12 +285,69 @@ class FieldApplication : Application() {
     return true
   }
 
+  /** Unsent work kept on the phone after the portal removed the account, or null. The sign-in screen shows it. */
+  val heldWork = kotlinx.coroutines.flow.MutableStateFlow<org.gratisgis.field.feature.offline.HeldWork?>(null)
+
+  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore) }
+
+  /**
+   * The portal confirmed, twice, that the signed-in account was removed. Runs before the session is signed out so the
+   * account is still known. Clears this account's downloaded data and holds what was not sent.
+   */
+  private fun onAccountRevoked() {
+    val scope = accountScope() ?: return
+    val cfg = managedConfig()
+    val host = runCatching { java.net.URI(settings.portalUrl).host }.getOrNull() ?: settings.portalUrl
+    appScope.launch {
+      val held = revokeClear.clearSynced(scope, host, cfg.clearsUnsent, System.currentTimeMillis())
+      clearSessionCaches()
+      org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+      org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+      org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+      settings.heldWorkJson = held?.encode()
+      heldWork.value = held
+    }
+  }
+
+  /** At launch: show held work, wipe it once its 14 days are up, and drop it when that account signs in again. */
+  private fun watchHeldWork(managed: org.gratisgis.field.feature.auth.ManagedConfig) {
+    val held = org.gratisgis.field.feature.offline.HeldWork.decode(settings.heldWorkJson)
+    heldWork.value = held
+    appScope.launch {
+      if (held != null && held.clearUnsent && managed.clearsUnsent && System.currentTimeMillis() >= held.untilMs) finishHeld(held)
+    }
+    appScope.launch {
+      auth.tokens.collect { t ->
+        val h = heldWork.value ?: return@collect
+        // The account is back (enabled again, or the person signed in as it): its held work sends as usual.
+        if (t?.subject == h.userId) {
+          settings.heldWorkJson = null
+          heldWork.value = null
+        }
+      }
+    }
+  }
+
+  /** The person finished with the held work. Wiped when the organization asked for that, otherwise just hidden. */
+  suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) {
+    if (held.clearUnsent) {
+      revokeClear.clearHeld(held)
+      settings.heldWorkJson = null
+      heldWork.value = null
+    } else {
+      val hidden = held.copy(dismissed = true)
+      settings.heldWorkJson = hidden.encode()
+      heldWork.value = hidden
+    }
+  }
+
   /** What the Outbox screen and its tab badge need. */
   val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
     override val db: FieldDatabase get() = this@FieldApplication.db
     override fun accountScope(): AccountScope? {
       connectFromCache()
-      return this@FieldApplication.accountScope()
+      // Held work is saved to a file under its own account, even though nobody is signed in.
+      return this@FieldApplication.accountScope() ?: heldWork.value?.scope
     }
     override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
     override suspend fun onDiscarded(row: QueueEntity) {
@@ -497,6 +561,18 @@ class PortalSettings(context: Context) {
   var portalUrl: String
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
+
+  /** Unsent work held after the portal removed the account (see HeldWork), as JSON. */
+  var heldWorkJson: String?
+    get() = prefs.getString("heldWork", null)
+    set(value) = prefs.edit().putString("heldWork", value).apply()
+
+  /** When the portal first said the account was removed, so a second look can follow (see RevocationWatch). */
+  val revocationStore = object : org.gratisgis.field.feature.auth.RevocationStore {
+    override var firstSeenAt: Long?
+      get() = if (prefs.contains("revocationFirstSeen")) prefs.getLong("revocationFirstSeen", 0L) else null
+      set(value) = prefs.edit().apply { if (value == null) remove("revocationFirstSeen") else putLong("revocationFirstSeen", value) }.apply()
+  }
 
   /** The managed portal address this phone last applied, so a person's own edit survives until the organization changes it. */
   var lastManagedPortal: String?

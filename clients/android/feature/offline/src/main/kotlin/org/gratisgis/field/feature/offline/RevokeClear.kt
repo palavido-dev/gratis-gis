@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.offline
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
+import org.gratisgis.field.core.database.FieldDatabase
+
+/**
+ * Work that was not sent when the portal removed an account, kept on the phone and counted for the person.
+ * [clearUnsent] is the organization's second switch: when set, the work is wiped once the person has had the chance
+ * to save it to a file, and at the latest [untilMs] (14 days after [sinceMs]).
+ */
+@Serializable
+data class HeldWork(
+  val userId: String,
+  val portal: String,
+  val portalHost: String,
+  val sinceMs: Long,
+  val edits: Int,
+  val drafts: Int,
+  val photos: Int,
+  val clearUnsent: Boolean,
+  val dismissed: Boolean = false,
+) {
+  val any: Boolean get() = edits + drafts + photos > 0
+  val scope: AccountScope get() = AccountScope(userId, portal)
+  val untilMs: Long get() = sinceMs + 14L * 24 * 60 * 60 * 1000
+
+  fun encode(): String = Json.encodeToString(this)
+
+  companion object {
+    fun decode(text: String?): HeldWork? = text?.let { runCatching { Json.decodeFromString<HeldWork>(it) }.getOrNull() }
+  }
+}
+
+/**
+ * What the phone does once the portal has confirmed that an account was removed (see RevocationWatch in :feature:auth).
+ * Only that account's copies on that portal are touched. Anything that exists nowhere else, meaning unsent edits,
+ * drafts and photos, is not cleared here: it is held, unless the organization also asked for that.
+ */
+class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
+  private val removal = CollectionRemoval(db, blobs)
+
+  /**
+   * Clear this account's downloaded layers, features, offline maps and cached collections. A collection with unsent
+   * work keeps only its description (so the work can still be read and later sent); its features and offline maps go
+   * too. Returns the unsent work that is being held, or null when there was none.
+   */
+  suspend fun clearSynced(scope: AccountScope, portalHost: String, clearUnsent: Boolean, now: Long): HeldWork? {
+    var edits = 0
+    var drafts = 0
+    var photos = 0
+    for (c in db.collections().all()) {
+      if (!scope.ownsCollection(c)) continue
+      val preview = removal.preview(scope, c.id)
+      if (!preview.losesWork) {
+        removal.remove(scope, c.id)
+        continue
+      }
+      edits += preview.unsentEdits
+      drafts += preview.drafts
+      photos += preview.photos
+      db.features().deleteForCollection(c.id)
+      for (pkg in db.offlinePackages().forCollection(c.id)) OfflineAreaStore.delete(db, c.id, pkg.areaId)
+    }
+    val held = HeldWork(scope.userId, scope.portal, portalHost, now, edits, drafts, photos, clearUnsent)
+    return held.takeIf { it.any }
+  }
+
+  /** Wipe the held work too (the organization's second switch), after the person saved it or chose Done, or after 14 days. */
+  suspend fun clearHeld(held: HeldWork) {
+    for (c in db.collections().all()) {
+      if (!held.scope.ownsCollection(c)) continue
+      removal.remove(held.scope, c.id)
+    }
+  }
+}

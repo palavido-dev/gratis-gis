@@ -7,17 +7,30 @@ import Foundation
 /// - `portal_url` (string): the portal address people sign in to.
 /// - `lock_portal_url` (boolean): when true, the address cannot be changed on the phone.
 ///
+/// - `clear_on_revoke` (boolean, default false) and `clear_unsent_on_revoke` (boolean, default false): see below.
+///
 /// A value that is not a usable address is ignored, so a typo in the management console never leaves a phone with
 /// nowhere to sign in.
 struct ManagedConfig: Equatable {
     let portalUrl: String?
     let lockPortalUrl: Bool
+    /// When the portal confirms the account was disabled or deleted, clear this phone's copies of its data. Unsent work
+    /// is held, not cleared. Default false. Only counts with a `portalUrl`.
+    var clearOnRevoke = false
+    /// Also clear the held unsent work, after the person saves it to a file or taps Done, and at the latest after 14
+    /// days. Default false. Needs `clearOnRevoke`.
+    var clearUnsentOnRevoke = false
 
     static let none = ManagedConfig(portalUrl: nil, lockPortalUrl: false)
     static let suiteKey = "com.apple.configuration.managed"
 
     /// True when this phone must only talk to `portalUrl`. A lock without an address means nothing.
     var locked: Bool { lockPortalUrl && portalUrl != nil }
+
+    /// Whether this phone is managed (an address was pushed) and the organization asked for clearing.
+    var clearsOnRevoke: Bool { portalUrl != nil && clearOnRevoke }
+    /// Whether held unsent work is cleared too. Never without `clearsOnRevoke`.
+    var clearsUnsent: Bool { clearsOnRevoke && clearUnsentOnRevoke }
 
     /// Whether `url` is the managed portal, ignoring case and a trailing slash.
     func isManagedPortal(_ url: String) -> Bool {
@@ -35,13 +48,15 @@ struct ManagedConfig: Equatable {
             let n = AppModel.normalized(raw)
             if !n.isEmpty, SignInTrust.isAllowedAddress(n) { url = n }
         }
-        var lock = false
-        switch dict["lock_portal_url"] {
-        case let b as Bool: lock = b
-        case let s as String: lock = s.trimmingCharacters(in: .whitespaces).lowercased() == "true"
-        default: break
+        func flag(_ key: String) -> Bool {
+            switch dict[key] {
+            case let b as Bool: return b
+            case let s as String: return s.trimmingCharacters(in: .whitespaces).lowercased() == "true"
+            default: return false
+            }
         }
-        return ManagedConfig(portalUrl: url, lockPortalUrl: lock)
+        return ManagedConfig(portalUrl: url, lockPortalUrl: flag("lock_portal_url"),
+                             clearOnRevoke: flag("clear_on_revoke"), clearUnsentOnRevoke: flag("clear_unsent_on_revoke"))
     }
 
     /// What the device manager has pushed right now.

@@ -104,6 +104,7 @@ comment and not a failure.
 |---|---|---|---|
 | Sign in to a portal (PKCE) and saved portals | yes | yes | |
 | Portal address set by device management (managed app configuration), with an optional lock | yes | yes | |
+| Clear a removed account's data on a managed phone (confirmed twice, unsent work held, two switches off by default) | yes | yes | |
 | Collections list with search and previews | yes | yes | |
 | Open a collection from a link or QR code | yes | yes | |
 | Form-first start screen for a collection | yes | yes | |

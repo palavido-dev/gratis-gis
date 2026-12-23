@@ -50,4 +50,14 @@ class ManagedConfigTest {
     assertTrue(c.isManagedPortal("gis.example.org/"))
     assertFalse(c.isManagedPortal("https://other.example.org"))
   }
+
+  @Test
+  fun clearingNeedsAManagedAddressAndIsOffByDefault() {
+    assertFalse(parse("portal_url" to "gis.example.org").clearsOnRevoke)
+    assertFalse(parse("clear_on_revoke" to true).clearsOnRevoke)
+    assertTrue(parse("portal_url" to "gis.example.org", "clear_on_revoke" to true).clearsOnRevoke)
+    assertFalse(parse("portal_url" to "gis.example.org", "clear_on_revoke" to true).clearsUnsent)
+    assertFalse("unsent work is never cleared on its own", parse("portal_url" to "gis.example.org", "clear_unsent_on_revoke" to true).clearsUnsent)
+    assertTrue(parse("portal_url" to "gis.example.org", "clear_on_revoke" to true, "clear_unsent_on_revoke" to "true").clearsUnsent)
+  }
 }

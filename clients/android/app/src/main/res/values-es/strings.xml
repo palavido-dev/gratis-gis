@@ -9,6 +9,11 @@
     <string name="signin_button">Iniciar sesión</string>
     <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>
     <string name="link_managed_other_portal">Tu organización solo permite %1$s en este teléfono.</string>
+    <string name="held_title">Se eliminó tu acceso a %1$s</string>
+    <string name="held_body">Sin enviar: %1$d registros, %2$d borradores, %3$d fotos. Siguen en este teléfono.</string>
+    <string name="held_will_clear">Al tocar Listo, o pasados 14 días, se eliminan de este teléfono. Guárdalos antes en un archivo si los necesitas.</string>
+    <string name="held_save">Guardar un archivo de rescate</string>
+    <string name="held_done">Listo</string>
     <string name="signin_saved_title">Tus portales</string>
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
     <string name="collections_sign_out">Cerrar sesión</string>

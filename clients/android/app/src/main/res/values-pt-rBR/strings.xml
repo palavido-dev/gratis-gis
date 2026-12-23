@@ -9,6 +9,11 @@
     <string name="signin_button">Entrar</string>
     <string name="signin_managed_address">Sua organização define este endereço: %1$s</string>
     <string name="link_managed_other_portal">Sua organização permite apenas %1$s neste telefone.</string>
+    <string name="held_title">Seu acesso a %1$s foi removido</string>
+    <string name="held_body">Não enviados: %1$d registros, %2$d rascunhos, %3$d fotos. Eles ainda estão neste telefone.</string>
+    <string name="held_will_clear">Ao tocar em Concluir, ou após 14 dias, eles são removidos deste telefone. Salve em um arquivo antes, se precisar.</string>
+    <string name="held_save">Salvar um arquivo de resgate</string>
+    <string name="held_done">Concluir</string>
     <string name="signin_saved_title">Seus portais</string>
     <string name="signin_engine_failed">O mecanismo de campo não iniciou: %1$s</string>
     <string name="collections_sign_out">Sair</string>

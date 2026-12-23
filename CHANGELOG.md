@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - The Android and iOS apps read the portal address from device management (Intune and other managed app configuration, managed Google Play). With a lock on, the sign-in screen shows the address instead of a box, and a link or code for another portal is refused. See docs/mobile-device-management.md.
+- Managed phones can clear a removed account's data. Two optional settings, both off by default and only for phones whose organization set the portal address: when the portal confirms twice that the account was disabled or deleted, the phone clears that account's downloaded data and holds anything not yet sent, and can clear that too after the person saves it to a file or after 14 days. An expired sign-in, being offline or a server error never clears anything. The portal now answers a disabled or deleted account with a machine readable code.
 
 ## [2.6.0] - 2026-12-22
 

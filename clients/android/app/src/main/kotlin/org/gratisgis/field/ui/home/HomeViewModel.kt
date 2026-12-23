@@ -41,6 +41,8 @@ data class IssuerConfirm(val portalHost: String, val issuerHost: String, val api
  */
 data class HomeState(
   val portalUrl: String,
+  /** Unsent work held after the portal removed the account, shown on the sign-in screen until the person is done with it. */
+  val held: org.gratisgis.field.feature.offline.HeldWork? = null,
   /** True when the organization fixes the portal address; the address box is then read-only. */
   val portalLocked: Boolean = false,
   /** Portals signed in to before on this phone, newest first. */
@@ -115,6 +117,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     applyManagedConfig()
+    viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h?.takeIf { x -> !x.dismissed }) } } }
     viewModelScope.launch {
       try {
         _state.update { it.copy(engineVersion = app.engine.await().info.engineVersion) }
@@ -224,6 +227,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
     app.settings.lastManagedPortal = managed
     _state.update { it.copy(portalLocked = cfg.locked) }
+  }
+
+  /** Save the held, unsent records and photos to files the person can hand on (the same rescue file as the Outbox). */
+  fun saveHeldRescue() {
+    viewModelScope.launch { org.gratisgis.field.feature.outbox.OutboxController(app.outboxEnvironment).saveRescue() }
+  }
+
+  /** Done with the held work: removed from the phone when the organization asked for that, otherwise just hidden. */
+  fun finishHeld() {
+    viewModelScope.launch { app.heldWork.value?.let { app.finishHeld(it) } }
   }
 
   fun setPortalUrl(url: String) {
