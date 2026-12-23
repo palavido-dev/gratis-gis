@@ -463,15 +463,17 @@ request. A load test or a debug log level can produce far more, so
 `logDailyCapGb` (2 GB by default, about $140 a month at the very most)
 stops collection for the rest of the day when reached. That would also
 stop the sign-in events, so the template emails at 80 percent of the cap
-and when it is hit (to `alertContactEmails`). To pay less without a cap,
+and when it is hit (to `alertContactEmails`). With no alert contacts set,
+the cap is not applied, so collection never stops unseen. Keycloak keeps
+its own sign-in events for 90 days, so a gap can be filled from there. To pay less without a cap,
 set `logTransformKql` to filter the stream before it is stored, or
 `collectContainerLogs` to `false` for system logs only. These sizes are
 estimates, not measurements: look at the workspace's Usage and estimated
 costs after the first week.
 
 Check on first deploy: that a container line arrives in `Syslog` with
-`Facility` `user`, and that the alerts for the cap exist (`Operation`
-rows with `OverQuota` are what the second alert reads).
+`Facility` `user`, and that the alerts for the cap exist (the second alert
+reads `_LogOperation` rows with `OverQuota`, Microsoft's documented query).
 
 ## Defender for Servers and scanning
 

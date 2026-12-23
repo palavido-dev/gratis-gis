@@ -138,7 +138,7 @@ param vaultImmutability string = 'Disabled'
 @maxValue(730)
 param logRetentionDays int = 30
 
-@description('Most data the workspace takes in per day, in GB. When it is reached, collection stops until the next day, and that includes sign-in events, so alerts email at 80 percent and when the cap is hit (when alert contacts are set). -1 turns the cap off. Typical use is far below 1 GB a day; a load test or a debug log level can reach more. At about $2.30 a GB, 2 GB a day is at most about $140 a month.')
+@description('Most data the workspace takes in per day, in GB. When it is reached, collection stops until the next day, and that includes sign-in events, so alerts email at 80 percent and when the cap is hit. The cap is only applied when alert contacts are set (alertContactEmails or the budget contacts), so that nobody is left without a warning. -1 turns the cap off. Typical use is far below 1 GB a day; a load test or a debug log level can reach more. At about $2.30 a GB, 2 GB a day is at most about $140 a month.')
 @minValue(-1)
 param logDailyCapGb int = 2
 
@@ -185,6 +185,9 @@ param autoShutdownNotifyEmail string = ''
 // ---------- Names ----------
 
 var uniq = uniqueString(resourceGroup().id)
+// A cap with nobody to warn would stop sign-in events unseen, so it is
+// applied only when there are alert contacts.
+var effectiveLogCapGb = empty(alertContactEmails) ? -1 : logDailyCapGb
 var vmName = '${namePrefix}-vm'
 var kvName = take('${namePrefix}-kv-${uniq}', 24)
 var stName = take('${namePrefix}${uniq}', 24)
@@ -781,7 +784,7 @@ resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
     sku: { name: 'PerGB2018' }
     retentionInDays: logRetentionDays
     workspaceCapping: {
-      dailyQuotaGb: logDailyCapGb
+      dailyQuotaGb: effectiveLogCapGb
     }
   }
 }
@@ -1022,15 +1025,15 @@ Syslog
 
 // Ingestion so far today against the cap (Usage is in MB), and the
 // workspace's own notice that it stopped collecting.
-var logCapNearQuery = 'Usage | where TimeGenerated > startofday(now()) and IsBillable == true | summarize mb = sum(Quantity) | where mb > ${logDailyCapGb * 819}'
-var logCapHitQuery = 'Operation | where Detail has "OverQuota"'
+var logCapNearQuery = 'Usage | where TimeGenerated > startofday(now()) and IsBillable == true | summarize mb = sum(Quantity) | where mb > ${effectiveLogCapGb * 819}'
+var logCapHitQuery = '_LogOperation | where Category =~ "Ingestion" | where Detail contains "OverQuota"'
 
 var backupAlertRules = concat(
   alertOnFileBackup ? [
     { key: 'files-failed', title: 'File copy failed or reports a problem', query: fileFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
     { key: 'files-silent', title: 'File copy status has stopped reporting', query: fileHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
   ] : [],
-  logDailyCapGb > 0 ? [
+  effectiveLogCapGb > 0 ? [
     { key: 'log-cap-near', title: 'Log collection is at 80 percent of the daily cap', query: logCapNearQuery, op: 'GreaterThan', window: 'P1D', every: 'PT1H' }
     { key: 'log-cap-hit', title: 'Log collection stopped at the daily cap', query: logCapHitQuery, op: 'GreaterThan', window: 'PT2H', every: 'PT15M' }
   ] : [],
