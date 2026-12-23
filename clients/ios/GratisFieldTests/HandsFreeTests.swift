@@ -85,6 +85,19 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertTrue(VoiceProblem.noPermission.opensSettings)
     }
 
+    func testARestartedSessionDoesNotShowTheLastOnesStop() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.micStopped(.unavailable)
+        XCTAssertEqual(hands.problem, .unavailable, "the stop is waiting to be said")
+        hands.request(points: [layer], capture: capture)
+        XCTAssertNil(hands.problem, "a new session starts clean")
+        XCTAssertTrue(hands.on)
+        hands.micStopped(.noLanguagePack)
+        hands.begin(layer)
+        XCTAssertNil(hands.problem)
+        XCTAssertNil(hands.mic.stopped)
+    }
+
     func testARestrictedSpeechPermissionHasNoSettingsButton() async {
         XCTAssertFalse(VoiceProblem.restricted.opensSettings, "Screen Time or a device policy cannot be fixed in the app's Settings")
         XCTAssertTrue(VoiceProblem.noMicrophone.opensSettings)

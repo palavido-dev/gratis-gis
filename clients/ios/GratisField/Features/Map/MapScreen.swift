@@ -447,7 +447,7 @@ struct MapScreen: View {
             }
             .presentationDetents([.height(400 + (collectionNetworkId != nil ? 56 : 0) + (canStartVoicePoints ? 56 : 0))])
         }
-        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
+        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed() }) {
             if case .ready(let content) = model.state {
                 ScanToFindView(
                     lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
@@ -494,7 +494,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel, onDismiss: { reopenParent() }) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed() }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
                                   voiceSession: handsFree.on ? handsFree.mic : nil,
