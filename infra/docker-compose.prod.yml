@@ -31,6 +31,10 @@ name: gratis-gis-prod
 # (portal-migrate, portal-api, portal-worker, portal-web,
 # pointcloud-worker; script-executor has its own stricter block). The
 # exceptions are deliberate:
+#   - keycloak, minio, script-runner and caddy drop only NET_RAW from
+#     Docker's default set. Without raw sockets a container cannot forge
+#     another container's address on the shared network, which matters on
+#     Azure (docs/cloud/azure.md, the metadata guard).
 #   - postgres, keycloak, minio and caddy start as root and drop to
 #     their own user (postgres, minio) or bind 80/443 (caddy), which
 #     needs capabilities. Their images are upstream.
@@ -216,6 +220,10 @@ services:
     image: quay.io/keycloak/keycloak:26.8.2
     container_name: gratis-gis-prod-keycloak
     restart: unless-stopped
+    # Raw sockets are not needed here, and they would let this container
+    # forge another container's address on the shared network.
+    cap_drop:
+      - NET_RAW
     depends_on:
       postgres:
         condition: service_healthy
@@ -338,6 +346,10 @@ services:
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
     container_name: gratis-gis-prod-minio
     restart: unless-stopped
+    # Raw sockets are not needed here, and they would let this container
+    # forge another container's address on the shared network.
+    cap_drop:
+      - NET_RAW
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set in .env.prod}
@@ -1058,6 +1070,10 @@ services:
     container_name: gratis-gis-prod-script-runner
     profiles: ["scripts"]
     restart: unless-stopped
+    # Raw sockets are not needed here, and they would let this container
+    # forge another container's address on the shared network.
+    cap_drop:
+      - NET_RAW
     depends_on:
       postgres:
         condition: service_healthy
@@ -1504,6 +1520,10 @@ services:
     image: ${CADDY_IMAGE:-caddy:2.11-alpine}
     container_name: gratis-gis-prod-caddy
     restart: unless-stopped
+    # Raw sockets are not needed here, and they would let this container
+    # forge another container's address on the shared network.
+    cap_drop:
+      - NET_RAW
     depends_on:
       portal-web:
         condition: service_started
