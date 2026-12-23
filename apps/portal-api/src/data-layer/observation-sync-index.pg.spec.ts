@@ -6,12 +6,10 @@
 
 import { join } from 'node:path';
 
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
-import { buildSyncVersionIndexes } from './observation-sync-index.js';
+import { ADVISORY_LOCK_KEY, buildSyncVersionIndexes } from './observation-sync-index.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -33,7 +31,6 @@ function databaseUrl(base: string, name: string): string {
 d('observation delta index', () => {
   const url = TEST_URL ? databaseUrl(TEST_URL, DB) : '';
   let pool: Pool;
-  let client: PrismaClient;
 
   beforeAll(async () => {
     const admin = new Pool({ connectionString: TEST_URL, max: 1 });
@@ -42,11 +39,9 @@ d('observation delta index', () => {
     await admin.end();
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 2 });
-    client = new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: 2 }) });
   });
 
   afterAll(async () => {
-    await client?.$disconnect();
     await pool?.end();
     if (TEST_URL) {
       const admin = new Pool({ connectionString: TEST_URL, max: 1 });
@@ -54,6 +49,19 @@ d('observation delta index', () => {
       await admin.end();
     }
   });
+
+  /** One dedicated connection, as the worker uses; `options` sets its starting timeouts. */
+  async function run(options?: string): Promise<{ attached: number | null; timeout: string }> {
+    const c = new Client({ connectionString: url, ...(options ? { options } : {}) });
+    await c.connect();
+    try {
+      const attached = await buildSyncVersionIndexes(c);
+      const timeout = (await c.query('SHOW statement_timeout')).rows[0].statement_timeout as string;
+      return { attached, timeout };
+    } finally {
+      await c.end();
+    }
+  }
 
   const parentValid = async () =>
     (await pool.query(
@@ -69,9 +77,9 @@ d('observation delta index', () => {
       `SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = 'public.observation'::regclass`,
     )).rows[0].n as number;
     expect(parts).toBeGreaterThan(0);
-    expect(await buildSyncVersionIndexes(client)).toBe(parts);
+    expect((await run()).attached).toBe(parts);
     expect(await parentValid()).toBe(true);
-    expect(await buildSyncVersionIndexes(client)).toBe(0);
+    expect((await run()).attached).toBe(0);
   });
 
   it('attaches again a partition whose index was detached', async () => {
@@ -82,8 +90,25 @@ d('observation delta index', () => {
     const idx = `${part.slice(0, 40)}_scope_syncversion_idx`;
     await pool.query(`ALTER INDEX public.observation_scope_syncversion_idx DETACH PARTITION public."${idx}"`);
     expect(await parentValid()).toBe(false);
-    expect(await buildSyncVersionIndexes(client)).toBe(1);
+    expect((await run()).attached).toBe(1);
     expect(await parentValid()).toBe(true);
+  });
+
+  it('turns the statement timeout off on its connection (the app roles carry 30 s)', async () => {
+    const r = await run('-c statement_timeout=30000');
+    expect(r.timeout).toBe('0');
+  });
+
+  it('skips the pass when another worker holds the lock', async () => {
+    const other = new Client({ connectionString: url });
+    await other.connect();
+    try {
+      await other.query(`SELECT pg_advisory_lock(${ADVISORY_LOCK_KEY})`);
+      expect((await run()).attached).toBeNull();
+    } finally {
+      await other.end();
+    }
+    expect((await run()).attached).toBe(0);
   });
 
   it('the delta query can use it', async () => {

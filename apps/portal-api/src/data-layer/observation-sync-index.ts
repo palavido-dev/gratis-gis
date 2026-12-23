@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Client } from 'pg';
 
-import { PrismaService } from '../prisma/prisma.service.js';
-import { runAsSystem } from '../common/tenant-context.js';
+import { currentOwnerDatabaseUrl, libpqUrl } from '../prisma/owner-connection.js';
 
 const PARENT_INDEX = 'observation_scope_syncversion_idx';
 /** Same text the migration and the delta query use. */
@@ -21,7 +21,10 @@ type Part = {
   attached: boolean;
 };
 
-type Db = Pick<PrismaService, '$queryRawUnsafe' | '$executeRawUnsafe'>;
+type Db = { query(sql: string): Promise<{ rows: any[] }> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** One lock for the whole job, so two workers never build or attach at once. */
+export const ADVISORY_LOCK_KEY = 7_204_001_155; // arbitrary, unique in this code base
 
 function ident(s: string): string {
   return `"${s.replace(/"/g, '""')}"`;
@@ -36,17 +39,40 @@ function ident(s: string): string {
  * an invalid index left by an interrupted build is dropped and rebuilt
  * unless Postgres says it is still being built.
  *
- * Returns how many partitions it attached.
+ * `db` must be ONE dedicated connection of the table owner (not the
+ * Prisma pool): a session advisory lock keeps two workers from building
+ * at once, and the app roles carry a 30 s statement_timeout that would
+ * cancel a long build. This function sets the timeout off on that
+ * connection itself. Returns how many partitions it attached, or null
+ * when another worker holds the lock.
  */
 export async function buildSyncVersionIndexes(
   db: Db,
   log?: { log(m: string): void; warn(m: string): void },
+): Promise<number | null> {
+  // A long build must not be cancelled by the role's statement_timeout,
+  // and a build waits as long as it needs for older transactions. Set
+  // first, so even the lock query below runs without the role's limit.
+  await db.query('SET statement_timeout = 0');
+  await db.query('SET lock_timeout = 0');
+  const locked = await db.query(`SELECT pg_try_advisory_lock(${ADVISORY_LOCK_KEY}) AS got`);
+  if (!locked.rows[0]?.got) return null;
+  try {
+    return await buildAll(db, log);
+  } finally {
+    await db.query(`SELECT pg_advisory_unlock(${ADVISORY_LOCK_KEY})`).catch(() => undefined);
+  }
+}
+
+async function buildAll(
+  db: Db,
+  log?: { log(m: string): void; warn(m: string): void },
 ): Promise<number> {
-  const parent = await db.$queryRawUnsafe<Array<{ ok: boolean }>>(
+  const parent = await db.query(
     `SELECT to_regclass('public.${PARENT_INDEX}') IS NOT NULL AS ok`,
   );
-  if (!parent[0]?.ok) return 0;
-  const parts = await db.$queryRawUnsafe<Part[]>(
+  if (!parent.rows[0]?.ok) return 0;
+  const { rows: parts } = (await db.query(
     `SELECT n.nspname AS schema, c.relname AS name,
             (ix.oid IS NOT NULL) AS idx_exists,
             COALESCE(i.indisvalid, false) AS idx_valid,
@@ -65,31 +91,49 @@ export async function buildSyncVersionIndexes(
        LEFT JOIN pg_index i ON i.indexrelid = ix.oid
       WHERE ih.inhparent = 'public.observation'::regclass
       ORDER BY c.relname DESC`,
-  );
+  )) as { rows: Part[] };
   let attached = 0;
   for (const p of parts) {
     if (p.attached) continue;
     const idx = `${p.name.slice(0, 40)}_scope_syncversion_idx`;
     const qualified = `${ident(p.schema)}.${ident(idx)}`;
-    if (p.idx_exists && !p.idx_valid) {
-      const building = await db.$queryRawUnsafe<Array<{ n: number }>>(
-        `SELECT count(*)::int AS n FROM pg_stat_progress_create_index
-          WHERE index_relid = ${qualified}::regclass::oid`,
+    try {
+      if (p.idx_exists && !p.idx_valid) {
+        const building = await db.query(
+          `SELECT count(*)::int AS n FROM pg_stat_progress_create_index
+            WHERE index_relid = ${qualified}::regclass::oid`,
+        );
+        if ((building.rows[0]?.n ?? 0) > 0) continue;
+        await withShortLockWait(db, () => db.query(`DROP INDEX CONCURRENTLY IF EXISTS ${qualified}`));
+      }
+      await db.query(
+        `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ident(idx)}
+           ON ${ident(p.schema)}.${ident(p.name)} ${INDEX_COLUMNS}`,
       );
-      if ((building[0]?.n ?? 0) > 0) continue;
-      await db.$executeRawUnsafe(`DROP INDEX CONCURRENTLY IF EXISTS ${qualified}`);
+      // ATTACH and DROP queue behind maintenance if they wait long, and
+      // everything behind them queues too. Give up after a few seconds
+      // and try again on the next pass.
+      await withShortLockWait(db, () =>
+        db.query(`ALTER INDEX public.${PARENT_INDEX} ATTACH PARTITION ${qualified}`),
+      );
+      attached += 1;
+      log?.log(`observation delta index: built and attached ${p.name}`);
+    } catch (err) {
+      log?.warn(
+        `observation delta index: ${p.name} not finished, will retry: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
-    await db.$executeRawUnsafe(
-      `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ident(idx)}
-         ON ${ident(p.schema)}.${ident(p.name)} ${INDEX_COLUMNS}`,
-    );
-    await db.$executeRawUnsafe(
-      `ALTER INDEX public.${PARENT_INDEX} ATTACH PARTITION ${qualified}`,
-    );
-    attached += 1;
-    log?.log(`observation delta index: built and attached ${p.name}`);
   }
   return attached;
+}
+
+async function withShortLockWait<T>(db: Db, fn: () => Promise<T>): Promise<T> {
+  await db.query("SET lock_timeout = '5s'");
+  try {
+    return await fn();
+  } finally {
+    await db.query('SET lock_timeout = 0');
+  }
 }
 
 /**
@@ -102,8 +146,6 @@ export class ObservationSyncIndexWorker implements OnModuleInit, OnModuleDestroy
   private readonly log = new Logger(ObservationSyncIndexWorker.name);
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
-
-  constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
     this.schedule(60_000);
@@ -122,7 +164,19 @@ export class ObservationSyncIndexWorker implements OnModuleInit, OnModuleDestroy
 
   private async pass() {
     try {
-      await runAsSystem('observation-sync-index', () => buildSyncVersionIndexes(this.prisma, this.log));
+      // A dedicated connection as the table owner (CREATE INDEX needs it;
+      // in multi mode DATABASE_URL is the restricted app login), with no
+      // statement timeout. A session advisory lock needs one connection.
+      const client = new Client({
+        connectionString: libpqUrl(currentOwnerDatabaseUrl()),
+        options: '-c statement_timeout=0 -c lock_timeout=0',
+      });
+      await client.connect();
+      try {
+        await buildSyncVersionIndexes(client, this.log);
+      } finally {
+        await client.end().catch(() => undefined);
+      }
     } catch (err) {
       // For example a login that does not own the table. The index is an
       // optimisation; the delta read works without it.
