@@ -11,7 +11,7 @@
 # 2. Restarts postgres with infra/docker-compose.pitr.yml (a short
 #    database outage; the portal reconnects).
 # 3. Creates the pgBackRest stanza, runs `check` (which proves a WAL
-#    file reaches the bucket), takes the first full backup and prints
+#    file reaches the repository), takes the first full backup and prints
 #    `info`.
 #
 # Safe to run again: stanza-create and check do nothing harmful on a
@@ -107,7 +107,7 @@ pitr_wake_archive_timer
 echo "=== Creating the stanza ==="
 pitr_pgbackrest stanza-create
 
-echo "=== Checking that WAL reaches the bucket ==="
+echo "=== Checking that WAL reaches the repository ($(pitr_repo_label "$(pitr_repo_type "$PITR_ENV_FILE")")) ==="
 pitr_pgbackrest check
 
 if [[ "$SKIP_BACKUP" -eq 0 ]]; then

@@ -216,6 +216,20 @@ docker network rm gratis-gis-prod_gratis-net 2>/dev/null || true
 rm -f infra/.env.pitr; rm -rf /tmp/pitr-proof
 ```
 
+### B on Azure (Azurite)
+
+The same part B with an Azure repository: `infra/pitr/azurite.pitr.test.sh`
+does the setup, status, the restore to a time of B1, and an expire on
+Azurite, with the real scripts. Run it on any Docker host without a
+database in use (it refuses otherwise). CI runs it on every pull
+request that touches the backup files
+(`.github/workflows/pitr-azurite.yml`). Passed locally on 2026-12-23
+against Azurite 3.38 with a stand-in image (pgBackRest 2.50 on Postgres
+16, because the sandbox could not build the real image); the pull
+request check is the run on the real image. Not covered by Azurite:
+managed identity sign-in, soft delete, versioning, immutability,
+firewalls and roles. Those are in part E.
+
 ## C. Staging server with a real B2 bucket
 
 An hourly server (D12), a **test bucket** with the production bucket
@@ -288,6 +302,32 @@ RB-18 step 7 schedules this from the cloud repo. Manual version:
 A drill that has not passed in 35 days is an alert (RB-24).
 
 ## E. Results
+
+### Azure drill (not run yet)
+
+Run in a real Azure subscription, after the Azure guide's template has
+made the VM, the storage account and the role assignment. Record each
+result in the table below with the part name "E-Azure".
+
+1. **Managed identity.** In `infra/.env.pitr` set
+   `PGBACKREST_REPO1_AZURE_KEY_TYPE=auto`, run `pitr-setup.sh`. Pass:
+   stanza created, `check` passes, first full backup. This is the first
+   proof that the identity endpoint is reachable from the container.
+2. **Storage account protections.** Delete a WAL blob by hand (portal
+   or `az storage blob delete`), then undelete it; list versions of an
+   overwritten blob. Pass: both work within 14 days.
+3. **Immutability (optional).** Only on a spare account: add a
+   version-level time-based retention policy and run `check`, a full
+   backup, an `expire` with `--repo1-retention-full-type=count
+   --repo1-retention-full=1`, and a day of WAL. Record whether any call
+   is refused. Do not enable it on a live repository without a pass.
+4. **Restore to a time** on the same VM (runbook part B), then
+   **lose the data disk and restore latest** (B2 of part B), then
+   **restore onto a second VM** built from the template, timed from
+   "deployment started" to "user signed in".
+5. **Credential without delete.** With a SAS token missing the delete
+   permission, confirm `backup` fails (as on Azurite) so nobody
+   configures one by mistake.
 
 | Date | Part | Result | Restore time | Data lost | Who |
 | --- | --- | --- | --- | --- | --- |
