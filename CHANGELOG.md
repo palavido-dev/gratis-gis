@@ -6,6 +6,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Improved: request limits now count each signed-in person on their own, also on an install for one organization. Before, everyone in an office behind one network address shared one budget per route, so a few busy people could lock out the rest. People who are not signed in, and callers whose credential matches no person, are still counted by address. Set `RATE_LIMIT_PER_PERSON=false` to count by address as before.
+- Added: running behind a web application firewall or load balancer. `TRUSTED_PROXY_CIDRS` (Caddy) and `TRUSTED_PROXY_HOPS` (portal-api) say how many proxies sit in front, so limits and logs see the person's address and not the proxy's. Both are off by default and a forged `X-Forwarded-For` is still never believed. Addresses with a port, as some gateways write them, are handled.
+- Added: your own certificate instead of Let's Encrypt. Put the certificate and key in `infra/caddy-certs/` (or the folder named by `CADDY_CERT_DIR`) with a one-line `.tls` file per host, and set `NODE_EXTRA_CA_CERTS` if an internal authority signed it. If you maintain your own Caddyfile, copy the `servers` block and the `import` lines from `infra/Caddyfile`. See `docs/operations/behind-a-waf.md`, which also lists what to allow through the firewall.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.

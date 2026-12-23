@@ -108,6 +108,10 @@ For ongoing monitoring, portal-api can serve Prometheus metrics to a
 scraper on the docker network when `METRICS_TOKEN` is set. See
 [operations/metrics.md](operations/metrics.md).
 
+To run behind a web application firewall or load balancer, or with your
+own certificate instead of Let's Encrypt, see
+[operations/behind-a-waf.md](operations/behind-a-waf.md).
+
 ## Sizing the point-cloud scratch disk
 
 A lidar merge is the hungriest thing this stack does. LAZ decompresses

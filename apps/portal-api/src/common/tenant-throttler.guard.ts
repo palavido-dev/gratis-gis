@@ -20,24 +20,40 @@ import { PrintReadCredentialService } from '../auth/print-read-credential.servic
 import { isMultiTenant } from './tenancy.js';
 
 /**
+ * Whether signed-in people are counted one by one (the default), rather
+ * than every request against its client address. Always on with many
+ * organizations. With one, `RATE_LIMIT_PER_PERSON=false` turns it off.
+ */
+export function perPersonLimits(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isMultiTenant()) return true;
+  const v = env.RATE_LIMIT_PER_PERSON?.trim().toLowerCase();
+  return !(v === 'false' || v === '0' || v === 'no' || v === 'off');
+}
+
+/**
  * Request rate limits, by caller.
  *
- * One organization (the self-hosted default): every request counts
- * against its client address, with the route's limit, exactly as the
- * stock ThrottlerGuard does. These two guards change nothing there.
+ * One organization (the self-hosted default): people of one
+ * organization often share an address (an office behind one NAT or
+ * VPN, or a WAF in front of the install), and counting them all
+ * against that address gave the whole office one budget. So the
+ * per-person counts below apply here too, with one difference: there is
+ * no organization ceiling, because there is only one organization.
+ * Setting RATE_LIMIT_PER_PERSON=false goes back to counting every
+ * request against its client address with the route's limit, exactly as
+ * the stock ThrottlerGuard does.
  *
- * Many organizations: many people of one organization can sit behind
- * one address (an office), and one organization must not use up the
- * budget of the others.
+ * Many organizations (always per person): one organization must not use
+ * up the budget of the others.
  * - Signed-out requests count against the address, as before.
  * - A request with a credential counts against the address in its
  *   own, wider budget before sign-in is checked
  *   (`AddressThrottlerGuard`), so a flood of made-up credentials from
  *   one address is still held back.
  * - Once signed in (`OrgThrottlerGuard`, after the auth guard) it
- *   counts against the person, with the route's limit, and then, only
- *   when the person is still within that limit, against the
- *   organization, with a wider ceiling. A person who is already held
+ *   counts against the person, with the route's limit, and then, with
+ *   many organizations only and only when the person is still within
+ *   that limit, against the organization, with a wider ceiling. A person who is already held
  *   back does not use up the organization's ceiling. A 429 from the
  *   ceiling says when to retry (Retry-After) and nothing else about
  *   the organization's count.
@@ -122,7 +138,7 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
   }
 
   protected override async handleRequest(props: ThrottlerRequest): Promise<boolean> {
-    if (!isMultiTenant()) return super.handleRequest(props);
+    if (!perPersonLimits()) return super.handleRequest(props);
     const { req } = this.getRequestResponse(props.context);
     if (!presentsCredential(req as ThrottledRequest)) return super.handleRequest(props);
     const printUser = this.printCredentialUser(req as ThrottledRequest);
@@ -156,8 +172,8 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
 }
 
 /**
- * Runs after the auth guard, and only with many organizations: the
- * per-person and per-organization counts (see above).
+ * Runs after the auth guard: the per-person count and, with many
+ * organizations, the per-organization count (see above).
  */
 @Injectable()
 export class OrgThrottlerGuard extends ThrottlerGuard {
@@ -180,7 +196,7 @@ export class OrgThrottlerGuard extends ThrottlerGuard {
   }
 
   protected override async shouldSkip(context: ExecutionContext): Promise<boolean> {
-    if (!isMultiTenant() || context.getType() !== 'http') return true;
+    if (!perPersonLimits() || context.getType() !== 'http') return true;
     const req = context.switchToHttp().getRequest<ThrottledRequest>();
     // A request without a credential was counted by address already.
     return !presentsCredential(req);
@@ -199,10 +215,12 @@ export class OrgThrottlerGuard extends ThrottlerGuard {
     // and their requests never count against the organization. The
     // organization's count sets no rate headers, so the headers the
     // client sees are the person's own.
-    await super.handleRequest({
+    const byPerson = await super.handleRequest({
       ...props,
       getTracker: async () => `user:${caller.id}`,
     });
+    // One organization has no one to protect from itself: no ceiling.
+    if (!isMultiTenant()) return byPerson;
     const name = props.throttler.name ?? 'default';
     this.orgCountName.set(req, name);
     try {

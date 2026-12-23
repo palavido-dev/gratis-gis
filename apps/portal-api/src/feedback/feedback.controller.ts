@@ -30,6 +30,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { FeedbackService } from './feedback.service.js';
 import { MAX_SCREENSHOT_BYTES, isFeedbackEnabled } from './feedback-config.js';
 import { sniffImage } from './image-sniff.js';
+import { clientAddress } from '../common/client-address.js';
 
 /**
  * Feedback DTO (#146). Honeypot field `company` is included BUT it is
@@ -185,18 +186,12 @@ export class FeedbackController {
  * Caddy is the single edge proxy (it binds :443 directly), so it appends
  * exactly one hop: the true client. The RIGHTMOST entry is therefore the
  * real immediate peer and cannot be forged by the client, whatever it
- * stuffs to the left. Reading from the right is the property that does
- * not depend on proxy config.
+ * stuffs to the left. Behind a WAF, TRUSTED_PROXY_HOPS moves the read
+ * that many entries left (see common/client-address.ts); counting from
+ * the right still ignores anything a caller forged.
  */
 export function clientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  const raw = Array.isArray(fwd) ? fwd[fwd.length - 1] : fwd;
-  if (typeof raw === 'string' && raw.length > 0) {
-    const parts = raw.split(',');
-    const last = parts[parts.length - 1]?.trim();
-    if (last) return last;
-  }
-  return req.ip ?? req.socket.remoteAddress ?? 'unknown';
+  return clientAddress(req);
 }
 
 function truncate(s: string, n: number): string {

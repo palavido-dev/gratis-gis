@@ -135,9 +135,26 @@ class ProdComposeTests(unittest.TestCase):
 
 
 class CaddyTests(unittest.TestCase):
-    def test_trusts_no_upstream_proxy(self):
+    def test_trusts_no_upstream_proxy_by_default(self):
+        # Behind a WAF the operator names the proxy's addresses in
+        # TRUSTED_PROXY_CIDRS. Unset, the only trusted range is one no
+        # connection can come from, and the chain is read from the
+        # right, so a forged X-Forwarded-For is never believed.
         caddy = uncommented((INFRA / "Caddyfile").read_text(encoding="utf-8"))
-        self.assertNotIn("trusted_proxies", caddy)
+        lines = [l.strip() for l in caddy.splitlines() if "trusted_proxies" in l]
+        self.assertEqual(
+            lines,
+            [
+                "trusted_proxies static {$TRUSTED_PROXY_CIDRS:127.255.255.254/32}",
+                "trusted_proxies_strict",
+            ],
+        )
+        self.assertNotIn("private_ranges", caddy)
+
+    def test_proxy_settings_reach_both_ends(self):
+        # Caddy and portal-api must be told about the same proxies.
+        self.assertIn("TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}", uncommented(service_block("caddy")))
+        self.assertIn("TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}", uncommented(service_block("portal-api")))
 
 
 class BootstrapTests(unittest.TestCase):

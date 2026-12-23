@@ -9,6 +9,7 @@ import {
   CREDENTIALED_ADDRESS_FACTOR,
   ORG_CEILING_FACTOR,
   OrgThrottlerGuard,
+  perPersonLimits,
 } from './tenant-throttler.guard.js';
 
 const LIMIT = 3;
@@ -45,6 +46,12 @@ function contextFor(caller: Caller): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
+/** Per-person counting off, the way an install before this setting behaved. */
+function perAddressOnly(): void {
+  mode('single');
+  process.env.RATE_LIMIT_PER_PERSON = 'false';
+}
+
 function mode(m: 'single' | 'multi'): void {
   if (m === 'multi') process.env.GRATIS_TENANCY = 'multi';
   else delete process.env.GRATIS_TENANCY;
@@ -77,6 +84,7 @@ describe('request limits by caller', () => {
 
   afterEach(() => {
     storage.onApplicationShutdown();
+    delete process.env.RATE_LIMIT_PER_PERSON;
     if (before === undefined) delete process.env.GRATIS_TENANCY;
     else process.env.GRATIS_TENANCY = before;
     resetTenancyModeForTests();
@@ -116,12 +124,61 @@ describe('request limits by caller', () => {
     },
   );
 
-  it('one organization: everyone behind one address shares its budget, as before', async () => {
-    mode('single');
+  it('per address only (RATE_LIMIT_PER_PERSON=false): everyone behind one address shares its budget, as before', async () => {
+    perAddressOnly();
     await spend(a1, LIMIT);
     expect(await call(a1)).toBe('limited');
     expect(await call(b1)).toBe('limited');
     expect(await call({ ip: '10.0.0.2', token: 't', user: a1.user })).toBe('ok');
+  });
+
+  it('one organization: signed-in people behind one address do not share a budget', async () => {
+    mode('single');
+    await spend(a1, LIMIT);
+    expect(await call(a1)).toBe('limited');
+    // A colleague at the same office address is not held back.
+    expect(await call(a2)).toBe('ok');
+    // The same person from another address is still the same person.
+    expect(await call({ ip: '10.0.0.2', token: 't', user: a1.user })).toBe('limited');
+  });
+
+  it('one organization: there is no organization ceiling', async () => {
+    mode('single');
+    // Many people of the organization, each well under their own limit,
+    // past what the ceiling would allow on the route in total.
+    const people = LIMIT * ORG_CEILING_FACTOR + 5;
+    for (let i = 0; i < people; i++) {
+      const caller = { ip: `10.5.${i % 250}.1`, token: 't', user: { id: `p-${i}`, orgId: ORG_A } };
+      expect(await call(caller)).toBe('ok');
+    }
+  });
+
+  it('one organization: signed-out floods and made-up credentials from one address are still held back', async () => {
+    mode('single');
+    const anon = { ip: '10.0.0.30' };
+    await spend(anon, LIMIT);
+    expect(await call(anon)).toBe('limited');
+    // A credential that signs nobody in shares the signed-out budget.
+    expect(await call({ ip: '10.0.0.30', token: 'bogus', user: null })).toBe('limited');
+    // Made-up credentials from one address hit the wider address budget.
+    const budget = LIMIT * CREDENTIALED_ADDRESS_FACTOR;
+    for (let i = 0; i < budget; i++) {
+      const c = { ip: '10.0.0.31', token: 't', user: { id: `x-${i}`, orgId: ORG_A } };
+      expect(await call(c)).toBe('ok');
+    }
+    expect(await call({ ip: '10.0.0.31', token: 't', user: { id: 'x-last', orgId: ORG_A } })).toBe('limited');
+  });
+
+  it('RATE_LIMIT_PER_PERSON accepts false, 0, no and off, and ignores case', () => {
+    mode('single');
+    for (const v of ['false', 'FALSE', '0', 'no', ' off ']) {
+      expect(perPersonLimits({ RATE_LIMIT_PER_PERSON: v })).toBe(false);
+    }
+    for (const v of [undefined, '', 'true', '1', 'yes']) {
+      expect(perPersonLimits({ RATE_LIMIT_PER_PERSON: v })).toBe(true);
+    }
+    mode('multi');
+    expect(perPersonLimits({ RATE_LIMIT_PER_PERSON: 'false' })).toBe(true);
   });
 
   it('many organizations: a person at their limit does not stop another organization behind the same address', async () => {
@@ -233,8 +290,8 @@ describe('request limits by caller', () => {
     expect(await call({ ip: '10.3.0.9', token: 't', user: { id: 'a2', orgId: ORG_A } })).toBe('ok');
   });
 
-  it('one organization: a print credential counts by address, as before', async () => {
-    mode('single');
+  it('per address only: a print credential counts by address, as before', async () => {
+    perAddressOnly();
     await spend(
       { ip: '10.4.0.1', token: 'ggprint.p1.sig', user: { id: 'p1', orgId: ORG_A } },
       LIMIT,
