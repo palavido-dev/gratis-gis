@@ -323,6 +323,15 @@ enum SignInTrust {
         return a.scheme?.lowercased() == b.scheme?.lowercased() && ah.lowercased() == bh.lowercased() && port(a) == port(b)
     }
 
+    /// Whether `url` (as `AppModel.normalized` made it) names a host at all. Text with a space in it, or nothing after the
+    /// scheme, is not an address; it is told apart from a real address that simply is not reachable.
+    static func looksLikeAddress(_ url: String) -> Bool {
+        let t = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.contains(where: { $0.isWhitespace }) { return false }
+        guard let u = URL(string: t), u.scheme != nil, let host = u.host else { return false }
+        return !host.isEmpty
+    }
+
     /// The apps sign in over https. Plain http is for a test server on this machine or the local network only.
     static func isAllowedAddress(_ url: String) -> Bool {
         guard let u = URL(string: url), let host = u.host?.lowercased(), let scheme = u.scheme?.lowercased() else { return false }

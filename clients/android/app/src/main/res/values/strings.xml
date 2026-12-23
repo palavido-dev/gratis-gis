@@ -9,6 +9,10 @@
     <string name="signin_confirm_body">You are about to sign in to %1$s. Sign-in is handled by %2$s. Only continue if you know both addresses.</string>
     <string name="signin_confirm_api">Your records are sent to %1$s.</string>
     <string name="signin_https_only">Sign-in needs a secure (https) address.</string>
+    <string name="signin_bad_address">That doesn\'t look like a portal address. Try something like portal.example.org.</string>
+    <string name="signin_host_unknown">We couldn\'t find that portal. Check the address for typing mistakes.</string>
+    <string name="signin_unreachable">We couldn\'t reach the portal. Check the address and your connection.</string>
+    <string name="signin_tls_failed">The portal\'s secure connection couldn\'t be verified. Check the address.</string>
     <string name="signin_confirm_continue">Continue</string>
     <string name="signin_button">Sign in</string>
     <string name="signin_managed_address">Your organization sets this address: %1$s</string>

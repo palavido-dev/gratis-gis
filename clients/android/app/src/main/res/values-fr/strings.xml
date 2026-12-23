@@ -5,6 +5,10 @@
     <string name="signin_confirm_body">Vous allez vous connecter à %1$s. La connexion est gérée par %2$s. Continuez seulement si vous connaissez les deux adresses.</string>
     <string name="signin_confirm_api">Vos enregistrements sont envoyés à %1$s.</string>
     <string name="signin_https_only">La connexion nécessite une adresse sécurisée (https).</string>
+    <string name="signin_bad_address">Cela ne ressemble pas à une adresse de portail. Essayez par exemple portal.example.org.</string>
+    <string name="signin_host_unknown">Nous n\'avons pas trouvé ce portail. Vérifiez que l\'adresse ne contient pas de faute de frappe.</string>
+    <string name="signin_unreachable">Nous n\'avons pas pu joindre le portail. Vérifiez l\'adresse et votre connexion.</string>
+    <string name="signin_tls_failed">La connexion sécurisée du portail n\'a pas pu être vérifiée. Vérifiez l\'adresse.</string>
     <string name="signin_confirm_continue">Continuer</string>
     <string name="signin_button">Se connecter</string>
     <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>

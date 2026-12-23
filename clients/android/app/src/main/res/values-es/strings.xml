@@ -5,6 +5,10 @@
     <string name="signin_confirm_body">Vas a iniciar sesión en %1$s. El inicio de sesión lo gestiona %2$s. Continúa solo si conoces ambas direcciones.</string>
     <string name="signin_confirm_api">Tus registros se envían a %1$s.</string>
     <string name="signin_https_only">El inicio de sesión necesita una dirección segura (https).</string>
+    <string name="signin_bad_address">Eso no parece una dirección de portal. Prueba con algo como portal.example.org.</string>
+    <string name="signin_host_unknown">No pudimos encontrar ese portal. Revisa que la dirección no tenga errores de escritura.</string>
+    <string name="signin_unreachable">No pudimos conectar con el portal. Revisa la dirección y tu conexión.</string>
+    <string name="signin_tls_failed">No se pudo verificar la conexión segura del portal. Revisa la dirección.</string>
     <string name="signin_confirm_continue">Continuar</string>
     <string name="signin_button">Iniciar sesión</string>
     <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>

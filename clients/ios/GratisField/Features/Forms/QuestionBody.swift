@@ -71,6 +71,19 @@ struct QuestionBody: View {
                 controller.answer(path, $0)
             }
             .id(path)
+        case .slider:
+            SliderQuestionView(question: q, path: path, label: label, value: AnswerCodec.toNumber(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromNumber($0))
+            }
+            .id(path)
+        case .rating:
+            RatingQuestionView(question: q, path: path, label: label, value: AnswerCodec.toNumber(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromNumber($0))
+            }
+        case .likert, .nps:
+            ScaleQuestionView(question: q, path: path, label: label, value: AnswerCodec.toNumber(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromNumber($0))
+            }
         case .barcode:
             // The code can be typed, or scanned with the camera.
             BarcodeQuestionView(question: q, label: label, stored: AnswerCodec.toText(value),

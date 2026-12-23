@@ -358,7 +358,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           value = withContext(Dispatchers.IO) { app.db.layers().get(key.collectionId, key.dataLayerId, key.layerKey) }
         }
         val l = layer
-        PushedScreen("", pop) {
+        // The form draws its own header (Back, title, Discard): a second one above it would be two Back controls.
+        PushedScreen("", pop, header = false) {
           if (l != null) FormEntry(app, key, l, pop, open = { backStack.add(it) })
         }
       }
@@ -1261,10 +1262,11 @@ private fun MapTab(
 /**
  * A pushed screen under a header with a back arrow. A null [title] is for
  * the camera, which is a dark full-screen surface with its own controls;
- * an empty one is for screens that still draw their own title.
+ * an empty one is for screens that still draw their own title. [header] false
+ * leaves the bar out for a screen that draws its own Back (the form entry).
  */
 @Composable
-private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun PushedScreen(title: String?, onBack: () -> Unit, header: Boolean = true, content: @Composable () -> Unit) {
   if (title == null) {
     // The untitled screen is the camera: black behind the system bars too, with light icons on them,
     // and the phone's own bar style restored when it closes.
@@ -1282,6 +1284,11 @@ private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composabl
       }
     }
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) { content() }
+    return
+  }
+  if (!header) {
+    // For a screen that draws its own header and handles the insets itself.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
     return
   }
   Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
