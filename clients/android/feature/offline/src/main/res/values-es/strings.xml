@@ -112,4 +112,8 @@
     <string name="account_send_now">De inmediato</string>
     <string name="account_send_every">Cada %1$d minutos</string>
     <string name="account_send_manual">Solo cuando toque Sincronizar ahora</string>
+    <string name="account_policy_title">Definido por su organización</string>
+    <string name="account_policy_voice_off">La captura por voz está desactivada.</string>
+    <string name="account_policy_voice_on_device">La captura por voz funciona solo en este teléfono. Si su teléfono no puede hacerlo, la voz no se ofrece.</string>
+    <string name="account_policy_tracks_off">El registro de recorridos está desactivado. Los recorridos ya grabados se conservan hasta que se envíen.</string>
 </resources>

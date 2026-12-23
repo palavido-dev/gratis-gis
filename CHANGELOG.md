@@ -33,6 +33,12 @@ Logs and security checks
 - Hardened: the Keycloak, storage, Caddy and script-runner containers no longer hold the raw-socket capability (NET_RAW), so they cannot forge another container's network address. Nothing in them used it.
 - Added: a load test for sizing a server (`tools/loadtest/`). It uses k6 to run phones syncing points with photos and people viewing a map, with a seed and cleanup script and a server monitor that records CPU, memory, disk and database connections. See the README there. It changes nothing in the portal.
 
+Phones
+
+- The Android and iOS apps read the portal address from device management (Intune and other managed app configuration, managed Google Play). With a lock on, the sign-in screen shows the address instead of a box, and a link or code for another portal is refused. See docs/mobile-device-management.md.
+- Managed phones can clear a removed account's data. Two optional settings, both off by default and only for phones whose organization set the portal address: when the portal confirms twice that the account was disabled or deleted, the phone clears that account's downloaded data and holds anything not yet sent, and can clear that too after the person saves it to a file or after 14 days. An expired sign-in, being offline or a server error never clears anything. The portal now answers a disabled or deleted account with a machine readable code.
+- Added: an install can turn off voice capture, or limit it to the phone's own speech recognition, and turn off track logs, for every phone that signs in (`PORTAL_FIELD_VOICE` and `PORTAL_FIELD_TRACK_LOGS`; both default to on, as before). A mistyped value stops the portal at startup with a message. The apps keep the setting on the phone, so it holds offline, and pick up a change when they next go online. A device management console can make it stricter on managed phones (`voice` and `track_logs`), never looser. Turning track logs off stops new logging and keeps tracks that were not yet sent. Each app says what is off on its Account screen. See docs/field-app-switches.md, which also explains what happens to the voice on Android and iPhone.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.

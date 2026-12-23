@@ -244,6 +244,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     } else if (!cfg.locked && different && !app.auth.isSignedIn && app.settings.lastManagedPortal != managed) {
       app.settings.portalUrl = managed
       app.settings.portalInfoJson = null
+      app.settings.fieldPolicyJson = null
       _state.update { it.copy(portalUrl = managed, portal = null) }
     }
     app.settings.lastManagedPortal = managed
@@ -253,6 +254,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   private fun moveToManaged(managed: String) {
     app.settings.portalUrl = managed
     app.settings.portalInfoJson = null
+    app.settings.fieldPolicyJson = null
     _state.update { it.copy(portalUrl = managed, portal = null, savedPortals = emptyList(), pendingLink = null, pendingSwitch = null) }
   }
 
@@ -447,6 +449,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig) {
     app.settings.portalUrl = url
     app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
+    app.rememberFieldPolicy(info)
     app.connect(info)
     _state.update { it.copy(portal = info, portalUrl = url) }
     AuthLauncher.open(app, app.auth.beginSignIn(config))

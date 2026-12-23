@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="managed_voice_entries">
+    <item>On</item>
+    <item>On this phone only</item>
+    <item>Off</item>
+  </string-array>
+  <string-array name="managed_voice_values" translatable="false">
+    <item>on</item>
+    <item>on_device</item>
+    <item>off</item>
+  </string-array>
+</resources>

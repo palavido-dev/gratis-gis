@@ -34,7 +34,8 @@ class SpeechLoop(
   private var failures = 0
 
   fun start(): Boolean {
-    if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+    // Off, or on-device only on a phone that cannot do it: the microphone is never opened for speech.
+    if (!VoicePolicy.allows(context) || !SpeechRecognizer.isRecognitionAvailable(context)) {
       onStatus(SpeechStatus.Unavailable)
       return false
     }
@@ -69,7 +70,13 @@ class SpeechLoop(
 
   private fun create() {
     recognizer?.destroy()
-    val onDevice = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    val onDevice = VoicePolicy.onDeviceAvailable(context)
+    // With on-device only the network recognizer is never created, even if the on-device one went away since start().
+    if (VoicePolicy.onDeviceOnly && !onDevice) {
+      running = false
+      onStatus(SpeechStatus.Unavailable)
+      return
+    }
     val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
     r.setRecognitionListener(listener)
     recognizer = r
@@ -89,6 +96,12 @@ class SpeechLoop(
 
   private fun listen() {
     if (!running || suspended) return
+    // The policy can change while a session is open (a refresh online): stop listening as soon as it says no.
+    if (!VoicePolicy.allows(context)) {
+      stop()
+      onStatus(SpeechStatus.Unavailable)
+      return
+    }
     try {
       recognizer?.startListening(intent())
     } catch (e: Exception) {

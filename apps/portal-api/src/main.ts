@@ -19,6 +19,7 @@ import { installMetrics } from './metrics/install-metrics.js';
 import { writeStartupStatus } from './startup-status.js';
 import { logTenancyMode } from './common/tenancy.js';
 import { checkOperatorOrgConfig } from './backup/operator-org.js';
+import { checkFieldPolicy } from './field-apps/field-policy.js';
 import { checkTenantScheme } from './operator/operator-config.js';
 import { checkEsriSigningSecret } from './auth/esri-signing-secret.js';
 import { normalizeForwardedFor, trustProxySetting, trustedProxyHops } from './common/client-address.js';
@@ -45,6 +46,7 @@ process.on('uncaughtException', (err) => {
 async function bootstrap() {
   logTenancyMode(processLogger);
   checkOperatorOrgConfig(processLogger);
+  checkFieldPolicy(processLogger);
   const scheme = checkTenantScheme();
   if (scheme.warning) processLogger.warn(scheme.warning);
   if (!scheme.ok) throw new Error(scheme.error);

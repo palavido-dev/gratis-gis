@@ -85,6 +85,8 @@ final class SpeechLoop {
     }
 
     func start() -> Bool {
+        // Off: the microphone is never opened for speech.
+        guard VoicePolicy.allowed else { onStatus(.unavailable); return false }
         guard recognizer.isAvailable else { onStatus(.unavailable); return false }
         guard recognizer.supportsOnDeviceRecognition else { onStatus(.noLanguagePack); return false }
         do {
@@ -193,6 +195,8 @@ final class SpeechLoop {
 
     private func begin() {
         guard running, !suspended, task == nil else { return }
+        // The policy can change while a session is open (a refresh online): stop as soon as it says no.
+        guard VoicePolicy.allowed else { stop(); onStatus(.unavailable); return }
         generation += 1
         let mine = generation
         lastPartial = nil

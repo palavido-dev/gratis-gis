@@ -15,6 +15,10 @@ final class TrackLog: ObservableObject {
     /// The person asked for a recording but precise location is not allowed.
     @Published private(set) var needsLocation = false
 
+    /// Whether the portal and the organization allow track logging (see `FieldPolicy`). True until told otherwise, which is
+    /// how the app behaved before the setting existed.
+    @Published private(set) var allowed = true
+
     private let source: InstrumentsSource
     private let location: LocationService
     private let database: FieldDatabase
@@ -35,9 +39,15 @@ final class TrackLog: ObservableObject {
         self.scope = scope
     }
 
+    /// Turning it off stops new logging and a recording in progress; the tracks already recorded are kept until they are sent.
+    func setAllowed(_ value: Bool) {
+        allowed = value
+        if !value { stop() }
+    }
+
     /// Switch the log on. Without a decision on location it asks first and starts when the answer is yes.
     func start() {
-        guard session == nil else { return }
+        guard allowed, session == nil else { return }
         needsLocation = false
         switch location.permission {
         case .granted:

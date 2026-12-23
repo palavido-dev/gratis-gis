@@ -9,6 +9,8 @@ struct PortalInfo: Codable, Equatable {
     let version: String
     let api: Api
     let auth: Auth
+    /// What the portal's operator allows for voice and track logs. Absent from an older portal, which keeps today's behaviour.
+    var fieldPolicy: FieldPolicyWire? = nil
 }
 
 /// Error taxonomy, the same as the Android `PortalError` and the Python client,

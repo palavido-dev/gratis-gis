@@ -23,4 +23,18 @@
         android:description="@string/managed_clear_unsent_description"
         android:restrictionType="bool"
         android:defaultValue="false" />
+    <restriction
+        android:key="voice"
+        android:title="@string/managed_voice_title"
+        android:description="@string/managed_voice_description"
+        android:restrictionType="choice"
+        android:entries="@array/managed_voice_entries"
+        android:entryValues="@array/managed_voice_values"
+        android:defaultValue="on" />
+    <restriction
+        android:key="track_logs"
+        android:title="@string/managed_track_logs_title"
+        android:description="@string/managed_track_logs_description"
+        android:restrictionType="bool"
+        android:defaultValue="true" />
 </restrictions>

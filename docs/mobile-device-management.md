@@ -9,13 +9,15 @@ This page is for the people who run an organization's phones. It covers pointing
 
 ## Setting the portal address
 
-Both apps read the same two settings from managed app configuration.
+Both apps read the same settings from managed app configuration.
 
 | Key | Type | What it does |
 |---|---|---|
 | `portal_url` | string | The portal address, for example `https://gis.example.org`. A bare host name means https. The address must be https. Plain http is ignored, even to a private address, because the setting reaches every phone. A value that is not usable is ignored. |
 | `clear_on_revoke` | boolean | Default false. When true, and the portal confirms the account was disabled or deleted, the phone clears its copies of that account's data. See "When access is removed" below. Only counts when `portal_url` is also set. |
 | `clear_unsent_on_revoke` | boolean | Default false. Needs `clear_on_revoke`. Also clears work that was not sent, after the person has saved it to a file or tapped Done, and after 14 days at the latest. |
+| `voice` | string | `on`, `on_device` or `off`. A limit on voice capture on this phone. It can only be stricter than the portal's own setting. See [field-app-switches.md](./field-app-switches.md). |
+| `track_logs` | boolean | `false` turns track logs off on this phone, which can only be stricter than the portal's own setting. Tracks already recorded are kept until they are sent. |
 | `lock_portal_url` | boolean | When true, the address cannot be changed on the phone. The sign-in screen shows the address instead of a box, the QR scan and the saved portals list are hidden, and a collection link for another portal is refused. A lock without a `portal_url` does nothing. |
 
 ### Intune
