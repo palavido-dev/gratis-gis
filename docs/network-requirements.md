@@ -79,7 +79,7 @@ be left out.
 
 - **Install:** `github.com` with `objects.githubusercontent.com` and
   `release-assets.githubusercontent.com`; Docker Hub (`registry-1.docker.io`,
-  `auth.docker.io`, `production.cloudflare.docker.com`); `quay.io`;
+  `auth.docker.io`, `production.cloudflare.docker.com`); `quay.io` with `cdn01.quay.io`, `cdn02.quay.io` and `cdn03.quay.io`;
   `ghcr.io` with `pkg-containers.githubusercontent.com`; the package
   sources in the second table below (`registry.npmjs.org`, the Debian,
   PostgreSQL, Go, conda, PyPI and DuckDB hosts); `acme-v02.api.letsencrypt.org`.
@@ -90,10 +90,15 @@ be left out.
   signature check, and `ghcr.io/sigstore/cosign` (the pinned cosign image,
   from `ghcr.io`) when the server has no cosign of its own.
 - **Daily running:** `acme-v02.api.letsencrypt.org` (certificate renewal),
-  `api.github.com` and `raw.githubusercontent.com` (update check), the map
-  and geocoding hosts people use, and whatever you have turned on: your
+  `api.github.com` and `raw.githubusercontent.com` (update check), every
+  row marked "Server" in the table below that you have not switched off
+  (these include `nominatim.openstreetmap.org` for the address search
+  fallback, `download.geofabrik.de` once an admin picks a geocoder or routing
+  region, and `overpass-api.de` for OpenStreetMap imports), the map hosts
+  people's browsers use, and whatever you have turned on: your
   sign-in provider, SMTP server, offsite or Azure backup endpoint, AI
-  provider, imagery hosts. The hourly file copy, if enabled, pulls its
+  provider, imagery hosts. On Azure, the metadata service, Key Vault, Blob and Azure Monitor hosts are
+  listed in [cloud/azure.md](./cloud/azure.md). The hourly file copy, if enabled, pulls its
   rclone and mc images from Docker Hub the first time it runs.
 
 This list has been read from the Compose files and the code. It has not
@@ -114,7 +119,7 @@ Registries and services:
 | --- | --- | --- |
 | `github.com` and its download hosts (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | 443 | Clones the code, checks out the release tag, and fetches release downloads used in the build. |
 | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` (Docker Hub) | 443 | Base images. Docker Hub gives a sign-in token from `auth.docker.io` and serves the image layers from `production.cloudflare.docker.com`, so all three are needed. The file copy's rclone and mc images come from here too. |
-| `quay.io` | 443 | The Keycloak image. |
+| `quay.io`, `cdn01.quay.io`, `cdn02.quay.io`, `cdn03.quay.io` | 443 | The Keycloak image. Quay serves the image layers from its CDN hosts, so all four are needed. |
 | `ghcr.io` and `pkg-containers.githubusercontent.com` | 443 | The prebuilt GratisGIS images (NAS stack, and release deploys, which pull by digest), the browser-print image, the routing engine image and the pinned cosign image. The image layers come from `pkg-containers.githubusercontent.com`. |
 | `tuf-repo-cdn.sigstore.dev`, `rekor.sigstore.dev` | 443 | Release deploys only: `deploy.sh` checks the signed release manifest before pulling anything. If either is blocked the upgrade stops before it pulls and the running version stays up. `GG_VERIFY_RELEASE=0` skips the check. See [UPGRADING.md](./UPGRADING.md). |
 | `acme-v02.api.letsencrypt.org` | 443 | HTTPS certificates (standard install, or a NAS with a public domain). |
