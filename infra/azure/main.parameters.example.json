@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "namePrefix": { "value": "gratisgis" },
+    "vmSize": { "value": "Standard_D4as_v5" },
+    "adminUsername": { "value": "gratisadmin" },
+    "adminSshPublicKey": { "value": "ssh-ed25519 AAAA...replace-with-your-public-key you@example.org" },
+    "dataDiskSizeGB": { "value": 256 },
+    "bastionMode": { "value": "developer" },
+    "webSourcePrefix": { "value": "Internet" },
+    "keyVaultAdminObjectId": { "value": "" },
+    "adminAllowedIpRanges": { "value": [] },
+    "keyVaultPurgeProtection": { "value": true },
+    "deleteLocks": { "value": true },
+    "budgetContactEmails": { "value": ["you@example.org"] },
+    "budgetAmount": { "value": 150 },
+    "autoShutdownTimeUtc": { "value": "" }
+  }
+}

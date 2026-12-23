@@ -1,0 +1,12 @@
+[Unit]
+Description=Re-assert the block on the Azure metadata service
+
+[Timer]
+# Every minute, on the wall clock. Covers a Docker restart, a recreated
+# postgres container (new address) and the first run after Docker is
+# installed. Re-applying is idempotent.
+OnCalendar=*:*:00
+Unit=gratisgis-imds-guard.service
+
+[Install]
+WantedBy=timers.target

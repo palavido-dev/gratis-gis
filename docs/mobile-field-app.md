@@ -766,6 +766,22 @@ most likely to surprise.
 - Add data safety declarations, a privacy policy URL, and target API
   level compliance.
 
+### Speech recognition and the network
+
+Voice entry and the hands-free session work on phones whose language is
+English and that have a speech recognizer. The app asks for the on-device
+recognizer on Android 13 and later when the phone has one
+(`isOnDeviceRecognitionAvailable`), and sets `EXTRA_PREFER_OFFLINE` on
+every Android version. If the on-device recognizer exists but its language
+pack is not installed, listening stops with a "language pack needed"
+message (recognizer errors 12 and 13); the app does not fall back. The
+app uses the system recognizer only when no on-device recognizer is
+available, or on Android 12 and older. That recognizer is the phone
+vendor's speech service, and it can send the audio over the network. Where
+audio must stay on the phone, use Android 13 or later with the offline
+speech pack for the language installed. iOS requires on-device
+recognition. There is no organization setting to force on-device only yet.
+
 **Decided 2026-09-13: Play is the last step, not a parallel track.**
 Everything before it is tested without the store: the Android Studio
 emulator (AVD) for sign-in, the engine bundle, Room, offline areas, the
