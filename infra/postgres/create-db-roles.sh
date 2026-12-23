@@ -125,19 +125,26 @@ SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'sys') AS sys_new \gs
 \endif
 
 -- Only a superuser may write the SUPERUSER or REPLICATION attributes, even
--- to switch them off. A managed server's administrator skips those two
--- clauses; a login this script creates has neither, and one that already
--- existed with either is refused below.
+-- to switch them off (and CREATEDB needs the same attribute on the
+-- writer). A managed server's administrator skips those clauses; a login
+-- this script creates has none of them, and one that already existed with
+-- any is refused below.
 \if :is_super
   ALTER ROLE :"app" LOGIN PASSWORD :'app_pw' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
   ALTER ROLE :"sys" LOGIN PASSWORD :'sys_pw' NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
 \else
-  ALTER ROLE :"app" LOGIN PASSWORD :'app_pw' NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-  ALTER ROLE :"sys" LOGIN PASSWORD :'sys_pw' BYPASSRLS NOCREATEDB NOCREATEROLE;
-  SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (:'app', :'sys') AND (rolsuper OR rolreplication)) AS bad_attrs \gset
+  ALTER ROLE :"app" LOGIN PASSWORD :'app_pw' NOBYPASSRLS NOCREATEROLE;
+  ALTER ROLE :"sys" LOGIN PASSWORD :'sys_pw' BYPASSRLS NOCREATEROLE;
+  -- NOCREATEDB can only be written by a login that has CREATEDB itself.
+  SELECT rolcreatedb AS can_createdb FROM pg_roles WHERE rolname = current_user \gset
+  \if :can_createdb
+    ALTER ROLE :"app" NOCREATEDB;
+    ALTER ROLE :"sys" NOCREATEDB;
+  \endif
+  SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (:'app', :'sys') AND (rolsuper OR rolreplication OR rolcreatedb)) AS bad_attrs \gset
   \if :bad_attrs
-    \echo 'FATAL: the app or system login already exists with SUPERUSER or REPLICATION. Only a superuser can remove those; drop the login or have a superuser fix it.'
-    DO $$ BEGIN RAISE EXCEPTION 'restricted login has SUPERUSER or REPLICATION'; END $$;
+    \echo 'FATAL: the app or system login has SUPERUSER, REPLICATION or CREATEDB, and this login cannot remove it. Drop the login or have a superuser fix it.'
+    DO $$ BEGIN RAISE EXCEPTION 'restricted login has SUPERUSER, REPLICATION or CREATEDB'; END $$;
   \endif
 \endif
 
