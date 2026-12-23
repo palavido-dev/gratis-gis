@@ -246,6 +246,14 @@ Use when the server is lost. D12: expect hours, not minutes.
 
 ## Missing objects
 
+If the install has the hourly file copy ([file-backup.md](file-backup.md)),
+use it: `infra/files-restore.sh --list-store`, then
+`infra/pitr-missing-objects.sh`, then `infra/files-restore.sh --missing`.
+The steps and what to do when a key is in neither place are in
+[file-backup.md, Restore](file-backup.md#restore). The rest of this
+section is for a file bucket with versioning (such as Backblaze B2) and no
+file copy.
+
 Files deleted after the restore target are hidden in the bucket, not
 gone, for 14 days (bucket lifecycle `daysFromHidingToDeleting=14`).
 

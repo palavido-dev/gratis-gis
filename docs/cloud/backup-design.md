@@ -459,8 +459,9 @@ A database restore to time T does not touch the file bucket.
   them. They are orphans. Harmless; the housekeeping orphan report
   lists them (RB-07 reconcile job).
 - Files deleted after T: the restored database still refers to them,
-  but the bucket no longer shows them. With versioning, they are
-  hidden, not gone, for 14 days.
+  but the bucket no longer shows them. With the hourly file copy
+  ([file-backup.md](file-backup.md)) they are brought back from the copy.
+  With only bucket versioning, they are hidden, not gone, for 14 days.
   `infra/pitr-missing-objects.sh` lists them; the runbook shows how to
   un-hide them.
 - Thumbnails, avatars and hero images are referenced as loose URLs and
@@ -490,6 +491,10 @@ With `--textfile` it writes Prometheus text-format metrics to
 The WAL signal counts files in `pg_wal/archive_status/*.ready`, not
 the time since the last archive. A quiet database with nothing to send
 does not alert.
+
+On Azure, the reference template sends these alerts by email: a failed
+backup unit or an ALERT line in the journal, and 30 minutes of silence from
+the status script. See [file-backup.md](file-backup.md#azure-alerts).
 
 ### Emergency: archive stuck and disk filling
 

@@ -370,6 +370,9 @@ __NAS_INIT_BODY__
       GRATIS_BREAK_GLASS_IPS: ${GRATIS_BREAK_GLASS_IPS:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
+      # Proxies in front of the NAS stack's own proxy, and per-person limits.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
+      RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
       # Adds the arcgis-pro-addin client to the default JWT_ALLOWED_AZP. Off unless set to 1.

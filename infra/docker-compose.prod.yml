@@ -799,6 +799,19 @@ services:
       # Extra public origins whose Keycloak issuer the API accepts, for
       # a portal reached under more than one address.
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
+      # Proxies in front of Caddy (a WAF or load balancer), so rate limits,
+      # audit entries and logs see the person's address and not the
+      # proxy's. 0 means none. Set the same count's addresses in
+      # TRUSTED_PROXY_CIDRS for Caddy. docs/operations/behind-a-waf.md.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
+      # Count signed-in people one by one instead of by address, so an
+      # office behind one NAT or VPN address does not share one budget.
+      # On by default; false counts every request by address.
+      RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
+      # An internal certificate authority that signed the certificate on
+      # the public names (docs/operations/behind-a-waf.md): path of its
+      # file inside this container, e.g. /etc/gratis-certs/ca.pem.
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
       # Prometheus /metrics on portal-api:4000, internal network only.
       # Off unless set; scrapers send `Authorization: Bearer <token>`.
       # At least 32 characters: openssl rand -hex 32.
@@ -874,6 +887,8 @@ services:
       - portal-api-backups:/app/backups
       - gg-staging:/var/lib/gg-staging
       - tile-cache:/var/cache/gg-tiles
+      # Read-only view of the supplied certificate folder, for the CA file above.
+      - ${CADDY_CERT_DIR:-./caddy-certs}:/etc/gratis-certs:ro
     networks:
       - gratis-net
       - gg-render-net
@@ -1027,8 +1042,14 @@ services:
       ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}
       GEOCODER_TIGER: ${GEOCODER_TIGER:-}
       PORTAL_BASEMAP_PMTILES_URL: ${PORTAL_BASEMAP_PMTILES_URL:-}
+      # An internal certificate authority that signed the certificate on
+      # the public names (docs/operations/behind-a-waf.md): path of its
+      # file inside this container, e.g. /etc/gratis-certs/ca.pem.
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
     volumes:
       - gg-staging:/var/lib/gg-staging
+      # Read-only view of the supplied certificate folder, for the CA file above.
+      - ${CADDY_CERT_DIR:-./caddy-certs}:/etc/gratis-certs:ro
       # Admin -> Geocoding: downloads, TIGER cache and the built index.
       - geocoder-data:/var/lib/gratis/geocoder
       # Admin -> Routing: map extracts handed to the routing container.
@@ -1467,6 +1488,13 @@ services:
       GRATIS_SESSION_IDLE_SECONDS: ${GRATIS_SESSION_IDLE_SECONDS:-}
       # Hides the sample data buttons; the API enforces the setting.
       PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
+      # An internal certificate authority that signed the certificate on
+      # the public names (docs/operations/behind-a-waf.md): path of its
+      # file inside this container, e.g. /etc/gratis-certs/ca.pem.
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+    volumes:
+      # Read-only view of the supplied certificate folder, for the CA file above.
+      - ${CADDY_CERT_DIR:-./caddy-certs}:/etc/gratis-certs:ro
     networks:
       - gratis-net
       - gg-render-net
@@ -1558,6 +1586,9 @@ services:
       CLOUD_DNS_PROVIDER: ${CLOUD_DNS_PROVIDER:-}
       ACME_DNS_OVERRIDE_DOMAIN: ${ACME_DNS_OVERRIDE_DOMAIN:-}
       DNS_API_TOKEN: ${DNS_API_TOKEN:-}
+      # Addresses of a reverse proxy in front of this one (space separated
+      # CIDRs); see docs/operations/behind-a-waf.md. Empty trusts none.
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       STATS_USER: ${STATS_USER:-stats}
       STATS_HASH: ${STATS_HASH:-$$2a$$14$$h.JUdPIZywlDk54gHFpKa..58uz7UVWNW/NvgJw4kC8ziYgQwGC4K}
     volumes:
@@ -1566,6 +1597,10 @@ services:
       - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+      # Certificates the operator supplies instead of Let's Encrypt, one
+      # `portal.tls` / `auth.tls` / `storage.tls` / `www.tls` file per
+      # host. Empty folder: Let's Encrypt, as before.
+      - ${CADDY_CERT_DIR:-./caddy-certs}:/etc/caddy/certs:ro
       # Access logs Caddy writes and the rendered dashboard it serves.
       # Defaults match the collector's own default store
       # (GG_ANALYTICS_DIR in infra/analytics/collect.py) so a fresh
