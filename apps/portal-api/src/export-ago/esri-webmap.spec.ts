@@ -243,7 +243,22 @@ describe('web map addresses', () => {
     expect(g.ymax).toBeGreaterThan(g.ymin);
     const east = buildWebMap({ mapTitle: 'M', data: { center: [180, 0], zoom: 1, layers: [] }, ctx: ctx(null) });
     const e = ext(east.webMap);
-    expect((e.xmin + e.xmax) / 2).toBeCloseTo(20037508.34, 0);
+    expect(e.xmax).toBeLessThanOrEqual(20037508.34);
+    expect(e.xmin).toBeLessThan(e.xmax);
+  });
+
+  it('keeps the start view finite and on the world', () => {
+    type Ext = { xmin: number; ymin: number; xmax: number; ymax: number };
+    const ext = (m: Record<string, unknown>) => (m.initialState as { viewpoint: { targetGeometry: Ext } }).viewpoint.targetGeometry;
+    const wrapped = ext(buildWebMap({ mapTitle: 'M', data: { center: [190, 0], zoom: 6, layers: [] }, ctx: ctx(null) }).webMap);
+    expect(wrapped.xmax).toBeLessThan(0);
+    expect(wrapped.xmin).toBeGreaterThanOrEqual(-20037508.34);
+    const world = ext(buildWebMap({ mapTitle: 'M', data: { center: [0, 0], zoom: 0, layers: [] }, ctx: ctx(null) }).webMap);
+    expect(world.xmin).toBe(-20037508.34);
+    expect(world.ymax).toBe(20037508.34);
+    expect(buildWebMap({ mapTitle: 'M', data: { center: [NaN, 0], zoom: 3, layers: [] }, ctx: ctx(null) }).webMap.initialState).toBeUndefined();
+    const badZoom = ext(buildWebMap({ mapTitle: 'M', data: { center: [0, 0], zoom: Infinity, layers: [] }, ctx: ctx(null) }).webMap);
+    expect(Number.isFinite(badZoom.xmin)).toBe(true);
   });
 });
 

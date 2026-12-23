@@ -77,6 +77,7 @@ function toMercator(lng: number, lat: number): { x: number; y: number } {
   };
 }
 
+const WORLD_HALF = 20037508.34;
 const VIEW_WIDTH_PX = 1000;
 const VIEW_HEIGHT_PX = 700;
 
@@ -385,19 +386,22 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
   // ArcGIS's Map Viewer opens a blank page for a point camera, so the start view is an extent
   // (what Map Viewer itself saves) sized for an ordinary window at the scale of the zoom.
   const view =
-    Array.isArray(center) && center.length === 2 && typeof center[0] === 'number' && typeof center[1] === 'number'
+    Array.isArray(center) && center.length === 2 && Number.isFinite(center[0]) && Number.isFinite(center[1])
       ? (() => {
-          const c = toMercator(center[0], center[1]);
-          const metresPerPixel = (zoomToScale(typeof data.zoom === 'number' ? data.zoom : 2) * 0.0254) / 96;
+          // Bring the longitude back into -180 to 180 so the box stays on the world.
+          const lng = ((((center[0] as number) + 180) % 360) + 360) % 360 - 180;
+          const c = toMercator(lng, center[1] as number);
+          const zoom = typeof data.zoom === 'number' && Number.isFinite(data.zoom) ? data.zoom : 2;
+          const metresPerPixel = (zoomToScale(zoom) * 0.0254) / 96;
           const halfW = VIEW_WIDTH_PX * 0.5 * metresPerPixel;
           const halfH = VIEW_HEIGHT_PX * 0.5 * metresPerPixel;
           return {
             viewpoint: {
               targetGeometry: {
-                xmin: c.x - halfW,
-                ymin: c.y - halfH,
-                xmax: c.x + halfW,
-                ymax: c.y + halfH,
+                xmin: Math.max(-WORLD_HALF, c.x - halfW),
+                ymin: Math.max(-WORLD_HALF, c.y - halfH),
+                xmax: Math.min(WORLD_HALF, c.x + halfW),
+                ymax: Math.min(WORLD_HALF, c.y + halfH),
                 spatialReference: { wkid: 102100, latestWkid: 3857 },
               },
             },
