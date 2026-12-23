@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Checks the load test scripts against a mock portal, with no real server.
+# Needs node 20+ and k6 on the path (or K6=/path/to/k6).
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'kill $mock 2>/dev/null || true; rm -rf "$tmp"' EXIT
+port="${PORT:-4010}"
+MOCK_THROTTLE_EVERY="${MOCK_THROTTLE_EVERY:-40}" node "$here/selftest/mock-portal.mjs" "$port" & mock=$!
+sleep 1
+printf 'testkey-one\ntestkey-two\n' > "$tmp/keys"
+node "$here/seed.mjs" --base "http://localhost:$port/api" --key-file "$tmp/keys" --state "$tmp/state.json" --preload 120
+STATE_FILE="$tmp/state.json" RESULTS_DIR="$tmp" "$here/run.sh" smoke "$tmp/keys" selftest
+grep -q "Photos sent: [1-9]" "$tmp/selftest-summary.md" || { echo "no photos were sent" >&2; exit 1; }
+grep -q "Failed steps: 0.00 percent" "$tmp/selftest-summary.md" || { echo "steps failed" >&2; cat "$tmp/selftest-summary.md"; exit 1; }
+node "$here/cleanup.mjs" --key-file "$tmp/keys" --state "$tmp/state.json"
+echo "selftest passed"

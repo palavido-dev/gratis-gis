@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: a load test for sizing a server (`tools/loadtest/`). It uses k6 to run phones syncing points with photos and people viewing a map, with a seed and cleanup script and a server monitor that records CPU, memory, disk and database connections. See the README there. It changes nothing in the portal.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.
