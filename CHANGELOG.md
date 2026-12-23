@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Hardened: the Keycloak, storage, Caddy and script-runner containers no longer hold the raw-socket capability (NET_RAW), so they cannot forge another container's network address. Nothing in them used it.
 - Azure: a reference template (Bicep) and guide for running a self-hosted install on one Azure VM, with a data disk, Key Vault for the install's secrets, a Blob container for database backups, logging, VM backup, and Bastion for admin access. Draft until it has been deployed and measured on a real subscription. See docs/cloud/azure.md.
 - Improved: deploying a release tag with `infra/deploy.sh` now verifies the signed release manifest (cosign) and pulls every image except the database image by the digest in it. If the check fails it stops before pulling anything and leaves the checkout on the running commit. It needs Docker (it runs a pinned cosign image when the server has no cosign) and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev. A commit that is not a release is pulled by its sha tag as before. `GG_VERIFY_RELEASE=0` skips the check for mirrored or offline installs. See docs/UPGRADING.md.
 
