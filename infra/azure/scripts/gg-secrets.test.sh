@@ -98,6 +98,21 @@ GG_SYNC_PRUNE=1 bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
 grep -q 'ADDED_BY_UPGRADE' "$T/gg/infra/.env.prod" && fail "prune kept the variable"
 ok "variables missing from the vault are kept (logged by name), pruned on request"
 
+# 2c. --check names what differs and changes nothing.
+bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
+printf 'A_SECRET=local-edit\nONLY_IN_FILE=zzz-secret\n' >>"$T/gg/infra/.env.prod"
+sed -i '/^A_SECRET=one$/d' "$T/gg/infra/.env.prod"
+cp "$T/gg/infra/.env.prod" "$T/before"
+rc=0; bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || rc=$?
+[ "$rc" = "3" ] || fail "--check should exit 3 on a difference (got $rc)"
+grep -q 'A_SECRET differs' "$T/err" || fail "--check did not name the changed variable"
+grep -q 'ONLY_IN_FILE is in .env.prod but not in the vault' "$T/err" || fail "--check did not name the file-only variable"
+grep -q -e 'local-edit' -e 'zzz-secret' -e 'one' "$T/err" && fail "--check printed a value"
+cmp -s "$T/before" "$T/gg/infra/.env.prod" || fail "--check changed the file"
+GG_SYNC_PRUNE=1 bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
+bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || fail "$(cat "$T/err") --check should pass when the file matches the vault"
+ok "--check reports differing variables by name only and writes nothing"
+
 # 3. Vault unreachable: keeps the existing file, exits 0.
 cp "$T/gg/infra/.env.prod" "$T/before"
 GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" 2>/dev/null || fail "outage with an existing file should exit 0"
@@ -131,6 +146,14 @@ bash "$HERE/gg-seed-keyvault.sh" >/dev/null
 grep -q '"pw1"' "$T/store.json" || fail "existing secret was overwritten without --force"
 bash "$HERE/gg-seed-keyvault.sh" --force >/dev/null
 grep -q '"changed"' "$T/store.json" || fail "--force did not overwrite"
-ok "seed stores, skips existing, overwrites with --force"
+printf 'POSTGRES_PASSWORD=third\nA_B=other\n' >"$T/gg/infra/.env.prod"
+bash "$HERE/gg-seed-keyvault.sh" --update POSTGRES_PASSWORD >/dev/null
+grep -q '"third"' "$T/store.json" || fail "--update did not overwrite the named variable"
+python3 - "$T/store.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert s['prod-a-b'] == 'x=y', "--update touched a variable it was not asked about"
+PY
+ok "seed stores, skips existing, overwrites with --force, and --update changes only what is named"
 
 echo "all $pass checks passed"

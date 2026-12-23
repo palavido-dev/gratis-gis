@@ -20,6 +20,11 @@
 #   KEY_VAULT_NAME   name of the vault
 #   GRATIS_DIR       install directory, default /opt/gratis-gis
 #
+# With --check it changes nothing: it compares the vault with the env
+# files and prints the NAMES (never values) of variables that differ, that
+# only the file has, or that only the vault has. Exit 0 when they agree,
+# 3 when they differ. infra/doctor.sh runs it.
+#
 # Never prints a secret value. If the vault cannot be reached and an env
 # file already exists, it keeps that file and exits 0, so a vault outage
 # does not stop a server that has booted before.
@@ -38,6 +43,14 @@ KEY_VAULT_NAME="${KEY_VAULT_NAME:-}"
 VAULT_URL="${GG_VAULT_URL:-https://${KEY_VAULT_NAME}.vault.azure.net}"
 IMDS_URL="${GG_IMDS_URL:-http://169.254.169.254/metadata/identity/oauth2/token}"
 API="api-version=7.4"
+
+CHECK=0
+case "${1:-}" in
+  --check) CHECK=1 ;;
+  "") ;;
+  *) echo "gg-secrets-sync: unknown argument $1" >&2; exit 1 ;;
+esac
+DIFFS=0
 
 log() { printf 'gg-secrets-sync: %s\n' "$*" >&2; }
 
@@ -122,6 +135,28 @@ write_env() {
     log "No $prefix- secrets in $KEY_VAULT_NAME; leaving $out as it is."
     return 1
   fi
+  if [ "$CHECK" -eq 1 ]; then
+    local key v_new v_old
+    while IFS= read -r key; do
+      v_new="$(grep -m 1 "^${key}=" "$tmp" || true)"
+      v_old="$(grep -m 1 "^${key}=" "$out" 2>/dev/null || true)"
+      if [ -z "$v_old" ]; then
+        log "$prefix: $key is in the vault but not in $(basename "$out")"
+        DIFFS=$((DIFFS + 1))
+      elif [ "$v_new" != "$v_old" ]; then
+        log "$prefix: $key differs between the vault and $(basename "$out")"
+        DIFFS=$((DIFFS + 1))
+      fi
+    done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u)
+    if [ -f "$out" ]; then
+      while IFS= read -r key; do
+        grep -q "^${key}=" "$tmp" && continue
+        log "$prefix: $key is in $(basename "$out") but not in the vault"
+        DIFFS=$((DIFFS + 1))
+      done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$out" | sort -u)
+    fi
+    return 0
+  fi
   # Variables the old file has that the vault does not. An upgrade can
   # add a generated secret to the file, and dropping it at the next boot
   # would stop the API or sign everyone out. Keep them, say so (names
@@ -149,6 +184,17 @@ write_env() {
   mv -f "$tmp" "$out"
   log "Wrote $out ($count values)."
 }
+
+if [ "$CHECK" -eq 1 ]; then
+  write_env prod "$GRATIS_DIR/infra/.env.prod" || true
+  write_env pitr "$GRATIS_DIR/infra/.env.pitr" || true
+  if [ "$DIFFS" -gt 0 ]; then
+    log "$DIFFS difference(s). A boot or 'systemctl restart gratisgis-secrets' replaces the file with the vault values; change the vault too (infra/azure/scripts/gg-seed-keyvault.sh --update NAME)."
+    exit 3
+  fi
+  log "The vault and the env files agree."
+  exit 0
+fi
 
 wrote_prod=0
 write_env prod "$GRATIS_DIR/infra/.env.prod" && wrote_prod=1

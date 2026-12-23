@@ -206,6 +206,16 @@ vCPUs, or `az quota` if you use it. Small requests are often approved
 within minutes. If your region has nothing open, try a nearby region
 (the Bastion Developer SKU is not in every region; see `bastionMode`).
 
+With a managed database (`databaseMode=flexible`), the region must allow both
+the VM size and the database size. A region can refuse new managed servers for
+a subscription even when VMs are fine. Check the database before creating
+anything:
+
+```bash
+az postgres flexible-server list-skus -l eastus2 -o table
+az vm list-skus -l eastus2 --size Standard_D4as_v7 -o table
+```
+
 Set the size in `vmSize`. Sizes in the v3 to v5 series use SCSI disks
 and need `diskControllerType` `SCSI`, the default. The v6 and v7 series
 only take NVMe: set `diskControllerType` to `NVMe`, and the
@@ -390,6 +400,13 @@ sudo systemctl restart gratisgis-secrets
 cd /opt/gratis-gis && sudo ./infra/deploy.sh
 ```
 
+The same applies to settings you edit in `infra/.env.prod` (for example
+`POSTGRES_URL_PARAMS`): the vault replaces the file at every boot, so a
+setting changed only in the file is undone silently. Store it with
+`sudo infra/azure/scripts/gg-seed-keyvault.sh --update NAME[,NAME]` (existing
+secrets are otherwise left alone). `doctor.sh` lists, by name, the variables
+that differ between the vault and the file.
+
 Some secrets need more than a new value: the credential encryption key
 has a re-encrypt procedure that must run first
 ([secret-rotation.md](../operations/secret-rotation.md)). Never change
@@ -409,6 +426,11 @@ does not enforce one.
   Microsoft Entra ID) are covered in [sign-in-providers.md](../sign-in-providers.md).
 
 ## Certificates and DNS
+
+Create the three A records and wait until they resolve to the VM's public
+IP before the first deploy (`getent hosts <name>` on the VM). Caddy's first
+certificate attempts fail while a name does not resolve, and Let's Encrypt
+then rate-limits retries.
 
 Caddy gets certificates from Let's Encrypt for all three names, which
 needs inbound 80 and 443 from the internet and the three A records to

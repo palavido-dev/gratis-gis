@@ -49,7 +49,11 @@ import {
 import { AuthSyncService } from '../../auth/auth-sync.service.js';
 import { SystemSettingsService } from '../../notifications/system-settings.service.js';
 import { LeaderElectionService } from '../../cron/leader-election.service.js';
-import { JwtStrategy, type KeycloakClaims, type ProviderOnlyRequest } from '../../auth/jwt.strategy.js';
+import {
+  JwtStrategy,
+  type KeycloakClaims,
+  type ProviderOnlyRequest,
+} from '../../auth/jwt.strategy.js';
 import { ProviderOnlyService } from '../../auth/provider-only.service.js';
 import { parseJwtAllowedAzp } from '../../auth/jwt-allowed-azp.js';
 import { configureBodyParsers, rejectRepeatedQueryKeys } from '../../common/body-limits.js';
@@ -135,18 +139,85 @@ async function createManagedDatabase(baseUrl: string, name: string): Promise<str
   } finally {
     await admin.end();
   }
-  // The platform installs extensions; the owner may not.
+  // Set the database up the way a managed server hands it over, using the
+  // same SQL files as infra/init-external-db.sh so the two cannot drift:
+  // the platform (this superuser) installs the extensions and gives the
+  // owner CREATE on public; the owner may not create an extension.
+  const infraDir = join(__dirname, '../../../../../infra/postgres');
   const db = new Pool({ connectionString: databaseUrl(baseUrl, name), max: 1 });
   try {
-    for (const ext of ['postgis', '"uuid-ossp"', 'pgcrypto', 'pg_trgm', 'btree_gin']) {
-      await db.query(`CREATE EXTENSION IF NOT EXISTS ${ext}`);
-    }
-    await db.query(`CREATE SCHEMA IF NOT EXISTS tiles AUTHORIZATION ${ownerRole}`);
+    // Azure's public schema belongs to an administrators' group and gives
+    // everyone else only USAGE.
+    const groupRole = `${name}_grp`.slice(0, 40);
+    await db.query(`DROP ROLE IF EXISTS ${groupRole}`).catch(() => undefined);
+    await db.query(`CREATE ROLE ${groupRole} NOLOGIN`);
+    await db.query(`ALTER SCHEMA public OWNER TO ${groupRole}`);
+    await db.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+    await db.query('GRANT USAGE ON SCHEMA public TO PUBLIC');
   } finally {
     await db.end();
   }
+  const psqlFile = (file: string): void => {
+    const r = spawnSync(
+      'psql',
+      [
+        databaseUrl(baseUrl, name),
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-q',
+        '-v',
+        `owner=${ownerRole}`,
+        '-f',
+        join(infraDir, file),
+      ],
+      { encoding: 'utf8' },
+    );
+    if (r.status !== 0) throw new Error(`${file} failed\n${r.stderr}`);
+  };
+  psqlFile('external-db-setup.sql');
+  const probe = new Pool({ connectionString: databaseUrl(baseUrl, name), max: 1 });
+  try {
+    const partman = await probe.query(
+      "SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'",
+    );
+    // The stock PostGIS image used by most CI runs has no pg_partman;
+    // applyTestMigrations replaces the partman calls there.
+    if (partman.rowCount) psqlFile('external-db-partman.sql');
+    // Azure refuses CREATE EXTENSION to a login that is not an administrator,
+    // even when the extension is installed. Do the same for the owner, so
+    // only the guarded copy of the migrations can pass.
+    await probe.query(`
+      CREATE FUNCTION pg_catalog.gg_test_refuse_extension() RETURNS event_trigger
+      LANGUAGE plpgsql AS $f$
+      BEGIN
+        IF session_user = '${ownerRole}' THEN
+          RAISE EXCEPTION 'permission denied to create extension "%": must be azure_pg_admin', 'any';
+        END IF;
+      END $f$`);
+    await probe.query(
+      "CREATE EVENT TRIGGER gg_test_refuse_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION pg_catalog.gg_test_refuse_extension()",
+    );
+  } finally {
+    await probe.end();
+  }
   const ownerUrl = withLogin(baseUrl, name, ownerRole, ownerPw);
-  applyTestMigrations(ownerUrl, join(__dirname, '../../../prisma/migrations'));
+  // The migrations run from a guarded copy, as on a real external database.
+  const guardDir = mkdtempSync(join(tmpdir(), 'gg-guarded-migrations-'));
+  try {
+    const guarded = spawnSync(
+      process.execPath,
+      [
+        join(__dirname, '../../../prisma/guard-extensions.mjs'),
+        join(__dirname, '../../../prisma/migrations'),
+        join(guardDir, 'migrations'),
+      ],
+      { encoding: 'utf8' },
+    );
+    if (guarded.status !== 0) throw new Error(`guard-extensions failed\n${guarded.stderr}`);
+    applyTestMigrations(ownerUrl, join(guardDir, 'migrations'));
+  } finally {
+    rmSync(guardDir, { recursive: true, force: true });
+  }
   managedLogins.set(name, {
     ownerRole,
     adminRole,
@@ -245,10 +316,12 @@ export async function dropLockLogins(baseUrl: string, logins: LockLogins): Promi
     }
     // Managed-style run: the administrator granted the memberships and
     // owned the logins, so it goes after them, and the owner last.
-    const managedName = [...managedLogins.keys()].find((n) => logins.appRole === `${n}_app`.slice(0, 40));
+    const managedName = [...managedLogins.keys()].find(
+      (n) => logins.appRole === `${n}_app`.slice(0, 40),
+    );
     if (managedName) {
       const m = managedLogins.get(managedName)!;
-      for (const role of [m.adminRole, m.ownerRole]) {
+      for (const role of [m.adminRole, m.ownerRole, `${managedName}_grp`.slice(0, 40)]) {
         await admin.query(`DROP ROLE IF EXISTS ${role}`);
       }
       managedLogins.delete(managedName);
@@ -282,7 +355,14 @@ export function signTestToken(claims: Omit<KeycloakClaims, 'azp'> & { azp?: stri
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'isolation' }));
   const body = b64url(
-    JSON.stringify({ azp: 'portal-web', typ: 'Bearer', iss: TEST_ISSUER, iat: now, exp: now + 3600, ...claims }),
+    JSON.stringify({
+      azp: 'portal-web',
+      typ: 'Bearer',
+      iss: TEST_ISSUER,
+      iat: now,
+      exp: now + 3600,
+      ...claims,
+    }),
   );
   const signer = createSign('RSA-SHA256');
   signer.update(`${header}.${body}`);
@@ -607,7 +687,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
         // through a wrapper that the keep list by metatype does not match,
         // and that wrapper stripped its destroy hook. Only the destroy
         // hook is kept; the start-up hooks stay off, as before.
-        if (hook === 'onModuleDestroy' && DESTROY_KEPT.has(inst.constructor?.name as string)) continue;
+        if (hook === 'onModuleDestroy' && DESTROY_KEPT.has(inst.constructor?.name as string))
+          continue;
         if (typeof inst[hook] === 'function') inst[hook] = async () => undefined;
       }
     }
@@ -632,7 +713,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (url.startsWith(baseUrl)) return realFetch(input, init);
-    const realKeycloak = process.env.ISOLATION_REAL_KEYCLOAK === '1' && process.env.KEYCLOAK_INTERNAL_URL;
+    const realKeycloak =
+      process.env.ISOLATION_REAL_KEYCLOAK === '1' && process.env.KEYCLOAK_INTERNAL_URL;
     if (realKeycloak && url.startsWith(realKeycloak)) return realFetch(input, init);
     throw new Error(`outbound HTTP is off in the isolation harness: ${new URL(url).host}`);
   }) as typeof fetch;

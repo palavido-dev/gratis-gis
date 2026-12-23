@@ -224,6 +224,36 @@ else
   fi
 fi
 
+# Azure installs keep secrets and settings in Key Vault, and the vault values
+# replace .env.prod at every boot. A setting changed only in the file (for
+# example POSTGRES_URL_PARAMS) is silently undone by the next reboot.
+AZURE_CONF="${GG_AZURE_CONF:-/etc/gratisgis/azure.env}"
+SYNC_SCRIPT=""
+for _c in /usr/local/sbin/gg-secrets-sync "${SCRIPT_DIR}/azure/scripts/gg-secrets-sync.sh"; do
+  [ -x "$_c" ] && { SYNC_SCRIPT="$_c"; break; }
+done
+if [ -f "$AZURE_CONF" ] && [ -n "$SYNC_SCRIPT" ]; then
+  section "Key Vault"
+  _rc=0
+  _kv="$("$SYNC_SCRIPT" --check 2>&1)" || _rc=$?
+  if [ "$_rc" -eq 0 ]; then
+    pass "the vault and .env.prod agree"
+  elif [ "$_rc" -eq 3 ]; then
+    while IFS= read -r _l; do
+      case "$_l" in
+        *" differs between"* | *"in the vault but not in"*)
+          fail "${_l#gg-secrets-sync: } (a reboot replaces the file with the vault value; change the vault too: infra/azure/scripts/gg-seed-keyvault.sh --update NAME)" ;;
+        *"but not in the vault"*)
+          warn "${_l#gg-secrets-sync: } (a reboot keeps it, but seed it so a rebuilt VM has it)" ;;
+      esac
+    done <<KV
+$_kv
+KV
+  else
+    warn "could not compare the vault with .env.prod: $(printf '%s' "$_kv" | tail -1)"
+  fi
+fi
+
 section "DNS"
 if [ -f "$ENV_FILE" ]; then
   # shellcheck disable=SC1090
