@@ -1,0 +1,11 @@
+[Unit]
+Description=GratisGIS file backup - hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+Unit=gg-files-backup.service
+
+[Install]
+WantedBy=timers.target

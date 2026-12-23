@@ -81,6 +81,11 @@ param backupSoftDeleteDays int = 14
 @minValue(1)
 param backupVersionRetentionDays int = 30
 
+@description('Days a copy of a photo or file cannot be changed or deleted, by anyone, once it is in the files container (a time-based immutability policy). 0 sets no policy. The policy is created unlocked; lock it after a test, see docs/cloud/file-backup.md. A deleted file stays in the copy at least this long, so set it with your data deletion rules in mind.')
+@minValue(0)
+@maxValue(3650)
+param filesRetentionDays int = 30
+
 @description('Daily VM backup time in UTC, as 02:00.')
 param vmBackupTimeUtc string = '02:00'
 
@@ -122,6 +127,7 @@ var vmName = '${namePrefix}-vm'
 var kvName = take('${namePrefix}-kv-${uniq}', 24)
 var stName = take('${namePrefix}${uniq}', 24)
 var backupContainerName = 'pgbackrest'
+var filesContainerName = 'portalfiles'
 var createBastion = bastionMode != 'none'
 
 // Built-in role definition IDs.
@@ -510,6 +516,29 @@ resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
   }
 }
 
+// The hourly copy of photos and files (infra/files-backup.sh). It copies
+// and never deletes, so deleted portal files stay here.
+resource filesContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: filesContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// Time-based retention: nobody can overwrite or delete a blob until it is
+// this old, not even with the account key. Created unlocked, so the
+// policy can still be shortened or removed while it is being tested.
+// Locking it is a separate, deliberate step (docs/cloud/file-backup.md).
+resource filesRetention 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2023-05-01' = if (filesRetentionDays > 0) {
+  parent: filesContainer
+  name: 'default'
+  properties: {
+    immutabilityPeriodSinceCreationInDays: filesRetentionDays
+    allowProtectedAppendWrites: false
+  }
+}
+
 // pgBackRest expires its own files. This only removes old *versions*
 // that overwrites and deletes leave behind, so a mistake stays
 // recoverable for a while and the account does not grow forever.
@@ -535,10 +564,28 @@ resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05
             }
           }
         }
+        // Files are never deleted here: a photo can be old and still in
+        // use. Old copies only move to the cheaper tier.
+        {
+          name: 'files-to-cool-tier'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['${filesContainerName}/']
+            }
+            actions: {
+              baseBlob: {
+                tierToCool: { daysAfterModificationGreaterThan: 30 }
+              }
+            }
+          }
+        }
       ]
     }
   }
-  dependsOn: [backupContainer]
+  dependsOn: [backupContainer, filesContainer]
 }
 
 // A custom role instead of Storage Blob Data Contributor. That built-in
@@ -577,6 +624,41 @@ resource stVmWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     principalId: vm.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: backupWriterRole.id
+  }
+}
+
+// The file copy writes new blobs and reads them back for a restore. It
+// has no delete. Writing a blob can replace an existing one (Azure has no
+// create-only permission), so what stops an overwrite is the retention
+// policy above, and blob versioning keeps the earlier version.
+resource filesWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'gratisgis-files-writer')
+  properties: {
+    roleName: '${namePrefix} files copy writer (${uniq})'
+    description: 'Read and write blobs in the files container. Cannot delete blobs or the container.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: []
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
+        ]
+      }
+    ]
+    assignableScopes: [resourceGroup().id]
+  }
+}
+
+resource stVmFilesWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(filesContainer.id, vm.id, filesWriterRole.id)
+  scope: filesContainer
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: filesWriterRole.id
   }
 }
 
@@ -790,6 +872,7 @@ output publicIpAddress string = publicIp.properties.ipAddress
 output keyVaultName string = kv.name
 output backupStorageAccount string = st.name
 output backupContainer string = backupContainerName
+output filesStorageContainer string = filesContainerName
 output logAnalyticsWorkspace string = law.name
 output recoveryVault string = rsv.name
 output bastionName string = createBastion ? bastion.name : ''

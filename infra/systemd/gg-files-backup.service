@@ -1,0 +1,15 @@
+[Unit]
+Description=GratisGIS file backup - copy photos and files to the second store
+After=docker.service
+Requires=docker.service
+# Opt-in. Only meaningful once infra/.env.files-backup exists
+# (docs/cloud/file-backup.md).
+ConditionPathExists=/opt/gratis-gis/infra/.env.files-backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/gratis-gis
+ExecStart=/opt/gratis-gis/infra/files-backup.sh
+# A first full pass of a large store can take hours. Do not let a stuck
+# transfer run into the next day.
+TimeoutStartSec=12h

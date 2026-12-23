@@ -1,0 +1,64 @@
+# Hourly copy of photos and files (infra/files-backup.sh).
+#
+# Two jobs. The first runs the shell tests and shellcheck, which need
+# nothing but bash. The second runs the real scripts against a real file
+# store (the Silo image the stack bundles) and Azurite, Microsoft's
+# storage emulator: copy, a deleted file staying in the copy, a restore
+# that never overwrites, and a failing copy raising the alert.
+#
+# Azurite cannot prove managed identity sign-in or the storage account
+# protections (docs/cloud/file-backup.md, "What is tested").
+
+name: File backup
+
+on:
+  pull_request:
+    paths:
+      - infra/files-backup/**
+      - infra/files-backup.sh
+      - infra/files-restore.sh
+      - infra/pitr/lib-pitr.sh
+      - infra/systemd/gg-files-*
+      - .github/workflows/files-backup.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/files-backup/**
+      - infra/files-backup.sh
+      - infra/files-restore.sh
+      - .github/workflows/files-backup.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Shellcheck and shell tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Shellcheck
+        run: shellcheck -x --severity=warning infra/files-backup.sh infra/files-restore.sh infra/files-backup/*.sh
+
+      - name: Shell tests
+        run: bash infra/files-backup/files-backup.test.sh
+
+  azurite:
+    name: Copy and restore against Azurite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pull Docker Hub images through a mirror
+        uses: ./.github/actions/docker-hub-mirror
+
+      - name: Copy and restore, against Azurite
+        run: bash infra/files-backup/azurite.files.test.sh
