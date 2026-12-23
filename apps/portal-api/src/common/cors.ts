@@ -43,9 +43,11 @@ import { classifyHost, forwardedHost, hostRoutingEnabled, tenantOrigin, tenantSc
  */
 const PUBLIC_BASES = ['/api/public', '/health'] as const;
 
+const PUBLIC_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
 export const PUBLIC_CORS: CorsOptions = {
   origin: '*',
-  methods: ['GET', 'HEAD', 'OPTIONS'],
+  methods: PUBLIC_METHODS,
 };
 
 /**
@@ -61,7 +63,7 @@ export function parsePublicCorsOrigins(raw: string | undefined): CorsOptions {
   const value = (raw ?? '').trim();
   if (value === '' || value === '*') return PUBLIC_CORS;
   const lower = value.toLowerCase();
-  if (lower === 'off' || lower === 'none') return { origin: false, methods: PUBLIC_CORS.methods };
+  if (lower === 'off' || lower === 'none') return { origin: false, methods: PUBLIC_METHODS };
   const origins: string[] = [];
   for (const part of value.split(',')) {
     const entry = part.trim();
@@ -79,7 +81,7 @@ export function parsePublicCorsOrigins(raw: string | undefined): CorsOptions {
     if (!origins.includes(url.origin)) origins.push(url.origin);
   }
   if (origins.length === 0) throw invalidPublicCors(value);
-  return { origin: origins, methods: PUBLIC_CORS.methods };
+  return { origin: origins, methods: PUBLIC_METHODS };
 }
 
 function invalidPublicCors(entry: string): Error {
