@@ -130,7 +130,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Asks the portal again, so a changed setting arrives on the next refresh online and not only at the next sign-in.
-    /// A portal that cannot be reached, or that predates the setting, changes nothing: the last known policy stays.
+    /// A portal that cannot be reached changes nothing: the last known policy stays. A portal that predates the setting sends none, and the phone goes back to on, as before.
     func refreshFieldPolicy() async {
         guard !portalUrl.isEmpty, let info = try? await PortalDiscovery.discover(portalUrl: portalUrl, session: session) else { return }
         rememberFieldPolicy(info)

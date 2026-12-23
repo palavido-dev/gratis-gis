@@ -263,8 +263,8 @@ class FieldApplication : Application() {
 
   /**
    * Asks the portal again whenever the phone comes online, so a changed setting arrives on the next refresh and not only
-   * at the next sign-in. A portal that cannot be reached, or that predates the setting, changes nothing: the last
-   * known policy stays.
+   * at the next sign-in. A portal that cannot be reached changes nothing: the last known policy stays. A portal that
+   * predates the setting sends none, and the phone goes back to on, as before.
    */
   fun refreshFieldPolicy() {
     appScope.launch {

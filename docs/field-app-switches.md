@@ -43,7 +43,7 @@ This is what happens to the voice on each platform, since "on device" means diff
 - **iPhone.** The app asks the system for recognition that runs entirely on the phone (`requiresOnDeviceRecognition`) and refuses to start when the language pack for it is not installed. Audio is never sent to a server by the app. Because of that, `on` and `on_device` behave the same on iPhone.
 - **Android.** The app uses the phone's on-device recognizer when the phone has one (Android 13 or later, with the English language pack downloaded). Otherwise it uses the system speech service, which on most phones is the Google app. The app asks that service to prefer offline recognition, but that is a request the service may ignore, and when it does not run offline it can send audio to Google's servers. The app does not control that. With `on_device`, the app never uses the system speech service: on a phone without an on-device recognizer, voice is not offered at all.
 
-The app itself never sends audio to the portal in either case. What is recognized is turned into text on the phone, and only the text answers go into the record.
+The voice switch covers voice capture only: speaking to fill in a form or add points. Forms can also have an audio question, which records a clip that is uploaded with the record as an attachment. Neither switch affects those clips. Whether to use audio questions is the form owner's choice; to keep all audio off the phones, do not use them.
 
 If your rule is "audio never leaves the phone", set `PORTAL_FIELD_VOICE=on_device` (or `off`). Plain `on` leaves Android phones that lack an on-device recognizer using the system speech service.
 
