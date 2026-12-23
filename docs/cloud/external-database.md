@@ -160,15 +160,21 @@ time; the portal is unavailable from step 2 until step 6 finishes.
 
 1. Create the server and set it up (the steps above) but do not point the
    stack at it yet. If the install uses the multi-organization logins
-   (`GRATIS_TENANCY=multi`), also run `infra/postgres/create-db-roles.sh`
-   against the server now. The dump grants to those logins, so they must exist
-   before the restore. A dump does not carry passwords (logins are not part of
-   a database dump), so `.env.prod` must use the passwords set on the server.
-   `deploy.sh` refuses to start while the old data volume exists and the server
-   lacks migrations, organizations or users, so a mistake here cannot create a
-   second, empty or half-filled portal. If the install used another Compose
-   project name than `gratis-gis-prod`, set `GG_COMPOSE_PROJECT` to it so that
-   check can find the old volume.
+   (`GRATIS_TENANCY=multi`), create the two logins now, with no grants:
+   `ROLES_ONLY=1 infra/postgres/create-db-roles.sh`. The dump grants to them,
+   so they must exist before the restore. Do not run the script without
+   `ROLES_ONLY=1` yet: grants made before the restore become default
+   privileges on every table the restore creates, which would give the
+   restricted logins write access to `feature_current` and read access to its
+   partitions, both of which the script takes away. The full script runs after
+   the restore (step 5). A dump does not carry passwords (logins are not part
+   of a database dump), so `.env.prod` must use the passwords set on the
+   server. `deploy.sh` refuses to start while the old data volume exists and
+   the portal database lacks migrations, organizations or users, or
+   Keycloak's database has no realm, so a mistake here cannot create a
+   second, empty or half-filled portal or lose the user accounts. If the
+   install used another Compose project name than `gratis-gis-prod`, set
+   `GG_COMPOSE_PROJECT` to it so that check can find the old volume.
 2. Stop every service that writes, then start only the database. Stopping
    only the portal is not enough: Keycloak (sessions, users, events),
    the script runner and the point cloud worker write too.
@@ -179,29 +185,34 @@ time; the portal is unavailable from step 2 until step 6 finishes.
    and the same for Keycloak with `-d keycloak` and its login, into
    `keycloak.dump`.
 4. Build the restore list and restore as each database's own login, not the
-   administrator:
-   `infra/restore-list.sh portal.dump > portal.toc`
-   then
-   `pg_restore -L portal.toc --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`
+   administrator. Join the two commands with `&&`, so that a stop leaves no
+   list and nothing is restored (an empty list restores nothing and still
+   succeeds):
+   `infra/restore-list.sh portal.dump portal.toc && pg_restore -L portal.toc --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`
    (the connection in `PG*` variables, as the setup script uses). A dump holds
    entries the owner login cannot restore and the setup script has already
    made: the extensions and their comments, the `partman`, `tiles` and
-   `topology` schemas, and the rows of the PostGIS tables
+   `topology` schemas, their grants, and the rows of the PostGIS tables
    (`spatial_ref_sys`, `topology.topology`, `topology.layer`). The script
-   leaves exactly those out and keeps everything else. It stops, and names
-   the cause, if the dump holds an extension it does not know (allow and
-   install it on the server first), or if `topology.topology` has rows (real
-   topology data, which you would have to restore as the administrator). It
-   warns, with the SRIDs, if `spatial_ref_sys` holds projections that were
-   added to the database; those are not restored, so ask the administrator to
-   add them to the server. Keycloak's database goes the same way
-   (`infra/restore-list.sh keycloak.dump`, `--role=keycloak`, `-d keycloak`).
-   PostGIS on the server may be an older minor version than the bundled 3.7;
-   a dump from 3.7 restored onto 3.6 in the trial. **A restore that fails
-   part way leaves a half-built database.** Do not retry into it: drop the
-   database as the administrator and run `infra/init-external-db.sh` again
-   to get a fresh one, then restore.
-5. Check the result against the old database. Counts must match for
+   leaves exactly those out and keeps everything else. It stops, names the
+   cause and writes no list if the dump holds an extension it does not know
+   (allow and install it on the server first), if `topology.topology` has rows
+   (real topology data, which you would have to restore as the administrator),
+   or if `spatial_ref_sys` holds projections that were added to the database.
+   For the last one it writes the rows to `portal.toc.added-srs.sql`: have the
+   server administrator run that file with psql, then run the script again
+   with `GG_RESTORE_LIST_SRS_DONE=1`. Layers in an added SRID restore without
+   error and fail later, at reprojection or on the map. Keycloak's database
+   goes the same way (`infra/restore-list.sh keycloak.dump keycloak.toc &&
+   pg_restore -L keycloak.toc --role=keycloak ...`, `-d keycloak`). PostGIS on
+   the server may be an older minor version than the bundled 3.7; a dump from
+   3.7 restored onto 3.6 in the trial. **A restore that fails part way leaves a
+   half-built database.** Do not retry into it: drop the database as the
+   administrator and run `infra/init-external-db.sh` again to get a fresh one,
+   then restore.
+5. If the install uses the multi-organization logins, run the whole role
+   setup now: `infra/postgres/create-db-roles.sh` (without `ROLES_ONLY`). Then
+   check the result against the old database. Counts must match for
    `SELECT count(*) FROM _prisma_migrations`, `organization`, `"user"`, `item`
    and `observation`. Check that partition settings came across:
    `SELECT parent_table FROM partman.part_config` lists the same tables as on

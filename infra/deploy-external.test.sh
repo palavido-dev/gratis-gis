@@ -11,6 +11,8 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 awk '/# Switching an install that has data/{p=1} /# The database server keeps its own backups/{p=0} p' "$here/deploy.sh" > "$tmp/block.sh"
 grep -q GG_EXTERNAL_DB_EMPTY_OK "$tmp/block.sh" || fail "could not read the guard out of deploy.sh"
 
+# shellcheck source=lib-db-mode.sh
+. "$here/lib-db-mode.sh"
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/docker" <<'SH'
 #!/usr/bin/env bash
@@ -29,13 +31,17 @@ exec sh -c "$cmd"
 SH
 cat > "$tmp/bin/psql" <<'SH'
 #!/usr/bin/env bash
-printf '%s\n' "$FAKE_COUNT"
+# Keycloak's database is asked about its realm table, the portal's about migrations.
+case "$*" in
+  *public.realm*) [[ "${FAKE_KC:-3}" == unreadable ]] && exit 2; printf '%s\n' "${FAKE_KC:-3}" ;;
+  *) if [[ -n "${REAL_PSQL:-}" ]]; then exec "$REAL_PSQL" "$@"; fi; printf '%s\n' "$FAKE_COUNT" ;;
+esac
 SH
 chmod +x "$tmp/bin/psql"
 chmod +x "$tmp/bin/compose"
 
-run() {  # prints the exit code of the guard; $1 volume, $2 count, $3 ack
-  ( export PATH="$tmp/bin:$PATH" FAKE_VOLUME="$1" GG_EXTERNAL_DB_EMPTY_OK="${3:-0}"
+run() {  # prints the exit code of the guard; $1 volume, $2 count, $3 ack, $4 Keycloak realms
+  ( export PATH="$tmp/bin:$PATH" FAKE_VOLUME="$1" GG_EXTERNAL_DB_EMPTY_OK="${3:-0}" FAKE_KC="${4:-3}"
     COMPOSE=("$tmp/bin/compose")
     if [[ "$2" == "unreadable" ]]; then unset FAKE_COUNT; else export FAKE_COUNT="$2"; fi
     set -e
@@ -50,10 +56,15 @@ grep -q "Moving an existing install" "$tmp/out" || fail "the message must point 
 [[ "$(run 1 0\|0\|0 1)" == 0 ]] || fail "GG_EXTERNAL_DB_EMPTY_OK=1 must allow a deliberate fresh start"
 [[ "$(run 1 150\|0\|0)" == 1 ]] || fail "a half restored server (no organizations or users) must stop the deploy"
 [[ "$(run 1 150\|1\|0)" == 1 ]] || fail "a server with no users must stop the deploy"
+[[ "$(run 1 150\|2\|9 0 0)" == 1 ]] || fail "an empty Keycloak database with old data must stop the deploy"
+grep -q "Keycloak" "$tmp/out" || fail "the Keycloak message must name Keycloak"
+[[ "$(run 1 150\|2\|9 0 unreadable)" == 1 ]] || fail "an unreadable Keycloak database with old data must stop the deploy"
+[[ "$(run 1 150\|2\|9 1 0)" == 0 ]] || fail "GG_EXTERNAL_DB_EMPTY_OK=1 must also skip the Keycloak check"
+[[ "$(run 0 150\|2\|9 0 0)" == 0 ]] || fail "no old volume: the Keycloak check must not run"
 [[ "$(run 1 unreadable)" == 1 ]] || fail "an unreadable server with old data must stop the deploy"
 # The SQL itself, against a real server when one is given.
 if [[ -n "${ADMIN_DATABASE_URL:-}" ]]; then
-  rm -f "$tmp/bin/psql"
+  REAL_PSQL="$(command -v psql)"; export REAL_PSQL   # the fake one still answers for Keycloak's realm table
   # Work in a database of its own, so no other test's tables are touched.
   psql "$ADMIN_DATABASE_URL" -qc 'DROP DATABASE IF EXISTS gg_deploy_guard_test' -c 'CREATE DATABASE gg_deploy_guard_test' >/dev/null 2>&1
   TEST_URL="$(python3 -c 'import sys,urllib.parse as u; p=u.urlsplit(sys.argv[1]); print(u.urlunsplit(p._replace(path="/gg_deploy_guard_test")))' "$ADMIN_DATABASE_URL")"
