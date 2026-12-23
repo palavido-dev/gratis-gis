@@ -124,6 +124,51 @@ before then if you need to keep it longer.
 
 ## Sending the logs to Azure Monitor / Microsoft Sentinel
 
+### On the Azure template (nothing to set up)
+
+[The Azure template](../cloud/azure.md) already does this. Docker logs the
+containers to the journal, the Azure Monitor agent collects the journal as
+syslog (container output arrives as facility `user` at level info, which the
+data collection rule takes), and it lands in the workspace's `Syslog` table.
+There is no custom table. Each line is `SyslogMessage`; `ProcessName` is the
+container's short id (Docker's default tag).
+
+Two starter queries that work on that table. Many refused requests from one
+address in an hour (needs `REQUEST_LOG=1`):
+
+```kusto
+Syslog
+| where TimeGenerated > ago(1h) and SyslogMessage startswith "{" and SyslogMessage has '"type":"http_request"'
+| extend l = parse_json(SyslogMessage)
+| where toint(l.status) in (401, 403)
+| summarize failures = count(), routes = dcount(tostring(l.route)) by ClientIp = tostring(l.clientIp), bin(TimeGenerated, 5m)
+| where failures >= 20
+| order by failures desc
+```
+
+Failed sign-ins by user and address, from Keycloak's events (Keycloak's JSON
+line carries the event text in its `message` field):
+
+```kusto
+Syslog
+| where TimeGenerated > ago(24h) and SyslogMessage has "LOGIN_ERROR"
+| extend m = tostring(parse_json(SyslogMessage).message)
+| where m startswith "type=\"LOGIN_ERROR\""
+| extend UserId = extract(@'userId="([^"]*)"', 1, m),
+         Ip = extract(@'ipAddress="([^"]*)"', 1, m),
+         Error = extract(@'error="([^"]*)"', 1, m)
+| summarize failures = count() by UserId, Ip
+| order by failures desc
+```
+
+The workspace has a daily cap (`logDailyCapGb`, 2 GB by default) and
+emails at 80 percent and when it is reached, because a stopped collection
+would also stop the sign-in events. The `logTransformKql` setting filters the
+stream before it is stored if the volume is too high. These queries were
+written from the log formats and have not been run against live data yet.
+
+### Other setups (a custom text log)
+
 This is the pattern for a Linux VM that runs the stack with Docker. The
 steps below have **not yet been run against a real Log Analytics
 workspace**; treat the data collection rule as a starting point and check
@@ -166,7 +211,7 @@ those files as a custom text log.
 If your policy forbids reading `/var/lib/docker`, set the Docker log driver
 to `journald` instead and collect it with a Syslog data collection rule.
 
-### Two starter queries
+### Starter queries for the custom tables
 
 Many refused requests from one address in an hour (the request table):
 

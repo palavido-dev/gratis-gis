@@ -123,10 +123,14 @@
         Referrer-Policy strict-origin-when-cross-origin
         # Each address is its own site; no includeSubDomains, so one
         # organization's pinning never covers another's address.
-        Strict-Transport-Security "max-age=63072000"
+        # The > sends this after the upstream answers and replaces any
+        # HSTS header it sent itself (Keycloak does), so there is one.
+        >Strict-Transport-Security "max-age=63072000"
         Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), midi=(), magnetometer=(), accelerometer=(), gyroscope=()"
         Cross-Origin-Opener-Policy same-origin
         -Server
+        # reverse_proxy adds "Via: 1.1 Caddy"; remove it.
+        -Via
     }
 }
 
@@ -299,6 +303,12 @@ auth.{$CLOUD_BASE_DOMAIN} {
             respond 404
         }
     }
+    # The object store's old Flash/Silverlight policy file lets any
+    # domain read the host. Nothing uses it, so answer 404.
+    @crossdomain path /crossdomain.xml /clientaccesspolicy.xml
+    handle @crossdomain {
+        respond 404
+    }
     handle {
         reverse_proxy minio:9000
     }
@@ -306,6 +316,7 @@ auth.{$CLOUD_BASE_DOMAIN} {
         X-Content-Type-Options nosniff
         Strict-Transport-Security "max-age=63072000"
         -Server
+        -Via
     }
 }
 

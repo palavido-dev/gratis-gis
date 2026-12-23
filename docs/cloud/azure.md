@@ -440,21 +440,40 @@ pulling anything, so the running version stays up.
 Backup alerts: with `alertContactEmails` (or budget contacts) set, the template emails when the database backup or the file copy fails, reports a problem, or stops reporting. See [file-backup.md](file-backup.md#azure-alerts).
 
 Syslog (warnings and above for system facilities, informational and
-above for containers) and CPU, memory and disk counters go to the Log
-Analytics workspace, default retention 30 days. Containers log through
-Docker's journald driver, so `docker logs` still works.
+above for containers and the backup units) and CPU, memory and disk
+counters go to the Log Analytics workspace, default retention 30 days.
+Containers log through Docker's journald driver, so `docker logs` still
+works. The driver writes container output as facility `user` at level
+info, so the data collection rule takes `user` and `daemon` at info and
+above. Without that, Keycloak's sign-in events and the request log never
+arrive.
 
 Two optional logs for security tools go to the same container output:
 the request log (`REQUEST_LOG=1`, see
 [request-log.md](../operations/request-log.md)), and Keycloak's own
 sign-in and admin events, which are on by default and kept for
 `KEYCLOAK_EVENTS_RETENTION_DAYS` (90). Admin > Audit can be downloaded
-for a date range. Whether these arrive in Log Analytics in a usable shape
-has not been checked on a real subscription.
+for a date range. Starter queries for them, against the `Syslog` table, are
+in request-log.md.
 
-Check on first deploy: that container logs arrive in the `Syslog` table
-with usable tags. If they do not, the fallback is a text-file collection
-rule, which needs a custom table.
+Cost: Log Analytics charges per GB stored. A small install produces well
+under 1 GB a month (a few dollars at most, and the first 5 GB a month per
+billing account is free), mostly the request log, which writes one line per
+request. A load test or a debug log level can produce far more, so
+`logDailyCapGb` (2 GB by default, about $140 a month at the very most)
+stops collection for the rest of the day when reached. That would also
+stop the sign-in events, so the template emails at 80 percent of the cap
+and when it is hit (to `alertContactEmails`). With no alert contacts set,
+the cap is not applied, so collection never stops unseen. Keycloak keeps
+its own sign-in events for 90 days, so a gap can be filled from there. To pay less without a cap,
+set `logTransformKql` to filter the stream before it is stored, or
+`collectContainerLogs` to `false` for system logs only. These sizes are
+estimates, not measurements: look at the workspace's Usage and estimated
+costs after the first week.
+
+Check on first deploy: that a container line arrives in `Syslog` with
+`Facility` `user`, and that the alerts for the cap exist (the second alert
+reads `_LogOperation` rows with `OverQuota`, Microsoft's documented query).
 
 ## Defender for Servers and scanning
 

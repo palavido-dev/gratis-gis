@@ -188,6 +188,11 @@ services:
       - pg_stat_statements.max=5000
       - -c
       - log_min_duration_statement=500
+      # Slow statements are logged with their bound values unless this is
+      # 0, and the container log can leave the host (Azure Log Analytics,
+      # a log shipper). Keep the values out of it.
+      - -c
+      - log_parameter_max_length=0
       # Vacuum. The default cost limit throttles autovacuum to a pace
       # meant for spinning disks. A bulk import lands hundreds of
       # thousands of rows in one partition, and until autovacuum has
