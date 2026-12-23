@@ -45,6 +45,13 @@ class ProdComposeTests(unittest.TestCase):
             self.assertIn("no-new-privileges:true", block, name)
             self.assertRegex(block, r"cap_drop:\n\s+- ALL", name)
 
+    def test_default_capability_services_drop_net_raw(self):
+        # These keep Docker's default capabilities (they start as root or
+        # bind low ports) but must not hold raw sockets, so none of them
+        # can forge another container's address on a shared network.
+        for name in ("keycloak", "minio", "script-runner", "caddy"):
+            self.assertRegex(service_block(name), r"cap_drop:\n\s+- NET_RAW", name)
+
     def test_routing_is_off_unless_asked_for(self):
         block = service_block("routing")
         self.assertIn('profiles: ["routing"]', block)

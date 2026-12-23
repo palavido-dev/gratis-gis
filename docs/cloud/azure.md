@@ -102,10 +102,11 @@ is a different project, not a parameter.
     the rule set while doing so.
   After the first install, run `sudo systemctl restart gratisgis-imds-watch`
   (it starts by itself from the next boot).
-  Residual risk: the exception is by address. Containers that keep the
-  NET_RAW capability (keycloak, minio, caddy) share a network with postgres
-  and could forge its address. Closing that means dropping that capability
-  from those services in the Compose files, which this template does not do.
+  The exception is by address, so containers must not be able to forge
+  postgres's address. keycloak, minio, caddy and script-runner (the
+  containers that keep Docker's default capabilities) drop NET_RAW in the
+  Compose file, and the app services drop all capabilities. Postgres itself
+  is the exception being protected.
   Check on first deploy: from a container
   `curl -m 3 http://169.254.169.254/metadata/instance?api-version=2021-02-01 -H Metadata:true`
   must time out after a reboot too, and `pgbackrest info` from postgres must
