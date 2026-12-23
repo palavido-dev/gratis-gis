@@ -37,8 +37,8 @@ if [[ -z "$root_user" || -z "$root_pass" ]]; then
 fi
 # The key goes into an mc address, so characters that end a user name or
 # password in a URL would break it. bootstrap.sh makes values without them.
-if [[ "$root_user$root_pass" =~ [@/:\?#\ ] ]]; then
-  echo "files-backup-setup: the file store key in $GFB_PROD_ENV contains one of @ / : ? # or a space, which setup cannot pass to mc. Set GG_FILES_SRC_KEY and GG_FILES_SRC_SECRET by hand with a read-only user you make yourself." >&2
+if [[ "$root_user$root_pass" =~ [@/:\?#%\ ] ]]; then
+  echo "files-backup-setup: the file store key in $GFB_PROD_ENV contains one of @ / : ? # % or a space, which setup cannot pass to mc. Set GG_FILES_SRC_KEY and GG_FILES_SRC_SECRET by hand with a read-only user you make yourself." >&2
   exit 2
 fi
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$GFB_MINIO_CONTAINER" 2>/dev/null | awk '{print $1}')"
