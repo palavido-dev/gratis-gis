@@ -393,6 +393,29 @@ fi
 
 echo "=== Bringing up stack ==="
 if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  # Switching an install that has data to an external database: the new
+  # server is empty until the data is moved. Starting the portal on it would
+  # make a fresh first-run portal while the real data sits in the old volume.
+  GG_OLD_PGDATA="$(docker volume ls -q \
+    --filter "label=com.docker.compose.project=${GG_COMPOSE_PROJECT:-gratis-gis-prod}" \
+    --filter "label=com.docker.compose.volume=pgdata" 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$GG_OLD_PGDATA" && "${GG_EXTERNAL_DB_EMPTY_OK:-0}" != "1" ]]; then
+    GG_EXT_MIGRATIONS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+      'psql "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" -Atc "SELECT CASE WHEN to_regclass('"'"'public._prisma_migrations'"'"') IS NULL THEN 0 ELSE (SELECT count(*) FROM _prisma_migrations) END"' \
+      2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+    if [[ "$GG_EXT_MIGRATIONS" != "0" && ! "$GG_EXT_MIGRATIONS" =~ ^[0-9]+$ ]]; then
+      echo "FATAL: this install still has data in the bundled database (volume $GG_OLD_PGDATA), and the external database could not be read to check it." >&2
+      echo "  Fix the connection, or set GG_EXTERNAL_DB_EMPTY_OK=1 if the external database is meant to start empty." >&2
+      exit 1
+    fi
+    if [[ "$GG_EXT_MIGRATIONS" == "0" ]]; then
+      echo "FATAL: this install's data is still in the bundled database (volume $GG_OLD_PGDATA), and the external database is empty." >&2
+      echo "  Starting now would make a fresh, empty portal and leave your data behind." >&2
+      echo "  Move the data first: docs/cloud/external-database.md, \"Moving an existing install\"." >&2
+      echo "  Or, for a new empty install that is meant to start fresh, set GG_EXTERNAL_DB_EMPTY_OK=1." >&2
+      exit 1
+    fi
+  fi
   # The database server keeps its own backups. If this release's migrations
   # go wrong, a point-in-time restore to just before them needs this time.
   echo "Migrations start after $(date -u '+%Y-%m-%d %H:%M:%S') UTC. A point-in-time restore to just before that time undoes them."

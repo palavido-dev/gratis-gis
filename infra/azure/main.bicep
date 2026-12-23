@@ -180,7 +180,7 @@ param pgVersion string = '17'
 @maxValue(35)
 param pgBackupRetentionDays int = 14
 
-@description('Keep a second copy of the backups in the paired region. Cannot be changed after the server exists.')
+@description('Keep a second copy of the backups in the paired region. A real decision: it CANNOT be changed after the server exists, so settle it before creating the server you will keep. Off by default; it costs more storage and not every region pairs.')
 @allowed(['Enabled', 'Disabled'])
 param pgGeoRedundantBackup string = 'Disabled'
 
@@ -198,6 +198,9 @@ param pgAdminPassword string = ''
 @description('Apply the database settings from docker-compose.prod.yml (planner, memory, logging) as server parameters. The values assume the 2 vCPU, 8 GB size and are the starting point for the trial, not tuned numbers.')
 param pgApplyTuning bool = true
 
+@description('Set to true only after the data has been moved to the new database server and the VM database is no longer used (docs/cloud/external-database.md, "Moving an existing install"). Until then, flexible mode keeps the alerts for the VM database backup, so a failing backup is not silent while the VM still holds the data.')
+param vmDatabaseRetired bool = false
+
 // ---------- Backup alerts (optional) ----------
 
 @description('Email addresses told when the database backup or the file copy fails or stops reporting. Empty creates no alerts. Defaults to the budget contacts.')
@@ -206,7 +209,7 @@ param alertContactEmails array = budgetContactEmails
 @description('Alert when the file copy (infra/files-backup.sh) fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable that copy, or the missing report is an alert every time.')
 param alertOnFileBackup bool = true
 
-@description('Alert when the database backup fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable infra/pitr-setup.sh.')
+@description('Alert when the database backup on the VM fails, reports a problem, or stops reporting for 30 minutes. Turn off if you do not enable infra/pitr-setup.sh. With databaseMode flexible these alerts stay until vmDatabaseRetired is true; after that the server alerts below replace them.')
 param alertOnDatabaseBackup bool = true
 
 // ---------- Cost controls (both optional) ----------
@@ -328,6 +331,59 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   }
 }
 
+// Only the app subnet may reach the database port; the rest of the virtual
+// network (the Bastion subnet, any machine added later) may not. Traffic
+// inside the db subnet itself (between servers, for high availability) and
+// the platform's own rules are left alone.
+resource dbNsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = if (flexible) {
+  name: '${namePrefix}-db-nsg'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: [
+      {
+        name: 'allow-postgres-from-app'
+        properties: {
+          priority: 100
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: '10.40.1.0/24'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRanges: ['5432', '6432']
+        }
+      }
+      {
+        name: 'allow-within-db-subnet'
+        properties: {
+          priority: 110
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: '*'
+          sourceAddressPrefix: '10.40.2.0/24'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '*'
+        }
+      }
+      {
+        name: 'deny-other-virtual-network-sources'
+        properties: {
+          priority: 4000
+          direction: 'Inbound'
+          access: 'Deny'
+          protocol: '*'
+          sourceAddressPrefix: 'VirtualNetwork'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '*'
+        }
+      }
+    ]
+  }
+}
+
 resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   name: '${namePrefix}-vnet'
   location: location
@@ -361,6 +417,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
               name: 'db'
               properties: {
                 addressPrefix: '10.40.2.0/24'
+                networkSecurityGroup: { id: dbNsg.id }
                 delegations: [
                   {
                     name: 'postgres'
@@ -1103,7 +1160,7 @@ var backupAlertRules = concat(
     { key: 'log-cap-near', title: 'Log collection is at 80 percent of the daily cap', query: logCapNearQuery, op: 'GreaterThan', window: 'P1D', every: 'PT1H' }
     { key: 'log-cap-hit', title: 'Log collection stopped at the daily cap', query: logCapHitQuery, op: 'GreaterThan', window: 'PT2H', every: 'PT15M' }
   ] : [],
-  alertOnDatabaseBackup && !flexible ? [
+  alertOnDatabaseBackup && !(flexible && vmDatabaseRetired) ? [
     { key: 'db-failed', title: 'Database backup failed or reports a problem', query: dbFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
     { key: 'db-silent', title: 'Database backup status has stopped reporting', query: dbHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
   ] : []
@@ -1276,6 +1333,12 @@ var pgTuning = [
   { name: 'log_temp_files', value: '10240' }
   { name: 'log_lock_waits', value: 'on' }
   { name: 'log_min_duration_statement', value: '500' }
+  // Slow statements are logged without their bound values (user data).
+  { name: 'log_parameter_max_length', value: '0' }
+  // Pin the transport rules the service already defaults to, so a click in
+  // the portal cannot undo them silently.
+  { name: 'require_secure_transport', value: 'on' }
+  { name: 'ssl_min_protocol_version', value: 'TLSv1.2' }
   { name: 'pg_stat_statements.track', value: 'all' }
   { name: 'vacuum_cost_limit', value: '1000' }
 ]
@@ -1290,6 +1353,85 @@ resource pgTune 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-0
   }
   dependsOn: [pgExtensions]
 }]
+
+// Server alerts: "the database is down" and "the database is about to fill".
+// (The bundled mode's backup alerts watch the VM's backup tool; a managed
+// server has no failed-backup signal, so these watch the server itself.)
+resource pgAliveAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (flexible && !empty(alertContactEmails)) {
+  name: '${namePrefix}-pg-down'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'The database server is not accepting connections.'
+    severity: 1
+    enabled: true
+    scopes: [pg.id]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          name: 'alive'
+          metricName: 'is_db_alive'
+          metricNamespace: 'Microsoft.DBforPostgreSQL/flexibleServers'
+          operator: 'LessThan'
+          threshold: 1
+          timeAggregation: 'Minimum'
+          criterionType: 'StaticThresholdCriterion'
+        }
+      ]
+    }
+    actions: [{ actionGroupId: alertGroup.id }]
+  }
+}
+
+resource pgStorageAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (flexible && !empty(alertContactEmails)) {
+  name: '${namePrefix}-pg-storage'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'The database server storage is more than 85 percent full.'
+    severity: 2
+    enabled: true
+    scopes: [pg.id]
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT15M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          name: 'storage'
+          metricName: 'storage_percent'
+          metricNamespace: 'Microsoft.DBforPostgreSQL/flexibleServers'
+          operator: 'GreaterThan'
+          threshold: 85
+          timeAggregation: 'Maximum'
+          criterionType: 'StaticThresholdCriterion'
+        }
+      ]
+    }
+    actions: [{ actionGroupId: alertGroup.id }]
+  }
+}
+
+resource pgHealthAlert 'Microsoft.Insights/activityLogAlerts@2020-10-01' = if (flexible && !empty(alertContactEmails)) {
+  name: '${namePrefix}-pg-health'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'Azure reports the database server as unavailable or degraded.'
+    enabled: true
+    scopes: [pg.id]
+    condition: {
+      allOf: [
+        { field: 'category', equals: 'ResourceHealth' }
+        { field: 'resourceId', equals: pg.id }
+      ]
+    }
+    actions: { actionGroups: [{ actionGroupId: alertGroup.id }] }
+  }
+}
 
 resource pgLock 'Microsoft.Authorization/locks@2020-05-01' = if (flexible && deleteLocks) {
   name: '${namePrefix}-pg-lock'

@@ -346,6 +346,9 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/upgrade-external.test.sh
 
+      - name: Deploy guard against an empty external database
+        run: bash infra/deploy-external.test.sh
+
   external-db-tls:
     name: External database certificate checks (psql, Node, JDBC, Prisma)
     runs-on: ubuntu-latest

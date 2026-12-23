@@ -113,6 +113,27 @@ storage, version, backup days, tuning). It then also creates:
   parameters;
 - a delete lock on the server (turn off with `deleteLocks=false` for a test).
 
+Give the password on the command line without putting it in shell history
+or a file you keep: `-p pgAdminPassword="$(read -rs p; echo "$p")"`, or a Key
+Vault reference in the parameters file. Do not commit the parameters file.
+
+The server has no public address, and the `db` subnet only accepts the
+database port from the app subnet. Transport is pinned to TLS 1.2 or newer.
+`sslmode=require` encrypts but does not check the server's identity; the
+target for a real install is `verify-full` with a certificate file that holds
+both of the roots Azure uses (DigiCert Global Root G2 and Microsoft RSA Root
+CA 2017, because they rotate), as in "Encryption" above.
+
+Geo-redundant backup (`pgGeoRedundantBackup`) is a decision to make before
+creating the server you will keep: it cannot be changed afterwards. It is off
+by default.
+
+Alerts: with an alert email set, the template alerts when the server stops
+answering (`is_db_alive`), when storage passes 85 percent, and when Azure
+reports the server unhealthy. The alerts for the VM's own backup tool stay on
+until you set `vmDatabaseRetired` to `true` after moving the data (below), so
+a failing backup of the database that still holds your data is not silent.
+
 The default, `"databaseMode": "vm"`, changes nothing: the database stays in
 Docker on the VM. The output `databaseHost` is the server's name inside the
 network.
@@ -128,13 +149,41 @@ Then, on the VM (through Bastion), as the installation steps above:
    keeps them.
 3. `./infra/deploy.sh`. It sees the external host and uses the override.
 
-The database backup alert in the template watches the bundled backup tool,
-so it is off in this mode. Watch the server's own backup and storage metrics
-in Azure Monitor instead.
-
 Check on first run: that every server parameter the template sets is
 accepted at this version and size, and that the parameters take effect
 without a restart where the template assumes it.
+
+## Moving an existing install
+
+For an install that already runs the bundled database. Do this at a quiet
+time; the portal is unavailable between steps 2 and 5.
+
+1. Create the server and set it up (the steps above) but do not point the
+   stack at it yet. `deploy.sh` refuses to start on an empty external server
+   while the old data volume exists, so a mistake here cannot create a second,
+   empty portal.
+2. Stop the portal so nothing writes: `docker compose -f infra/docker-compose.prod.yml
+   --env-file infra/.env.prod stop portal-api portal-worker`.
+3. Dump the portal database from the bundled container, in custom format:
+   `docker exec <postgres container> pg_dump -Fc -U gratisgis -d gratisgis > portal.dump`.
+   Keycloak keeps its own database; dump it the same way (`-d keycloak`).
+4. Restore into the server as the owner login, not the administrator:
+   `pg_restore --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`
+   (with the connection in `PG*` variables, as the setup script does). The
+   extensions are already there from the setup script. PostGIS on the server
+   may be an older minor version than the bundled 3.7; the trial restores a
+   real dump to check that this works. Then check row counts on the main
+   tables against the old database.
+5. Set `POSTGRES_HOST` and the other external settings in `infra/.env.prod`
+   and run `./infra/deploy.sh`. It checks that the server holds the data.
+6. When the install has run on the new server for a while, set
+   `vmDatabaseRetired` to `true` and redeploy the template, which replaces
+   the VM-backup alerts with the server alerts. The old `pgdata` volume stays
+   until you remove it by hand. Keep it until you have restored from the
+   server's own backups at least once.
+
+For a deliberate fresh start on a new server, set `GG_EXTERNAL_DB_EMPTY_OK=1`
+for the first deploy.
 
 ## Passwords and server logs
 
