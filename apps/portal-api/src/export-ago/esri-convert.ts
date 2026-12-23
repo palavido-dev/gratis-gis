@@ -123,6 +123,32 @@ export function geometryKind(g: 'point' | 'line' | 'polygon' | null): EsriGeomet
 }
 
 /** Build the field list of one layer. */
+/**
+ * A field whose pick list is a shared list item becomes a plain pick list
+ * on that item's entries, so it is sent like one written on the field.
+ * A list that is not in the organization (or has no entries) is left as
+ * a reference, and planLayer says it was not sent.
+ */
+export function resolvePickListRefs(
+  fields: FeatureField[],
+  items: ReadonlyArray<{ id: string; type: string; data: unknown }>,
+): FeatureField[] {
+  return fields.map((f) => {
+    const dom = f.domain;
+    if (dom?.type !== 'coded-value-ref') return f;
+    const list = items.find((i) => i.id === dom.pickListItemId && i.type === 'pick_list');
+    const entries = (list?.data as { entries?: unknown } | null | undefined)?.entries;
+    if (!Array.isArray(entries)) return f;
+    const values = entries.flatMap((e) => {
+      if (!e || typeof e !== 'object') return [];
+      const v = e as { code?: unknown; label?: unknown };
+      if (typeof v.code !== 'string' && typeof v.code !== 'number') return [];
+      return [{ code: v.code, label: typeof v.label === 'string' && v.label !== '' ? v.label : String(v.code) }];
+    });
+    return values.length > 0 ? { ...f, domain: { type: 'coded-value' as const, values } } : f;
+  });
+}
+
 export function planLayer(args: {
   geometryType: 'point' | 'line' | 'polygon' | null;
   fields: FeatureField[];

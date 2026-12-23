@@ -13,7 +13,7 @@ import type { FeatureRecord } from '@gratis-gis/shared-types';
 
 import type { ExportAttachment, ExportItem, ExportSource } from '../org-export/export-builder.js';
 import { AgoTokenError, AgoWriteClient, AgoWriteError, MAX_THROTTLE_RETRIES } from './ago-write-client.js';
-import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD } from './esri-convert.js';
+import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD, resolvePickListRefs } from './esri-convert.js';
 import { buildCodeAuthorizeUrl, exchangeCode, newPkce, openState, sealState } from './export-oauth.js';
 import { planExport, runExport, type ExportSelection, type MapKind, type MapRow, type MapStore } from './export-runner.js';
 import { FakeAgo } from './fake-ago.js';
@@ -96,6 +96,24 @@ describe('esri conversion', () => {
     expect((byName['kind']!.field.domain as { type: string }).type).toBe('codedValue');
     expect(plan.notes.join(' ')).toMatch(/several choices/);
     expect(esriFieldName('1abc', new Set())).toBe('f_1abc');
+  });
+
+  it('sends a shared pick list as a pick list, and says so when the list is not there', () => {
+    const lists = [
+      { id: 'L1', type: 'pick_list', data: { entries: [{ code: 'g', label: 'Good' }, { code: 'p' }] } },
+      { id: 'L2', type: 'pick_list', data: { entries: [] } },
+    ];
+    const field = (name: string, id: string) =>
+      ({ name, label: name, type: 'string', nullable: true, domain: { type: 'coded-value-ref', pickListItemId: id } }) as never;
+    const plan = planLayer({
+      geometryType: 'point',
+      fields: resolvePickListRefs([field('cond', 'L1'), field('gone', 'nope'), field('empty', 'L2')], lists),
+    });
+    const by = Object.fromEntries(plan.fields.map((f) => [f.source, f.field]));
+    expect(by['cond']!.domain).toMatchObject({ type: 'codedValue', codedValues: [{ name: 'Good', code: 'g' }, { name: 'p', code: 'p' }] });
+    expect(by['gone']!.domain).toBeUndefined();
+    expect(by['empty']!.domain).toBeUndefined();
+    expect(plan.notes.filter((n) => /shared list item/.test(n))).toHaveLength(2);
   });
 
   it('lists the choices of a multiple-choice field in its description', () => {
