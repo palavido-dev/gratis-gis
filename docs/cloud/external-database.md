@@ -17,11 +17,13 @@ the default, and an install that does not follow this page is unchanged.
 
 - PostgreSQL 17 with PostGIS (3.6 or newer) and these extensions allowed:
   `postgis`, `postgis_topology`, `uuid-ossp`, `pgcrypto`, `pg_trgm`,
-  `btree_gin`, `pg_partman`. `pg_stat_statements` is optional.
+  `btree_gin`, `pg_partman`. `postgis_topology` and `pg_stat_statements`
+  are optional (Azure always preloads `pg_stat_statements`).
 - An administrator login that can create roles, databases and extensions
   (a superuser, or on Azure the administrator login). It is used once and
   never stored in `.env.prod`.
-- The portal host must reach the server on its port, with TLS.
+- The portal host must reach the server on its port. Use a private
+  network (see "Encryption" below).
 - Docker Compose 2.24.4 or newer (the override file uses `!reset`).
 
 On Azure, set the server parameter `azure.extensions` to include the
@@ -63,6 +65,26 @@ extensions above before the first step, or `CREATE EXTENSION` is refused.
 
    The bundled `postgres` service is not started, and nothing waits for it.
 
+## Encryption: read this first
+
+With `sslmode=require` the connection is encrypted, but in this part most
+clients do not check who they are talking to. Keycloak (its JDBC driver),
+`pg_dump`/`pg_restore` and the migrations accept any certificate; only the
+portal's own Node driver verifies it. Until the TLS part lands (it adds the
+server's root certificate and a verified mode), **use this only on a
+private network** (a private endpoint or a delegated subnet), never across
+the internet.
+
+## Passwords and server logs
+
+The setup script sends `CREATE ROLE ... PASSWORD` and `ALTER ROLE ... PASSWORD`
+to the server in plain text (inside the TLS connection). If statement
+logging is on, they can appear in the server log, and in the error log when
+the statement fails. Keep statement logging off while you run it, or rotate
+the two passwords afterward. The script itself keeps passwords out of the
+process list: it passes the administrator login to `psql` through
+environment variables and needs `psql` 15 or newer.
+
 ## Why a separate owner login
 
 The portal and its migrations run as an ordinary login that owns the
@@ -92,5 +114,7 @@ integration runs all migrations and partition maintenance this way
   provider's schedule.
 
 Check on first run (Azure): that `pg_partman` creates without
-`shared_preload_libraries`, that the migrations pass as a non-administrator
+`shared_preload_libraries` (if it refuses, add `pg_partman_bgw` to
+`shared_preload_libraries`, which needs a restart, and leave
+`pg_partman_bgw.dbname` unset so the background worker does nothing), that the migrations pass as a non-administrator
 owner, and the latency of a round trip over the private network.

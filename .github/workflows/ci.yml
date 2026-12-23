@@ -308,7 +308,13 @@ jobs:
       - name: Build and start the database image
         run: |
           docker build -t gg-postgres-ext -f infra/postgres/Dockerfile infra
-          docker run -d --name gg-pg-ext -e POSTGRES_PASSWORD=adminpw -p 5432:5432 gg-postgres-ext
+          # An empty init directory: the image's own first-boot scripts
+          # would create the keycloak database and the extensions (and
+          # exit at once without KEYCLOAK_DB_PASSWORD). The test needs a
+          # server with nothing in it.
+          mkdir -p "$RUNNER_TEMP/empty"
+          docker run -d --name gg-pg-ext -e POSTGRES_PASSWORD=adminpw -p 5432:5432 \
+            -v "$RUNNER_TEMP/empty:/docker-entrypoint-initdb.d:ro" gg-postgres-ext
           # The image restarts once after first-boot init, and only the
           # final server listens on TCP, so wait on a real connection.
           for i in $(seq 1 60); do

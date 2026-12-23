@@ -31,9 +31,52 @@
 # without it CREATE EXTENSION fails with a message that says so.
 set -euo pipefail
 
-: "${ADMIN_DATABASE_URL:?ADMIN_DATABASE_URL is required (an administrator login)}"
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 : "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}"
+export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD
+
+psql_major="$(psql --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
+if [[ ! "$psql_major" =~ ^[0-9]+$ ]] || (( psql_major < 15 )); then
+  echo "FATAL: psql 15 or newer is required (found: $(psql --version 2>&1 | head -1))" >&2
+  exit 1
+fi
+
+# Percent-decode a URL part.
+urldecode() {
+  printf '%b' "${1//%/\\x}"
+}
+
+# Turn ADMIN_DATABASE_URL into libpq environment variables, so psql is
+# started with no URL (and no password) on its command line.
+if [[ -n "${ADMIN_DATABASE_URL:-}" ]]; then
+  re='^postgres(ql)?://(([^:@/]*)(:([^@]*))?@)?([^:/?]+|\[[^]]+\])(:([0-9]+))?(/([^?]*))?(\?(.*))?$'
+  if [[ ! "$ADMIN_DATABASE_URL" =~ $re ]]; then
+    echo "FATAL: ADMIN_DATABASE_URL is not a postgresql:// URL" >&2
+    exit 1
+  fi
+  [[ -n "${BASH_REMATCH[3]}" ]] && export PGUSER="$(urldecode "${BASH_REMATCH[3]}")"
+  [[ -n "${BASH_REMATCH[5]}" ]] && export PGPASSWORD="$(urldecode "${BASH_REMATCH[5]}")"
+  host="${BASH_REMATCH[6]}"; host="${host#[}"; host="${host%]}"
+  export PGHOST="$(urldecode "$host")"
+  [[ -n "${BASH_REMATCH[8]}" ]] && export PGPORT="${BASH_REMATCH[8]}"
+  query="${BASH_REMATCH[12]}"
+  IFS='&' read -ra pairs <<< "$query"
+  for pair in "${pairs[@]}"; do
+    key="${pair%%=*}"; val="$(urldecode "${pair#*=}")"
+    case "$key" in
+      sslmode) export PGSSLMODE="$val" ;;
+      sslrootcert) export PGSSLROOTCERT="$val" ;;
+      sslcert) export PGSSLCERT="$val" ;;
+      sslkey) export PGSSLKEY="$val" ;;
+      connect_timeout) export PGCONNECT_TIMEOUT="$val" ;;
+      schema|"") ;;
+      *) echo "FATAL: ADMIN_DATABASE_URL has a parameter this script does not pass on: $key (use the PG* variables)" >&2; exit 1 ;;
+    esac
+  done
+fi
+: "${PGHOST:?set ADMIN_DATABASE_URL or PGHOST (with PGUSER and PGPASSWORD)}"
+: "${PGUSER:?the administrator login is missing (ADMIN_DATABASE_URL or PGUSER)}"
+unset ADMIN_DATABASE_URL
 OWNER="${POSTGRES_USER:-gratisgis}"
 DB="${POSTGRES_DB:-gratisgis}"
 KC_USER="${KEYCLOAK_DB_USER:-keycloak}"
@@ -47,23 +90,20 @@ for name in "$OWNER" "$DB" "$KC_USER" "$KC_DB"; do
   fi
 done
 
-# libpq rejects Prisma's ?schema= parameter. Remove only that one, so
-# sslmode and the rest still apply.
-strip_schema() {
-  printf '%s' "$1" | sed -E 's/([?&])schema=[^&]*&/\1/; s/[?&]schema=[^&]*$//'
-}
-# Same URL, other database (the part after the last slash before any ?).
-with_db() {
-  local url query=""
-  url="$(strip_schema "$ADMIN_DATABASE_URL")"
-  if [[ "$url" == *\?* ]]; then query="?${url#*\?}"; url="${url%%\?*}"; fi
-  printf '%s/%s%s' "${url%/*}" "$1" "$query"
+# psql against the server, one database. Connection settings come from
+# the environment (see above), never from the command line.
+run_psql() {
+  local db="$1"; shift
+  PGDATABASE="$db" psql -v ON_ERROR_STOP=1 -q "$@"
 }
 
 echo "[init-external-db] creating the logins and databases"
-psql "$(with_db postgres)" -v ON_ERROR_STOP=1 -q \
-  -v owner="$OWNER" -v db="$DB" -v kc_user="$KC_USER" -v kc_db="$KC_DB" \
-  -v owner_pw="$POSTGRES_PASSWORD" -v kc_pw="$KEYCLOAK_DB_PASSWORD" <<'SQL'
+run_psql postgres \
+  -v owner="$OWNER" -v db="$DB" -v kc_user="$KC_USER" -v kc_db="$KC_DB" <<'SQL'
+-- The passwords are read from the environment inside psql, so they are
+-- not on its command line.
+\getenv owner_pw POSTGRES_PASSWORD
+\getenv kc_pw KEYCLOAK_DB_PASSWORD
 SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'owner') AS owner_exists \gset
 \if :owner_exists
   ALTER ROLE :"owner" WITH LOGIN PASSWORD :'owner_pw';
@@ -97,7 +137,7 @@ SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'kc_db') AS kc_db_exis
 SQL
 
 echo "[init-external-db] installing extensions and schemas in $DB"
-psql "$(with_db "$DB")" -v ON_ERROR_STOP=1 -q -v owner="$OWNER" <<'SQL'
+run_psql "$DB" -v owner="$OWNER" <<'SQL'
 -- Needed by the migrations. A failure here stops the script.
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -122,8 +162,7 @@ SQL
 # Optional: the bundled database has these too, but nothing breaks
 # without them, so a refusal is a warning.
 for ext in postgis_topology pg_stat_statements; do
-  if ! psql "$(with_db "$DB")" -v ON_ERROR_STOP=1 -q \
-         -c "CREATE EXTENSION IF NOT EXISTS $ext" 2>/dev/null; then
+  if ! run_psql "$DB" -c "CREATE EXTENSION IF NOT EXISTS $ext" 2>/dev/null; then
     echo "[init-external-db] warning: could not create $ext (not allowed on this server?). Continuing."
   fi
 done
