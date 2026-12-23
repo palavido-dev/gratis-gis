@@ -116,6 +116,11 @@ export interface CustomBasemap {
   attribution: string;
   thumbnailUrl: string | null;
   config: Record<string, unknown> | null;
+  /**
+   * Deepest zoom the imagery holds, as the portal sent it on the basemap item (`imageryMaxZoom`: the owner's
+   * own max zoom or what the provider is known to serve). Preferred over working it out from the URL here.
+   */
+  imageryMaxZoom?: number | undefined;
   isDefault: boolean;
 }
 
@@ -128,7 +133,13 @@ export interface CustomBasemap {
  * page at 1 inch = 100 ft or closer always is.
  */
 function rasterMaxZoom(data: BasemapData): { maxzoom?: number } {
-  const ceiling = basemapImageryCeiling(data);
+  // The portal's own figure first: it already folds in the owner's max zoom. Without it (an older portal, or a
+  // basemap built here from a bare URL) work it out the same way the portal does.
+  const sent = data.imageryMaxZoom;
+  const ceiling =
+    typeof sent === 'number' && Number.isInteger(sent) && sent >= 0 && sent <= 24
+      ? sent
+      : basemapImageryCeiling(data);
   return ceiling === undefined ? {} : { maxzoom: ceiling };
 }
 
@@ -209,7 +220,12 @@ export function customBasemapToStyle(b: CustomBasemap): CustomStyle {
             type: 'raster',
             tiles: [b.url],
             tileSize: 256,
-            ...rasterMaxZoom({ version: 1, kind: 'tile-url', tileUrl: b.url }),
+            ...rasterMaxZoom({
+              version: 1,
+              kind: 'tile-url',
+              tileUrl: b.url,
+              ...(b.imageryMaxZoom !== undefined ? { imageryMaxZoom: b.imageryMaxZoom } : {}),
+            }),
             attribution,
           },
         },
