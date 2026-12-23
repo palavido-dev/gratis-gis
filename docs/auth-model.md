@@ -222,6 +222,51 @@ a cached JWKS in the same write, so on-device verification would
 protect nothing. The server is the verifier. A past `exp` means
 "refresh when next online"; queued work is unaffected until then.
 
+## Provider sign-in only (one organization)
+
+On an install that serves one organization an admin can require sign-in
+through one identity provider ([setup](sign-in-providers.md)). The rule is
+enforced in the API, not in the Keycloak browser flow, so it holds for
+every client at once:
+
+- `JwtStrategy.validate` compares the token's `idp_alias` claim (the
+  Keycloak session note `identity_provider`, present on every portal
+  client) with the organization's `sign_in_provider_only` alias. A password
+  sign-in has no `idp_alias`. A mismatch is a 401 on the same request, so a
+  session open when the switch is turned on ends at its next call. The
+  setting is read through a cache of about 15 seconds.
+- One local admin (`break_glass_user_id`) is exempt. Its requests are
+  written to the admin audit log (`admin.security`, target `break_glass`),
+  and an optional address list (`break_glass_allowed_ips`, addresses or
+  CIDR ranges, judged on the request address) limits where it may sign in.
+  It cannot create API keys.
+- `/api/geoservices/tokens/generateToken` refuses a password for everyone
+  but that account. An API key as the password is unaffected. A token made
+  from a password earlier is refused when it is read back.
+- API keys can be created, and assistant connections approved, only by a
+  person who signed in through the provider, so a password session cannot
+  leave a credential that skips it. Ones that already exist keep working
+  until revoked or expired; the Admin panel counts them and can revoke them.
+- The exemption of the emergency account holds only while it is still an
+  active admin (checked when the policy is read, not only when saved).
+- Keycloak's own routes to a provider identity are closed while on:
+  `manage-account-links` is taken out of the `manage-account` role, and the
+  method's first-login flow is replaced by one that only creates new users
+  (it fails for an existing user instead of linking after a password). The
+  default role is read from the realm, since a templated install names it
+  `viewer`. Turning on is refused while anyone holds the account role
+  directly or through a group, and fails (rather than skips) if the role
+  cannot be removed. The manage-account role is put back on the default
+  role when it is turned off.
+- Turning it on also sets the realm's `resetPasswordAllowed` to false and
+  the portal's sign-in page sends `kc_idp_hint=<alias>` (from
+  `portal-info` `auth.providerOnly`). It never changes the realm's browser
+  flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>`,
+  `GRATIS_BREAK_GLASS_USER` and `GRATIS_BREAK_GLASS_IPS`, or force it off
+  with `GRATIS_SIGN_IN_PROVIDER_ONLY=off`.
+- With `GRATIS_TENANCY=multi` the check is off and the setting is not
+  offered; hosted sign-in is routed by address instead.
+
 ## Future
 
 - SAML realm aliases for enterprise SSO

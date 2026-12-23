@@ -370,6 +370,14 @@ jobs:
       - name: Provider group claims against a real Keycloak
         run: bash infra/idp-group-claim.kc.test.sh
 
+      - name: Set up Node for the sign-in policy check
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Provider sign-in only against a real Keycloak
+        run: bash infra/provider-only.kc.test.sh
+
   # Playwright on every pull request. prod-smoke only runs against the
   # demo once a day, so nothing exercised a browser before merge. This
   # runs portal-web under `next dev` with the UX fixture on, no API

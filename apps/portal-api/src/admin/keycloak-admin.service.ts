@@ -11,6 +11,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { isMultiTenant } from '../common/tenancy.js';
+import { envProviderAlias } from '../auth/provider-only.service.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { isAdminAuthError, startStartupTask } from './startup-retry.js';
 import { SystemSettingsService } from '../notifications/system-settings.service.js';
@@ -229,6 +231,21 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       failed(err,
         `Could not update the qgis-plugin redirect URIs: ${String(err)}.`,
       );
+    }
+    // An operator who forces provider-only sign-in with the environment gets
+    // the same Keycloak side as an admin who turns it on in the app: no
+    // password reset link, and no way to link a provider identity to an
+    // existing account. Idempotent.
+    const forced = isMultiTenant() ? null : envProviderAlias();
+    if (forced !== null) {
+      try {
+        await this.setResetPasswordAllowed(false);
+        await this.setAccountLinking(forced, true);
+      } catch (err) {
+        this.logger.error(`Could not close account linking for provider-only sign-in: ${String(err)}. Retrying.`);
+        // Retry on the next attempt: a half-closed switch must not stay quiet.
+        refused = true;
+      }
     }
     // Skip the sync when SMTP isn't configured yet (no DB row, no
     // env). The admin can configure SMTP via /admin/notifications
@@ -1259,6 +1276,180 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * People with a sign-in here who have never signed in through the given
+   * method (no linked identity). Checks up to `limit` accounts, skipping
+   * service accounts and disabled ones. `checked` below the realm's size
+   * means the answer is partial.
+   */
+  async unlinkedMembers(
+    alias: string,
+    limit = 500,
+  ): Promise<{ unlinked: string[]; checked: number; partial: boolean }> {
+    const serviceAccounts = await this.listServiceAccountUsernames();
+    const token = await this.getAccessToken();
+    const unlinked: string[] = [];
+    let checked = 0;
+    const PAGE = 100;
+    for (let first = 0; first < limit; first += PAGE) {
+      const page = await this.listUsers({ first, max: Math.min(PAGE, limit - first) });
+      for (const u of page) {
+        if (!u.enabled || serviceAccounts.has(u.username.toLowerCase())) continue;
+        checked += 1;
+        const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new BadGatewayException(`Could not read linked sign-ins (${res.status}).`);
+        const links = (await res.json()) as Array<{ identityProvider?: string }>;
+        if (!links.some((l) => l.identityProvider === alias)) unlinked.push(u.username);
+      }
+      if (page.length < PAGE) return { unlinked, checked, partial: false };
+    }
+    return { unlinked, checked, partial: true };
+  }
+
+  /**
+   * Close the two ways to put a provider identity on someone else's
+   * portal account, which would give a token that carries the required
+   * method without the account's own provider sign-in:
+   *   1. the account console's "linked accounts" (manage-account-links),
+   *   2. the first-broker-login path that links a new provider identity
+   *      to an existing user after typing that user's password.
+   * `lock` true removes manage-account-links from the manage-account
+   * role and points the method at a flow that only creates new users (it
+   * fails when the user already exists). `lock` false puts both back.
+   * Safe to repeat.
+   */
+  async setAccountLinking(alias: string, lock: boolean): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    await this.setLinksRole(lock, headers);
+    const flow = lock ? PROVIDER_ONLY_FLOW : 'first broker login';
+    if (lock) await this.ensureCreateOnlyFlow(headers);
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
+    const got = await fetch(url, { headers });
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const idp = (await got.json()) as Record<string, unknown>;
+    if (idp.firstBrokerLoginFlowAlias === flow) return;
+    const put = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: flow }) });
+    if (!put.ok) throw new BadGatewayException(`Could not update the sign-in method (${put.status}).`);
+  }
+
+  private async setLinksRole(lock: boolean, headers: Record<string, string>): Promise<void> {
+    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
+    const client = ((await found.json()) as Array<{ id?: string }>)[0];
+    if (!client?.id) return;
+    const links = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account-links`), { headers });
+    const manage = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account`), { headers });
+    if (!links.ok || !manage.ok) throw new BadGatewayException('Could not read the account roles.');
+    const linksRole = (await links.json()) as { id?: string };
+    const manageRole = (await manage.json()) as { id?: string };
+    if (!linksRole.id || !manageRole.id) return;
+    const write = async (parentId: string, child: unknown): Promise<void> => {
+      const res = await fetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), {
+        method: lock ? 'DELETE' : 'POST',
+        headers,
+        body: JSON.stringify([child]),
+      });
+      if (!res.ok && res.status !== 404 && res.status !== 409) {
+        throw new BadGatewayException(`Could not update account linking (${res.status}).`);
+      }
+    };
+    await write(manageRole.id, linksRole);
+    // Keycloak's older "client initiated linking" address accepts manage-account
+    // as well, and every person has it through the realm's default role, so it
+    // comes off that role too. Nobody needs the account page here: their
+    // password and sessions belong to the provider. The default role is read
+    // from the realm (a templated install names it "viewer", not
+    // "default-roles-<realm>") and a failure here is an error, never a skip,
+    // because skipping would leave linking open.
+    const realmRes = await fetch(this.adminUrl(''), { headers });
+    if (!realmRes.ok) throw new BadGatewayException(`Could not read the realm (${realmRes.status}).`);
+    const realmRep = (await realmRes.json()) as { defaultRole?: { id?: string } };
+    const defaultId = realmRep.defaultRole?.id;
+    if (!defaultId) throw new BadGatewayException('Could not find the realm default role.');
+    await write(defaultId, manageRole);
+    if (lock) {
+      const left = await fetch(this.adminUrl(`/roles-by-id/${defaultId}/composites`), { headers });
+      const rows = left.ok ? ((await left.json()) as Array<{ id?: string }>) : [];
+      if (!left.ok || rows.some((r) => r.id === manageRole.id)) {
+        throw new BadGatewayException('manage-account could not be removed from the default role.');
+      }
+    }
+  }
+
+  /**
+   * Who holds the account roles directly or through a group, outside the
+   * default role. They would keep the way round provider-only sign-in, so the
+   * switch is refused until an admin takes the role away from them.
+   */
+  async accountRoleHolders(): Promise<{ users: string[]; groups: string[] }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
+    const client = ((await found.json()) as Array<{ id?: string }>)[0];
+    const users = new Set<string>();
+    const groups = new Set<string>();
+    if (!client?.id) return { users: [], groups: [] };
+    for (const role of ['manage-account', 'manage-account-links']) {
+      const u = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/users?first=0&max=50`), { headers });
+      if (u.ok) for (const r of (await u.json()) as Array<{ username?: string }>) if (r.username) users.add(r.username);
+      const g = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/groups?first=0&max=50`), { headers });
+      if (g.ok) for (const r of (await g.json()) as Array<{ name?: string }>) if (r.name) groups.add(r.name);
+    }
+    return { users: [...users], groups: [...groups] };
+  }
+
+  /** A first-broker-login flow that creates a new user or fails, and never links. */
+  private async ensureCreateOnlyFlow(headers: Record<string, string>): Promise<void> {
+    const flowUrl = this.adminUrl(`/authentication/flows/${encodeURIComponent(PROVIDER_ONLY_FLOW)}`);
+    const exists = await fetch(`${flowUrl}/executions`, { headers });
+    if (exists.ok) return;
+    const made = await fetch(this.adminUrl('/authentication/flows'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        alias: PROVIDER_ONLY_FLOW,
+        description: 'Create a user for a new provider sign-in. Never links to an existing user.',
+        providerId: 'basic-flow',
+        topLevel: true,
+        builtIn: false,
+      }),
+    });
+    if (!made.ok && made.status !== 409) throw new BadGatewayException(`Could not create the sign-in flow (${made.status}).`);
+    const add = await fetch(`${flowUrl}/executions/execution`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ provider: 'idp-create-user-if-unique' }),
+    });
+    if (!add.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${add.status}).`);
+    const list = await fetch(`${flowUrl}/executions`, { headers });
+    const rows = (await list.json()) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const put = await fetch(`${flowUrl}/executions`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ ...row, requirement: 'ALTERNATIVE' }),
+      });
+      if (!put.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${put.status}).`);
+    }
+  }
+
+  /**
+   * Make every client's token say which sign-in method the person used
+   * (`idp_alias`). Provider-only sign-in depends on it. Safe to repeat.
+   * Tokens already issued do not change: people sign in again to get it.
+   */
+  async ensureAliasClaim(): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
+    }
+  }
+
   private async ensureClientClaim(
     clientId: string,
     attribute: string,
@@ -1405,6 +1596,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     );
   }
 
+  /**
+   * Turn the realm's "Forgot password" flow on or off. Provider-only
+   * sign-in turns it off, so the sign-in page offers no way to set a
+   * portal password. Keycloak accepts a partial realm body, so only this
+   * field is sent.
+   */
+  async setResetPasswordAllowed(allowed: boolean): Promise<void> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ resetPasswordAllowed: allowed }),
+    });
+    if (!res.ok) {
+      throw new BadGatewayException(`Could not update the realm's password reset setting (${res.status}).`);
+    }
+  }
+
   async setMfaRequired(required: boolean): Promise<void> {
     const token = await this.getAccessToken();
     const headers = {
@@ -1529,6 +1738,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Name of the first-broker-login flow provider-only sign-in switches to. */
+const PROVIDER_ONLY_FLOW = 'gratis provider-only first login';
 
 /** Portal clients whose tokens carry org and org_role; the group claims join them. */
 const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin', 'arcgis-pro-addin'];

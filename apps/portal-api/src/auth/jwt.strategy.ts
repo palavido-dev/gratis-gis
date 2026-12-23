@@ -10,6 +10,7 @@ import {
   parseJwtAllowedAzp,
 } from './jwt-allowed-azp.js';
 import { allowedKeycloakIssuers } from './trusted-issuer.js';
+import { ProviderOnlyService } from './provider-only.service.js';
 
 /**
  * Validates Keycloak-issued JWTs against the realm's JWKS endpoint.
@@ -20,7 +21,10 @@ import { allowedKeycloakIssuers } from './trusted-issuer.js';
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   private readonly allowedAzp = parseJwtAllowedAzp();
 
-  constructor(private readonly authSync: AuthSyncService) {
+  constructor(
+    private readonly authSync: AuthSyncService,
+    private readonly providerOnly: ProviderOnlyService,
+  ) {
     const keycloakUrl = (process.env.KEYCLOAK_URL ?? 'http://localhost:8080').replace(
       /\/$/,
       '',
@@ -48,6 +52,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       // audience checking would 401 every caller. We allowlist `azp`
       // in validate() instead (SEC-jwt-aud).
       audience: undefined,
+      passReqToCallback: true,
       secretOrKeyProvider: passportJwtSecret({
         cache: true,
         rateLimit: true,
@@ -57,12 +62,24 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  async validate(payload: KeycloakClaims): Promise<AuthUser> {
+  async validate(req: ProviderOnlyRequest, payload: KeycloakClaims): Promise<AuthUser> {
     assertAllowedAzp(payload.azp, this.allowedAzp);
     assertAccessTokenType(payload);
     assertIdentityClaims(payload);
-    return this.authSync.upsertFromClaims(payload);
+    const user = await this.authSync.upsertFromClaims(payload);
+    // When the org requires its identity provider, a token from any other
+    // sign-in (a portal password) stops here, for every client alike.
+    const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
+    await this.providerOnly.enforce(user, via, req);
+    return { ...user, signedInVia: via };
   }
+}
+
+/** The parts of the request the provider-only check reads. */
+export interface ProviderOnlyRequest {
+  ip?: string | undefined;
+  method?: string | undefined;
+  path?: string | undefined;
 }
 
 /**

@@ -10,6 +10,8 @@ import { ApiKeysController } from './api-keys.controller.js';
 import { EsriTokenService } from './esri-token.service.js';
 import { McpCallCredentialService } from './mcp-call-credential.service.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
+import { ProviderOnlyService } from './provider-only.service.js';
+import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 
 /**
@@ -29,7 +31,7 @@ import { PrintReadCredentialService } from './print-read-credential.service.js';
  */
 @Global()
 @Module({
-  imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
+  imports: [PassportModule.register({ defaultStrategy: 'jwt' }), AdminAuditModule],
   controllers: [ApiKeysController],
   providers: [
     JwtStrategy,
@@ -40,7 +42,8 @@ import { PrintReadCredentialService } from './print-read-credential.service.js';
     McpCallCredentialService,
     AiCallCredentialService,
     EsriTokenService,
+    ProviderOnlyService,
   ],
-  exports: [AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
+  exports: [ProviderOnlyService, AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
 })
 export class AuthModule {}

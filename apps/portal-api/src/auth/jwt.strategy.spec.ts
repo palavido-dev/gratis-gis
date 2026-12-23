@@ -2,6 +2,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 
 import type { AuthSyncService } from './auth-sync.service.js';
+import type { ProviderOnlyService } from './provider-only.service.js';
 import { JwtStrategy, assertAccessTokenType, assertIdentityClaims, type KeycloakClaims } from './jwt.strategy.js';
 
 const good = {
@@ -46,22 +47,42 @@ describe('assertAccessTokenType', () => {
 });
 
 describe('JwtStrategy.validate', () => {
-  const upsert = jest.fn(async (c: KeycloakClaims) => ({ id: c.sub }));
-  const strategy = new JwtStrategy({ upsertFromClaims: upsert } as unknown as AuthSyncService);
-  beforeEach(() => upsert.mockClear());
+  const upsert = jest.fn(async (c: KeycloakClaims) => ({ id: c.sub, orgId: 'o-1' }));
+  const enforce = jest.fn(async () => undefined);
+  const strategy = new JwtStrategy(
+    { upsertFromClaims: upsert } as unknown as AuthSyncService,
+    { enforce } as unknown as ProviderOnlyService,
+  );
+  const req = { ip: '203.0.113.7', method: 'GET', path: '/items' };
+  beforeEach(() => {
+    upsert.mockClear();
+    enforce.mockClear();
+  });
 
   it('never reaches the user lookup with a missing claim', async () => {
     await expect(
-      strategy.validate({ ...good, preferred_username: undefined } as unknown as KeycloakClaims),
+      strategy.validate(req, { ...good, preferred_username: undefined } as unknown as KeycloakClaims),
     ).rejects.toThrow(UnauthorizedException);
     expect(upsert).not.toHaveBeenCalled();
     await expect(
-      strategy.validate({ ...good, sub: '' } as unknown as KeycloakClaims),
+      strategy.validate(req, { ...good, sub: '' } as unknown as KeycloakClaims),
     ).rejects.toThrow('Invalid token');
   });
 
-  it('passes a complete payload on', async () => {
-    await expect(strategy.validate(good)).resolves.toEqual({ id: 'u-1' });
+  it('passes a complete payload on, saying it came through no provider', async () => {
+    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null });
     expect(upsert).toHaveBeenCalledWith(good);
+    expect(enforce).toHaveBeenCalledWith({ id: 'u-1', orgId: 'o-1' }, null, req);
+  });
+
+  it('reports the provider alias the token carries', async () => {
+    const out = await strategy.validate(req, { ...good, idp_alias: 'entra' });
+    expect(out.signedInVia).toBe('entra');
+    expect(enforce).toHaveBeenCalledWith({ id: 'u-1', orgId: 'o-1' }, 'entra', req);
+  });
+
+  it('refuses when the provider-only check refuses', async () => {
+    enforce.mockRejectedValueOnce(new UnauthorizedException('no'));
+    await expect(strategy.validate(req, good)).rejects.toThrow(UnauthorizedException);
   });
 });

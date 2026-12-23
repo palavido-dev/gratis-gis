@@ -39,6 +39,12 @@ export interface AuthUser {
   username: string;
   email: string;
   orgRole: OrgRole;
+  /**
+   * Alias of the sign-in method this request's token came through (the
+   * `idp_alias` claim), or null for a password sign-in. Set by the JWT
+   * strategy only; absent on API keys and other credentials.
+   */
+  signedInVia?: string | null;
   /** Group IDs the user belongs to, resolved at request time. */
   groupIds: string[];
   /**
