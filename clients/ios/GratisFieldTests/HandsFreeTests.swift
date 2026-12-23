@@ -24,6 +24,20 @@ private struct Geometry: GeometryChecking {
 /// The map's hands-free session, with the microphone left out: transcripts in, points out.
 @MainActor
 final class HandsFreeTests: XCTestCase {
+    private var savedPreflight: (() -> VoiceProblem?)?
+
+    /// What the test machine has installed (a speech pack, permissions) must not decide these tests.
+    override func setUp() {
+        super.setUp()
+        savedPreflight = VoiceProblem.preflight
+        VoiceProblem.preflight = { nil }
+    }
+
+    override func tearDown() {
+        if let savedPreflight { VoiceProblem.preflight = savedPreflight }
+        super.tearDown()
+    }
+
     private let layer = CaptureTemplate(dataLayerId: "d", layerKey: "pts", label: "Points", kind: .point)
 
     private func makeSession(withFix: Bool = true) async -> (HandsFreeState, CaptureModel, Source, Box) {

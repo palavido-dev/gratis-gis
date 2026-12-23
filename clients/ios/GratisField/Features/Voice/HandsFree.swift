@@ -180,6 +180,12 @@ final class HandsFreeState: ObservableObject {
 
     /// The session was asked for: one point layer starts it, several ask which first.
     func request(points: [CaptureTemplate], capture: CaptureModel) {
+        // With nothing to drop points on, say that first: no language pack would not help.
+        if points.isEmpty {
+            problemIsStop = false
+            problem = .noPointLayer
+            return
+        }
         // What the phone already knows is said before anything starts, so no bar flashes up and goes away again.
         if let why = VoiceProblem.preflight() {
             problemIsStop = false
@@ -187,9 +193,7 @@ final class HandsFreeState: ObservableObject {
             return
         }
         switch points.count {
-        case 0:
-            problemIsStop = false
-            problem = .noPointLayer
+        case 0: break
         case 1: begin(points[0])
         default:
             awaitingPick = true
