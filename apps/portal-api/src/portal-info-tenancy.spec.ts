@@ -24,7 +24,7 @@ function controller() {
       ),
     },
   };
-  return new PortalInfoController(prisma as unknown as PrismaService);
+  return new PortalInfoController(prisma as unknown as PrismaService, { policyFor: async () => null } as never);
 }
 
 const req = (orgId?: string): Request =>

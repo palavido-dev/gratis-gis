@@ -1256,6 +1256,19 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * Make every client's token say which sign-in method the person used
+   * (`idp_alias`). Provider-only sign-in depends on it. Safe to repeat.
+   * Tokens already issued do not change: people sign in again to get it.
+   */
+  async ensureAliasClaim(): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
+    }
+  }
+
   private async ensureClientClaim(
     clientId: string,
     attribute: string,
@@ -1344,6 +1357,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return rows.some(
       (row) => row.alias === 'CONFIGURE_TOTP' && row.defaultAction === true,
     );
+  }
+
+  /**
+   * Turn the realm's "Forgot password" flow on or off. Provider-only
+   * sign-in turns it off, so the sign-in page offers no way to set a
+   * portal password. Keycloak accepts a partial realm body, so only this
+   * field is sent.
+   */
+  async setResetPasswordAllowed(allowed: boolean): Promise<void> {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ resetPasswordAllowed: allowed }),
+    });
+    if (!res.ok) {
+      throw new BadGatewayException(`Could not update the realm's password reset setting (${res.status}).`);
+    }
   }
 
   async setMfaRequired(required: boolean): Promise<void> {

@@ -24,6 +24,7 @@ import {
 import { CurrentUser } from './current-user.decorator.js';
 import type { AuthUser } from './auth-sync.service.js';
 import { ApiKeyService } from './api-key.service.js';
+import { ProviderOnlyService } from './provider-only.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 export class CreateApiKeyDto {
@@ -51,7 +52,10 @@ export class CreateApiKeyDto {
 @ApiBearerAuth()
 @Controller('users/me/api-keys')
 export class ApiKeysController {
-  constructor(private readonly apiKeys: ApiKeyService) {}
+  constructor(
+    private readonly apiKeys: ApiKeyService,
+    private readonly providerOnly: ProviderOnlyService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthUser) {
@@ -66,8 +70,18 @@ export class ApiKeysController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post()
   @AllowWhenReadOnly()
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateApiKeyDto) {
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateApiKeyDto) {
     assertInteractive(user);
+    // A key outlives the sign-in that made it. When the org requires its
+    // identity provider, only a provider sign-in may mint one, so a
+    // password session (the break-glass account) cannot leave a credential
+    // that skips the provider.
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    if (policy !== null && user.signedInVia !== policy.alias) {
+      throw new ForbiddenException(
+        'This organization requires its identity provider. Sign in with it to create an API key.',
+      );
+    }
     return this.apiKeys.create(user, {
       name: dto.name,
       ...(dto.readOnly !== undefined ? { readOnly: dto.readOnly } : {}),

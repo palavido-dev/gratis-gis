@@ -77,6 +77,14 @@ export interface PortalInfo {
      * `{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}`.
      */
     issuer: string;
+
+    /**
+     * Alias of the one sign-in method people must use, when the
+     * organization requires its identity provider. A client can pass it
+     * to the sign-in page as `kc_idp_hint` to skip the method picker.
+     * Null or absent when any method may be used.
+     */
+    providerOnly?: string | null;
   };
 
   /**

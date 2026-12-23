@@ -246,6 +246,15 @@ model Organization {
   /// Provider groups mapped to portal roles, keyed by sign-in method alias
   /// (see auth/idp-group-roles.ts). Null means no mapping.
   idpGroupMappings Json? @map("idp_group_mappings")
+  /// When set, people sign in only through this sign-in method (its alias).
+  /// A token from any other method, a portal password included, is refused
+  /// by the API. Single-organization installs only. Null means off.
+  signInProviderOnly String? @map("sign_in_provider_only")
+  /// The one local admin who may still sign in with a password while
+  /// signInProviderOnly is on. Every request it makes is audited.
+  breakGlassUserId String? @map("break_glass_user_id") @db.Uuid
+  /// Optional address allow-list for that account (addresses or CIDR ranges).
+  breakGlassAllowedIps Json? @map("break_glass_allowed_ips")
   /// Optional overrides of the runaway guards on assistant creation
   /// (see assistant-create/limits.ts). Null keeps the defaults.
   assistantCreateLimits Json? @map("assistant_create_limits")

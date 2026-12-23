@@ -48,6 +48,10 @@ import {
   readIdpGroupMappings,
 } from '../auth/idp-group-roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isMultiTenant } from '../common/tenancy.js';
+import { envProviderAlias, ProviderOnlyService } from '../auth/provider-only.service.js';
+import { parseAllowedIps } from '../auth/provider-only.js';
+import { ConflictException } from '@nestjs/common';
 
 class CreateOidcDto {
   @IsString() @MinLength(1) @MaxLength(40) alias!: string;
@@ -74,6 +78,15 @@ class GroupMappingDto {
   mappings!: Array<{ group: string; role: string }>;
   /** Must be true to save a mapping that gives admin. */
   @IsOptional() @IsBoolean() confirmAdmin?: boolean;
+}
+
+class ProviderOnlyDto {
+  @IsBoolean() enabled!: boolean;
+  /** Alias of the sign-in method everyone must use. Required to turn it on. */
+  @IsOptional() @IsString() @MaxLength(40) alias?: string;
+  /** Username of the local admin who may still use a password. */
+  @IsOptional() @IsString() @MaxLength(200) breakGlassUsername?: string | null;
+  @IsOptional() @IsArray() @IsString({ each: true }) allowedIps?: string[];
 }
 
 class MfaDto {
@@ -106,6 +119,7 @@ export class AdminSecurityController {
   constructor(
     private readonly keycloak: KeycloakAdminService,
     private readonly prisma: PrismaService,
+    private readonly providerOnly: ProviderOnlyService,
     @Optional() private readonly audit?: AdminAuditService,
   ) {}
 
@@ -165,7 +179,123 @@ export class AdminSecurityController {
     return {
       providers: providers.map((p) => ({ ...p, groupMapping: maps[p.alias] ?? null })),
       mfaRequired,
+      providerOnly: await this.providerOnlyState(user.orgId),
     };
+  }
+
+  /** What the "only through our provider" switch is set to. */
+  private async providerOnlyState(orgId: string) {
+    if (isMultiTenant()) return { available: false as const };
+    const policy = await this.providerOnly.policyFor(orgId);
+    const org = await this.prisma.organization.findFirst({
+      where: { id: orgId },
+      select: { breakGlassUserId: true },
+    });
+    const bgId = policy?.breakGlassUserId ?? org?.breakGlassUserId ?? null;
+    const bg = bgId
+      ? await this.prisma.user.findFirst({ where: { id: bgId, orgId }, select: { username: true } })
+      : null;
+    return {
+      available: true as const,
+      enabled: policy !== null,
+      alias: policy?.alias ?? null,
+      lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null,
+      breakGlassUsername: bg?.username ?? null,
+      allowedIps: policy?.allowedIps ?? [],
+    };
+  }
+
+  /**
+   * Require everyone to sign in through one sign-in method (a password
+   * then no longer works, so provider rules such as two-step sign-in and
+   * conditional access cannot be skipped). Refused unless it is safe: the
+   * method exists, and either the admin turning it on has just signed in
+   * through it or a break-glass admin is named.
+   */
+  @Put('provider-only')
+  async putProviderOnly(@CurrentUser() user: AuthUser, @Body() dto: ProviderOnlyDto) {
+    assertNotLocked();
+    if (isMultiTenant()) {
+      throw new BadRequestException('This setting is for installs that serve one organization.');
+    }
+    if (envProviderAlias() !== null) {
+      throw new ForbiddenException(
+        'The server operator set this with GRATIS_SIGN_IN_PROVIDER_ONLY. Change it there.',
+      );
+    }
+    if (!dto.enabled) {
+      await this.prisma.organization.update({
+        where: { id: user.orgId },
+        data: { signInProviderOnly: null, breakGlassUserId: null, breakGlassAllowedIps: Prisma.DbNull },
+      });
+      this.providerOnly.invalidate();
+      await this.keycloak.setResetPasswordAllowed(true);
+      this.record(user, 'provider-only-off', { alias: '' });
+      return this.providerOnlyState(user.orgId);
+    }
+    const alias = assertAlias(dto.alias ?? '');
+    const known = await this.keycloak.listIdentityProviders();
+    const provider = known.find((p) => p.alias === alias);
+    if (!provider || !provider.enabled) {
+      throw new BadRequestException('That sign-in method does not exist or is turned off.');
+    }
+    let allowedIps: string[];
+    try {
+      allowedIps = parseAllowedIps(dto.allowedIps ?? []);
+    } catch (e) {
+      throw new BadRequestException(e instanceof Error ? e.message : 'Invalid address list.');
+    }
+    let breakGlassId: string | null = null;
+    const bgName = dto.breakGlassUsername?.trim();
+    if (bgName) {
+      const row = await this.prisma.user.findFirst({
+        where: { orgId: user.orgId, username: bgName },
+        select: { id: true, orgRole: true, deletedAt: true, disabledAt: true },
+      });
+      if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {
+        throw new BadRequestException(
+          'The emergency account must be an active admin of this organization.',
+        );
+      }
+      breakGlassId = row.id;
+    }
+    // Tokens carry the sign-in method only once every client reports it.
+    await this.keycloak.ensureAliasClaim();
+    if (breakGlassId === null && user.signedInVia !== alias) {
+      throw new ConflictException(
+        `Sign out and sign in again with ${provider.displayName}, then turn this on. ` +
+          'That proves the method works for you, so you cannot lock yourself out. ' +
+          'Or name an emergency admin account who can still use a password.',
+      );
+    }
+    await this.keycloak.setResetPasswordAllowed(false);
+    await this.prisma.organization.update({
+      where: { id: user.orgId },
+      data: {
+        signInProviderOnly: alias,
+        breakGlassUserId: breakGlassId,
+        breakGlassAllowedIps: allowedIps.length > 0 ? (allowedIps as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+      },
+    });
+    this.providerOnly.invalidate();
+    this.record(user, 'provider-only-on', {
+      alias,
+      breakGlass: breakGlassId !== null,
+      ipLimits: allowedIps.length,
+    });
+    return this.providerOnlyState(user.orgId);
+  }
+
+  private record(user: AuthUser, op: string, detail: Record<string, unknown>): void {
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'provider_only',
+      targetId: user.orgId,
+      outcome: 'succeeded',
+      detail: { op, ...detail },
+    });
   }
 
   /**
@@ -297,6 +427,12 @@ export class AdminSecurityController {
   async remove(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
     assertNotLocked();
     const target = assertAlias(alias);
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    if (policy !== null && policy.alias === target) {
+      throw new BadRequestException(
+        'Everyone is required to sign in through this method. Turn that requirement off before removing it.',
+      );
+    }
     await this.keycloak.deleteIdentityProvider(target);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);

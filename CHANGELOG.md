@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: an admin can require everyone to sign in through the organization's identity provider (Admin, Sign-in, "Require your identity provider"), for installs that serve one organization. A portal password then stops working for everyone except one named emergency admin, so the provider's two-step sign-in and access rules cannot be skipped. It applies to the web portal, the Android and iOS apps, the QGIS plugin and the ArcGIS Pro add-in, and works with any sign-in method, not only Microsoft Entra ID. The ArcGIS token endpoint stops taking passwords too (a personal API key still works). The switch refuses to turn on unless you cannot be locked out. Details in the sign-in providers guide. One small database change (three columns on the organization) runs on upgrade.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.

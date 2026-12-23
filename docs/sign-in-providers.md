@@ -268,6 +268,81 @@ both sides must trust it, or reading the discovery address and the
 sign-in itself will fail. Add the authority's certificate for the API
 (`NODE_EXTRA_CA_CERTS`) and to the Keycloak truststore.
 
+## Require your provider (no portal passwords)
+
+By default people can sign in with your provider or with a portal
+password. A portal password is checked by GratisGIS alone, so it skips
+whatever your provider enforces, such as two-step sign-in and
+conditional access. If your organization needs those rules to apply to
+everyone, turn on **Require your identity provider** in **Admin ->
+Sign-in**. It works with any sign-in method added on that page, not only
+Microsoft Entra ID.
+
+This setting is for an install that serves one organization. A server
+that serves several organizations does not offer it.
+
+### Turning it on
+
+1. Add and test your sign-in method first (see above).
+2. In **Admin -> Sign-in**, choose the method under **Require your
+   identity provider**. The first time, GratisGIS prepares the sign-in so
+   that each token says which method it came through. Tokens issued
+   before that do not say, so you will be asked to **sign out and sign in
+   again with your provider**, then turn it on.
+3. Optionally name an **emergency admin**. This is one local admin who can
+   still use a password if your provider is down. You can also limit that
+   account to some addresses (one address or range per line, such as
+   `203.0.113.7` or `10.0.0.0/8`).
+4. Choose **Turn on**.
+
+The switch refuses to turn on unless it cannot lock you out: either you
+have just signed in through the method yourself, or an emergency admin is
+named. The method you chose cannot be removed while the switch is on.
+
+### What changes
+
+- **Every client is checked, on every request.** The web portal, the
+  Android and iOS apps, the QGIS plugin and the ArcGIS Pro add-in are all
+  refused (401, "This organization requires signing in through its
+  identity provider") when their token did not come through the chosen
+  method. Sessions that are already open stop working at their next
+  request, and people sign in again through the provider. The check is in
+  the API, so it does not depend on the sign-in page.
+- **The sign-in page goes straight to your provider.** People are not
+  shown a password form. The "forgot password" link is removed from the
+  sign-in page while the switch is on.
+- **ArcGIS clients.** The ArcGIS token endpoint stops accepting passwords
+  for everyone except the emergency admin. A **personal API key** keeps
+  working as the password, as it always did for people who sign in through
+  a provider. An ArcGIS token made from a password before the switch was
+  turned on stops working when the switch does.
+- **API keys.** Keys can only be created by someone signed in through the
+  provider. Keys that exist already keep working until they expire or are
+  revoked; review them (a person's keys stop when the person is disabled).
+- **Emergency admin.** It is the only account that can use a password.
+  Every request it makes is written to **Admin -> Audit**, and if you gave
+  it a list of addresses, requests from anywhere else are refused. It is
+  also refused when it tries to create an API key. To sign in with it, open
+  `/signin?local=1` on your portal, which shows the Keycloak sign-in form
+  without sending people to the provider.
+
+### Setting it from the server
+
+An operator can force the setting with environment variables on the
+`portal-api` service, which also stops admins changing it in the app:
+
+- `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>` of the method everyone must use.
+- `GRATIS_BREAK_GLASS_USER=<username>` of the emergency admin (optional).
+- `GRATIS_BREAK_GLASS_IPS=<address or range>,<address or range>` limiting
+  that account (optional).
+
+### Turning it off
+
+Choose **Turn off** in the same place. If your provider is the problem,
+sign in as the emergency admin, or ask the server operator to remove
+`GRATIS_SIGN_IN_PROVIDER_ONLY`. Turning it off also brings the "forgot
+password" link back.
+
 ## If something goes wrong
 
 - **The form says the host is not a public sign-in service.** The
@@ -288,7 +363,13 @@ sign-in itself will fail. Add the authority's certificate for the API
   **Admin -> Sign-in** is listed, then reload the sign-in page.
 - **You want to be sure you cannot lock yourself out.** Keep an account
   that already works signed in on another device until you have tested
-  the new method.
+  the new method. If you turn on "Require your identity provider", name an
+  emergency admin.
+- **Everyone gets "This organization requires signing in through its
+  identity provider".** The switch is on and the token did not come
+  through the chosen method. Sign out and sign in again with the provider.
+  If the provider's tokens still do not carry the method, sign in as the
+  emergency admin and turn the switch off.
 
 ## About the Keycloak admin console
 

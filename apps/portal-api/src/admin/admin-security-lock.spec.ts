@@ -16,7 +16,7 @@ describe('AdminSecurityController in public-testing mode', () => {
     setMfaRequired: jest.fn(),
   };
   const prisma = { systemSetting: { upsert: jest.fn(), findFirst: jest.fn() } };
-  const ctrl = new AdminSecurityController(kc as never, prisma as never);
+  const ctrl = new AdminSecurityController(kc as never, prisma as never, {} as never);
   const user = { id: 'a', orgId: 'o', orgSlug: 'o' } as unknown as AuthUser;
 
   beforeEach(() => {

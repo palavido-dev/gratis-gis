@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { GroupMappingEditor, type GroupMapping } from './group-mapping-editor';
+import { ProviderOnlyPanel, type ProviderOnlyState } from './provider-only-panel';
 
 export interface SecurityState {
   providers: Array<{
@@ -14,6 +15,7 @@ export interface SecurityState {
     groupMapping?: GroupMapping | null;
   }>;
   mfaRequired: boolean;
+  providerOnly?: ProviderOnlyState;
 }
 
 const EMPTY_FORM = {
@@ -177,6 +179,10 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
           {t('adminSecurity.requireAuthenticator')}
         </label>
       </section>
+
+      {state.providerOnly ? (
+        <ProviderOnlyPanel initial={state.providerOnly} providers={state.providers} />
+      ) : null}
 
       <section>
         <h2 className="text-sm font-semibold text-ink-0">
