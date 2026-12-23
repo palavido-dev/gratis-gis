@@ -66,6 +66,7 @@ Minor release. Utility network tracing (shut-off valves, flow, customers) in the
 - Fixed: satellite areas for offline use now stop with a clear message where the imagery source has no detailed imagery for the area, instead of saving a nearly blank map. Imagery from sources that mix PNG and JPEG tiles is no longer dropped.
 - Fixed: a collection's picture on the Collections list is now drawn when its map uses a vector-style basemap, using the organization's default raster basemap instead of leaving a placeholder.
 - Fixed: the Network page opens on its pipes (also when the layer has no stored extent), and counts use singular and plural.
+- Fixed: signing in with an account whose role the portal does not recognise (for example `editor` instead of `contributor`) showed only "Something went wrong". It now shows a page that says the role is unknown and which roles are valid, and the account still gets no access.
 - Fixed: a valve that will not turn keeps its number on every screen, in the portal and in both apps.
 - Security: updated mysql2 and semver to patched versions.
 - Fixed: the signed-in OGC landing page now has the service-desc link and the OpenAPI document.
