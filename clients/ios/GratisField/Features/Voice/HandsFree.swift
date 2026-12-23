@@ -408,8 +408,21 @@ struct HandsFreeHooks: ViewModifier {
 
     /// `p` is the problem just published: a published property sends its new value before it stores it, so reading
     /// `state.problem` in that callback would still give the old one. It is cleared on the next turn, once stored.
-    private func takeProblem(_ p: VoiceProblem?) {
+    private func takeProblem(_ p: VoiceProblem?, afterCover: Bool = false) {
         guard !covered, let p else { return }
+        if afterCover {
+            // The form is still sliding off the map: an alert presented now is dropped. Wait for it to be gone.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                guard !covered, state.problem == p else { return }
+                show(p)
+            }
+        } else {
+            show(p)
+        }
+    }
+
+    private func show(_ p: VoiceProblem) {
         shown = p
         shownIsStop = state.problemIsStop
         DispatchQueue.main.async { if state.problem == p { state.problem = nil } }
@@ -425,7 +438,7 @@ struct HandsFreeHooks: ViewModifier {
             // Whatever stopped the session is said in words, with the way to Settings when that is the fix.
             // An alert cannot be shown from the map while the form covers it, so it waits there until the form is closed.
             .onReceive(state.$problem) { p in takeProblem(p) }
-            .onChange(of: covered) { _ in takeProblem(state.problem) }
+            .onChange(of: covered) { _ in takeProblem(state.problem, afterCover: true) }
             .alert(String(localized: shownIsStop ? "voice_problem_stopped_title" : "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
                 if shown?.opensSettings == true {
                     Button(String(localized: "capture_settings_open")) {
