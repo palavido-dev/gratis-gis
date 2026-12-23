@@ -407,18 +407,17 @@ for a test that ran a VM backup it fails until you do these steps in order.
 1. **Locks.** The delete locks block deleting the group. Remove the two
    `no-delete` locks on the storage account and the Recovery Services
    vault (`az lock delete`), or deploy a test with `deleteLocks` false.
-2. **VM backup.** The vault has soft delete on by default, which keeps
-   deleted recovery points for 14 days and blocks deleting the vault. For a
-   test, set `vaultSoftDelete` to `Disabled` when you deploy, or turn it off
-   before deleting anything:
-   `az backup vault backup-properties set -g <group> -n <vault> --soft-delete-feature-state Disable`.
-   Then stop protection and delete the data
+2. **VM backup.** Azure enforces soft delete on Recovery Services vaults
+   and it cannot be turned off, so deleted backup data stays for 14 days
+   (the default, free for the first 14 days of vaulted data). Stop
+   protection and delete the data
    (`az backup protection disable ... --delete-backup-data true --yes`).
-   If items were already deleted while soft delete was on, they sit in a
-   soft-deleted state: undelete each one
-   (`az backup protection undelete`), then disable protection with data
-   deletion again. If vault immutability was turned on, set it back to
-   `Disabled` first; a locked vault cannot be emptied early at all.
+   The items stay soft deleted for 14 days at no charge. A vault holding
+   only soft-deleted items can then be deleted and goes into a soft-deleted
+   state, so delete the vault, then the group. The vault name lingers for
+   14 days: a rebuild in that time should use a new `namePrefix`. If
+   vault immutability was turned on, set it back to `Disabled` first; a
+   locked vault cannot be emptied early at all.
 3. **Snapshot group.** Fast-restore snapshots live in a separate resource
    group that Azure Backup creates, named from `<resource group>-snapshots`
    plus the region and a number (for example `gratisgis-test-snapshots_eastus2_1`).
@@ -433,6 +432,9 @@ for a test that ran a VM backup it fails until you do these steps in order.
 6. **Key Vault** has purge protection: its name stays reserved for 90 days
    after deletion, and a redeploy with the same names can then fail. For a
    test you rebuild often, set `keyVaultPurgeProtection` to false.
+7. **Custom roles** outlive the group. They are free, but remove them:
+   `az role definition delete --name <roleName>` for each role whose name
+   starts with your `namePrefix`.
 
 Deleting only the VM keeps the data disk on purpose (`deleteOption` is
 `Detach`).
