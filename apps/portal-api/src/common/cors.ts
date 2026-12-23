@@ -17,6 +17,12 @@
  *    other websites can load it into their own Leaflet or OpenLayers
  *    page. Those need `*`, read methods only.
  *
+ * An install reachable only inside a company network may not want any
+ * outside website a staff member visits to read that open-data surface
+ * through their browser, so `PUBLIC_CORS_ORIGINS` narrows it: unset or
+ * `*` (any origin, today's behaviour), a comma list of origins, or
+ * `off` (no CORS headers at all). See parsePublicCorsOrigins.
+ *
  * Everything else answers only origins listed in
  * `CORS_ALLOWED_ORIGINS` (comma separated, exact origin match). The
  * default is the empty list, which emits no CORS headers, so an
@@ -41,6 +47,48 @@ export const PUBLIC_CORS: CorsOptions = {
   origin: '*',
   methods: ['GET', 'HEAD', 'OPTIONS'],
 };
+
+/**
+ * Read PUBLIC_CORS_ORIGINS. Unset or blank means any origin (the
+ * default). `*` is the same, written out. `off` (or `none`) turns
+ * cross-origin access to the open-data routes off. Anything else must
+ * be a comma list of http(s) origins such as `https://maps.example.org`
+ * (a trailing slash is fine, a path is not). A value that is none of
+ * these throws, so a typo stops startup instead of quietly opening or
+ * closing the surface.
+ */
+export function parsePublicCorsOrigins(raw: string | undefined): CorsOptions {
+  const value = (raw ?? '').trim();
+  if (value === '' || value === '*') return PUBLIC_CORS;
+  const lower = value.toLowerCase();
+  if (lower === 'off' || lower === 'none') return { origin: false, methods: PUBLIC_CORS.methods };
+  const origins: string[] = [];
+  for (const part of value.split(',')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      throw invalidPublicCors(entry);
+    }
+    const bare = url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !bare) {
+      throw invalidPublicCors(entry);
+    }
+    if (!origins.includes(url.origin)) origins.push(url.origin);
+  }
+  if (origins.length === 0) throw invalidPublicCors(value);
+  return { origin: origins, methods: PUBLIC_CORS.methods };
+}
+
+function invalidPublicCors(entry: string): Error {
+  return new Error(
+    `PUBLIC_CORS_ORIGINS has a value that is not allowed: "${entry}". ` +
+      'Use * (any site, the default), off (no cross-origin access), or a comma separated list of ' +
+      'origins such as https://maps.example.org,https://intranet.example.org.',
+  );
+}
 
 export function isPublicCorsPath(url: string): boolean {
   const path = url.split('?', 1)[0] ?? '';
@@ -90,8 +138,9 @@ export function parseAllowedOrigins(
 export function corsOptionsFor(
   req: { url?: string; headers?: Record<string, unknown> },
   allowedOrigins: readonly string[],
+  publicCors: CorsOptions = PUBLIC_CORS,
 ): CorsOptions {
-  if (isPublicCorsPath(req.url ?? '')) return PUBLIC_CORS;
+  if (isPublicCorsPath(req.url ?? '')) return publicCors;
   const own = ownTenantOrigin(req);
   return { origin: own === null ? [...allowedOrigins] : [...allowedOrigins, own] };
 }

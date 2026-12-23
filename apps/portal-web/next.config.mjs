@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { fileURLToPath } from 'node:url';
-import { PAGE_CSP, PAGE_CSP_SOURCE } from './src/lib/content-security-policy.mjs';
+import { PAGE_CSP, PAGE_CSP_SOURCE, WORKER_CSP, WORKER_CSP_SOURCE } from './src/lib/content-security-policy.mjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -67,6 +67,12 @@ const nextConfig = {
             value: PAGE_CSP,
           },
         ],
+      },
+      // Bundled scripts: the DuckDB worker needs eval, pages do not. A
+      // script file's own policy applies only when it runs as a worker.
+      {
+        source: WORKER_CSP_SOURCE,
+        headers: [{ key: 'Content-Security-Policy', value: WORKER_CSP }],
       },
       // The assistant approval page is never framed, not even by this site.
       // Listed after the rule above so its policy replaces that one.
