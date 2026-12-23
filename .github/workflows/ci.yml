@@ -347,6 +347,8 @@ jobs:
         run: bash infra/upgrade-external.test.sh
 
       - name: Deploy guard against an empty external database
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/deploy-external.test.sh
 
   external-db-tls:

@@ -156,27 +156,49 @@ without a restart where the template assumes it.
 ## Moving an existing install
 
 For an install that already runs the bundled database. Do this at a quiet
-time; the portal is unavailable between steps 2 and 5.
+time; the portal is unavailable from step 2 until step 6 finishes.
 
 1. Create the server and set it up (the steps above) but do not point the
-   stack at it yet. `deploy.sh` refuses to start on an empty external server
-   while the old data volume exists, so a mistake here cannot create a second,
-   empty portal.
-2. Stop the portal so nothing writes: `docker compose -f infra/docker-compose.prod.yml
-   --env-file infra/.env.prod stop portal-api portal-worker`.
-3. Dump the portal database from the bundled container, in custom format:
-   `docker exec <postgres container> pg_dump -Fc -U gratisgis -d gratisgis > portal.dump`.
-   Keycloak keeps its own database; dump it the same way (`-d keycloak`).
-4. Restore into the server as the owner login, not the administrator:
-   `pg_restore --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`
-   (with the connection in `PG*` variables, as the setup script does). The
-   extensions are already there from the setup script. PostGIS on the server
-   may be an older minor version than the bundled 3.7; the trial restores a
-   real dump to check that this works. Then check row counts on the main
-   tables against the old database.
-5. Set `POSTGRES_HOST` and the other external settings in `infra/.env.prod`
+   stack at it yet. If the install uses the multi-organization logins
+   (`GRATIS_TENANCY=multi`), also run `infra/postgres/create-db-roles.sh`
+   against the server now. The dump grants to those logins, so they must exist
+   before the restore. A dump does not carry passwords (logins are not part of
+   a database dump), so `.env.prod` must use the passwords set on the server.
+   `deploy.sh` refuses to start while the old data volume exists and the server
+   lacks migrations, organizations or users, so a mistake here cannot create a
+   second, empty or half-filled portal. If the install used another Compose
+   project name than `gratis-gis-prod`, set `GG_COMPOSE_PROJECT` to it so that
+   check can find the old volume.
+2. Stop every service that writes, then start only the database. Stopping
+   only the portal is not enough: Keycloak (sessions, users, events),
+   the script runner and the point cloud worker write too.
+   `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod stop`
+   then `... start postgres`.
+3. Dump both databases from the bundled container, in custom format:
+   `docker exec <postgres container> pg_dump -Fc -U gratisgis -d gratisgis > portal.dump`
+   and the same for Keycloak with `-d keycloak` and its login, into
+   `keycloak.dump`.
+4. Restore into the server as each database's own login, not the
+   administrator. The dump contains `COMMENT ON EXTENSION` lines that only an
+   extension's owner may run, and `--exit-on-error` would stop on them, so
+   leave them out with a filtered list:
+   `pg_restore -l portal.dump | grep -v 'COMMENT - EXTENSION' > portal.toc`
+   then
+   `pg_restore -L portal.toc --no-owner --role=gratisgis --exit-on-error -d gratisgis portal.dump`.
+   Do the same for Keycloak (`keycloak.toc`, `--role=keycloak`, `-d keycloak`).
+   Give the connection in `PG*` variables as the setup script does. The
+   extensions already exist from the setup script. PostGIS on the server may be
+   an older minor version than the bundled 3.7; the trial restores a real dump
+   to check that this works.
+5. Check the result against the old database. Counts must match for
+   `SELECT count(*) FROM _prisma_migrations`, `organization`, `"user"`, `item`
+   and `observation`. Check that partition settings came across:
+   `SELECT parent_table FROM partman.part_config` lists the same tables as on
+   the old database, and `CALL partman.run_maintenance_proc()` runs as the
+   owner login. The portal runs that call itself, so no job needs moving.
+6. Set `POSTGRES_HOST` and the other external settings in `infra/.env.prod`
    and run `./infra/deploy.sh`. It checks that the server holds the data.
-6. When the install has run on the new server for a while, set
+7. When the install has run on the new server for a while, set
    `vmDatabaseRetired` to `true` and redeploy the template, which replaces
    the VM-backup alerts with the server alerts. The old `pgdata` volume stays
    until you remove it by hand. Keep it until you have restored from the

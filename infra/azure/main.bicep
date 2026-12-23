@@ -368,6 +368,22 @@ resource dbNsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = if (flexib
         }
       }
       {
+        // The platform's health probes come from Azure's own address range.
+        // The default rule that allows them sits below the deny rule, so
+        // allow them here, first.
+        name: 'allow-azure-load-balancer'
+        properties: {
+          priority: 3900
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: '*'
+          sourceAddressPrefix: 'AzureLoadBalancer'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '*'
+        }
+      }
+      {
         name: 'deny-other-virtual-network-sources'
         properties: {
           priority: 4000
