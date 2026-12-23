@@ -33,3 +33,17 @@ ec7f247c2797c010d49d96d3325289ec3ba1426b:apps/portal-api/src/auth/esri-provider-
 # 2026-12-23: corrected ids, same public built-in roles (Key Vault Secrets User and Officer).
 26e9adc8b1e5b41bad1ee7cbe04d3837060cecdf:infra/azure/main.bicep:generic-api-key:158
 26e9adc8b1e5b41bad1ee7cbe04d3837060cecdf:infra/azure/main.bicep:generic-api-key:159
+# 2026-12-23: the squash-merge of #2032 gave the two Key Vault built-in role
+# ids new fingerprints. The lines now also carry an inline gitleaks:allow,
+# which survives future squashes. 9aebbc1b is the #2020 squash with the
+# earlier wrong ids on lines 128 and 129.
+2efc8fe746b08b3e26849a41747754ae41eab8e5:infra/azure/main.bicep:generic-api-key:158
+2efc8fe746b08b3e26849a41747754ae41eab8e5:infra/azure/main.bicep:generic-api-key:159
+9aebbc1b4200b544914c9cedb77f46e53b1e521f:infra/azure/main.bicep:generic-api-key:128
+9aebbc1b4200b544914c9cedb77f46e53b1e521f:infra/azure/main.bicep:generic-api-key:129
+# Squash-merge commits of today's earlier PRs (#2023, #2019, #2024). The
+# per-branch fingerprints above carry branch hashes that never reach main.
+9a16642dbf4799bd2d55ce94d85066c98428ac97:infra/pitr/azurite.pitr.test.sh:generic-api-key:39
+e8b46a987819447ad99a5352839bb31f0e5bc1a4:apps/portal-api/src/auth/esri-provider-only.spec.ts:generic-api-key:10
+3eef9164658780e7e2303ff95c2ff1d0680d836c:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:13
+3eef9164658780e7e2303ff95c2ff1d0680d836c:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:14
