@@ -132,7 +132,7 @@ final class FieldFlowTests: FieldUITestCase {
 
     /// Tapping hands-free voice points when the phone cannot listen says why, in words, and starts nothing.
     func testHandsFreeVoiceSaysWhyItCannotStart() {
-        for (outcome, words, settings) in [("denied", "microphone", true), ("unavailable", "cannot listen", false), ("nolanguage", "offline English", false)] {
+        for (outcome, words, settings) in [("denied", "speech recognition", true), ("nomic", "microphone", true), ("unavailable", "cannot listen", false), ("nolanguage", "offline English", false)] {
             app.launchEnvironment["GG_UITEST_VOICE"] = outcome
             launchAndSignIn()
             openMap()
