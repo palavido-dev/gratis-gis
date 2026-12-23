@@ -30,3 +30,6 @@ ec7f247c2797c010d49d96d3325289ec3ba1426b:apps/portal-api/src/auth/esri-provider-
 # Storage Blob Data Contributor), and grant nothing by themselves.
 347452c0ec35e2ace302978514b66c2567d03d74:infra/azure/main.bicep:generic-api-key:125
 347452c0ec35e2ace302978514b66c2567d03d74:infra/azure/main.bicep:generic-api-key:126
+# 2026-12-23: corrected ids, same public built-in roles (Key Vault Secrets User and Officer).
+26e9adc8b1e5b41bad1ee7cbe04d3837060cecdf:infra/azure/main.bicep:generic-api-key:158
+26e9adc8b1e5b41bad1ee7cbe04d3837060cecdf:infra/azure/main.bicep:generic-api-key:159

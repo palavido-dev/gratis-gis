@@ -93,6 +93,19 @@ param vmBackupTimeUtc string = '02:00'
 @maxValue(365)
 param vmBackupRetentionDays int = 14
 
+@description('How often the VM is backed up. daily runs once at vmBackupTimeUtc. every4hours runs six times a day (the shortest the Enhanced policy allows) and keeps six times as many fast-restore snapshots, which costs more. The database has its own continuous backup either way.')
+@allowed(['daily', 'every4hours'])
+param vmBackupFrequency string = 'daily'
+
+@description('Days the fast-restore snapshots are kept next to the VM, 1 to 30. Older recovery points live in the vault. Snapshots are billed as disk snapshots, so a shorter time costs less.')
+@minValue(1)
+@maxValue(30)
+param vmBackupSnapshotDays int = 2
+
+@description('Vault immutability for VM recovery points. Unlocked blocks deleting or shortening recovery points before they expire, but the setting can still be turned off. Locking it makes it permanent and cannot be undone, so the template never locks it: see docs/cloud/azure.md. Disabled sets nothing.')
+@allowed(['Disabled', 'Unlocked'])
+param vaultImmutability string = 'Disabled'
+
 @minValue(30)
 @maxValue(730)
 param logRetentionDays int = 30
@@ -142,8 +155,8 @@ var filesContainerName = 'portalfiles'
 var createBastion = bastionMode != 'none'
 
 // Built-in role definition IDs.
-var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0f2c66ed7f09'
-var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2d9f0ccd'
+var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
+var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 
 var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
 var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
@@ -612,9 +625,11 @@ resource backupWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' =
     type: 'CustomRole'
     permissions: [
       {
-        actions: []
-        dataActions: [
+        // Container read is a control-plane action, not a data action.
+        actions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+        ]
+        dataActions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete'
@@ -650,9 +665,11 @@ resource filesWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = 
     type: 'CustomRole'
     permissions: [
       {
-        actions: []
-        dataActions: [
+        // Container read is a control-plane action, not a data action.
+        actions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+        ]
+        dataActions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
@@ -772,7 +789,10 @@ resource dcra 'Microsoft.Insights/dataCollectionRuleAssociations@2023-03-11' = {
 
 // ---------- VM backup ----------
 
-resource rsv 'Microsoft.RecoveryServices/vaults@2024-04-01' = {
+// API 2025-01-01 or later is needed to back up a Trusted Launch VM with a
+// Standard policy. This template uses the Enhanced (V2) policy, which also
+// allows a backup every 4 hours and snapshots kept up to 30 days.
+resource rsv 'Microsoft.RecoveryServices/vaults@2025-02-01' = {
   name: '${namePrefix}-rsv'
   location: location
   tags: tags
@@ -782,24 +802,50 @@ resource rsv 'Microsoft.RecoveryServices/vaults@2024-04-01' = {
   }
   properties: {
     publicNetworkAccess: 'Enabled'
+    securitySettings: {
+      immutabilitySettings: {
+        state: vaultImmutability
+      }
+    }
   }
 }
 
-resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2024-04-01' = {
+var backupStart = '2000-01-01T${vmBackupTimeUtc}:00Z'
+
+resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2025-02-01' = {
   parent: rsv
-  name: 'gratisgis-daily'
+  name: 'gratisgis-enhanced'
   properties: {
     backupManagementType: 'AzureIaasVM'
-    instantRpRetentionRangeInDays: 2
-    schedulePolicy: {
-      schedulePolicyType: 'SimpleSchedulePolicy'
-      scheduleRunFrequency: 'Daily'
-      scheduleRunTimes: ['2000-01-01T${vmBackupTimeUtc}:00Z']
+    policyType: 'V2'
+    instantRpRetentionRangeInDays: vmBackupSnapshotDays
+    // Fast-restore snapshots are kept in a resource group that Azure Backup
+    // creates and names <prefix>_<region>_<number>. It is not part of this
+    // deployment, so deleting the group does not remove it (see the guide).
+    instantRPDetails: {
+      azureBackupRGNamePrefix: '${resourceGroup().name}-snapshots'
     }
+    schedulePolicy: vmBackupFrequency == 'daily'
+      ? {
+          schedulePolicyType: 'SimpleSchedulePolicyV2'
+          scheduleRunFrequency: 'Daily'
+          dailySchedule: {
+            scheduleRunTimes: [backupStart]
+          }
+        }
+      : {
+          schedulePolicyType: 'SimpleSchedulePolicyV2'
+          scheduleRunFrequency: 'Hourly'
+          hourlySchedule: {
+            interval: 4
+            scheduleWindowStartTime: backupStart
+            scheduleWindowDuration: 24
+          }
+        }
     retentionPolicy: {
       retentionPolicyType: 'LongTermRetentionPolicy'
       dailySchedule: {
-        retentionTimes: ['2000-01-01T${vmBackupTimeUtc}:00Z']
+        retentionTimes: [backupStart]
         retentionDuration: {
           count: vmBackupRetentionDays
           durationType: 'Days'
@@ -810,7 +856,7 @@ resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2024-04-
   }
 }
 
-resource vmProtection 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems@2024-04-01' = {
+resource vmProtection 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems@2025-02-01' = {
   name: '${rsv.name}/Azure/iaasvmcontainer;iaasvmcontainerv2;${resourceGroup().name};${vmName}/vm;iaasvmcontainerv2;${resourceGroup().name};${vmName}'
   properties: {
     protectedItemType: 'Microsoft.Compute/virtualMachines'

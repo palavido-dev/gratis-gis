@@ -29,7 +29,7 @@ One resource group holds everything.
 | Key Vault (RBAC, purge protection) | Source of truth for the install's secrets. |
 | Storage account and a private container | Database backups from pgBackRest. Versioning, soft delete and a lifecycle rule. No public access, no shared key access. |
 | Log Analytics workspace, Azure Monitor Agent, data collection rule | System and container logs, plus CPU, memory and disk counters. |
-| Recovery Services vault with a daily VM backup policy | Second layer of backup. |
+| Recovery Services vault with an Enhanced VM backup policy (daily by default) | Second layer of backup. |
 | Azure Bastion (Developer by default) | Admin access with no public SSH port. |
 | Optional: budget alert, daily auto-shutdown | Cost controls, off unless you set them. |
 
@@ -42,7 +42,7 @@ already have a way in.
 
 | Where | What | Protected by |
 | --- | --- | --- |
-| Data disk, `/var/lib/docker` | Postgres (the portal and Keycloak databases), uploaded files (photos, attachments) in the bundled storage service, other Docker volumes | Continuous database backup to Blob storage (primary), daily VM backup (second layer) |
+| Data disk, `/var/lib/docker` | Postgres (the portal and Keycloak databases), uploaded files (photos, attachments) in the bundled storage service, other Docker volumes | Continuous database backup to Blob storage (primary), VM backup (second layer) |
 | OS disk | Ubuntu, the Git checkout in `/opt/gratis-gis`, `infra/.env.prod` and `infra/.env.pitr` | Rebuilt from the template and Key Vault. The VM backup covers it too. |
 | Blob container `pgbackrest` | Encrypted database backups and the write-ahead log | Soft delete, versioning, lifecycle rule, a VM role that cannot delete the container, a delete lock on the account |
 | Key Vault | Secrets, one per variable | Soft delete (90 days), purge protection, access by role |
@@ -53,7 +53,7 @@ Photos and uploads stay in the storage service that ships in the stack,
 on the data disk. They are not written to Azure Blob Storage. The
 reasons: it needs no code change, the field apps and the portal already
 work with it, and it keeps the install the same on every host. The cost
-is that files are protected by the daily VM backup (disk snapshots) and
+is that files are protected by the VM backup (disk snapshots) and
 by an hourly copy to a locked Blob container
 ([file-backup.md](file-backup.md)), not by a point-in-time stream like the
 database.
@@ -127,7 +127,7 @@ is a different project, not a parameter.
    restore to a chosen minute, onto the same VM or onto a new one built
    from this template. Steps: [restore-runbook.md](restore-runbook.md);
    design: [backup-design.md](backup-design.md).
-2. **The daily VM backup is the second layer.** Azure Backup takes
+2. **The VM backup is the second layer.** Azure Backup takes
    snapshots of both disks. Without an agent script they are
    crash-consistent: the files on disk are as they would be after a
    power cut, which Postgres recovers from, but a restore of a snapshot
@@ -138,6 +138,40 @@ is a different project, not a parameter.
 
 Restoring the data disk alone loses the files written since the last
 snapshot. That is the gap that native Blob storage would close.
+
+### The VM backup policy
+
+The VM uses Trusted Launch. Azure Backup's Standard policy supports a
+Trusted Launch VM only through API version 2025-01-01 or later, so the
+template uses the Enhanced (V2) policy at API 2025-02-01
+([Microsoft's Enhanced policy page](https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-enhanced-policy)).
+An Enhanced policy cannot be changed back to Standard later.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `vmBackupFrequency` | `daily` at `vmBackupTimeUtc` | `every4hours` is the shortest the Enhanced policy allows (six backups a day). |
+| `vmBackupSnapshotDays` | 2 | Fast-restore snapshots kept next to the VM, 1 to 30 days. |
+| `vmBackupRetentionDays` | 14 | Recovery points kept in the vault. |
+
+Cost: Enhanced policies keep more snapshots than Standard, and Microsoft
+publishes no figure for the difference. Snapshots are billed as disk
+snapshots (incremental, so they grow with how much data changes). A
+backup every 4 hours with 2 days of snapshots keeps about 12 fast-restore
+snapshots instead of 2, so expect that part of the bill to be a few times
+higher; measure it on the first deploy before turning it on for a real
+install. The database backup does not depend on this setting.
+
+### Vault immutability (optional)
+
+`vaultImmutability` is `Disabled` by default. `Unlocked` stops anyone from
+deleting recovery points early or shortening their retention, while the
+setting itself can still be turned off. The template never sets `Locked`,
+because locking is permanent: it cannot be undone, even by the subscription
+owner, and a locked vault's recovery points cannot be removed before they
+expire. To lock it once you are sure, use the portal (the vault, Properties,
+Immutability) or `az backup vault update --immutability-state Locked`
+(check `az backup vault update -h` for your CLI version). For a test, leave
+it `Disabled` or `Unlocked`; teardown needs it `Disabled` (see below).
 
 ## Before you deploy
 
@@ -398,14 +432,45 @@ set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
 
 ## Tearing down a test install
 
-The delete locks block deleting the resource group. For a real install
-that is the point. For a test, deploy with `deleteLocks` set to false, or
-remove the two `no-delete` locks first
-(`az lock delete`). Deleting the VM keeps the data disk on purpose (`deleteOption` is
-`Detach`). Delete the resource group to remove everything. Key Vault has
-purge protection: its name stays reserved for 90 days after deletion, and
-a redeploy into a group with the same name can then fail. For a test you
-rebuild often, set `keyVaultPurgeProtection` to false in your parameters.
+Deleting the resource group does not remove everything on its own, and
+for a test that ran a VM backup it fails until you do these steps in order.
+
+1. **Locks.** The delete locks block deleting the group. Remove the two
+   `no-delete` locks on the storage account and the Recovery Services
+   vault (`az lock delete`), or deploy a test with `deleteLocks` false.
+2. **VM backup.** Azure enforces soft delete on Recovery Services vaults
+   and it cannot be turned off, so deleted backup data stays for 14 days
+   (the default, free for the first 14 days of vaulted data). Stop
+   protection and delete the data
+   (`az backup protection disable ... --delete-backup-data true --yes`).
+   The items stay soft deleted for 14 days at no charge. A vault holding
+   only soft-deleted items can then be deleted and goes into a soft-deleted
+   state, so delete the vault, then the group. The vault name lingers for
+   14 days: a rebuild in that time should use a new `namePrefix`. If
+   vault immutability was turned on, set it back to `Disabled` first; a
+   locked vault cannot be emptied early at all.
+3. **Snapshot group.** Fast-restore snapshots live in a separate resource
+   group that Azure Backup creates, named from `<resource group>-snapshots`
+   plus the region and a number (for example `gratisgis-test-snapshots_eastus2_1`).
+   Deleting the main group leaves it behind and it keeps billing. Delete it
+   after the VM backup is gone.
+4. **File copy policy.** The files container has a time-based retention
+   policy (`filesRetentionDays`, 30 by default, created unlocked). For a
+   test, deploy with `filesRetentionDays` set to 1 (unlocked, never lock
+   it on a test) and delete the policy before deleting the account
+   (`az storage container immutability-policy delete`, with the policy's
+   etag), or wait a day. Check in the first drill whether it blocks
+   deleting the account while files are inside it.
+5. **Delete the group** (`az group delete`), then the snapshot group.
+6. **Key Vault** has purge protection: its name stays reserved for 90 days
+   after deletion, and a redeploy with the same names can then fail. For a
+   test you rebuild often, set `keyVaultPurgeProtection` to false.
+7. **Custom roles** outlive the group. They are free, but remove them:
+   `az role definition delete --name <roleName>` for each role whose name
+   starts with your `namePrefix`.
+
+Deleting only the VM keeps the data disk on purpose (`deleteOption` is
+`Detach`).
 
 ## Not covered yet
 

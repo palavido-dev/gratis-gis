@@ -13,6 +13,9 @@
     "adminAllowedIpRanges": { "value": [] },
     "keyVaultPurgeProtection": { "value": true },
     "deleteLocks": { "value": true },
+    "vmBackupFrequency": { "value": "daily" },
+    "vmBackupSnapshotDays": { "value": 2 },
+    "vaultImmutability": { "value": "Disabled" },
     "budgetContactEmails": { "value": ["you@example.org"] },
     "budgetAmount": { "value": 150 },
     "autoShutdownTimeUtc": { "value": "" }
