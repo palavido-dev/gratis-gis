@@ -131,6 +131,19 @@ export class FakeAgo {
       }
       return json({ success: true, layers: out.slice(0, (def.layers ?? []).length), tables: out.slice((def.layers ?? []).length) });
     }
+    const upd = p.match(/\/rest\/admin\/services\/([^/]+)\/FeatureServer\/(\d+)\/updateDefinition$/);
+    if (upd) {
+      const svc = [...this.services.values()].find((s) => s.name === upd[1]);
+      const layer = svc?.layers[Number(upd[2])];
+      if (!svc || !layer) return json({ error: { code: 404, message: 'Layer not found' } });
+      const def = JSON.parse(params.updateDefinition ?? '{}') as { fields?: Array<{ name: string; domain?: unknown }> };
+      const fields = (layer.def.fields ?? []) as Array<{ name: string; domain?: unknown }>;
+      for (const f of def.fields ?? []) {
+        const target = fields.find((x) => x.name === f.name);
+        if (target && f.domain) target.domain = f.domain;
+      }
+      return json({ success: true });
+    }
     const layerCall = p.match(/\/rest\/services\/([^/]+)\/FeatureServer\/(\d+)\/(addFeatures|deleteFeatures|(\d+)\/addAttachment)$/);
     if (layerCall) {
       const svc = [...this.services.values()].find((s) => s.name === layerCall[1]);

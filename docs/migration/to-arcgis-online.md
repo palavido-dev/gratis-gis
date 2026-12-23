@@ -8,8 +8,8 @@ Enterprise organization, so leaving is always possible.
 > attachments), uploaded files, maps, groups and sharing are sent.
 > People are not. The page is Admin, Migrations, To ArcGIS Online
 > (the API is `/api/admin/export-ago`). This was built and tested against a model of the ArcGIS REST
-> API. It has not yet been run against a live ArcGIS organization; see
-> "First live run" below.
+> API, then run once against a live ArcGIS Online organization; see
+> "First live run" below for what that run found.
 
 ## What is sent, what is not
 
@@ -124,8 +124,35 @@ connection, so no feature is sent twice.
 
 ## First live run
 
-Not done yet. To check the model against a real organization, with a
-test ArcGIS Online organization (a free trial is enough) and a portal
+Run on 23 December 2026 against an ArcGIS Online organization, from a
+portal on release 2.6.0 plus the fix for the first finding below. One
+layer item (two layers: 34 trees with points and 44 inspection rows) with
+9 and 10 photo attachments, and the map that draws it. Layers and the web
+map were sent; groups, sharing and uploaded files were not part of this
+run.
+
+| Check | Result |
+| --- | --- |
+| Sign-in (authorization code with PKCE, redirect address registered on a developer credentials item) | Worked. |
+| Dry run | Worked, after fix 1. It listed 1 layer item, 78 features, 19 attachments, 1 web map. |
+| Run | Succeeded in 25 seconds, nothing failed or was skipped, no throttling. |
+| Hosted feature service | Created. The layer has 34 features and the table 44, as sent. |
+| Field types | Right: text, integer, double, date, object id, global id, and the `gratis_id` field. A field with several choices arrives as one comma separated text, as the dry run said. |
+| Attachments | All 19 accepted by ArcGIS. |
+| Pick lists | **Lost** on the first run (finding 2). |
+| Web map | Created, but opened as a blank map with no basemap (finding 3). |
+
+Findings and what was done about each:
+
+1. **Wrong privilege name.** The dry run asked for `portal:user:publishFeatures`, which does not exist, and so blocked every account. The name is `portal:publisher:publishFeatures`. Fixed.
+2. **Pick lists did not arrive.** The layer definition carried the coded value lists, but the hosted layer came back with none (ArcGIS did not keep a domain given while the layer was added). They are now set in a second call (`updateDefinition`) once the layer exists, and a failure there is named in the run result instead of dropped.
+3. **Blank web map.** A web map with an empty list of base layers draws nothing. When the map has no basemap of its own, the web map now names ArcGIS's topographic basemap.
+
+Still to check after a run with these fixes: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view.
+
+Not yet run live: uploaded files, groups, sharing, a second run that sends nothing, a deleted service created again, and markup in a text value. The steps for those are the list below, which remains the plan for the next live run.
+
+Steps for a live run, with a test ArcGIS Online organization (a free trial is enough) and a portal
 that has one small data layer with a few features and an attachment,
 and one PDF:
 
@@ -152,8 +179,3 @@ shared with groups too; if the organization share stays, tell us and the
 run will send it. Also take an item out of a group here and check it
 leaves that group in ArcGIS.
 
-Things the live run is the check for: the web map document as written
-(layer definition, renderer and popup shapes, the basemap tile address,
-the starting scale), the field widths for long text
-(unlimited text is sent as 4000 characters), the yes/no pick list, and
-that hosted layers accept the layer definition as written.

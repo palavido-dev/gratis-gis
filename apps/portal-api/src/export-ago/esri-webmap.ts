@@ -362,8 +362,21 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
           },
         ],
       }
-    : { title: 'Topographic', baseMapLayers: [] };
-  if (!bm) notes.push('The web map has no basemap of its own; ArcGIS shows its default.');
+    : {
+        // A web map with no base layers draws on a blank page, so ArcGIS's own topographic map is named.
+        title: 'Topographic',
+        baseMapLayers: [
+          {
+            id: 'defaultBasemap',
+            layerType: 'ArcGISTiledMapServiceLayer',
+            title: 'World Topographic Map',
+            url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer',
+            visibility: true,
+            opacity: 1,
+          },
+        ],
+      };
+  if (!bm) notes.push('The web map has no basemap of its own; ArcGIS\'s Topographic basemap is used.');
 
   const center = data.center;
   const view =
