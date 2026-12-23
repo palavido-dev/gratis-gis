@@ -171,6 +171,10 @@ the VM's syslog in Log Analytics, where the journal already goes:
   timer prints nothing, so silence is an alert too);
 - the same two for the database backup.
 
+Each rule is stateful: one email when the condition starts, and the alert
+resolves by itself when it clears. A problem that lasts for hours is one
+email, not one every few minutes.
+
 Turn either pair off with `alertOnFileBackup` or `alertOnDatabaseBackup`
 if you do not enable that backup, or the silence rule fires every time.
 The log lines these rules match come from the scripts' output; check in the

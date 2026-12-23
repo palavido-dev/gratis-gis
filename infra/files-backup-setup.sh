@@ -35,6 +35,12 @@ if [[ -z "$root_user" || -z "$root_pass" ]]; then
   echo "files-backup-setup: MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are not set in $GFB_PROD_ENV." >&2
   exit 2
 fi
+# The key goes into an mc address, so characters that end a user name or
+# password in a URL would break it. bootstrap.sh makes values without them.
+if [[ "$root_user$root_pass" =~ [@/:\?#%\ ] ]]; then
+  echo "files-backup-setup: the file store key in $GFB_PROD_ENV contains one of @ / : ? # % or a space, which setup cannot pass to mc. Set GG_FILES_SRC_KEY and GG_FILES_SRC_SECRET by hand with a read-only user you make yourself." >&2
+  exit 2
+fi
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$GFB_MINIO_CONTAINER" 2>/dev/null | awk '{print $1}')"
 if [[ -z "$ip" ]]; then
   echo "files-backup-setup: container $GFB_MINIO_CONTAINER is not running." >&2
@@ -60,6 +66,15 @@ mc() {
     --entrypoint mc "$GFB_MC_IMAGE" "$@"
 }
 
+# Write the new key to the settings file first. If a step below fails,
+# the file and the store disagree until you run this script again, and the
+# copy's status will say so; the other order leaves a store user whose key
+# is nowhere. The secret is on mc's command line for a moment: only root
+# on this host can see it.
+gfb_set_var "$GFB_ENV_FILE" GG_FILES_SRC_KEY "$GFB_READER_USER"
+gfb_set_var "$GFB_ENV_FILE" GG_FILES_SRC_SECRET "$secret"
+trap 'rm -rf "$tmp"; echo "files-backup-setup: failed part way. Run it again; until then the copy may report a problem." >&2' ERR
+
 # `policy create` is the newer spelling of `policy add`; `attach` of
 # `policy set`. Try the new one first.
 mc admin policy create gg "$GFB_READER_POLICY" /in/policy.json >/dev/null 2>&1 \
@@ -67,8 +82,8 @@ mc admin policy create gg "$GFB_READER_POLICY" /in/policy.json >/dev/null 2>&1 \
 mc admin user add gg "$GFB_READER_USER" "$secret" >/dev/null
 mc admin policy attach gg "$GFB_READER_POLICY" --user "$GFB_READER_USER" >/dev/null 2>&1 \
   || mc admin policy set gg "$GFB_READER_POLICY" user="$GFB_READER_USER" >/dev/null
+trap 'rm -rf "$tmp"' EXIT
+trap - ERR
 
-gfb_set_var "$GFB_ENV_FILE" GG_FILES_SRC_KEY "$GFB_READER_USER"
-gfb_set_var "$GFB_ENV_FILE" GG_FILES_SRC_SECRET "$secret"
 echo "files-backup-setup: user $GFB_READER_USER can now only read bucket $bucket. Its key is in $GFB_ENV_FILE (mode 600)."
 echo "files-backup-setup: run infra/files-backup.sh --full to check it. Restores still use the root key."

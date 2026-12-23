@@ -888,7 +888,13 @@ resource backupAlerts 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for
     evaluationFrequency: r.every
     windowSize: r.window
     scopes: [law.id]
-    autoMitigate: false
+    // Stateful: one email when the condition starts, and the alert
+    // resolves by itself when it clears. With false the rule is stateless
+    // and mails on every evaluation, every 5 to 10 minutes. Not combined
+    // with muteActionsDuration: the troubleshooting guide lists the two
+    // together as options that stop an alert from firing again, and the
+    // template reference does not promise they work together.
+    autoMitigate: true
     criteria: {
       allOf: [
         {
