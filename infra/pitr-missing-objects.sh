@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # After a database restore: list object keys the restored database
-# refers to that the bucket no longer has. Those are files deleted
+# refers to that the portal's file bucket (the S3-compatible store the
+# portal keeps photos and uploads in, not the database backup
+# repository) no longer has. Those are files deleted
 # after the restore target. With bucket versioning they can be brought
 # back (docs/cloud/restore-runbook.md, "Missing objects").
 #

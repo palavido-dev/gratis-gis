@@ -45,6 +45,13 @@ class ProdComposeTests(unittest.TestCase):
             self.assertIn("no-new-privileges:true", block, name)
             self.assertRegex(block, r"cap_drop:\n\s+- ALL", name)
 
+    def test_default_capability_services_drop_net_raw(self):
+        # These keep Docker's default capabilities (they start as root or
+        # bind low ports) but must not hold raw sockets, so none of them
+        # can forge another container's address on a shared network.
+        for name in ("keycloak", "minio", "script-runner", "caddy"):
+            self.assertRegex(service_block(name), r"cap_drop:\n\s+- NET_RAW", name)
+
     def test_routing_is_off_unless_asked_for(self):
         block = service_block("routing")
         self.assertIn('profiles: ["routing"]', block)
@@ -234,17 +241,32 @@ class PitrOverlayTests(unittest.TestCase):
         self.assertNotIn("archive_mode", uncommented(service_block("postgres")))
 
     def test_secrets_stay_out_of_the_repo(self):
-        example = (INFRA / "pitr" / "pitr.env.example").read_text(encoding="utf-8")
-        for line in example.splitlines():
-            if line.startswith("PGBACKREST_"):
-                self.assertTrue(line.endswith("=CHANGE_ME"), line)
+        for name in ("pitr.env.example", "pitr.env.azure.example"):
+            example = (INFRA / "pitr" / name).read_text(encoding="utf-8")
+            for line in example.splitlines():
+                # The repository type and the Azure key type are choices,
+                # not secrets.
+                if line.startswith("PGBACKREST_") and not line.startswith(
+                    ("PGBACKREST_REPO1_TYPE=", "PGBACKREST_REPO1_AZURE_KEY_TYPE=")
+                ):
+                    self.assertTrue(line.endswith("=CHANGE_ME"), f"{name}: {line}")
         conf = uncommented((INFRA / "pitr" / "pgbackrest.conf").read_text(encoding="utf-8"))
-        for word in ("cipher-pass", "s3-key", "s3-bucket", "s3-endpoint"):
+        for word in ("cipher-pass", "s3-key", "s3-bucket", "s3-endpoint", "azure-key", "azure-account"):
             self.assertNotIn(word, conf)
         ignored = subprocess.run(
             ["git", "check-ignore", "-q", "infra/.env.pitr"], cwd=INFRA.parent, check=False
         )
         self.assertEqual(ignored.returncode, 0, "infra/.env.pitr must be git-ignored")
+
+    def test_s3_stays_the_default_repository(self):
+        # An .env.pitr written before Azure support sets no type, so the
+        # conf must still name s3, and the S3 example must not set one.
+        conf = uncommented((INFRA / "pitr" / "pgbackrest.conf").read_text(encoding="utf-8"))
+        self.assertRegex(conf, r"(?m)^repo1-type=s3$")
+        s3 = uncommented((INFRA / "pitr" / "pitr.env.example").read_text(encoding="utf-8"))
+        self.assertNotIn("PGBACKREST_REPO1_TYPE", s3)
+        azure = uncommented((INFRA / "pitr" / "pitr.env.azure.example").read_text(encoding="utf-8"))
+        self.assertRegex(azure, r"(?m)^PGBACKREST_REPO1_TYPE=azure$")
 
     def test_queue_limit_and_alert_agree(self):
         # The status alert is set at a quarter of the queue limit. If one
