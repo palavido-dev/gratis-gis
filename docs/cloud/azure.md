@@ -206,9 +206,9 @@ vCPUs, or `az quota` if you use it. Small requests are often approved
 within minutes. If your region has nothing open, try a nearby region
 (the Bastion Developer SKU is not in every region; see `bastionMode`).
 
-Set the size in `vmSize`. Sizes in the older v3 to v6 series use SCSI
-disks and need `diskControllerType` `SCSI`, the default. The newest
-series (v7) only take NVMe: set `diskControllerType` to `NVMe`, and the
+Set the size in `vmSize`. Sizes in the v3 to v5 series use SCSI disks
+and need `diskControllerType` `SCSI`, the default. The v6 and v7 series
+only take NVMe: set `diskControllerType` to `NVMe`, and the
 template attaches the data disk by its NVMe path
 (`/dev/disk/azure/data/by-lun/0`, from the azure-vm-utils package that
 Ubuntu 24.04 images ship). NVMe is untested here: check on first deploy
