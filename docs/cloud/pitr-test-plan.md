@@ -330,6 +330,20 @@ result in the table below with the part name "E-Azure".
    permission, confirm `backup` fails (as on Azurite) so nobody
    configures one by mistake.
 
+6. **File copy** ([file-backup.md](file-backup.md)). With managed
+   identity sign-in (`GG_FILES_AZURE_AUTH=msi`): run
+   `infra/files-backup.sh --full` and check the container fills. Delete a
+   few photos in the portal, run the copy again, confirm they are still in
+   the container. Try to delete one blob and to overwrite one with the
+   VM's identity (`az storage blob delete --auth-mode login` from the VM
+   after `az login --identity`) and record that both are refused, with
+   the policy locked on a spare container. Then restore to a time
+   (step 4), run `files-restore.sh --list-store`, `pitr-missing-objects.sh`
+   and `files-restore.sh --missing`, and open the restored photos. Record
+   the copy time of a full pass and the restore time per GB.
+   Check the immutability policy and the lifecycle rule deploy (the
+   template has not been run in a subscription yet).
+
 | Date | Part | Result | Restore time | Data lost | Who |
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-29 | B | Pass, see notes | under 1 minute (66 MB test database) | B2: about 30 seconds | Local Docker, Windows PC |

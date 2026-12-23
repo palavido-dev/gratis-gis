@@ -639,6 +639,20 @@ else
   warn "skipped recovery checks (stack down)"
 fi
 
+# The hourly copy of photos and files (infra/files-backup.sh), when it is
+# set up. Reads the status the copy leaves behind; it does not run a copy.
+if [ -f "${SCRIPT_DIR}/.env.files-backup" ]; then
+  if FILES_OUT="$(GFB_ENV_FILE="${SCRIPT_DIR}/.env.files-backup" bash "${SCRIPT_DIR}/files-backup.sh" --status 2>&1)"; then
+    pass "file backup: $(printf '%s\n' "$FILES_OUT" | sed -n 's/^last finished copy: *//p')"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        ALERT*) fail "file backup: ${line#ALERT } (remediation: docs/cloud/file-backup.md, \"Monitoring\")" ;;
+      esac
+    done <<<"$FILES_OUT"
+  fi
+fi
+
 section "Storage key integrity"
 # #198 Gap 3: Postgres pointers vs MinIO bytes. Default skipped;
 # --deep runs a bounded sample via portal-api's AWS SDK (private

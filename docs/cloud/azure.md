@@ -53,8 +53,10 @@ Photos and uploads stay in the storage service that ships in the stack,
 on the data disk. They are not written to Azure Blob Storage. The
 reasons: it needs no code change, the field apps and the portal already
 work with it, and it keeps the install the same on every host. The cost
-is that files are protected by the daily VM backup (disk snapshots),
-not by a point-in-time stream like the database.
+is that files are protected by the daily VM backup (disk snapshots) and
+by an hourly copy to a locked Blob container
+([file-backup.md](file-backup.md)), not by a point-in-time stream like the
+database.
 
 Native Blob storage for files would need a new storage mode in the
 portal and in both phone apps' upload paths. It is not built. If your
@@ -263,6 +265,19 @@ only from the postgres container.
 Check on first deploy: that the pgBackRest in the Postgres image accepts
 `auto` and reaches the container through the subnet's service endpoint.
 
+### File backup to Blob storage
+
+The template also creates a container for an hourly copy of photos and
+files (output `filesStorageContainer`), with a time-based immutability
+policy (`filesRetentionDays`, 30 by default, created unlocked) and a role
+for the VM that can read and write blobs but not delete them. Setting it
+up, locking the policy and restoring: [file-backup.md](file-backup.md).
+
+The copy runs as a short-lived container on the host network, started by
+root from a systemd unit. That keeps the metadata guard above exactly as it
+is: no container on a Docker network gets the VM's identity, and no extra
+exception is added for it.
+
 ## Rotating a secret
 
 Change the secret in Key Vault (a new version of the same secret), then
@@ -312,6 +327,8 @@ services) is as listed there. A firewall that blocks one of those fails
 during the install or build, not at deploy time.
 
 ## Logs and monitoring
+
+Backup alerts: with `alertContactEmails` (or budget contacts) set, the template emails when the database backup or the file copy fails, reports a problem, or stops reporting. See [file-backup.md](file-backup.md#azure-alerts).
 
 Syslog (warnings and above for system facilities, informational and
 above for containers) and CPU, memory and disk counters go to the Log
@@ -366,8 +383,10 @@ rebuild often, set `keyVaultPurgeProtection` to false in your parameters.
 - Application Gateway, Front Door or a WAF in front of the portal.
 - Private endpoints and a VM with no public IP.
 - Customer-managed encryption keys for the disks and storage.
-- Immutable (WORM) backup storage. pgBackRest deletes its own expired
-  files, which immutability would block until the lock ran out. If a
-  policy requires it, the retention settings need to be designed together.
+- Immutable (WORM) storage for the database backup. pgBackRest deletes its
+  own expired files, which immutability would block until the lock ran out.
+  If a policy requires it, the retention settings need to be designed
+  together. The file copy does use a retention policy
+  ([file-backup.md](file-backup.md)).
 - A measured restore time on Azure. The restore drill
   ([pitr-test-plan.md](pitr-test-plan.md)) records it.
