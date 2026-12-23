@@ -43,6 +43,9 @@ jobs:
       - name: Shellcheck
         run: shellcheck infra/azure/*.sh infra/azure/scripts/*.sh
 
+      - name: Default custom data is unchanged
+        run: python3 infra/azure/scripts/customdata_guard.py
+
       - name: Script tests (secret sync, seed, metadata guard)
         run: |
           bash infra/azure/scripts/gg-secrets.test.sh
