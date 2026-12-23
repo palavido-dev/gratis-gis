@@ -10,8 +10,15 @@
     <string name="signin_managed_address">Sua organização define este endereço: %1$s</string>
     <string name="link_managed_other_portal">Sua organização permite apenas %1$s neste telefone.</string>
     <string name="managed_switch_title">Sua organização mudou o portal</string>
-    <string name="managed_switch_body">Sua organização agora exige %1$s. Você tem %2$d alterações não enviadas para %3$s. Elas são enviadas primeiro, depois este telefone passa para o novo portal.</string>
-    <string name="managed_switch_unreachable">Não foi possível acessar %1$s. Suas alterações ficam neste telefone e nada foi apagado. Tente de novo quando tiver conexão.</string>
+    <string name="managed_switch_close">Fechar</string>
+    <string name="managed_switch_confirm">%1$d alterações ficam neste telefone e não podem ser enviadas para %2$s. Salvar uma cópia antes?</string>
+    <string name="managed_switch_anyway">Trocar mesmo assim</string>
+    <string name="managed_switch_sign_in_again">Entrar de novo em %1$s</string>
+    <string name="managed_switch_save_copy">Salvar uma cópia</string>
+    <string name="managed_switch_open_unsent">Abrir meu trabalho não enviado</string>
+    <string name="managed_switch_needs_sign_in">Seu login em %1$s expirou. Entre de novo para que as alterações pendentes possam ser enviadas.</string>
+    <string name="managed_switch_body">Sua organização agora exige %1$s. Ainda neste telefone para %2$s: %3$d alterações aguardando envio e %4$d formulários inacabados. Nada é apagado.</string>
+    <string name="managed_switch_unreachable">Não foi possível acessar %1$s. Suas alterações ficam neste telefone. Tente de novo quando tiver conexão.</string>
     <string name="managed_switch_send">Enviar agora</string>
     <string name="managed_portal_url_title">Endereço do portal</string>
     <string name="managed_portal_url_description">O endereço em que as pessoas entram, por exemplo https://gis.example.org</string>

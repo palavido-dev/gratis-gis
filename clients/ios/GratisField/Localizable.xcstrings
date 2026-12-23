@@ -19027,37 +19027,247 @@
         }
       }
     },
+    "managed_switch_anyway": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch anyway"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer quand même"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar de todos modos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem wechseln"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar mesmo assim"
+          }
+        }
+      }
+    },
     "managed_switch_body": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your organization now requires %1$@. You have %2$lld unsent changes for %3$@. They are sent first, then this phone moves to the new portal."
+            "value": "Your organization now requires %1$@. Still on this phone for %2$@: %3$lld changes waiting to send and %4$lld unfinished forms. Nothing is deleted."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Votre organisation exige désormais %1$@. Vous avez %2$lld modifications non envoyées pour %3$@. Elles sont envoyées d'abord, puis ce téléphone passe au nouveau portail."
+            "value": "Votre organisation exige désormais %1$@. Toujours sur ce téléphone pour %2$@ : %3$lld modifications en attente d'envoi et %4$lld formulaires inachevés. Rien n'est supprimé."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu organización ahora exige %1$@. Tienes %2$lld cambios sin enviar para %3$@. Se envían primero y luego este teléfono pasa al nuevo portal."
+            "value": "Tu organización ahora exige %1$@. Siguen en este teléfono para %2$@: %3$lld cambios esperando envío y %4$lld formularios sin terminar. No se borra nada."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ihre Organisation verlangt jetzt %1$@. Sie haben %2$lld ungesendete Änderungen für %3$@. Sie werden zuerst gesendet, dann wechselt dieses Telefon zum neuen Portal."
+            "value": "Ihre Organisation verlangt jetzt %1$@. Noch auf diesem Telefon für %2$@: %3$lld Änderungen warten auf das Senden und %4$lld unfertige Formulare. Nichts wird gelöscht."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sua organização agora exige %1$@. Você tem %2$lld alterações não enviadas para %3$@. Elas são enviadas primeiro, depois este telefone passa para o novo portal."
+            "value": "Sua organização agora exige %1$@. Ainda neste telefone para %2$@: %3$lld alterações aguardando envio e %4$lld formulários inacabados. Nada é apagado."
+          }
+        }
+      }
+    },
+    "managed_switch_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
+    "managed_switch_confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld changes stay on this phone and can't be sent to %2$@. Save a copy first?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld modifications restent sur ce téléphone et ne peuvent pas être envoyées à %2$@. Enregistrer d'abord une copie ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cambios se quedan en este teléfono y no se pueden enviar a %2$@. ¿Guardar una copia primero?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Änderungen bleiben auf diesem Telefon und können nicht an %2$@ gesendet werden. Zuerst eine Kopie speichern?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld alterações ficam neste telefone e não podem ser enviadas para %2$@. Salvar uma cópia antes?"
+          }
+        }
+      }
+    },
+    "managed_switch_needs_sign_in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in to %1$@ has expired. Sign in again so the waiting changes can be sent."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre connexion à %1$@ a expiré. Reconnectez-vous pour que les modifications en attente puissent être envoyées."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu inicio de sesión en %1$@ caducó. Inicia sesión de nuevo para poder enviar los cambios pendientes."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Anmeldung bei %1$@ ist abgelaufen. Melden Sie sich erneut an, damit die wartenden Änderungen gesendet werden können."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login em %1$@ expirou. Entre de novo para que as alterações pendentes possam ser enviadas."
+          }
+        }
+      }
+    },
+    "managed_switch_open_unsent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open my unsent work"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir mon travail non envoyé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir mi trabajo sin enviar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine ungesendete Arbeit öffnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir meu trabalho não enviado"
+          }
+        }
+      }
+    },
+    "managed_switch_save_copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a copy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer une copie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar una copia"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie speichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar uma cópia"
           }
         }
       }
@@ -19093,6 +19303,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enviar agora"
+          }
+        }
+      }
+    },
+    "managed_switch_sign_in_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in again to %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se reconnecter à %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar sesión de nuevo en %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut bei %1$@ anmelden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar de novo em %1$@"
           }
         }
       }
@@ -19138,31 +19383,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ could not be reached. Your changes are kept on this phone and nothing was cleared. Try again when you have a connection."
+            "value": "%1$@ could not be reached. Your changes are kept on this phone. Try again when you have a connection."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ est injoignable. Vos modifications restent sur ce téléphone et rien n'a été effacé. Réessayez quand vous avez une connexion."
+            "value": "%1$@ est injoignable. Vos modifications restent sur ce téléphone. Réessayez quand vous avez une connexion."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo conectar con %1$@. Tus cambios se quedan en este teléfono y no se borró nada. Inténtalo de nuevo cuando tengas conexión."
+            "value": "No se pudo conectar con %1$@. Tus cambios se quedan en este teléfono. Inténtalo de nuevo cuando tengas conexión."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ war nicht erreichbar. Ihre Änderungen bleiben auf diesem Telefon und nichts wurde gelöscht. Versuchen Sie es erneut, wenn Sie eine Verbindung haben."
+            "value": "%1$@ war nicht erreichbar. Ihre Änderungen bleiben auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível acessar %1$@. Suas alterações ficam neste telefone e nada foi apagado. Tente de novo quando tiver conexão."
+            "value": "Não foi possível acessar %1$@. Suas alterações ficam neste telefone. Tente de novo quando tiver conexão."
           }
         }
       }

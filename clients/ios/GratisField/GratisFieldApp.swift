@@ -60,6 +60,12 @@ struct RootView: View {
         .onOpenURL { url in
             if let link = CollectionLink.parse(url.absoluteString) { model.acceptLink(link) }
         }
+        .onChange(of: scenePhase) { phase in if phase == .active { model.applyManagedConfig() } }
+        // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
+        // (it comes back on each return), and nothing is deleted whichever way it ends.
+        .sheet(isPresented: Binding(get: { model.pendingSwitch.map { !$0.dismissed } ?? false }, set: { if !$0 { model.dismissSwitchNotice() } })) {
+            ManagedSwitchSheet(openOutbox: { router.push(.outbox) })
+        }
     }
 
     /// Open the collection a link points at, once the list says whether the person may see it.
@@ -114,14 +120,5 @@ struct RootView: View {
             if phase == .background { Task { await model.scheduleBackgroundSend() } }
         }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
-        // Device management now requires another portal. Unsent work for this one goes out first; nothing is cleared.
-        .alert("managed_switch_title", isPresented: Binding(get: { model.pendingSwitch != nil }, set: { _ in })) {
-            Button("managed_switch_send") { model.sendNowForSwitch() }
-        } message: {
-            if let p = model.pendingSwitch {
-                Text(String(format: String(localized: "managed_switch_body"), p.newHost, p.unsent, p.oldHost)
-                     + (p.unreachable ? "\n\n" + String(format: String(localized: "managed_switch_unreachable"), p.oldHost) : ""))
-            }
-        }
     }
 }

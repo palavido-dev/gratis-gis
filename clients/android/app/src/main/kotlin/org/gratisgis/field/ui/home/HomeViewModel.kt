@@ -103,7 +103,18 @@ internal fun HomeState.afterFailedRefresh(
 }
 
 /** The notice shown while the phone waits to move to the portal device management now requires. */
-data class PendingSwitch(val newHost: String, val oldHost: String, val unsent: Int, val unreachable: Boolean)
+data class PendingSwitch(
+  val newHost: String,
+  val oldHost: String,
+  val waiting: Int,
+  val drafts: Int,
+  val unreachable: Boolean,
+  val needsSignIn: Boolean,
+  /** The person closed the notice. It comes back on the next resume. */
+  val dismissed: Boolean = false,
+  /** The "switch anyway" confirmation is up. */
+  val confirming: Boolean = false,
+)
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -210,7 +221,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
    * account, so a changed address never clears anything). Without a lock, the address only pre-fills the box, once
    * per value the organization sets, so a person's own edit afterwards is kept. Safe to call again on every resume.
    */
-  fun applyManagedConfig() {
+  fun applyManagedConfig(reopen: Boolean = true) {
     val cfg = app.managedConfig()
     val managed = cfg.portalUrl
     if (managed == null) {
@@ -219,9 +230,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
     val different = !cfg.isManagedPortal(app.settings.portalUrl)
     if (cfg.locked && different) {
-      if (app.auth.isSignedIn) {
+      if (managedSwitch != null) {
+        recheckSwitch(reopen)
+      } else if (app.auth.isSignedIn) {
         beginManagedSwitch(managed)
       } else {
+        // Already signed out: nothing is held back by a session, and sign-out already asked about unsent work.
         moveToManaged(managed)
       }
     } else if (!cfg.locked && different && !app.auth.isSignedIn && app.settings.lastManagedPortal != managed) {
@@ -240,18 +254,33 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private var managedSwitch: org.gratisgis.field.feature.auth.ManagedSwitch? = null
+  private var switchHosts: Pair<String, String> = "" to ""
+
+  /** The account whose work is held, kept so it is still counted if the old sign-in expires meanwhile. */
+  private var switchScope: org.gratisgis.field.core.database.AccountScope? = null
 
   /**
-   * The lock arrived while signed in to another portal. Sign out first, then move, but only once nothing is waiting to
-   * be sent to the old portal: the lock would stop the person ever going back to send it.
+   * The lock arrived while signed in to another portal. Sign out first, then move, but only once nothing is waiting for
+   * the old portal, or the person says to switch anyway. The notice can be closed and comes back on each resume.
    */
   private fun beginManagedSwitch(managed: String) {
-    if (managedSwitch != null) return
     val oldHost = runCatching { java.net.URI(app.settings.portalUrl).host }.getOrNull() ?: app.settings.portalUrl
     val newHost = runCatching { java.net.URI(managed).host }.getOrNull() ?: managed
+    switchHosts = newHost to oldHost
+    switchScope = app.accountScope()
     val ms = org.gratisgis.field.feature.auth.ManagedSwitch(
-      unsent = { unsentForSwitch() },
-      sendNow = { org.gratisgis.field.feature.outbox.OutboxController(app.outboxEnvironment).syncNow() },
+      counts = { unsentForSwitch() },
+      sendNow = {
+        val controller = org.gratisgis.field.feature.outbox.OutboxController(app.outboxEnvironment)
+        controller.syncNow()
+        val notice = controller.state.value.notice
+        when {
+          !app.auth.isSignedIn || notice is org.gratisgis.field.feature.outbox.OutboxNotice.SignedOut ->
+            org.gratisgis.field.feature.auth.SendResult.NeedsSignIn
+          notice is org.gratisgis.field.feature.outbox.OutboxNotice.Problem -> org.gratisgis.field.feature.auth.SendResult.Failed
+          else -> org.gratisgis.field.feature.auth.SendResult.Sent
+        }
+      },
       doSwitch = {
         signOut()
         moveToManaged(managed)
@@ -259,32 +288,72 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       },
     )
     managedSwitch = ms
-    viewModelScope.launch { showSwitch(ms.apply(), newHost, oldHost) }
+    viewModelScope.launch { showSwitch(ms.apply(), reopen = true) }
+  }
+
+  private fun recheckSwitch(reopen: Boolean) {
+    val ms = managedSwitch ?: return
+    viewModelScope.launch { showSwitch(ms.apply(), reopen) }
   }
 
   fun sendNowForSwitch() {
     val ms = managedSwitch ?: return
-    val p = _state.value.pendingSwitch ?: return
-    viewModelScope.launch { showSwitch(ms.sendAndRetry(), p.newHost, p.oldHost) }
+    viewModelScope.launch { showSwitch(ms.sendAndRetry(), reopen = false) }
   }
 
-  private fun showSwitch(state: org.gratisgis.field.feature.auth.ManagedSwitch.State, newHost: String, oldHost: String) {
+  fun dismissSwitchNotice() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(dismissed = true, confirming = false)) }
+  fun askSwitchAnyway() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(confirming = true)) }
+  fun cancelSwitchAnyway() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(confirming = false)) }
+
+  /** The person confirmed. Signs out and switches; nothing is deleted and the work stays under the old account. */
+  fun switchAnyway() {
+    val ms = managedSwitch ?: return
+    showSwitch(ms.switchAnyway(), reopen = false)
+  }
+
+  /** Save the unsent records and photos to files first (the same rescue export as the Outbox). */
+  fun saveCopyForSwitch() {
+    viewModelScope.launch { org.gratisgis.field.feature.outbox.OutboxController(app.outboxEnvironment).saveRescue() }
+  }
+
+  /** The old sign-in expired: sign in again to the old portal, allowed only so the waiting work can go out. */
+  fun signInAgainForSwitch() {
+    dismissSwitchNotice()
+    signIn()
+  }
+
+  private fun showSwitch(state: org.gratisgis.field.feature.auth.ManagedSwitch.State, reopen: Boolean) {
     _state.update {
       when (state) {
         is org.gratisgis.field.feature.auth.ManagedSwitch.State.Switched -> it.copy(pendingSwitch = null)
-        is org.gratisgis.field.feature.auth.ManagedSwitch.State.Held -> it.copy(pendingSwitch = PendingSwitch(newHost, oldHost, state.unsent, state.unreachable))
+        is org.gratisgis.field.feature.auth.ManagedSwitch.State.Held -> {
+          val old = it.pendingSwitch
+          it.copy(
+            pendingSwitch = PendingSwitch(
+              newHost = switchHosts.first,
+              oldHost = switchHosts.second,
+              waiting = state.counts.waiting,
+              drafts = state.counts.drafts,
+              unreachable = state.unreachable,
+              needsSignIn = state.needsSignIn,
+              dismissed = if (reopen) false else old?.dismissed ?: false,
+              confirming = old?.confirming ?: false,
+            ),
+          )
+        }
       }
     }
   }
 
-  /** Unsent changes for the signed-in account: queued edits, drafts, and records whose photos still wait. */
-  private suspend fun unsentForSwitch(): Int {
-    val scope = app.accountScope() ?: return 0
+  /** What is still on the phone for the signed-in account: changes waiting (edits, photos) and unfinished forms. */
+  private suspend fun unsentForSwitch(): org.gratisgis.field.feature.auth.UnsentCounts {
+    val scope = app.accountScope() ?: switchScope ?: return org.gratisgis.field.feature.auth.UnsentCounts(0, 0)
     val db = app.db
     val queue = db.queue().observeAll().first()
     val edits = queue.count { scope.ownsQueueRow(it) && it.syncStatus != "synced" }
     val drafts = db.drafts().all().count { scope.ownsDraft(it) }
-    return edits + drafts + org.gratisgis.field.core.database.PhotosWaiting.items(scope, queue, db.blobs().all())
+    val photos = org.gratisgis.field.core.database.PhotosWaiting.items(scope, queue, db.blobs().all())
+    return org.gratisgis.field.feature.auth.UnsentCounts(edits + photos, drafts)
   }
 
   fun setPortalUrl(url: String) {
@@ -299,7 +368,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   /** Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first. */
   fun signIn() {
-    applyManagedConfig()
+    applyManagedConfig(reopen = false)
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
     if (!SignInAddress.isAllowed(url)) {

@@ -10,8 +10,15 @@
     <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>
     <string name="link_managed_other_portal">Votre organisation n\'autorise que %1$s sur ce téléphone.</string>
     <string name="managed_switch_title">Votre organisation a changé de portail</string>
-    <string name="managed_switch_body">Votre organisation exige désormais %1$s. Vous avez %2$d modifications non envoyées pour %3$s. Elles sont envoyées d\'abord, puis ce téléphone passe au nouveau portail.</string>
-    <string name="managed_switch_unreachable">%1$s est injoignable. Vos modifications restent sur ce téléphone et rien n\'a été effacé. Réessayez quand vous avez une connexion.</string>
+    <string name="managed_switch_close">Fermer</string>
+    <string name="managed_switch_confirm">%1$d modifications restent sur ce téléphone et ne peuvent pas être envoyées à %2$s. Enregistrer d\'abord une copie ?</string>
+    <string name="managed_switch_anyway">Changer quand même</string>
+    <string name="managed_switch_sign_in_again">Se reconnecter à %1$s</string>
+    <string name="managed_switch_save_copy">Enregistrer une copie</string>
+    <string name="managed_switch_open_unsent">Ouvrir mon travail non envoyé</string>
+    <string name="managed_switch_needs_sign_in">Votre connexion à %1$s a expiré. Reconnectez-vous pour que les modifications en attente puissent être envoyées.</string>
+    <string name="managed_switch_body">Votre organisation exige désormais %1$s. Toujours sur ce téléphone pour %2$s : %3$d modifications en attente d\'envoi et %4$d formulaires inachevés. Rien n\'est supprimé.</string>
+    <string name="managed_switch_unreachable">%1$s est injoignable. Vos modifications restent sur ce téléphone. Réessayez quand vous avez une connexion.</string>
     <string name="managed_switch_send">Envoyer maintenant</string>
     <string name="managed_portal_url_title">Adresse du portail</string>
     <string name="managed_portal_url_description">L\'adresse où les personnes se connectent, par exemple https://gis.example.org</string>

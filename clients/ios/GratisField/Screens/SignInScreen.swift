@@ -94,3 +94,67 @@ struct SignInScreen: View {
         }
     }
 }
+
+/// The notice shown while the phone waits to move to the portal device management now requires. Closing it is always
+/// possible; it comes back on the next return to the app.
+struct ManagedSwitchSheet: View {
+    @EnvironmentObject private var model: AppModel
+    let openOutbox: () -> Void
+    @StateObject private var copy = SwitchCopy()
+
+    var body: some View {
+        if let p = model.pendingSwitch {
+            VStack(alignment: .leading, spacing: Spacing.s12) {
+                Text("managed_switch_title").font(FieldFont.headline).foregroundStyle(Contour.ink)
+                Text(String(format: String(localized: "managed_switch_body"), p.newHost, p.oldHost, p.waiting, p.drafts))
+                    .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                if p.needsSignIn {
+                    Text(String(format: String(localized: "managed_switch_needs_sign_in"), p.oldHost)).font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                    Button { model.signInAgainForSwitch() } label: { Text(String(format: String(localized: "managed_switch_sign_in_again"), p.oldHost)) }
+                        .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("managed.sign_in_again")
+                } else if p.unreachable {
+                    Text(String(format: String(localized: "managed_switch_unreachable"), p.oldHost)).font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                }
+                if p.confirming {
+                    Text(String(format: String(localized: "managed_switch_confirm"), p.waiting + p.drafts, p.newHost))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                    Button { saveCopy() } label: { Text("managed_switch_save_copy") }.buttonStyle(SecondaryButtonStyle())
+                    Button { model.switchAnyway() } label: { Text("managed_switch_anyway") }
+                        .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("managed.switch_confirm")
+                    Button { model.cancelSwitchAnyway() } label: { Text("dialog_cancel") }.buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Button { model.sendNowForSwitch() } label: { Text("managed_switch_send") }
+                        .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("managed.send_now")
+                    Button { model.dismissSwitchNotice(); openOutbox() } label: { Text("managed_switch_open_unsent") }
+                        .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("managed.open_unsent")
+                    Button { saveCopy() } label: { Text("managed_switch_save_copy") }
+                        .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("managed.save_copy")
+                    Button { model.askSwitchAnyway() } label: { Text("managed_switch_anyway") }
+                        .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("managed.switch_anyway")
+                    Button { model.dismissSwitchNotice() } label: { Text("managed_switch_close") }
+                        .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("managed.close")
+                }
+            }
+            .padding(Spacing.s24)
+            .frame(maxWidth: 520)
+            .sheet(isPresented: Binding(get: { !copy.files.isEmpty }, set: { if !$0 { copy.files = []; copy.model?.rescueFiles = [] } })) {
+                ShareSheet(items: copy.files)
+            }
+        }
+    }
+
+    private func saveCopy() {
+        Task {
+            let vm = copy.model ?? model.makeSwitchOutboxViewModel()
+            copy.model = vm
+            await vm.saveRescue()
+            copy.files = vm.rescueFiles
+        }
+    }
+}
+
+@MainActor
+private final class SwitchCopy: ObservableObject {
+    var model: OutboxViewModel?
+    @Published var files: [URL] = []
+}

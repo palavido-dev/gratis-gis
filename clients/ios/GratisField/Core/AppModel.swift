@@ -15,7 +15,21 @@ final class AppModel: ObservableObject {
     @Published private(set) var portalLocked = false
     /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
     @Published private(set) var pendingSwitch: PendingSwitch?
-    struct PendingSwitch: Equatable { let newHost: String; let oldHost: String; let unsent: Int; let unreachable: Bool }
+    struct PendingSwitch: Equatable {
+        let newHost: String
+        let oldHost: String
+        let waiting: Int
+        let drafts: Int
+        let unreachable: Bool
+        let needsSignIn: Bool
+        /// The person closed the notice. It comes back on the next return to the app.
+        var dismissed = false
+        /// The "switch anyway" confirmation is up.
+        var confirming = false
+    }
+    private var switchHosts: (new: String, old: String) = ("", "")
+    /// The account whose work is held, kept so it is still counted if the old sign-in expires meanwhile.
+    private var switchScope: AccountScope?
     private var managedSwitch: ManagedSwitch?
     @Published private(set) var busy = false
     @Published private(set) var error: String?
@@ -114,14 +128,17 @@ final class AppModel: ObservableObject {
     /// account, so a changed address never clears anything). Without a lock, the address only pre-fills the box, once
     /// per value the organization sets, so a person's own edit afterwards is kept. Safe to call again on every return
     /// to the app.
-    func applyManagedConfig() {
+    func applyManagedConfig(reopen: Bool = true) {
         let cfg = managed()
         guard let target = cfg.portalUrl else { portalLocked = false; return }
         let different = !cfg.isManagedPortal(portalUrl)
         if cfg.locked, different {
-            if isSignedIn {
+            if managedSwitch != nil {
+                recheckSwitch(reopen: reopen)
+            } else if isSignedIn {
                 beginManagedSwitch(to: target)
             } else {
+                // Already signed out: nothing is held back by a session, and sign-out already asked about unsent work.
                 moveToManaged(target)
             }
         } else if !cfg.locked, different, !isSignedIn, defaults.string(forKey: Key.lastManagedPortal) != target {
@@ -132,6 +149,103 @@ final class AppModel: ObservableObject {
         }
         defaults.set(target, forKey: Key.lastManagedPortal)
         portalLocked = cfg.locked
+    }
+
+    private func moveToManaged(_ target: String) {
+        portalUrl = target
+        portal = nil
+        defaults.removeObject(forKey: Key.portalInfo)
+        defaults.set(target, forKey: Key.portalUrl)
+        savedPortals = []
+        pendingLink = nil
+        pendingSwitch = nil
+    }
+
+    /// The lock arrived while signed in to another portal. Sign out first, then move, but only once nothing is waiting for
+    /// the old portal, or the person says to switch anyway. The notice can be closed and comes back on each return.
+    private func beginManagedSwitch(to target: String) {
+        guard managedSwitch == nil else { return }
+        let oldHost = URL(string: portalUrl)?.host ?? portalUrl
+        let newHost = URL(string: target)?.host ?? target
+        switchHosts = (newHost, oldHost)
+        Task {
+            switchScope = await accountScope()
+            let ms = ManagedSwitch(
+                counts: { [weak self] in await self?.unsentForSwitch() ?? ManagedUnsent(waiting: 0, drafts: 0) },
+                sendNow: { [weak self] in
+                    guard let self else { return .failed }
+                    let r = await self.syncOutbox(manual: true)
+                    if await !self.auth.isSignedIn { return .needsSignIn }
+                    return r == nil ? .failed : .sent
+                },
+                doSwitch: { [weak self] in
+                    guard let self else { return }
+                    await self.signOut()
+                    self.moveToManaged(target)
+                    self.managedSwitch = nil
+                })
+            managedSwitch = ms
+            showSwitch(await ms.apply(), reopen: true)
+        }
+    }
+
+    private func recheckSwitch(reopen: Bool) {
+        guard let ms = managedSwitch else { return }
+        Task { showSwitch(await ms.apply(), reopen: reopen) }
+    }
+
+    func sendNowForSwitch() {
+        guard let ms = managedSwitch else { return }
+        Task { showSwitch(await ms.sendAndRetry(), reopen: false) }
+    }
+
+    func dismissSwitchNotice() { pendingSwitch?.dismissed = true; pendingSwitch?.confirming = false }
+    func askSwitchAnyway() { pendingSwitch?.confirming = true }
+    func cancelSwitchAnyway() { pendingSwitch?.confirming = false }
+
+    /// The person confirmed. Signs out and switches; nothing is deleted and the work stays under the old account.
+    func switchAnyway() {
+        guard let ms = managedSwitch else { return }
+        Task { showSwitch(await ms.switchAnyway(), reopen: false) }
+    }
+
+    /// The old sign-in expired: sign in again to the old portal, allowed only so the waiting work can go out.
+    func signInAgainForSwitch() {
+        dismissSwitchNotice()
+        Task { await signIn() }
+    }
+
+    /// The outbox used to save a copy of the unsent work (the same rescue file as the Outbox screen).
+    func makeSwitchOutboxViewModel() -> OutboxViewModel {
+        let held = switchScope
+        return OutboxViewModel(db: database, blobs: blobStore, scope: { [weak self] in
+            if let s = await self?.accountScope() { return s }
+            return held
+        }, sync: { _ in nil })
+    }
+
+    private func showSwitch(_ state: ManagedSwitch.State, reopen: Bool) {
+        switch state {
+        case .switched:
+            pendingSwitch = nil
+        case .held(let c, let unreachable, let needsSignIn):
+            let old = pendingSwitch
+            pendingSwitch = PendingSwitch(newHost: switchHosts.new, oldHost: switchHosts.old, waiting: c.waiting, drafts: c.drafts,
+                                          unreachable: unreachable, needsSignIn: needsSignIn,
+                                          dismissed: reopen ? false : (old?.dismissed ?? false), confirming: old?.confirming ?? false)
+        }
+    }
+
+    /// What is still on the phone for the account: changes waiting (edits, photos) and unfinished forms.
+    private func unsentForSwitch() async -> ManagedUnsent {
+        let current = await accountScope()
+        guard let scope = current ?? switchScope else { return ManagedUnsent(waiting: 0, drafts: 0) }
+        let waiting = (try? await database.unsentTotal(scope: scope)) ?? 0
+        var drafts = 0
+        for c in ((try? await database.allCollections()) ?? []) {
+            drafts += ((try? await database.drafts(collectionId: c.id)) ?? []).filter { scope.ownsDraft($0) }.count
+        }
+        return ManagedUnsent(waiting: waiting, drafts: drafts)
     }
 
     private func rememberPortal(username: String?) {
@@ -1371,7 +1485,7 @@ final class AppModel: ObservableObject {
     /// Discover the portal, open the sign-in sheet, and finish the exchange. A sign-in server not seen before for this
     /// portal is confirmed first.
     func signIn() async {
-        applyManagedConfig()
+        applyManagedConfig(reopen: false)
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
         guard SignInTrust.isAllowedAddress(url) else {
@@ -1420,6 +1534,8 @@ final class AppModel: ObservableObject {
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
+            // Signed in again to the old portal so waiting work can go out: look again whether the switch can happen.
+            if managedSwitch != nil { recheckSwitch(reopen: true) }
         } catch SignInError.cancelled {
             // The person closed the sheet. Nothing to say.
         } catch {

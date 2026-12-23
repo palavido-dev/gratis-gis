@@ -14,8 +14,15 @@
     <string name="signin_managed_address">Your organization sets this address: %1$s</string>
     <string name="link_managed_other_portal">Your organization allows only %1$s on this phone.</string>
     <string name="managed_switch_title">Your organization changed the portal</string>
-    <string name="managed_switch_body">Your organization now requires %1$s. You have %2$d unsent changes for %3$s. They are sent first, then this phone moves to the new portal.</string>
-    <string name="managed_switch_unreachable">%1$s could not be reached. Your changes are kept on this phone and nothing was cleared. Try again when you have a connection.</string>
+    <string name="managed_switch_close">Close</string>
+    <string name="managed_switch_confirm">%1$d changes stay on this phone and can\'t be sent to %2$s. Save a copy first?</string>
+    <string name="managed_switch_anyway">Switch anyway</string>
+    <string name="managed_switch_sign_in_again">Sign in again to %1$s</string>
+    <string name="managed_switch_save_copy">Save a copy</string>
+    <string name="managed_switch_open_unsent">Open my unsent work</string>
+    <string name="managed_switch_needs_sign_in">Your sign-in to %1$s has expired. Sign in again so the waiting changes can be sent.</string>
+    <string name="managed_switch_body">Your organization now requires %1$s. Still on this phone for %2$s: %3$d changes waiting to send and %4$d unfinished forms. Nothing is deleted.</string>
+    <string name="managed_switch_unreachable">%1$s could not be reached. Your changes are kept on this phone. Try again when you have a connection.</string>
     <string name="managed_switch_send">Send now</string>
     <string name="managed_portal_url_title">Portal address</string>
     <string name="managed_portal_url_description">The address people sign in to, for example https://gis.example.org</string>
