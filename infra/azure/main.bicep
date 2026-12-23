@@ -59,6 +59,9 @@ param imagePlanPublisher string = ''
 @allowed(['ImageDefault', 'AutomaticByPlatform'])
 param patchMode string = 'ImageDefault'
 
+@description('With AutomaticByPlatform: patch only inside your own maintenance window, set up in Azure Update Manager (a maintenance configuration assigned to the VM, see docs/cloud/azure-hardening.md). Without a window Azure patches in its own off-peak hours.')
+param patchOnCustomerSchedule bool = false
+
 @description('Resource id of a route table to attach to the VM subnet, for example one that sends outbound traffic through your own firewall. Empty attaches none.')
 param routeTableId string = ''
 
@@ -188,7 +191,6 @@ var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d' // gitleaks:allow
 var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
 var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
 var unitB64 = loadFileAsBase64('gratisgis-secrets.service')
-var acrLoginScriptB64 = loadFileAsBase64('scripts/gg-acr-login.sh')
 var guardScriptB64 = loadFileAsBase64('scripts/gg-imds-guard.sh')
 var guardUnitB64 = loadFileAsBase64('gratisgis-imds-guard.service')
 var guardTimerB64 = loadFileAsBase64('gratisgis-imds-guard.timer')
@@ -200,8 +202,6 @@ var cloudInitTokens = [
   { token: '__DATA_DISK_DEVICE__', value: diskControllerType == 'NVMe' ? '/dev/disk/azure/data/by-lun/0' : '/dev/disk/azure/scsi1/lun0' }
   { token: '__SYNC_SCRIPT_B64__', value: syncScriptB64 }
   { token: '__SEED_SCRIPT_B64__', value: seedScriptB64 }
-  { token: '__ACR_LOGIN_SCRIPT_B64__', value: acrLoginScriptB64 }
-  { token: '__ACR_LOGIN_SERVER__', value: createContainerRegistry ? '${acrName}.azurecr.io' : '' }
   { token: '__UNIT_B64__', value: unitB64 }
   { token: '__GUARD_SCRIPT_B64__', value: guardScriptB64 }
   { token: '__GUARD_UNIT_B64__', value: guardUnitB64 }
@@ -387,7 +387,9 @@ resource dataDisk 'Microsoft.Compute/disks@2024-03-02' = {
 resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
   name: vmName
   location: location
-  tags: tags
+  // The registry address goes in a tag, not in the first-boot text, so a
+  // registry can be added by redeploying over a running VM.
+  tags: union(tags, createContainerRegistry ? { 'gg-registry': '${acrName}.azurecr.io' } : {})
   identity: { type: 'SystemAssigned' }
   plan: empty(imagePlanName) ? null : {
     name: imagePlanName
@@ -434,6 +436,10 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
           ? {
               patchMode: 'AutomaticByPlatform'
               assessmentMode: 'AutomaticByPlatform'
+              automaticByPlatformSettings: {
+                bypassPlatformSafetyChecksOnUserSchedule: patchOnCustomerSchedule
+                rebootSetting: 'IfRequired'
+              }
             }
           : null
         ssh: {

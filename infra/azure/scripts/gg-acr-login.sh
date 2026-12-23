@@ -3,19 +3,21 @@
 # Signs the host's Docker in to the Azure Container Registry with the VM's
 # managed identity (role AcrPull), so images can be pulled from the
 # registry without a password. Run it as root before a deploy:
-#   sudo gg-acr-login [registry-login-server]
-# The registry name comes from the argument or ACR_LOGIN_SERVER in
-# /etc/gratisgis/azure.env. The token lasts a few hours, so run it again
+#   sudo /opt/gratis-gis/infra/azure/scripts/gg-acr-login.sh [login-server]
+# The login server comes from the argument, or from the VM's gg-registry tag
+# (set by the template when createContainerRegistry is true, read through
+# the metadata service). The token lasts a few hours, so run it again
 # before each deploy.
 set -euo pipefail
-ENV_FILE="${GG_AZURE_ENV:-/etc/gratisgis/azure.env}"
 IMDS="${GG_IMDS_URL:-http://169.254.169.254}"
 ACR="${1:-}"
-if [[ -z "$ACR" && -r "$ENV_FILE" ]]; then
-  ACR="$(sed -n 's/^ACR_LOGIN_SERVER=//p' "$ENV_FILE" | head -n 1)"
+if [[ -z "$ACR" ]]; then
+  ACR="$(curl -fsS --max-time 10 -H 'Metadata: true' \
+    "$IMDS/metadata/instance/compute/tagsList?api-version=2021-02-01&format=json" 2>/dev/null \
+    | jq -r '[.[] | select(.name == "gg-registry") | .value][0] // empty' 2>/dev/null || true)"
 fi
 if [[ -z "$ACR" ]]; then
-  echo "gg-acr-login: no registry. Pass its login server, or deploy the template with createContainerRegistry true." >&2
+  echo "gg-acr-login: no registry. Pass its login server, or deploy the template with createContainerRegistry true (it sets the gg-registry tag)." >&2
   exit 2
 fi
 if [[ ! "$ACR" =~ ^[a-z0-9]+\.azurecr\.[a-z.]+$ ]]; then

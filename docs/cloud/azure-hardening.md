@@ -25,6 +25,11 @@ parameters:
 "imagePlanPublisher": { "value": "<plan publisher>" }
 ```
 
+The image settings apply only when the VM is created: changing them later
+means a new VM. The registry, patching and route table settings can be
+added later by deploying the template again over the running install (run
+`what-if` first and check that it shows no change to the VM's `osProfile`).
+
 Find the values with `az vm image list --all --publisher <publisher> -o table`
 and `az vm image show`. Marketplace images with a plan need their terms
 accepted once per subscription (`az vm image terms accept`). The image must
@@ -48,7 +53,10 @@ Not tested on Azure yet: which of these a given CIS image actually trips.
 ## Images from your own registry
 
 Set `createContainerRegistry` to `true` to get an Azure Container Registry
-(Basic) next to the VM. The VM's managed identity gets the AcrPull role on
+(Basic) next to the VM. The Basic tier has a public endpoint and no network
+rules (those need the Premium tier), so access is controlled by sign-in
+only. Add `<registry>.azurecr.io` and the storage host its layers come from
+(`*.blob.core.windows.net`) to your firewall's allow list. The VM's managed identity gets the AcrPull role on
 it: it can pull, not push or delete. The output
 `containerRegistryLoginServer` is its address.
 
@@ -75,12 +83,12 @@ relying on it.
 On the VM, sign Docker in and deploy from the registry:
 
 ```bash
-sudo gg-acr-login                    # uses the registry in /etc/gratisgis/azure.env
 cd /opt/gratis-gis
+sudo infra/azure/scripts/gg-acr-login.sh   # reads the registry from the VM's gg-registry tag
 sudo GG_IMAGE_REGISTRY=<registry>.azurecr.io GG_REF=<tag> ./infra/deploy.sh
 ```
 
-`gg-acr-login` trades the VM identity's token for a short-lived registry
+`gg-acr-login.sh` trades the VM identity's token for a short-lived registry
 token with no password stored anywhere. The login lasts a few hours, so run
 it before each deploy.
 
@@ -89,12 +97,19 @@ from it with the signed manifest check, and the third party images.
 
 ## Patching
 
-The VM runs `unattended-upgrades`. To let Azure assess and install patches
-on its own schedule (so your team can see compliance in Azure Update
-Manager), set `patchMode` to `AutomaticByPlatform`. Azure may restart the
-VM to finish a patch. The stack comes back by itself (Docker and the boot
-step start on boot), but the portal is down for a few minutes, so set a
-maintenance window in Azure Update Manager that suits you.
+The VM runs `unattended-upgrades`, and that keeps running next to
+anything below. To let Azure assess and install patches (so your team can
+see compliance in Azure Update Manager), set `patchMode` to
+`AutomaticByPlatform`. Azure then patches in its own off-peak hours and may
+restart the VM. The stack comes back by itself (Docker and the boot step
+start on boot), but the portal is down for a few minutes.
+
+To patch only inside your own window, also set `patchOnCustomerSchedule`
+to `true` and create a maintenance configuration for guest patching and
+assign it to the VM (`az maintenance configuration create` with scope
+`InGuestPatch`, then `az maintenance assignment create`; check
+`az maintenance configuration create -h` for the options). Without an
+assigned configuration, nothing is patched by the platform.
 
 ## Outbound traffic
 
@@ -103,7 +118,11 @@ so it cannot allow "github.com and nothing else". Three honest options:
 
 1. **Your own firewall.** Send the subnet's outbound traffic through the
    firewall your network team already runs: create a route table with a
-   default route to it and pass its id as `routeTableId`. Give them the
+   default route to it and pass its id as `routeTableId`. A default route
+   also sends the replies to inbound web traffic through the firewall, which
+   breaks the site and the Let's Encrypt check unless inbound traffic to
+   the VM's public IP comes through the firewall too (a DNAT rule). Plan
+   for that. Give them the
    host list in [network-requirements.md](../network-requirements.md) and
    the Azure additions in [azure.md](azure.md) ("Outbound connections the
    VM needs"). That list is the allow list for a minimal install.
@@ -135,8 +154,9 @@ az security pricing create -n ContainerRegistry --tier standard   # if you use t
 ```
 
 (Check `az security pricing create -h` for the current plan and subplan
-names.) Plan 1 uses Defender for Endpoint on the VM; Plan 2 adds the
-vulnerability assessment and file integrity monitoring. Watch the first
+names.) Plan 1 is endpoint detection and response (Defender for Endpoint on the
+VM). Plan 2 adds vulnerability assessment, agentless scanning, file
+integrity monitoring and just-in-time access. Watch the first
 weeks for alerts on Postgres and Docker paths and add exclusions only for
 what you see. Every release image is scanned in our pipeline and each release carries
 signed image digests.
@@ -162,7 +182,7 @@ it: ZAP lists many informational findings, and some need an explanation
 
 - The data disk and the stack on a hardened image: `findmnt /var/lib/docker`,
   `sudo /opt/gratis-gis/infra/doctor.sh`.
-- `gg-acr-login` and a deploy by digest from the registry.
+- `gg-acr-login.sh` and a deploy by digest from the registry.
 - With `patchMode` `AutomaticByPlatform`: a patch cycle and the restart.
 - A deny-by-default outbound test through your firewall.
 - Defender's alerts and its effect on database speed.

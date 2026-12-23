@@ -15,6 +15,7 @@ cat >"$T/bin/curl" <<'SH'
 args="$*"
 echo "$args" >>"$FAKE_LOG"
 case "$args" in
+  *compute/tagsList*) [[ "${FAKE_NO_TAG:-}" == 1 ]] && { echo '[]'; exit 0; }; echo '[{"name":"x","value":"y"},{"name":"gg-registry","value":"fromtag.azurecr.io"}]' ;;
   *oauth2/token*) [[ "${FAKE_NO_IDENTITY:-}" == 1 ]] && exit 22; echo '{"access_token":"aad-token"}' ;;
   *oauth2/exchange*)
     case "$args" in *access_token=aad-token*) ;; *) exit 22 ;; esac
@@ -29,7 +30,7 @@ echo "docker $*" >>"$FAKE_LOG"
 cat >"$FAKE_STDIN"
 SH
 chmod +x "$T/bin/curl" "$T/bin/docker"
-export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_STDIN="$T/stdin" GG_AZURE_ENV="$T/azure.env"
+export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_STDIN="$T/stdin" 
 : >"$FAKE_LOG"
 
 out="$(bash "$HERE/gg-acr-login.sh" myreg.azurecr.io)" || fail "login failed"
@@ -39,13 +40,11 @@ grep -q "docker login myreg.azurecr.io -u 00000000-0000-0000-0000-000000000000 -
 if grep -q "refresh-secret" "$FAKE_LOG"; then fail "token leaked into arguments"; fi
 ok "logs in with the identity token and passes the token on stdin"
 
-echo "ACR_LOGIN_SERVER=fromenv.azurecr.io" >"$GG_AZURE_ENV"
-bash "$HERE/gg-acr-login.sh" >/dev/null || fail "env file login"
-grep -q "docker login fromenv.azurecr.io" "$FAKE_LOG" || fail "did not read the registry from the env file"
-ok "reads the registry from azure.env"
+bash "$HERE/gg-acr-login.sh" >/dev/null || fail "tag login"
+grep -q "docker login fromtag.azurecr.io" "$FAKE_LOG" || fail "did not read the registry from the VM tag"
+ok "reads the registry from the VM's gg-registry tag"
 
-rm "$GG_AZURE_ENV"
-if bash "$HERE/gg-acr-login.sh" 2>/dev/null; then fail "ran with no registry"; fi
+if FAKE_NO_TAG=1 bash "$HERE/gg-acr-login.sh" 2>/dev/null; then fail "ran with no registry"; fi
 if bash "$HERE/gg-acr-login.sh" 'evil.example.com' 2>/dev/null; then fail "accepted a non-registry host"; fi
 ok "refuses a missing or non-registry name"
 
