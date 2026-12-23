@@ -7,6 +7,8 @@
     <string name="signin_https_only">Für die Anmeldung ist eine sichere Adresse (https) nötig.</string>
     <string name="signin_confirm_continue">Weiter</string>
     <string name="signin_button">Anmelden</string>
+    <string name="signin_managed_address">Ihre Organisation legt diese Adresse fest: %1$s</string>
+    <string name="link_managed_other_portal">Ihre Organisation erlaubt auf diesem Telefon nur %1$s.</string>
     <string name="signin_saved_title">Deine Portale</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>

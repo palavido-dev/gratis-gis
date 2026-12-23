@@ -18,22 +18,29 @@ struct SignInScreen: View {
                     .font(FieldFont.secondary).foregroundStyle(Contour.ink)
             }
             if model.busy { ProgressView().frame(maxWidth: .infinity) }
-            VStack(alignment: .leading, spacing: Spacing.s8) {
-                Text("signin_portal_url").font(FieldFont.label).foregroundStyle(Contour.ink)
-                TextField("portal.example.org", text: Binding(get: { model.portalUrl }, set: model.setPortalUrl))
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onSubmit { Task { await model.signIn() } }
-                    .font(FieldFont.body)
-                    .padding(Spacing.s12)
-                    .frame(minHeight: Spacing.touchTarget)
-                    .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.md))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1.5))
-                    .disabled(model.busy)
-                    .accessibilityIdentifier("signin.portal_url")
+            if model.portalLocked {
+                // The organization fixes the address: it is shown, not typed.
+                Text(String(format: String(localized: "signin_managed_address"), URL(string: model.portalUrl)?.host ?? model.portalUrl))
+                    .font(FieldFont.body).foregroundStyle(Contour.ink)
+                    .accessibilityIdentifier("signin.managed_address")
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s8) {
+                    Text("signin_portal_url").font(FieldFont.label).foregroundStyle(Contour.ink)
+                    TextField("portal.example.org", text: Binding(get: { model.portalUrl }, set: model.setPortalUrl))
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit { Task { await model.signIn() } }
+                        .font(FieldFont.body)
+                        .padding(Spacing.s12)
+                        .frame(minHeight: Spacing.touchTarget)
+                        .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.md))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1.5))
+                        .disabled(model.busy)
+                        .accessibilityIdentifier("signin.portal_url")
+                }
             }
             if let portal = model.portal {
                 Text("\(portal.name) (\(AppVersion.portalLabel(portal.version)))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
@@ -43,15 +50,17 @@ struct SignInScreen: View {
                 .disabled(model.busy || AppModel.normalized(model.portalUrl).isEmpty)
                 .accessibilityIdentifier("signin.button")
             // A collection QR code from the portal (#1815): it carries the portal and the collection.
-            Button { scanning = true } label: { Text("signin_scan") }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(model.busy)
-                .accessibilityIdentifier("signin.scan")
+            if !model.portalLocked {
+                Button { scanning = true } label: { Text("signin_scan") }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("signin.scan")
+            }
             if let error = model.error {
                 Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     .accessibilityIdentifier("signin.error")
             }
-            if !model.savedPortals.isEmpty {
+            if !model.savedPortals.isEmpty, !model.portalLocked {
                 Text("signin_saved_title").font(FieldFont.label).foregroundStyle(Contour.ink).padding(.top, Spacing.s8)
                 ScrollView {
                     SavedPortalCards(portals: model.savedPortals, onPick: { p in Task { await model.signIn(to: p) } }, onForget: model.forgetPortal)

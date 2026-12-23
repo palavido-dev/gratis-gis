@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- The Android and iOS apps read the portal address from device management (Intune and other managed app configuration, managed Google Play). With a lock on, the sign-in screen shows the address instead of a box, and a link or code for another portal is refused. See docs/mobile-device-management.md.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.

@@ -11,6 +11,12 @@
     <string name="signin_https_only">Sign-in needs a secure (https) address.</string>
     <string name="signin_confirm_continue">Continue</string>
     <string name="signin_button">Sign in</string>
+    <string name="signin_managed_address">Your organization sets this address: %1$s</string>
+    <string name="link_managed_other_portal">Your organization allows only %1$s on this phone.</string>
+    <string name="managed_portal_url_title">Portal address</string>
+    <string name="managed_portal_url_description">The address people sign in to, for example https://gis.example.org</string>
+    <string name="managed_lock_title">Lock the portal address</string>
+    <string name="managed_lock_description">When on, people cannot type a different address or open another portal.</string>
     <string name="signin_saved_title">Your portals</string>
     <string name="signin_engine_failed">The field engine did not start: %1$s</string>
     <string name="collections_sign_out">Sign out</string>

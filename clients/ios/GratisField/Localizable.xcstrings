@@ -16814,6 +16814,41 @@
         }
       }
     },
+    "link_managed_other_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization allows only %1$@ on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation n'autorise que %1$@ sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización solo permite %1$@ en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation erlaubt auf diesem Telefon nur %1$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização permite apenas %1$@ neste telefone."
+          }
+        }
+      }
+    },
     "link_not_available": {
       "extractionState": "manual",
       "localizations": {
@@ -18848,6 +18883,50 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "managed_lock_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, people cannot type a different address or open another portal."
+          }
+        }
+      }
+    },
+    "managed_lock_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock the portal address"
+          }
+        }
+      }
+    },
+    "managed_portal_url_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The address people sign in to, for example https://gis.example.org"
+          }
+        }
+      }
+    },
+    "managed_portal_url_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portal address"
           }
         }
       }
@@ -29694,6 +29773,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O login precisa de um endereço seguro (https)."
+          }
+        }
+      }
+    },
+    "signin_managed_address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization sets this address: %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation définit cette adresse : %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización fija esta dirección: %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation legt diese Adresse fest: %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização define este endereço: %1$@"
           }
         }
       }

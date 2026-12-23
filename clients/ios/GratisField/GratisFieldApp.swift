@@ -109,7 +109,7 @@ struct RootView: View {
         .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
         .task(id: model.pendingLink) { await resolveLink() }
         .onChange(of: scenePhase) { phase in
-            if phase == .active { model.syncSoon() }
+            if phase == .active { model.applyManagedConfig(); model.syncSoon() }
             // Leaving with records still waiting: ask iOS for a slot to send them in.
             if phase == .background { Task { await model.scheduleBackgroundSend() } }
         }

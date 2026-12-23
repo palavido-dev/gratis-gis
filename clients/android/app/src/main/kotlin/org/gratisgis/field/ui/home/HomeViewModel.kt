@@ -41,6 +41,8 @@ data class IssuerConfirm(val portalHost: String, val issuerHost: String, val api
  */
 data class HomeState(
   val portalUrl: String,
+  /** True when the organization fixes the portal address; the address box is then read-only. */
+  val portalLocked: Boolean = false,
   /** Portals signed in to before on this phone, newest first. */
   val savedPortals: List<org.gratisgis.field.feature.offline.SavedPortal> = emptyList(),
   val portal: PortalInfo? = null,
@@ -112,6 +114,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   val state: StateFlow<HomeState> = _state
 
   init {
+    applyManagedConfig()
     viewModelScope.launch {
       try {
         _state.update { it.copy(engineVersion = app.engine.await().info.engineVersion) }
@@ -146,6 +149,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   fun acceptLink(link: CollectionLink) {
     val signedIn = _state.value.signedInAs != null
     val same = CollectionLink.samePortal(app.settings.portalUrl, link.portal)
+    if (_state.value.portalLocked && !same) {
+      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_managed_other_portal, app.settings.portalUrl)) }
+      return
+    }
     if (signedIn && !same) {
       _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_other_portal, link.portal)) }
       return
@@ -191,7 +198,36 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  /**
+   * Apply the address device management pushed. With a lock, this phone only ever talks to that portal: a different
+   * one that was signed in is signed out (its tokens go; copies and unsent work stay on the phone under their own
+   * account, so a changed address never clears anything). Without a lock, the address only pre-fills the box, once
+   * per value the organization sets, so a person's own edit afterwards is kept. Safe to call again on every resume.
+   */
+  fun applyManagedConfig() {
+    val cfg = app.managedConfig()
+    val managed = cfg.portalUrl
+    if (managed == null) {
+      _state.update { if (it.portalLocked) it.copy(portalLocked = false) else it }
+      return
+    }
+    val different = !cfg.isManagedPortal(app.settings.portalUrl)
+    if (cfg.locked && different) {
+      if (app.auth.isSignedIn) signOut()
+      app.settings.portalUrl = managed
+      app.settings.portalInfoJson = null
+      _state.update { it.copy(portalUrl = managed, portal = null, savedPortals = emptyList(), pendingLink = null) }
+    } else if (!cfg.locked && different && !app.auth.isSignedIn && app.settings.lastManagedPortal != managed) {
+      app.settings.portalUrl = managed
+      app.settings.portalInfoJson = null
+      _state.update { it.copy(portalUrl = managed, portal = null) }
+    }
+    app.settings.lastManagedPortal = managed
+    _state.update { it.copy(portalLocked = cfg.locked) }
+  }
+
   fun setPortalUrl(url: String) {
+    if (_state.value.portalLocked) return
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
@@ -202,6 +238,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   /** Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first. */
   fun signIn() {
+    applyManagedConfig()
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
     if (!SignInAddress.isAllowed(url)) {
@@ -293,6 +330,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   /** Sign out of this portal and start the sign-in at [p]. This phone's copies and queued edits for each account are kept. */
   fun switchPortal(p: org.gratisgis.field.feature.offline.SavedPortal) {
+    if (_state.value.portalLocked) return
     signOut()
     setPortalUrl(p.url)
     signIn()

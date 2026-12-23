@@ -7,6 +7,8 @@
     <string name="signin_https_only">La connexion nécessite une adresse sécurisée (https).</string>
     <string name="signin_confirm_continue">Continuer</string>
     <string name="signin_button">Se connecter</string>
+    <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>
+    <string name="link_managed_other_portal">Votre organisation n\'autorise que %1$s sur ce téléphone.</string>
     <string name="signin_saved_title">Vos portails</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>

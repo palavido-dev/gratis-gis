@@ -450,6 +450,21 @@ class FieldApplication : Application() {
     return client.also { portal = it }
   }
 
+  /**
+   * What device management has pushed (portal address, lock). Read on every call because the organization
+   * can change it while the app is installed; a test can set [testManagedConfig] instead.
+   */
+  fun managedConfig(): org.gratisgis.field.feature.auth.ManagedConfig {
+    testManagedConfig?.let { return it }
+    val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager
+      ?: return org.gratisgis.field.feature.auth.ManagedConfig.NONE
+    val bundle = runCatching { rm.applicationRestrictions }.getOrNull() ?: return org.gratisgis.field.feature.auth.ManagedConfig.NONE
+    return org.gratisgis.field.feature.auth.ManagedConfig.parse { key -> bundle.get(key) }
+  }
+
+  @Volatile
+  internal var testManagedConfig: org.gratisgis.field.feature.auth.ManagedConfig? = null
+
   /** `GET /api/portal-info` through whichever engine the process uses. */
   suspend fun discover(portalUrl: String): PortalInfo =
     testEngine?.let { PortalClient.discover(portalUrl, it()) } ?: PortalClient.discover(portalUrl)
@@ -482,6 +497,11 @@ class PortalSettings(context: Context) {
   var portalUrl: String
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
+
+  /** The managed portal address this phone last applied, so a person's own edit survives until the organization changes it. */
+  var lastManagedPortal: String?
+    get() = prefs.getString("lastManagedPortal", null)
+    set(value) = prefs.edit().putString("lastManagedPortal", value).apply()
 
   /** The sign-in server this phone last signed in through for a portal, so a changed one is asked about. */
   fun trustedIssuer(portalUrl: String): String? = prefs.getString("trustedIssuer:" + portalKey(portalUrl), null)

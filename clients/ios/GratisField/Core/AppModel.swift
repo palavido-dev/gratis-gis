@@ -11,6 +11,8 @@ import UIKit
 @MainActor
 final class AppModel: ObservableObject {
     @Published var portalUrl: String
+    /// True when the organization fixes the portal address: the box is then read-only and links to other portals are refused.
+    @Published private(set) var portalLocked = false
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private(set) var portal: PortalInfo?
@@ -80,10 +82,12 @@ final class AppModel: ObservableObject {
     private enum Key {
         static let portalUrl = "app.portalUrl"
         static let portalInfo = "app.portalInfo"
+        static let lastManagedPortal = "app.lastManagedPortal"
     }
 
     init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = PortalClient.noCacheSession,
-         database: FieldDatabase? = nil, storageError: String? = nil) {
+         database: FieldDatabase? = nil, storageError: String? = nil, managed: @escaping () -> ManagedConfig = { ManagedConfig.current() }) {
+        self.managed = managed
         self.auth = auth
         // In memory only for tests; when the disk fails, storageError blocks the app (see RootView).
         self.database = database ?? (try! FieldDatabase())
@@ -96,6 +100,36 @@ final class AppModel: ObservableObject {
         savedPortals = SavedPortals.load(defaults)
         if let portal { connect(to: portal) }
         location.attach(external: gnss)
+        applyManagedConfig()
+    }
+
+    private let managed: () -> ManagedConfig
+
+    /// Apply the address device management pushed. With a lock, this phone only ever talks to that portal: a different
+    /// one that was signed in is signed out (its tokens go; copies and unsent work stay on the phone under their own
+    /// account, so a changed address never clears anything). Without a lock, the address only pre-fills the box, once
+    /// per value the organization sets, so a person's own edit afterwards is kept. Safe to call again on every return
+    /// to the app.
+    func applyManagedConfig() {
+        let cfg = managed()
+        guard let target = cfg.portalUrl else { portalLocked = false; return }
+        let different = !cfg.isManagedPortal(portalUrl)
+        if cfg.locked, different {
+            if isSignedIn { Task { await signOut() } }
+            portalUrl = target
+            portal = nil
+            defaults.removeObject(forKey: Key.portalInfo)
+            defaults.set(target, forKey: Key.portalUrl)
+            savedPortals = []
+            pendingLink = nil
+        } else if !cfg.locked, different, !isSignedIn, defaults.string(forKey: Key.lastManagedPortal) != target {
+            portalUrl = target
+            portal = nil
+            defaults.removeObject(forKey: Key.portalInfo)
+            defaults.set(target, forKey: Key.portalUrl)
+        }
+        defaults.set(target, forKey: Key.lastManagedPortal)
+        portalLocked = cfg.locked
     }
 
     private func rememberPortal(username: String?) {
@@ -116,6 +150,7 @@ final class AppModel: ObservableObject {
 
     /// Sign out of this portal and start the sign-in at `p`. This phone's copies and queued edits for each account are kept.
     func switchPortal(to p: SavedPortal) async {
+        guard !portalLocked else { return }
         await signOut()
         await signIn(to: p)
     }
@@ -1239,6 +1274,8 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        // A locked address that differs from the one this session belongs to ends that session.
+        applyManagedConfig()
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
         if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if let held = linkHold.release() { acceptLink(held) }
@@ -1268,6 +1305,10 @@ final class AppModel: ObservableObject {
         // Not before the stored session is restored: until then everyone looks signed out.
         guard let link = linkHold.offer(offered, restoring: isRestoring) else { return }
         let same = CollectionLink.samePortal(portalUrl, link.portal)
+        if portalLocked && !same {
+            error = String(format: String(localized: "link_managed_other_portal"), portalUrl)
+            return
+        }
         if isSignedIn && !same {
             error = String(format: String(localized: "link_other_portal"), link.portal)
             return
@@ -1291,6 +1332,7 @@ final class AppModel: ObservableObject {
     }
 
     func setPortalUrl(_ text: String) {
+        guard !portalLocked else { return }
         portalUrl = text
         error = nil
     }
@@ -1327,6 +1369,7 @@ final class AppModel: ObservableObject {
     /// Discover the portal, open the sign-in sheet, and finish the exchange. A sign-in server not seen before for this
     /// portal is confirmed first.
     func signIn() async {
+        applyManagedConfig()
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
         guard SignInTrust.isAllowedAddress(url) else {
