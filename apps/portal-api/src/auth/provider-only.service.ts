@@ -66,8 +66,8 @@ export class ProviderOnlyService {
   }
 
   private async load(orgId: string): Promise<ProviderOnlyPolicy | null> {
-    const org = await runAsSystem('auth-sync', () =>
-      this.prisma.organization.findFirst({
+    const org = await runAsSystem('auth-sync', async () =>
+      await this.prisma.organization.findFirst({
         where: { id: orgId },
         select: {
           signInProviderOnly: true,
@@ -90,10 +90,10 @@ export class ProviderOnlyService {
     const envUser = process.env.GRATIS_BREAK_GLASS_USER?.trim();
     const activeAdmin = async (by: 'id' | 'username', value: string): Promise<string | null> => {
       const select = { id: true, orgRole: true, deletedAt: true, disabledAt: true } as const;
-      const row = await runAsSystem('auth-sync', () =>
+      const row = await runAsSystem('auth-sync', async () =>
         by === 'id'
-          ? this.prisma.user.findFirst({ where: { orgId, id: value }, select })
-          : this.prisma.user.findFirst({ where: { orgId, username: value }, select }),
+          ? await this.prisma.user.findFirst({ where: { orgId, id: value }, select })
+          : await this.prisma.user.findFirst({ where: { orgId, username: value }, select }),
       );
       return row && row.orgRole === 'admin' && row.deletedAt === null && row.disabledAt === null ? row.id : null;
     };
