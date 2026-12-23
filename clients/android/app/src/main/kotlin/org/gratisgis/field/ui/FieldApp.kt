@@ -447,10 +447,12 @@ fun FieldApp(viewModel: HomeViewModel) {
         val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
         val saveToGallery by app.settings.saveToGalleryFlow.collectAsStateWithLifecycle()
         val sendMinutes by app.settings.sendMinutesFlow.collectAsStateWithLifecycle()
+        val fieldPolicy by app.fieldPolicy.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
             onSignOut = { confirmSignOut = true },
+            fieldPolicy = fieldPolicy,
             aboutRow = {
               OutlinedButton(
                 onClick = { backStack.add(AboutDestination) },

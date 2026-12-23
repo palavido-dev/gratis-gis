@@ -7,6 +7,20 @@ struct TrackLogCard: View {
     @ObservedObject var log: TrackLog
 
     var body: some View {
+        if !log.allowed {
+            // The organization has turned track logging off: the card says so and offers no switch.
+            InstrumentsCard(id: "instruments.track_off") {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("loc_track_title").font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    Text("loc_track_off_by_org").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+            }
+        } else {
+            switchCard
+        }
+    }
+
+    private var switchCard: some View {
         InstrumentsCard(id: "instruments.track") {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: Spacing.s4) {

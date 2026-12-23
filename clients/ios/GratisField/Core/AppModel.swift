@@ -105,6 +105,35 @@ final class AppModel: ObservableObject {
         static let portalUrl = "app.portalUrl"
         static let portalInfo = "app.portalInfo"
         static let lastManagedPortal = "app.lastManagedPortal"
+        /// The portal's last word on voice and track logs, kept apart so a refresh can update just this.
+        static let fieldPolicy = "app.fieldPolicy"
+    }
+
+    /// What this phone may do with voice and track logs right now: the portal's setting, made stricter by managed config.
+    @Published private(set) var fieldPolicy = FieldPolicy.default
+
+    /// Works out the policy from what is stored on the phone (the last portal answer and the managed limits), so it holds
+    /// with no signal, and hands it to voice and the track log. Cheap; called at launch, on return and after a refresh.
+    /// Turning track logging off stops a recording in progress and keeps every recorded track until it is sent.
+    func applyFieldPolicy() {
+        let stored = defaults.data(forKey: Key.fieldPolicy).flatMap { try? JSONDecoder().decode(FieldPolicyWire.self, from: $0) }
+        let effective = FieldPolicy.fromPortal(stored ?? portal?.fieldPolicy).stricter(than: managed().fieldLimits)
+        fieldPolicy = effective
+        VoicePolicy.allowed = effective.voiceAllowed
+        trackLog.setAllowed(effective.trackLogs)
+    }
+
+    /// Remembers what the portal just said, then applies it. Used at sign-in and after each refresh online.
+    private func rememberFieldPolicy(_ info: PortalInfo) {
+        if let data = try? JSONEncoder().encode(info.fieldPolicy ?? FieldPolicyWire()) { defaults.set(data, forKey: Key.fieldPolicy) }
+        applyFieldPolicy()
+    }
+
+    /// Asks the portal again, so a changed setting arrives on the next refresh online and not only at the next sign-in.
+    /// A portal that cannot be reached changes nothing: the last known policy stays. A portal that predates the setting sends none, and the phone goes back to on, as before.
+    func refreshFieldPolicy() async {
+        guard !portalUrl.isEmpty, let info = try? await PortalDiscovery.discover(portalUrl: portalUrl, session: session) else { return }
+        rememberFieldPolicy(info)
     }
 
     init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = PortalClient.noCacheSession,
@@ -125,6 +154,7 @@ final class AppModel: ObservableObject {
         if let portal { connect(to: portal) }
         location.attach(external: gnss)
         applyManagedConfig()
+        applyFieldPolicy()
     }
 
     private let managed: () -> ManagedConfig
@@ -151,6 +181,7 @@ final class AppModel: ObservableObject {
             portalUrl = target
             portal = nil
             defaults.removeObject(forKey: Key.portalInfo)
+            defaults.removeObject(forKey: Key.fieldPolicy)
             defaults.set(target, forKey: Key.portalUrl)
         }
         defaults.set(target, forKey: Key.lastManagedPortal)
@@ -161,6 +192,7 @@ final class AppModel: ObservableObject {
         portalUrl = target
         portal = nil
         defaults.removeObject(forKey: Key.portalInfo)
+        defaults.removeObject(forKey: Key.fieldPolicy)
         defaults.set(target, forKey: Key.portalUrl)
         savedPortals = []
         pendingLink = nil
@@ -1617,6 +1649,7 @@ final class AppModel: ObservableObject {
             connect(to: info)
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
+            rememberFieldPolicy(info)
             let authorization = try await auth.beginSignIn(config: config)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
             let tokens = try await auth.completeSignIn(redirect: redirect)

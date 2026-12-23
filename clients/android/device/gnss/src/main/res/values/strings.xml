@@ -70,4 +70,5 @@
     <string name="loc_scan">Search for receivers</string>
     <string name="loc_none_found_ble">No Bluetooth LE receivers found nearby.</string>
     <string name="loc_receivers_help_ble">Turn the receiver on, bring it close and search. Only receivers that connect over Bluetooth LE work on iPhone; classic Bluetooth and USB receivers do not.</string>
+    <string name="loc_track_off_by_org">Your organization has turned off track logging. Tracks already recorded are kept until they are sent.</string>
 </resources>

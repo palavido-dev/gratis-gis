@@ -24,6 +24,8 @@ import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.engine.loadFromAssets
 import java.io.File
 import org.gratisgis.field.core.network.PortalClient
+import org.gratisgis.field.core.network.FieldPolicy
+import org.gratisgis.field.core.network.FieldPolicyWire
 import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.core.location.LocationSource
 import org.gratisgis.field.core.location.CompositeLocationSource
@@ -206,6 +208,8 @@ class FieldApplication : Application() {
     )
     db = FieldDatabase.open(this)
     startTrackLog()
+    applyFieldPolicy()
+    watchFieldPolicy()
     startBackgroundSync()
     watchHeldWork(managed)
     // Held photos of an edit the system killed, with no draft to lead back to them (#1367).
@@ -226,6 +230,54 @@ class FieldApplication : Application() {
       }
     }
     appScope.launch { Tracks.closeInterrupted(db.tracks()) }
+  }
+
+  private val _fieldPolicy = kotlinx.coroutines.flow.MutableStateFlow(FieldPolicy.DEFAULT)
+
+  /** What this phone may do with voice and track logs right now: the portal's setting, made stricter by managed config. */
+  val fieldPolicy: kotlinx.coroutines.flow.StateFlow<FieldPolicy> get() = _fieldPolicy
+
+  /**
+   * Works out the policy from what is stored on the phone (the last portal answer and the managed limits), so it holds
+   * with no signal, and hands it to voice and the track log. Cheap; called at start, on resume and after a refresh.
+   * Turning track logging off stops a recording in progress and keeps every recorded track until it is sent.
+   */
+  fun applyFieldPolicy() {
+    val wire = settings.fieldPolicyJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(FieldPolicyWire.serializer(), it) }.getOrNull() }
+      ?: settings.portalInfoJson
+        ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() }
+        ?.fieldPolicy
+    val effective = FieldPolicy.fromPortal(wire).stricterThan(managedConfig().fieldLimits)
+    _fieldPolicy.value = effective
+    org.gratisgis.field.feature.forms.voice.VoicePolicy.allowed = effective.voiceAllowed
+    org.gratisgis.field.feature.forms.voice.VoicePolicy.onDeviceOnly = effective.voiceOnDeviceOnly
+    TrackLogHost.setAllowed(this, effective.trackLogs)
+  }
+
+  /** Remembers what the portal just said, then applies it. Used at sign-in and after each refresh online. */
+  fun rememberFieldPolicy(info: PortalInfo) {
+    settings.fieldPolicyJson = Json.encodeToString(FieldPolicyWire.serializer(), info.fieldPolicy ?: FieldPolicyWire())
+    applyFieldPolicy()
+  }
+
+  /**
+   * Asks the portal again whenever the phone comes online, so a changed setting arrives on the next refresh and not only
+   * at the next sign-in. A portal that cannot be reached changes nothing: the last known policy stays. A portal that
+   * predates the setting sends none, and the phone goes back to on, as before.
+   */
+  fun refreshFieldPolicy() {
+    appScope.launch {
+      val url = settings.portalUrl
+      val info = runCatching { discover(url) }.getOrNull() ?: return@launch
+      rememberFieldPolicy(info)
+    }
+  }
+
+  private fun watchFieldPolicy() {
+    appScope.launch {
+      connectivity.online.collect { if (it) refreshFieldPolicy() }
+    }
   }
 
   /**
@@ -626,6 +678,11 @@ class PortalSettings(context: Context) {
 
   /** Cached discovery for the portal above, so a cold start offline
    *  still knows the issuer and API base. */
+  /** The portal's last word on voice and track logs (see FieldPolicy), kept apart so a refresh can update just this. */
+  var fieldPolicyJson: String?
+    get() = prefs.getString("fieldPolicy", null)
+    set(value) = prefs.edit().putString("fieldPolicy", value).apply()
+
   var portalInfoJson: String?
     get() = prefs.getString("portalInfo", null)
     set(value) = prefs.edit().putString("portalInfo", value).apply()

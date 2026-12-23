@@ -45,12 +45,26 @@ object TrackLogHost {
     _recording.value = p
   }
 
+  private val _allowed = MutableStateFlow(true)
+
+  /**
+   * Whether the portal and the organization's device management allow track logging (see FieldPolicy). True by default,
+   * which is how the app behaved before the setting existed. Turning it off stops new logging and a recording in
+   * progress; tracks already recorded are kept until they are sent.
+   */
+  val allowed: StateFlow<Boolean> get() = _allowed
+
+  fun setAllowed(context: Context, value: Boolean) {
+    _allowed.value = value
+    if (!value && _recording.value != null) stop(context)
+  }
+
   /** True when the phone allows precise location, which a location foreground service needs. A receiver does not stand in for it. */
   fun canStart(context: Context): Boolean =
     context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
   fun start(context: Context): Boolean {
-    if (!canStart(context)) return false
+    if (!_allowed.value || !canStart(context)) return false
     val i = Intent(context, TrackLogService::class.java).setAction(TrackLogService.ACTION_START)
     // Called from the visible app, which is what lets the service use location with the screen off.
     androidx.core.content.ContextCompat.startForegroundService(context, i)
@@ -97,7 +111,7 @@ class TrackLogService : Service() {
     ensureChannel()
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
     ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(TrackProgress()), type)
-    if (env == null) {
+    if (env == null || !TrackLogHost.allowed.value) {
       stopSelf()
       return
     }

@@ -112,4 +112,8 @@
     <string name="account_send_now">Tout de suite</string>
     <string name="account_send_every">Toutes les %1$d minutes</string>
     <string name="account_send_manual">Seulement quand j\'appuie sur Synchroniser</string>
+    <string name="account_policy_title">Défini par votre organisation</string>
+    <string name="account_policy_voice_off">La saisie vocale est désactivée.</string>
+    <string name="account_policy_voice_on_device">La saisie vocale fonctionne uniquement sur ce téléphone. Si votre téléphone ne le permet pas, elle n\'est pas proposée.</string>
+    <string name="account_policy_tracks_off">L\'enregistrement des traces est désactivé. Les traces déjà enregistrées sont conservées jusqu\'à leur envoi.</string>
 </resources>

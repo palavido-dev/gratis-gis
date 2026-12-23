@@ -436,4 +436,8 @@
     <string name="managed_clear_description">Quando o portal confirma que a conta foi desativada ou excluída, o telefone apaga suas cópias dos dados da conta. O trabalho não enviado é mantido.</string>
     <string name="managed_clear_unsent_title">Apagar também o trabalho não enviado</string>
     <string name="managed_clear_unsent_description">Depois que a pessoa salvar em um arquivo ou tocar em Concluir, e no máximo após 14 dias. Requer a configuração acima.</string>
+    <string name="managed_voice_title">Captura por voz</string>
+    <string name="managed_voice_description">Limita a captura por voz neste telefone. Só pode ser mais restrita que a configuração do portal, nunca mais livre.</string>
+    <string name="managed_track_logs_title">Permitir registro de trilhas</string>
+    <string name="managed_track_logs_description">Quando desativado, novos registros de trilha são interrompidos. As trilhas já gravadas são mantidas até serem enviadas. Só pode ser mais restrito que a configuração do portal.</string>
 </resources>

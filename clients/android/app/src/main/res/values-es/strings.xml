@@ -436,4 +436,8 @@
     <string name="managed_clear_description">Cuando el portal confirma que la cuenta fue desactivada o eliminada, el teléfono borra sus copias de los datos de la cuenta. El trabajo no enviado se conserva.</string>
     <string name="managed_clear_unsent_title">Borrar también el trabajo no enviado</string>
     <string name="managed_clear_unsent_description">Después de que la persona lo guarde en un archivo o toque Listo, y como máximo a los 14 días. Requiere el ajuste anterior.</string>
+    <string name="managed_voice_title">Captura por voz</string>
+    <string name="managed_voice_description">Limita la captura por voz en este teléfono. Solo puede ser más estricta que el ajuste del portal, nunca más laxa.</string>
+    <string name="managed_track_logs_title">Permitir registro de recorridos</string>
+    <string name="managed_track_logs_description">Si está desactivado, se detiene el nuevo registro de recorridos. Los ya grabados se conservan hasta que se envíen. Solo puede ser más estricto que el ajuste del portal.</string>
 </resources>
