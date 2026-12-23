@@ -215,6 +215,13 @@ Ubuntu 24.04 images ship). NVMe is untested here: check on first deploy
 that the data disk is mounted at `/var/lib/docker`
 (`findmnt /var/lib/docker`).
 
+Azure does not let you change a single VM's custom data (the first-boot
+text) after it is created. The template keeps the default text the same
+from one version to the next, and CI checks that, so redeploying a newer
+template over a running install works. If a release ever has to change that
+text, its notes will say so, and the install needs a rebuilt VM (the data
+disk and Key Vault carry over) or the new file copied over by hand.
+
 Copy the example parameters, edit them, and look at what will be created:
 
 ```bash
