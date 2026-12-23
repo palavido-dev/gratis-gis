@@ -9,6 +9,10 @@
     <string name="signin_button">Anmelden</string>
     <string name="signin_managed_address">Ihre Organisation legt diese Adresse fest: %1$s</string>
     <string name="link_managed_other_portal">Ihre Organisation erlaubt auf diesem Telefon nur %1$s.</string>
+    <string name="managed_portal_url_title">Portaladresse</string>
+    <string name="managed_portal_url_description">Die Adresse, bei der sich Personen anmelden, zum Beispiel https://gis.example.org</string>
+    <string name="managed_lock_title">Portaladresse sperren</string>
+    <string name="managed_lock_description">Wenn aktiv, können Personen keine andere Adresse eingeben und kein anderes Portal öffnen.</string>
     <string name="signin_saved_title">Deine Portale</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>

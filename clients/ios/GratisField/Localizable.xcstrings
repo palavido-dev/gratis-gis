@@ -18895,6 +18895,30 @@
             "state": "translated",
             "value": "When on, people cannot type a different address or open another portal."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si activé, les personnes ne peuvent ni saisir une autre adresse ni ouvrir un autre portail."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está activado, las personas no pueden escribir otra dirección ni abrir otro portal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn aktiv, können Personen keine andere Adresse eingeben und kein anderes Portal öffnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando ativo, as pessoas não podem digitar outro endereço nem abrir outro portal."
+          }
         }
       }
     },
@@ -18905,6 +18929,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lock the portal address"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller l'adresse du portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear la dirección del portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portaladresse sperren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear o endereço do portal"
           }
         }
       }
@@ -18917,6 +18965,30 @@
             "state": "translated",
             "value": "The address people sign in to, for example https://gis.example.org"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'adresse où les personnes se connectent, par exemple https://gis.example.org"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dirección en la que las personas inician sesión, por ejemplo https://gis.example.org"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Adresse, bei der sich Personen anmelden, zum Beispiel https://gis.example.org"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O endereço em que as pessoas entram, por exemplo https://gis.example.org"
+          }
         }
       }
     },
@@ -18927,6 +18999,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Portal address"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse du portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dirección del portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portaladresse"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endereço do portal"
           }
         }
       }

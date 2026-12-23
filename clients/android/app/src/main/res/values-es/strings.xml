@@ -9,6 +9,10 @@
     <string name="signin_button">Iniciar sesión</string>
     <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>
     <string name="link_managed_other_portal">Tu organización solo permite %1$s en este teléfono.</string>
+    <string name="managed_portal_url_title">Dirección del portal</string>
+    <string name="managed_portal_url_description">La dirección en la que las personas inician sesión, por ejemplo https://gis.example.org</string>
+    <string name="managed_lock_title">Bloquear la dirección del portal</string>
+    <string name="managed_lock_description">Si está activado, las personas no pueden escribir otra dirección ni abrir otro portal.</string>
     <string name="signin_saved_title">Tus portales</string>
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
     <string name="collections_sign_out">Cerrar sesión</string>

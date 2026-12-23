@@ -9,6 +9,10 @@
     <string name="signin_button">Se connecter</string>
     <string name="signin_managed_address">Votre organisation définit cette adresse : %1$s</string>
     <string name="link_managed_other_portal">Votre organisation n\'autorise que %1$s sur ce téléphone.</string>
+    <string name="managed_portal_url_title">Adresse du portail</string>
+    <string name="managed_portal_url_description">L\'adresse où les personnes se connectent, par exemple https://gis.example.org</string>
+    <string name="managed_lock_title">Verrouiller l\'adresse du portail</string>
+    <string name="managed_lock_description">Si activé, les personnes ne peuvent ni saisir une autre adresse ni ouvrir un autre portail.</string>
     <string name="signin_saved_title">Vos portails</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>

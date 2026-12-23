@@ -9,6 +9,10 @@
     <string name="signin_button">Entrar</string>
     <string name="signin_managed_address">Sua organização define este endereço: %1$s</string>
     <string name="link_managed_other_portal">Sua organização permite apenas %1$s neste telefone.</string>
+    <string name="managed_portal_url_title">Endereço do portal</string>
+    <string name="managed_portal_url_description">O endereço em que as pessoas entram, por exemplo https://gis.example.org</string>
+    <string name="managed_lock_title">Bloquear o endereço do portal</string>
+    <string name="managed_lock_description">Quando ativo, as pessoas não podem digitar outro endereço nem abrir outro portal.</string>
     <string name="signin_saved_title">Seus portais</string>
     <string name="signin_engine_failed">O mecanismo de campo não iniciou: %1$s</string>
     <string name="collections_sign_out">Sair</string>
