@@ -230,15 +230,35 @@ describe('web map addresses', () => {
     expect(r.notes.join(' ')).toMatch(/not one of this organization's basemaps, so "OpenStreetMap" is used/);
   });
 
-  it('puts the camera in web mercator metres at the scale for the zoom', () => {
+  it('puts the camera in web mercator metres as an extent at the scale for the zoom', () => {
+    type Ext = { xmin: number; ymin: number; xmax: number; ymax: number; spatialReference: { wkid: number } };
+    const ext = (m: Record<string, unknown>) => (m.initialState as { viewpoint: { targetGeometry: Ext } }).viewpoint.targetGeometry;
     const r = buildWebMap({ mapTitle: 'M', data: { center: [0, 0], zoom: 4, layers: [] }, ctx: ctx(null) });
-    const vp = (r.webMap.initialState as { viewpoint: { scale: number; targetGeometry: { x: number; y: number; spatialReference: { wkid: number } } } }).viewpoint;
-    expect(vp.scale).toBe(zoomToScale(4));
-    expect(vp.targetGeometry.x).toBeCloseTo(0, 6);
-    expect(vp.targetGeometry.y).toBeCloseTo(0, 6);
-    expect(vp.targetGeometry.spatialReference.wkid).toBe(102100);
+    const g = ext(r.webMap);
+    expect((g.xmin + g.xmax) / 2).toBeCloseTo(0, 6);
+    expect((g.ymin + g.ymax) / 2).toBeCloseTo(0, 6);
+    expect(g.spatialReference.wkid).toBe(102100);
+    expect((g.xmax - g.xmin) / 1000).toBeCloseTo((zoomToScale(4) * 0.0254) / 96, 6);
+    expect(g.xmax).toBeGreaterThan(g.xmin);
+    expect(g.ymax).toBeGreaterThan(g.ymin);
     const east = buildWebMap({ mapTitle: 'M', data: { center: [180, 0], zoom: 1, layers: [] }, ctx: ctx(null) });
-    expect((east.webMap.initialState as { viewpoint: { targetGeometry: { x: number } } }).viewpoint.targetGeometry.x).toBeCloseTo(20037508.34, 0);
+    const e = ext(east.webMap);
+    expect(e.xmax).toBeLessThanOrEqual(20037508.34);
+    expect(e.xmin).toBeLessThan(e.xmax);
+  });
+
+  it('keeps the start view finite and on the world', () => {
+    type Ext = { xmin: number; ymin: number; xmax: number; ymax: number };
+    const ext = (m: Record<string, unknown>) => (m.initialState as { viewpoint: { targetGeometry: Ext } }).viewpoint.targetGeometry;
+    const wrapped = ext(buildWebMap({ mapTitle: 'M', data: { center: [190, 0], zoom: 6, layers: [] }, ctx: ctx(null) }).webMap);
+    expect(wrapped.xmax).toBeLessThan(0);
+    expect(wrapped.xmin).toBeGreaterThanOrEqual(-20037508.34);
+    const world = ext(buildWebMap({ mapTitle: 'M', data: { center: [0, 0], zoom: 0, layers: [] }, ctx: ctx(null) }).webMap);
+    expect(world.xmin).toBe(-20037508.34);
+    expect(world.ymax).toBe(20037508.34);
+    expect(buildWebMap({ mapTitle: 'M', data: { center: [NaN, 0], zoom: 3, layers: [] }, ctx: ctx(null) }).webMap.initialState).toBeUndefined();
+    const badZoom = ext(buildWebMap({ mapTitle: 'M', data: { center: [0, 0], zoom: Infinity, layers: [] }, ctx: ctx(null) }).webMap);
+    expect(Number.isFinite(badZoom.xmin)).toBe(true);
   });
 });
 
