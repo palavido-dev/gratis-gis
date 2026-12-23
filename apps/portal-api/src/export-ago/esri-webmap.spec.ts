@@ -214,7 +214,10 @@ describe('web map addresses', () => {
       data: { layers: [] },
       ctx: ctx({ title: 'Keyed', tileUrl: 'https://t.example/{z}/{x}/{y}.png?apikey={key}', attribution: null }),
     });
-    expect((r.webMap.baseMap as { baseMapLayers: unknown[] }).baseMapLayers).toEqual([]);
+    const layers = (r.webMap.baseMap as { baseMapLayers: Array<{ layerType: string; url: string }> }).baseMapLayers;
+    expect(layers).toHaveLength(1);
+    expect(layers[0]!.layerType).toBe('ArcGISTiledMapServiceLayer');
+    expect(layers[0]!.url).toMatch(/^https:\/\/services\.arcgisonline\.com\//);
     expect(r.notes.join(' ')).toMatch(/uses this install's own key/);
   });
 

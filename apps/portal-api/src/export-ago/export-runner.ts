@@ -534,6 +534,17 @@ async function sendLayerItem(a: {
     const added = await client.addLayers(serviceUrl, defsOut);
     layerIndex = new Map();
     ordered.forEach((p, i) => layerIndex.set(p.layerId, added[i]?.id ?? i));
+    // ArcGIS drops a pick list given while the layer is added, so each one is set now.
+    for (const p of ordered) {
+      const withDomain = p.plan.fields.filter((f) => f.field.domain).map((f) => f.field);
+      if (withDomain.length === 0) continue;
+      try {
+        await client.setFieldDomains(serviceUrl, layerIndex.get(p.layerId) ?? 0, withDomain);
+      } catch (e) {
+        if (e instanceof AgoTokenError) throw e;
+        result.notes.push(`${item.title}: the pick lists and ranges of "${p.name}" could not be set (${e instanceof Error ? e.message : 'unknown error'}). The fields are sent without them.`);
+      }
+    }
     await client.updateItemDescription({
       username,
       itemId: targetId,
