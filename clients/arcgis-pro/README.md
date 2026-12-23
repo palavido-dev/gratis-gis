@@ -37,7 +37,7 @@ The add-in project has not been compiled yet. It was written without Pro availab
 
 ## Server side
 
-Browser sign-in needs a Keycloak client named `arcgis-pro-addin` (public, PKCE, loopback redirect, same shape as `qgis-plugin`) and a line in `JWT_ALLOWED_AZP`. **That client does not exist yet**; it ships in its own server change because it touches the realm templates, the deploy scripts and the token allowlist. Until then, sign in with a personal API key, which works against any current portal.
+Browser sign-in uses the Keycloak client `arcgis-pro-addin` (public, PKCE, loopback redirect). It is optional: an operator turns it on with `ENABLE_ARCGIS_PRO_ADDIN=1` when running `infra/deploy.sh`, which creates the client and adds it to the token allowlist (see `docs/auth-model.md`). Without it, sign in with a personal API key, which works on every portal.
 
 Everything else goes through the existing API: `/api/items`, `/api/ingest/stage`, import jobs, the ArcGIS-compatible FeatureServer, and `/api/users/me/api-keys`.
 
