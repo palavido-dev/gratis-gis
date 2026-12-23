@@ -26,6 +26,7 @@ Backups
 
 Logs and security checks
 
+- Improved: web pages no longer allow `eval` in scripts (`unsafe-eval` is gone from the page policy; WebAssembly keeps `wasm-unsafe-eval`). The one component that needs it, the DuckDB engine behind the Analyze panel, runs in a worker that carries its own policy.
 - Added: `PUBLIC_CORS_ORIGINS` narrows which other websites may read the open-data routes (`/api/public/*`, OGC API, STAC, CSW and the public catalog) from a browser. Empty or `*` keeps today's behaviour (any site, read only, no credentials). `off` sends no cross-origin headers on those routes, which suits an install reachable only inside a company network. A comma list of origins lets only those sites read them. A value that is none of these stops portal-api at startup with a message saying what is allowed. It is passed through the production and NAS compose files.
 - Fixed: a sign-in link with a `callbackUrl` that is not a path or an http(s) address (for example `?callbackUrl=123`), or a stale return-address cookie of that kind, answered 500. It now signs in normally and lands on the home page. Return addresses on other sites were already refused by NextAuth and still are.
 - Added: a request log for security tools. Set `REQUEST_LOG=1` and portal-api writes one JSON line per request to its container output: time, request id, user, organization, role, how the caller signed in, method, route pattern, status, duration, client address and user agent. It never holds the URL, the query, a body, a password, a token or an API key. Off by default. See `docs/operations/request-log.md`.
@@ -39,6 +40,7 @@ Logs and security checks
 - Added: optional Azure settings, all off by default: a choice of operating system image (for a hardened one), an Azure Container Registry the VM can pull from with its identity, platform patching, and a route table for the VM subnet. A new guide, docs/cloud/azure-hardening.md, covers them with notes on outbound traffic, Defender and scanning.
 - Fixed: on the Azure template, Keycloak sign-in events and the request log now reach Log Analytics (the data collection rule took the wrong facility and level). A daily cap on log volume (`logDailyCapGb`, 2 GB by default) emails at 80 percent and when it is hit, and `logTransformKql` and `collectContainerLogs` limit what is stored. Starter queries in docs/operations/request-log.md now use the `Syslog` table.
 - Fixed: the object store's host no longer serves a `crossdomain.xml` that allows any domain (it answers 404, in every Caddyfile), the sign-in host sends the HSTS header once instead of twice, and the proxy no longer adds a `Via: 1.1 Caddy` header.
+- Fixed: `infra/deploy.sh` now recreates Caddy when it still serves an old Caddyfile after a restart. A restart does not pick up a replaced Caddyfile, so an upgrade could leave the proxy on its old configuration (and miss its security fixes) with only a warning.
 
 Phones
 

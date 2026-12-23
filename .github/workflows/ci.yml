@@ -437,6 +437,83 @@ jobs:
           path: e2e/test-results/
           retention-days: 7
 
+  # The Analyze panel loads DuckDB's spatial extension with Emscripten
+  # dynamic linking, which evaluates strings. Pages carry no
+  # 'unsafe-eval'; only the worker script does. A failure is silent for
+  # users (the spatial choices just vanish), so this proves it on a
+  # production build, with the extension fetched the way the Dockerfile
+  # does.
+  duckdb-spatial:
+    name: DuckDB spatial under the page policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build portal-web's workspace dependencies
+        run: pnpm --filter "@gratis-gis/portal-web^..." run build
+
+      - name: Fetch the spatial extension the way the Dockerfile does
+        run: |
+          ver=$(sed -n 's/^ARG DUCKDB_WASM_CORE_VERSION=//p' apps/portal-web/Dockerfile)
+          plat=$(sed -n 's/^ARG DUCKDB_WASM_PLATFORM=//p' apps/portal-web/Dockerfile)
+          dir="apps/portal-web/public/duckdb-ext/${ver}/${plat}"
+          mkdir -p "$dir"
+          for ext in spatial parquet json icu; do
+            curl -fsSL --retry 3 -o "$dir/${ext}.duckdb_extension.wasm" \
+              "https://extensions.duckdb.org/${ver}/${plat}/${ext}.duckdb_extension.wasm"
+          done
+
+      - name: Build portal-web
+        run: pnpm --filter @gratis-gis/portal-web run build
+
+      - name: Install Playwright chromium
+        run: pnpm -C e2e exec playwright install --with-deps chromium
+
+      - name: Start the production server
+        env:
+          GRATIS_DUCKDB_CHECK: "1"
+          NEXTAUTH_URL: http://localhost:3000
+          NEXTAUTH_SECRET: ci-only-not-a-secret
+        run: |
+          (cd apps/portal-web && nohup pnpm exec next start -p 3000 > "$RUNNER_TEMP/next-start.log" 2>&1 &)
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null --max-time 30 http://localhost:3000/dev/duckdb-check; then
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -n 80 "$RUNNER_TEMP/next-start.log"
+          exit 1
+
+      - name: Check that spatial loads
+        env:
+          E2E_DUCKDB_CHECK: "1"
+        run: |
+          # Playwright exits 0 when every test is skipped, so insist on a pass.
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial.txt"
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: duckdb-spatial-report
+          path: e2e/test-results/
+          retention-days: 7
+
   # The portal in the shape an install that routes by address has
   # (the real API on a real database, the built web app, every
   # organization at its own address), with signed-in journeys: members,
