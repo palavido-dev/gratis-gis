@@ -52,7 +52,8 @@ the source. Geometry passes through unchanged.
 3. Add a **Filter** step.
 4. Type the expression with `{{field}}` refs.
 5. Save.
-##![Derived layer recipe with a Filter step and its expression box](/help/analysis/filter-analyze-guide.png)
+
+![Derived layer recipe with a Filter step and its expression box](/help/analysis/filter-analyze-guide.png).
 
 ## Example
 
