@@ -47,3 +47,4 @@ jobs:
         run: |
           bash infra/azure/scripts/gg-secrets.test.sh
           bash infra/azure/scripts/gg-imds-guard.test.sh
+          bash infra/azure/scripts/gg-acr-login.test.sh

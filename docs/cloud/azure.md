@@ -517,6 +517,12 @@ for a test that ran a VM backup it fails until you do these steps in order.
 Deleting only the VM keeps the data disk on purpose (`deleteOption` is
 `Detach`).
 
+## Hardened and locked-down installs
+
+Hardened images, your own container registry, platform patching and
+notes on outbound traffic, Defender and scanning are in
+[azure-hardening.md](azure-hardening.md). All of it is optional.
+
 ## Not covered yet
 
 - Native Blob storage for files (see "Files" above).

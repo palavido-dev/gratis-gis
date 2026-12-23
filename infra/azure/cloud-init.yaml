@@ -27,6 +27,7 @@ write_files:
     content: |
       KEY_VAULT_NAME=__KEY_VAULT_NAME__
       GRATIS_DIR=/opt/gratis-gis
+      ACR_LOGIN_SERVER=__ACR_LOGIN_SERVER__
   # Container logs go to the journal, and from there to syslog, which
   # the Azure Monitor agent collects.
   - path: /etc/docker/daemon.json
@@ -37,6 +38,10 @@ write_files:
     permissions: "0755"
     encoding: b64
     content: __SYNC_SCRIPT_B64__
+  - path: /usr/local/sbin/gg-acr-login
+    permissions: "0755"
+    encoding: b64
+    content: __ACR_LOGIN_SCRIPT_B64__
   - path: /usr/local/sbin/gg-seed-keyvault
     permissions: "0755"
     encoding: b64
