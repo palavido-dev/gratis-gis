@@ -218,5 +218,23 @@ describe('a form\'s own Submissions table the collector cannot open', () => {
       expect(edits).toContain(readOnlyKey);
       expect(edits).toContain(fullOwner);
     });
+
+    it('leaves the real service and Prisma delegate untouched', async () => {
+      // A delegate that writes any assignment through to the shared target, as a
+      // wrapped Prisma client can. Replacing a method on it would recurse for
+      // every request in the process.
+      const d = deps({ layerEdit: false });
+      const findFirst = d.prisma.item.findFirst;
+      const target = { findFirst } as { findFirst: unknown };
+      d.prisma.item = new Proxy(target, {
+        set: (tgt, key, value) => Reflect.set(tgt, key, value),
+      }) as never;
+      const get = d.items.get;
+      const edit = d.items.assertCanEditData;
+      await run(d);
+      expect(target.findFirst).toBe(findFirst);
+      expect(d.items.get).toBe(get);
+      expect(d.items.assertCanEditData).toBe(edit);
+    });
   });
 });

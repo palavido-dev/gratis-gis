@@ -76,22 +76,34 @@ function rememberForThisCall<D extends CollectionGrantDeps & {
     }
     return n;
   };
-  const items = Object.create(deps.items) as D['items'];
-  items.get = ((u: AuthUser, id: string, opts?: unknown) =>
-    once(`get:${who(u)}:${id}:${JSON.stringify(opts ?? null)}`, () =>
-      (deps.items.get as (...a: unknown[]) => Promise<unknown>).call(deps.items, u, id, opts),
-    )) as D['items']['get'];
-  items.assertCanEditData = ((u: AuthUser, id: string) =>
-    once(`edit:${who(u)}:${id}`, () => deps.items.assertCanEditData(u, id))) as D['items']['assertCanEditData'];
-  const item = Object.create(deps.prisma.item) as D['prisma']['item'];
-  item.findFirst = ((args: unknown) =>
-    once(`find:${JSON.stringify(args)}`, () =>
-      (deps.prisma.item.findFirst as (...a: unknown[]) => Promise<unknown>).call(deps.prisma.item, args),
-    )) as D['prisma']['item']['findFirst'];
+  // Plain objects holding only what this call uses. Never an object built on
+  // top of the real service or the Prisma delegate: assigning to one of those
+  // can reach through to the shared instance and replace its method for every
+  // request in the process.
+  const real = deps.items;
+  const items = {
+    get: (u: AuthUser, id: string, opts?: { includeTrashed?: boolean }) =>
+      once(`get:${who(u)}:${id}:${JSON.stringify(opts ?? null)}`, () => real.get(u, id, opts)),
+    assertCanEditData: (u: AuthUser, id: string) =>
+      once(`edit:${who(u)}:${id}`, () => real.assertCanEditData(u, id)),
+    assertLayerEditingEnabled: real.assertLayerEditingEnabled.bind(real),
+    ...(real.getFormTableForCollector
+      ? { getFormTableForCollector: real.getFormTableForCollector.bind(real) }
+      : {}),
+  } as unknown as D['items'];
+  const realItem = deps.prisma.item;
+  const prisma = {
+    item: {
+      findFirst: (args: unknown) =>
+        once(`find:${JSON.stringify(args)}`, () =>
+          (realItem.findFirst as (...a: unknown[]) => Promise<unknown>).call(realItem, args),
+        ),
+    },
+  } as unknown as D['prisma'];
   return {
     ...deps,
     items,
-    prisma: { ...deps.prisma, item } as D['prisma'],
+    prisma,
     principalFor: (id: string) => once(`principal:${id}`, () => deps.principalFor(id)),
   };
 }
