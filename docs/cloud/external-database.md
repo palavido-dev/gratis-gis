@@ -1,11 +1,10 @@
 # Using a database outside the stack
 
-> **Status: draft, first part.** The compose layer and the one-time setup
-> script are in and tested against a plain Postgres. The deploy, upgrade,
-> doctor and backup scripts still assume the bundled database container,
-> so for now run the compose commands yourself (see "Limits"). Nothing
-> here has been run against Azure Database for PostgreSQL yet; points
-> that need that are marked "Check on first run".
+> **Status: draft.** The compose layer, the setup script, `deploy.sh`,
+> `doctor.sh`, `upgrade.sh` and the certificate checks are in and tested
+> against a plain Postgres. Nothing here has been run against Azure
+> Database for PostgreSQL yet; points that need that are marked "Check on
+> first run". See "Limits" for what still does not work.
 
 By default the stack runs its own Postgres in a container on the same
 machine. Some IT teams want the database on a separate server: a managed
@@ -97,6 +96,45 @@ Prisma, the right CA connects and a different CA, no CA and a wrong host
 name are refused. What is not covered is Azure's own certificate chain
 (its root certificates change over time); that is part of the trial on a
 real server. Keycloak is tested through its driver, not the full container.
+
+## On Azure: let the template create the server
+
+`infra/azure/main.bicep` can create the server for you. Add
+`"databaseMode": { "value": "flexible" }` and `"pgAdminPassword": { "value": "..." }`
+to the parameters file (the other `pg...` parameters have defaults: size,
+storage, version, backup days, tuning). It then also creates:
+
+- a subnet (`db`) delegated to the database service, and a private DNS zone
+  linked to the network, so the server has **no public address** and only
+  machines in the virtual network can reach it;
+- the server, with point-in-time backups for the days you set (7 to 35),
+  the extensions the portal needs allowed, and the settings from
+  `docker-compose.prod.yml` (planner, memory, logging) applied as server
+  parameters;
+- a delete lock on the server (turn off with `deleteLocks=false` for a test).
+
+The default, `"databaseMode": "vm"`, changes nothing: the database stays in
+Docker on the VM. The output `databaseHost` is the server's name inside the
+network.
+
+Then, on the VM (through Bastion), as the installation steps above:
+
+1. Run `infra/init-external-db.sh` with the administrator login and
+   `sslmode=require`. The administrator password is not stored in Key Vault:
+   the VM can read the whole vault and never needs that login after this.
+2. Put `POSTGRES_HOST` (the `databaseHost` output) and
+   `POSTGRES_URL_PARAMS=?sslmode=require` in `infra/.env.prod`, then
+   seed Key Vault (`infra/azure/scripts/gg-seed-keyvault.sh`) so the boot step
+   keeps them.
+3. `./infra/deploy.sh`. It sees the external host and uses the override.
+
+The database backup alert in the template watches the bundled backup tool,
+so it is off in this mode. Watch the server's own backup and storage metrics
+in Azure Monitor instead.
+
+Check on first run: that every server parameter the template sets is
+accepted at this version and size, and that the parameters take effect
+without a restart where the template assumes it.
 
 ## Passwords and server logs
 
