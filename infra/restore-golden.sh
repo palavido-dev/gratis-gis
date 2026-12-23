@@ -736,6 +736,28 @@ json.dump({"redirectUris": nxt}, sys.stdout)
     echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
   fi
 
+  # --- realm: sign-in and admin events ---
+  # Login, failed login, MFA and admin events are stored for
+  # KEYCLOAK_EVENTS_RETENTION_DAYS (default 90) and logged to the
+  # container output for a log shipper. Same values as the realm
+  # template (infra/keycloak/events-config.json). Idempotent.
+  GG_EVENTS_DAYS="${KEYCLOAK_EVENTS_RETENTION_DAYS:-90}"
+  case "$GG_EVENTS_DAYS" in ''|*[!0-9]*|0) GG_EVENTS_DAYS=90 ;; esac
+  [[ "$GG_EVENTS_DAYS" -gt 3650 ]] && GG_EVENTS_DAYS=3650
+  python3 -c "
+import json, sys
+c = json.load(open(sys.argv[1]))
+c['eventsExpiration'] = int(sys.argv[2]) * 86400
+json.dump(c, sys.stdout)
+" "$INFRA_DIR/keycloak/events-config.json" "$GG_EVENTS_DAYS" > /tmp/gg-events-config.json
+  docker cp /tmp/gg-events-config.json "$KEYCLOAK_CONTAINER:/tmp/gg-events-config.json"
+  if KC update events/config -r gratis-gis -f /tmp/gg-events-config.json; then
+    echo "Keycloak login and admin events are on (kept $GG_EVENTS_DAYS days)."
+  else
+    echo "WARN: Keycloak events config update failed." >&2
+  fi
+  rm -f /tmp/gg-events-config.json
+
   # --- user profile: declare org and org_role ---
   # Keycloak 26 drops user attributes the user-profile schema does not
   # declare, and the realm import does not carry that schema. Without

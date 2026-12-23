@@ -356,7 +356,9 @@ fi
 #   3. The realm's offline session idle timeout is pinned to 30 days
 #      (Keycloak's default, made explicit because the Android field
 #      client's sign-in lifetime depends on it).
-#   4. The portal-api-admin service account can authenticate against
+#   4. Sign-in and admin events are on (stored for
+#      KEYCLOAK_EVENTS_RETENTION_DAYS, default 90, and logged to stdout).
+#   5. The portal-api-admin service account can authenticate against
 #      portal-api as an org admin (org / org_role protocol mappers on
 #      the client, org + org_role attributes on the service-account
 #      user). infra/cleanup-non-admin.mjs depends on this.
@@ -527,6 +529,28 @@ json.dump({"redirectUris": nxt}, sys.stdout)
   else
     echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
   fi
+
+  # --- realm: sign-in and admin events ---
+  # Login, failed login, MFA and admin events are stored for
+  # KEYCLOAK_EVENTS_RETENTION_DAYS (default 90) and logged to the
+  # container output for a log shipper. Same values as the realm
+  # template (infra/keycloak/events-config.json). Idempotent.
+  GG_EVENTS_DAYS="${KEYCLOAK_EVENTS_RETENTION_DAYS:-90}"
+  case "$GG_EVENTS_DAYS" in ''|*[!0-9]*|0) GG_EVENTS_DAYS=90 ;; esac
+  [[ "$GG_EVENTS_DAYS" -gt 3650 ]] && GG_EVENTS_DAYS=3650
+  python3 -c "
+import json, sys
+c = json.load(open(sys.argv[1]))
+c['eventsExpiration'] = int(sys.argv[2]) * 86400
+json.dump(c, sys.stdout)
+" "infra/keycloak/events-config.json" "$GG_EVENTS_DAYS" > /tmp/gg-events-config.json
+  docker cp /tmp/gg-events-config.json "$KEYCLOAK_CONTAINER:/tmp/gg-events-config.json"
+  if KC update events/config -r gratis-gis -f /tmp/gg-events-config.json; then
+    echo "Keycloak login and admin events are on (kept $GG_EVENTS_DAYS days)."
+  else
+    echo "WARN: Keycloak events config update failed." >&2
+  fi
+  rm -f /tmp/gg-events-config.json
 
   # --- user profile: declare org and org_role ---
   # Keycloak 26 drops user attributes the user-profile schema does not

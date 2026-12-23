@@ -6,6 +6,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: a request log for security tools. Set `REQUEST_LOG=1` and portal-api writes one JSON line per request to its container output: time, request id, user, organization, role, how the caller signed in, method, route pattern, status, duration, client address and user agent. It never holds the URL, the query, a body, a password, a token or an API key. Off by default. See `docs/operations/request-log.md`.
+- Added: Keycloak now records sign-ins, failed sign-ins, password and two-step changes, lockouts and admin changes, keeps them for `KEYCLOAK_EVENTS_RETENTION_DAYS` (default 90) and writes them to its container output. New installs have this on; an existing install gets it on the next deploy or start. `KEYCLOAK_LOG_CONSOLE_OUTPUT=json` makes Keycloak's output JSON.
+- Added: Admin > Audit has a download for a date range, as CSV or JSON lines, and `operator audit:export` does the same from the server. Each download is recorded in the audit.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.
