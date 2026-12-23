@@ -12,22 +12,23 @@ The photo bytes are random data between JPEG start and end markers. The server s
 ## What you need
 
 - k6 (https://k6.io/docs/get-started/installation/). Nothing else to install in the app. The seed and cleanup scripts need Node 20 or newer and no packages.
-- A **scratch install** to test. Never point this at a portal people use: it writes thousands of points and tens of gigabytes of photos. `seed.mjs` refuses a host name that starts with `demo`.
+- A **scratch install** to test. Never point this at a portal people use: it writes thousands of points and tens of gigabytes of photos. `seed.mjs`, `run.sh` and `cleanup.mjs` each refuse to run unless you type the server's host name (`--confirm-host`, or `CONFIRM_HOST` for `run.sh`), and the seed refuses a host name that starts with `demo`. A second seed refuses to overwrite the state file of the first.
 - A second machine to run k6 from, on the same network as the server if you can. k6 on the server itself takes CPU from the thing you are measuring.
 - An admin API key (Profile, API keys) in a file, for seeding and cleanup.
-- A file of API keys for the test phones, one per line (`#` comments allowed). API keys cannot be minted by another API key, so sign in as each test account and make a key in Profile. Give the accounts the collector or editor role. If the file has fewer keys than virtual users, users share keys. That is fine for load, but the per-person request limits (when many organizations share a server) then see fewer people than the test pretends.
+- A file of API keys for the test phones, one per line (`#` comments allowed). API keys cannot be minted by another API key, so sign in as each test account and make a key in Profile. Give the accounts the collector or editor role. The seed shares the layer, map and collection with the whole organization (`--access org`, the default) so those accounts can open them; use `--access private` only if the keys are the admin's own. If the file has fewer keys than virtual users, users share keys. That is fine for load, but the per-person request limits (when many organizations share a server) then see fewer people than the test pretends.
 
 ## Run it
 
 From the repository root:
 
 ```
-node tools/loadtest/seed.mjs --base https://scratch.example.org/api --key-file ./admin.key
+export CONFIRM_HOST=scratch.example.org   # the server's host name, typed by you
+node tools/loadtest/seed.mjs --base https://scratch.example.org/api --key-file ./admin.key --confirm-host $CONFIRM_HOST
 tools/loadtest/run.sh smoke ./phone-keys.txt           # one minute, 3 phones, checks the setup
 tools/loadtest/run.sh 50 ./phone-keys.txt              # 50 phones and 10 viewers
 tools/loadtest/run.sh 150 ./phone-keys.txt
 tools/loadtest/run.sh 300 ./phone-keys.txt
-node tools/loadtest/cleanup.mjs --key-file ./admin.key
+node tools/loadtest/cleanup.mjs --key-file ./admin.key --confirm-host $CONFIRM_HOST
 ```
 
 Each run ramps up for 2 minutes, holds for 10, and ramps down for 1. Results land in `tools/loadtest/results/` (ignored by git): a Markdown table and the full k6 summary as JSON.
@@ -60,6 +61,7 @@ Set these in the environment before `run.sh`:
 ## Reading the results
 
 - **Whole sync pass** is the time from the first call to the last photo registered. It is what a person waits for after pressing sync, and the number to watch first.
+- The summary lists **429s by route**, with the number of active virtual users when each route first answered 429 and the median over all of them. That is the figure to compare with a real office, where many people share one address.
 - A **429 (throttled)** count above zero means the server's request limit answered. The apps wait and retry, and so does the test, so these show up as longer passes, not as errors. A single machine looks like one address, while real phones come from many, so a 429 count in a run from one machine mostly says the test is harsher than reality on that one limit. Run from more than one address if you need it clean.
 - **Failed steps** should be under 1 percent. Anything else is a result to look into before trusting the timings.
 - On the server, watch for swap use above zero, Postgres connections near the pool size, and disk write holding at the disk's ceiling. The first of these to move tells you which resource to grow.
@@ -72,4 +74,4 @@ tools/loadtest/selftest/selftest.sh
 
 ## Cleaning up
 
-`cleanup.mjs` trashes and purges the items the seed made (layer, map, collection) using the state file. Photos sent by the test are removed with the layer. Check the storage usage page afterward, and delete the test accounts' keys.
+`cleanup.mjs` trashes and purges the items the seed made (layer, map, collection) using the state file. Purging an item removes its rows but not the photo files. Afterward run Admin, purge orphaned uploads, then check the storage usage page, and delete the test accounts' keys.

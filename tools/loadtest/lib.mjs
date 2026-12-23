@@ -68,3 +68,12 @@ export class Api {
 export function uuid() {
   return crypto.randomUUID();
 }
+
+/** Stop unless the named host is exactly the host in the base URL. Typed by hand, so a wrong target is hard to hit by accident. */
+export function confirmHost(base, confirm, what) {
+  const host = new URL(base).host;
+  if (!confirm || confirm.toLowerCase() !== host.toLowerCase()) {
+    console.error(`${what} needs --confirm-host ${host} to show it is the server you mean (got ${confirm ? `"${confirm}"` : 'nothing'}).`);
+    process.exit(2);
+  }
+}

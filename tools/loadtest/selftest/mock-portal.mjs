@@ -11,6 +11,7 @@ const features = new Map();
 const keys = new Set();
 let throttleEvery = Number(process.env.MOCK_THROTTLE_EVERY || 0);
 let n = 0;
+let version = 0;
 
 const send = (res, code, body, type = 'application/json') => {
   res.writeHead(code, { 'Content-Type': type });
@@ -42,13 +43,17 @@ createServer(async (req, res) => {
   } else if (/\/field-access$/.test(api)) {
     return send(res, 200, { photosAfterRecord: true });
   } else if (/\/delta$/.test(api)) {
-    return send(res, 200, { features: [], cursor: null });
+    const since = url.searchParams.get('since');
+    // As the real server does: a whole-number cursor or nothing.
+    if (since !== null && !/^\d+$/.test(since)) return send(res, 400, { message: 'since must be a non-negative integer' });
+    return send(res, 200, { syncVersion: version, since: Number(since ?? 0), changes: [], truncated: false });
   } else if (/\/features-page$/.test(api)) {
     return send(res, 200, { features: [], total: 0 });
   } else if (/\/tile\/\d+\/\d+\/\d+\.mvt$/.test(api)) {
     return send(res, 200, 'tile', 'application/vnd.mapbox-vector-tile');
   } else if (m === 'POST' && /\/layers\/[^/]+\/features$/.test(api)) {
     for (const f of body.features) features.set(f.globalId, f);
+    version += 1;
     return send(res, 201, { inserted: body.features.length });
   } else if (m === 'POST' && api === '/storage/presign-upload') {
     const key = `feature-attachment/${randomUUID()}`;

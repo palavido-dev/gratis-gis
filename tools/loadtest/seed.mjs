@@ -6,11 +6,14 @@
 // titled "loadtest <run id>" and recorded in the state file so cleanup.mjs
 // can remove exactly what this run made.
 //
-//   node tools/loadtest/seed.mjs --base https://portal.example.org/api --key-file ./admin.key
+//   node tools/loadtest/seed.mjs --base https://portal.example.org/api --key-file ./admin.key --confirm-host portal.example.org
+//
+// The three items are shared with the whole organization (--access org, the
+// default) so collector and editor phone accounts can open them.
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { Api, parseArgs, readKeys, uuid } from './lib.mjs';
+import { Api, confirmHost, parseArgs, readKeys, uuid } from './lib.mjs';
 
 const opts = parseArgs(process.argv.slice(2), {
   base: { default: process.env.LOADTEST_BASE },
@@ -20,11 +23,12 @@ const opts = parseArgs(process.argv.slice(2), {
   center: { default: '-77.9447,34.2257' },
   radiusKm: { default: 8, number: true },
   noCollection: { flag: true },
-  allowRemote: { flag: true },
+  confirmHost: { default: process.env.LOADTEST_CONFIRM_HOST },
+  access: { default: 'org' },
 });
 
 if (!opts.base || !opts.keyFile) {
-  console.error('Usage: seed.mjs --base <https://host/api> --key-file <file> [--preload 3000] [--state path] [--no-collection]');
+  console.error('Usage: seed.mjs --base <https://host/api> --key-file <file> --confirm-host <host> [--preload 3000] [--state path] [--access org|private] [--no-collection]');
   process.exit(2);
 }
 // A load test must never point at a public demo by accident.
@@ -32,6 +36,13 @@ if (/(^|\/\/|\.)demo\./i.test(opts.base)) {
   console.error('Refusing to seed a host whose name starts with "demo". Load tests run against a scratch install.');
   process.exit(2);
 }
+
+confirmHost(opts.base, opts.confirmHost, 'Seeding');
+if (existsSync(opts.state)) {
+  console.error(`${opts.state} already exists, so a second seed would lose the first run's ids. Run cleanup.mjs first, or pass another --state.`);
+  process.exit(2);
+}
+if (!['org', 'private'].includes(opts.access)) { console.error('--access must be org or private'); process.exit(2); }
 
 const api = new Api({ base: opts.base, key: readKeys(opts.keyFile)[0] });
 const runId = uuid().slice(0, 8);
@@ -58,13 +69,13 @@ async function main() {
   };
   const dl = await api.post('/items', {
     type: 'data_layer', title, description: 'Created by tools/loadtest. Safe to delete.', tags: ['loadtest'],
-    access: 'private', data: { version: 3, storageType: 'postgis', layers: [layer] },
+    access: opts.access, data: { version: 3, storageType: 'postgis', layers: [layer] },
   });
   created.push(dl.id);
   console.log(`data layer ${dl.id}`);
 
   const map = await api.post('/items', {
-    type: 'map', title, description: 'Created by tools/loadtest.', tags: ['loadtest'], access: 'private',
+    type: 'map', title, description: 'Created by tools/loadtest.', tags: ['loadtest'], access: opts.access,
     data: {
       version: 1, basemap: '', center: [lon0, lat0], zoom: 12, bearing: 0, pitch: 0,
       layers: [{ id: 'points', itemId: dl.id, layerKey: 'points', visible: true }],
@@ -77,7 +88,7 @@ async function main() {
   let collectionId = null;
   if (!opts.noCollection) {
     const c = await api.post('/items', {
-      type: 'data_collection', title, description: 'Created by tools/loadtest.', tags: ['loadtest'], access: 'private',
+      type: 'data_collection', title, description: 'Created by tools/loadtest.', tags: ['loadtest'], access: opts.access,
       data: { version: 1, mapId: map.id, formBindings: {}, collectorAccess: { actions: 'add-edit', rows: 'all' } },
     });
     collectionId = c.id;
