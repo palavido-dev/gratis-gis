@@ -16,7 +16,12 @@
 // internals to call into this adapter.
 
 import { createHash } from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import {
@@ -57,6 +62,12 @@ import {
 import { runServingOrg } from './aggregate-lane-turns.js';
 import { validateGeoJson } from '../common/geometry-validation.js';
 import { currentTenant } from '../common/tenant-context.js';
+import {
+  GateAbortedError,
+  GateTimeoutError,
+  KeyedGate,
+  currentRequestSignal,
+} from '../common/keyed-gate.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { codeVariants } from './code-variants.js';
@@ -1226,6 +1237,12 @@ function asItemData(value: unknown): {
 /** Item organizations remembered before the memo is simply cleared. */
 const ITEM_ORG_MEMO_MAX = 10_000;
 
+/** How long a write waits in line for its item (WRITE_GATE_WAIT_MS, default 15 s). */
+function writeGateWaitMs(): number {
+  const n = Number(process.env.WRITE_GATE_WAIT_MS);
+  return Number.isFinite(n) && n >= 100 ? Math.floor(n) : 15_000;
+}
+
 @Injectable()
 export class DataLayerEngine {
   constructor(
@@ -1308,6 +1325,35 @@ export class DataLayerEngine {
     return dataLayerScope(itemId, layerId);
   }
 
+  private readonly writeGate = new KeyedGate();
+
+  /**
+   * Wait in line for this item before a connection is checked out.
+   * Every write to an item's layers locks the item row, so writers to
+   * one item run one after another anyway. Waiting here, not on the
+   * row lock, keeps the waiters from holding pool connections, so reads
+   * and writes to other items still get one. The line is per item (the
+   * lock is on the item, and layers of one item share it), per process.
+   * A wait ends when it times out or the caller's request is closed.
+   */
+  private async withWriteGate<T>(itemId: string, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await this.writeGate.run(
+        `item:${itemId}`,
+        { timeoutMs: writeGateWaitMs(), signal: currentRequestSignal() },
+        fn,
+      );
+    } catch (e) {
+      if (e instanceof GateTimeoutError || e instanceof GateAbortedError) {
+        throw new ServiceUnavailableException({
+          message: 'This layer is busy with other edits. Try again in a moment.',
+          code: 'layer_write_busy',
+        });
+      }
+      throw e;
+    }
+  }
+
   /**
    * Run `write` and the layer syncVersion bump in one transaction.
    * The item row is locked first. `write` stamps observations with
@@ -1331,7 +1377,7 @@ export class DataLayerEngine {
      */
     opts: { timeoutMs?: number } = {},
   ): Promise<{ syncVersion: number; wrote: boolean; value: T }> {
-    const outcome = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.withWriteGate(itemId, () => this.prisma.$transaction(async (tx) => {
       if (opts.timeoutMs !== undefined) {
         await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${Math.floor(opts.timeoutMs)}`);
       }
@@ -1372,7 +1418,7 @@ export class DataLayerEngine {
         WHERE id = ${itemId}::uuid
       `;
       return { syncVersion: next, wrote: true, value: executed.value };
-    }, opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined);
+    }, opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined));
     if (outcome.wrote) this.wrote([this.scope(itemId, layerId)]);
     return outcome;
   }
@@ -1393,7 +1439,7 @@ export class DataLayerEngine {
       sourceFor: (layerId: string) => SourceRef;
     }) => Promise<{ wroteLayers: ReadonlySet<string>; value: T }>,
   ): Promise<{ wroteLayers: ReadonlySet<string>; value: T }> {
-    const outcome = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.withWriteGate(itemId, () => this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ data_json: unknown }>>`
         SELECT data_json FROM item WHERE id = ${itemId}::uuid FOR UPDATE
       `;
@@ -1432,7 +1478,7 @@ export class DataLayerEngine {
         WHERE id = ${itemId}::uuid
       `;
       return executed;
-    });
+    }));
     if (outcome.wroteLayers.size > 0) {
       this.wrote([...outcome.wroteLayers].map((l) => this.scope(itemId, l)));
     }

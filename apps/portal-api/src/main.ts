@@ -8,6 +8,7 @@ import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module.js';
 import { corsOptionsFor, parseAllowedOrigins } from './common/cors.js';
 import { requestIdMiddleware } from './common/public-error.js';
+import { requestAbortMiddleware } from './common/keyed-gate.js';
 import { requestLogEnabled, requestLogMiddleware } from './common/request-log.js';
 import { scriptNetGuard } from './common/script-net-guard.js';
 import {
@@ -65,6 +66,9 @@ async function bootstrap() {
   // First in the chain so a request refused by a body parser still has
   // an id in the request log.
   app.use(requestIdMiddleware);
+  // Lets a write that is still waiting in line give up its place when
+  // the client closes the connection (common/keyed-gate.ts).
+  app.use(requestAbortMiddleware());
   // One JSON line per request on stdout, for a log shipper and a SIEM.
   // Off unless REQUEST_LOG is set. docs/operations/request-log.md.
   if (requestLogEnabled()) {
