@@ -55,7 +55,18 @@ trap 'echo "boot-nas-ci: failed at line ${LINENO} (exit $?): ${BASH_COMMAND}" >&
 # A previous run may have left the fixed bootstrap container name.
 docker rm -f gratis-gis-bootstrap >/dev/null 2>&1 || true
 
-docker compose -p "$PROJECT" -f "$COMPOSE" up -d --remove-orphans
+# A change that adds or alters infra/chromium boots before CI has published
+# that image to edge. Build it from the checkout in that case, and let
+# compose use it instead of pulling (pull_policy: always would fail).
+PULL_ARGS=()
+CHROMIUM_REF="ghcr.io/palavido-dev/gratis-gis/chromium:${GG_IMAGE_TAG:-edge}"
+if ! docker manifest inspect "$CHROMIUM_REF" >/dev/null 2>&1; then
+  echo "No published chromium image yet; building it from this checkout."
+  docker build -f "$SCRIPT_DIR/chromium/Dockerfile" -t "$CHROMIUM_REF" "$SCRIPT_DIR/.."
+  PULL_ARGS=(--pull missing)
+fi
+
+docker compose -p "$PROJECT" -f "$COMPOSE" up -d --remove-orphans "${PULL_ARGS[@]}"
 
 python3 - "$PROJECT" "$COMPOSE" <<'PY'
 import json, subprocess, sys, time

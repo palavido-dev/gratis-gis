@@ -19,6 +19,10 @@ Self-hosted installs on Azure and on company networks
 - Improved: the call a field app makes for what the person may do on a collection (`GET /items/:id/field-access`) now reads the collection, the layer and the owner's rights once per call instead of again for every sublayer and every add, edit and delete check. In a 150-phone test it was the slowest route because each call made dozens of queries. The answers are unchanged, and nothing is kept between calls.
 - Improved: a map tile that finds every tile worker busy now waits up to 3 seconds for one before the server answers 503, so a few people opening uncached maps at the same moment no longer leave holes in the map. The limit on tiles worked out at once is unchanged, and `TILE_CACHE_SLOT_WAIT_MS` sets the wait (0 turns it off). The web map also asks again for a tile that got a 503.
 
+Printing
+
+- Changed: printing, reports and map books now run in Chromium from Debian with a small program of our own in front of it (`infra/chromium`), in place of a third-party Chromium wrapper image whose licence (SSPL) many organizations cannot accept. The access token, the limit of three sessions at once per container and the six-hour session limit work as before, and `CHROMIUM_WS_ENDPOINTS` does not change. The container now drops every Linux capability and has a read-only filesystem. Upgrade: `./infra/deploy.sh` pulls the new `chromium` image like the other images. On TrueNAS or Dockge, paste the new `docker-compose.nas.yml`; until you do, the old container keeps working.
+
 Backups
 
 - Added: the opt-in continuous database backup can use an Azure Blob Storage container as its repository (`PGBACKREST_REPO1_TYPE=azure`, key types shared, sas or auto for a managed identity). Tested in CI against the Azurite emulator with a shared key only; SAS and managed identity are not yet tested on a real Azure subscription. S3 stays the default and existing `.env.pitr` files need no change. See docs/cloud/backup-design.md, "Azure Blob Storage".

@@ -25,7 +25,7 @@ owner="${OWNER:-palavido-dev}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad VERSION: $version" >&2; exit 1; }
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA must be 40 hex characters" >&2; exit 1; }
 
-images=(postgres portal-api portal-web portal-web-demo pointcloud-worker routing script-runner)
+images=(postgres portal-api portal-web portal-web-demo pointcloud-worker chromium routing script-runner)
 
 digest_of() {
   if [[ -n "${DIGEST_CMD:-}" ]]; then

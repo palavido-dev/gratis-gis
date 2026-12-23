@@ -17,7 +17,7 @@ fail=0
 chk() { if ! jq -e "$1" <<<"$out" >/dev/null; then echo "FAIL: $1"; fail=1; fi; }
 chk '.schema == 1 and .version == "2.5.0" and .tag == "v2.5.0"'
 chk ".commit == \"$sha\""
-chk '(.images | keys | length) == 7'
+chk '(.images | keys | length) == 8'
 chk '.images["portal-api"] | test("^ghcr.io/palavido-dev/gratis-gis/portal-api@sha256:[0-9]{64}$")'
 chk '.requires_compose_rev | type == "number"'
 for bad in "VERSION=v2.5.0" "VERSION=2.5" ; do

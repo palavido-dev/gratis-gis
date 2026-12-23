@@ -7,12 +7,12 @@
  */
 const LAUNCH = 'launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D';
 
-/** Paths where browserless starts a Chrome for the connection. */
-const BROWSERLESS_PATHS = new Set(['/', '/chromium', '/chrome']);
+/** Paths where the Chromium service (infra/chromium) starts a Chrome for the connection. */
+const SERVICE_PATHS = new Set(['/', '/chromium', '/chrome']);
 
 /**
  * The CHROMIUM_WS_ENDPOINTS list, with the launch flag added to any
- * browserless URL that has no `launch` parameter. An operator's own
+ * Chromium service URL that has no `launch` parameter. An operator's own
  * `launch` value, and a plain DevTools URL, are left as they are.
  */
 export function chromiumEndpoints(raw = process.env.CHROMIUM_WS_ENDPOINTS): string[] {
@@ -30,7 +30,7 @@ function withLaunchFlag(endpoint: string): string {
   } catch {
     return endpoint;
   }
-  if (!BROWSERLESS_PATHS.has(url.pathname) || url.searchParams.has('launch')) return endpoint;
+  if (!SERVICE_PATHS.has(url.pathname) || url.searchParams.has('launch')) return endpoint;
   // Appended as text so the token is not re-encoded.
   return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${LAUNCH}`;
 }

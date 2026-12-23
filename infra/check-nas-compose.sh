@@ -430,8 +430,17 @@ if not pg.startswith("ghcr.io/palavido-dev/gratis-gis/postgres:"):
     raise SystemExit(pg)
 if not cfg["services"]["bootstrap"]["image"].startswith("python:3.12-alpine@sha256:"):
     raise SystemExit("bootstrap image must stay python:3.12-alpine pinned by digest")
-if "@sha256:" not in cfg["services"]["chromium"]["image"]:
-    raise SystemExit("chromium image must be pinned by digest")
+chromium = cfg["services"]["chromium"]
+if not chromium["image"].startswith("ghcr.io/palavido-dev/gratis-gis/chromium:"):
+    raise SystemExit(f"chromium must run our own image, not {chromium['image']}")
+if "browserless" in json.dumps(chromium):
+    raise SystemExit("chromium must not use browserless (SSPL)")
+if chromium.get("cap_add"):
+    raise SystemExit("chromium must not add capabilities")
+if "ALL" not in (chromium.get("cap_drop") or []) or "no-new-privileges:true" not in (chromium.get("security_opt") or []):
+    raise SystemExit("chromium must drop capabilities and set no-new-privileges")
+if not chromium.get("read_only"):
+    raise SystemExit("chromium must have a read-only root filesystem")
 
 
 def command_text(svc):

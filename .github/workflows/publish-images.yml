@@ -132,6 +132,12 @@ jobs:
             file: tools/pointcloud-worker/Dockerfile
             context: .
             web: false
+          # Debian's chromium plus the gateway in infra/chromium: the
+          # print, report and map book browser.
+          - name: chromium
+            file: infra/chromium/Dockerfile
+            context: .
+            web: false
           # Valhalla plus infra/routing/supervisor.sh, for the NAS stack
           # and the VPS stack (the VPS compose pulls or builds this image).
           - name: routing

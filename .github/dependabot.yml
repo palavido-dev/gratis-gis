@@ -178,6 +178,36 @@ updates:
         update-types:
           - "version-update:semver-major"
 
+  # Docker base image for the Chromium (print) image under infra/. It
+  # stays level with portal-api's Node line.
+  - package-ecosystem: "docker"
+    directory: "/infra/chromium"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
+    labels:
+      - "dependencies"
+      - "docker"
+      - "infra"
+    reviewers:
+      - "palavido-dev"
+    assignees:
+      - "palavido-dev"
+    commit-message:
+      prefix: "chore(infra)"
+    groups:
+      docker-chromium:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "node"
+        update-types:
+          - "version-update:semver-major"
+
   # Docker base image for the custom postgres image under infra/
   - package-ecosystem: "docker"
     directory: "/infra/postgres"
