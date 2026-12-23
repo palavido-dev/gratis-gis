@@ -160,6 +160,7 @@ export function UpdatesView({
         {report.installType === 'vps' ? (
           <li>
             <code className="rounded bg-surface-2 px-1">./infra/deploy.sh</code>
+            <p className="mt-1 text-muted">{t('updates.vpsVerify')}</p>
           </li>
         ) : null}
         {report.installType === 'dev' ? <li>{t('updates.dev')}</li> : null}
