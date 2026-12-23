@@ -35,6 +35,12 @@ data class OnlineBasemap(
   val tileUrl: String? = null,
   val styleUrl: String? = null,
   val attribution: String? = null,
+  /**
+   * Deepest zoom level the raster imagery holds, when the portal says (`imageryMaxZoom`). Set as the source's
+   * max zoom so the map stretches the last level when zoomed further in, instead of asking for tiles that do not
+   * exist and drawing nothing. Null from an older portal: the source then has no limit, as before.
+   */
+  val maxZoom: Int? = null,
 ) {
   val usable: Boolean get() = !tileUrl.isNullOrBlank() || !styleUrl.isNullOrBlank()
 }
