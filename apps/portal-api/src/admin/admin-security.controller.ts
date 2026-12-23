@@ -302,9 +302,7 @@ export class AdminSecurityController {
       });
       this.providerOnly.invalidate();
       await this.keycloak.setResetPasswordAllowed(true);
-      for (const p of await this.keycloak.listIdentityProviders()) {
-        await this.keycloak.setAccountLinking(p.alias, false);
-      }
+      await this.keycloak.releaseAccountLinking();
       this.record(user, 'provider-only-off', { alias: '' });
       return this.providerOnlyState(user.orgId);
     }
@@ -353,7 +351,7 @@ export class AdminSecurityController {
           '.',
       );
     }
-    await this.keycloak.setAccountLinking(alias, true);
+    await this.keycloak.setAccountLinking(alias);
     await this.keycloak.setResetPasswordAllowed(false);
     await this.prisma.organization.update({
       where: { id: user.orgId },

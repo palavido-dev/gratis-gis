@@ -16,6 +16,7 @@ describe('AdminSecurityController provider-only switch', () => {
     setResetPasswordAllowed: jest.fn(),
     deleteIdentityProvider: jest.fn(),
     setAccountLinking: jest.fn(),
+    releaseAccountLinking: jest.fn(),
     accountRoleHolders: jest.fn(async (): Promise<{ users: string[]; groups: string[] }> => ({ users: [], groups: [] })),
     getMfaRequired: jest.fn(async () => false),
     getOfflineSessionLimits: jest.fn(async () => ({ idleDays: 30, maxDays: 0 })),
@@ -66,7 +67,7 @@ describe('AdminSecurityController provider-only switch', () => {
   it('turns on for an admin who came through the provider', async () => {
     await ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' });
     expect(kc.setResetPasswordAllowed).toHaveBeenCalledWith(false);
-    expect(kc.setAccountLinking).toHaveBeenCalledWith('entra', true);
+    expect(kc.setAccountLinking).toHaveBeenCalledWith('entra');
     expect(prisma.organization.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ signInProviderOnly: 'entra', breakGlassUserId: null }) }),
     );
@@ -126,7 +127,7 @@ describe('AdminSecurityController provider-only switch', () => {
   it('turning it off clears the setting and allows password reset again', async () => {
     await ctrl.putProviderOnly(admin('entra'), { enabled: false });
     expect(kc.setResetPasswordAllowed).toHaveBeenCalledWith(true);
-    expect(kc.setAccountLinking).toHaveBeenCalledWith('entra', false);
+    expect(kc.releaseAccountLinking).toHaveBeenCalledTimes(1);
     expect(prisma.organization.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ signInProviderOnly: null, breakGlassUserId: null }) }),
     );

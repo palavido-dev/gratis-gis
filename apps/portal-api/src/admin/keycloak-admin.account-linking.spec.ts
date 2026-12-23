@@ -9,7 +9,12 @@ import { KeycloakAdminService } from './keycloak-admin.service.js';
  * default role and the realm attributes, enough for the lock and unlock
  * calls in setAccountLinking.
  */
-function fakeKeycloak(opts: { links: boolean; manage: boolean; attributes?: Record<string, string> }) {
+function fakeKeycloak(opts: {
+  links: boolean;
+  manage: boolean;
+  attributes?: Record<string, string>;
+  idps?: Record<string, string>;
+}) {
   const state = {
     // Composites by parent role id.
     composites: {
@@ -17,7 +22,7 @@ function fakeKeycloak(opts: { links: boolean; manage: boolean; attributes?: Reco
       'role-default': opts.manage ? ['role-manage'] : [],
     } as Record<string, string[]>,
     attributes: { ...(opts.attributes ?? {}), other: 'kept' } as Record<string, string>,
-    idpFlow: 'first broker login',
+    idps: { ...(opts.idps ?? { corp: 'first broker login' }) } as Record<string, string>,
     holderStatus: 200,
   };
   const json = (body: unknown, status = 200): Response =>
@@ -53,10 +58,16 @@ function fakeKeycloak(opts: { links: boolean; manage: boolean; attributes?: Reco
       if (method === 'GET') return json([{ id: 'x', requirement: 'ALTERNATIVE' }]);
       return new Response(null, { status: 201 });
     }
-    if (path === '/identity-provider/instances/corp') {
-      if (method === 'GET') return json({ alias: 'corp', firstBrokerLoginFlowAlias: state.idpFlow });
+    if (path === '/identity-provider/instances' && method === 'GET') {
+      return json(Object.entries(state.idps).map(([alias, flow]) => ({ alias, firstBrokerLoginFlowAlias: flow })));
+    }
+    const idpMatch = /^\/identity-provider\/instances\/([^/]+)$/.exec(path);
+    if (idpMatch) {
+      const alias = idpMatch[1] ?? '';
+      if (!(alias in state.idps)) return new Response('no', { status: 404 });
+      if (method === 'GET') return json({ alias, firstBrokerLoginFlowAlias: state.idps[alias] });
       const body = JSON.parse(String(init?.body)) as { firstBrokerLoginFlowAlias: string };
-      state.idpFlow = body.firstBrokerLoginFlowAlias;
+      state.idps[alias] = body.firstBrokerLoginFlowAlias;
       return new Response(null, { status: 204 });
     }
     if (/^\/clients\/acct\/roles\/[^/]+\/(users|groups)$/.test(path)) {
@@ -89,14 +100,14 @@ describe('KeycloakAdminService account linking lock', () => {
   it('takes both roles off and puts both back when both were there', async () => {
     const kc = fakeKeycloak({ links: true, manage: true });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp', true);
+    await svc.setAccountLinking('corp');
     expect(kc.state.composites['role-manage']).toEqual([]);
     expect(kc.state.composites['role-default']).toEqual([]);
-    expect(kc.state.idpFlow).toBe('gratis provider-only first login');
-    await svc.setAccountLinking('corp', false);
+    expect(kc.state.idps.corp).toBe('gratis provider-only first login');
+    await svc.releaseAccountLinking();
     expect(kc.state.composites['role-manage']).toEqual(['role-links']);
     expect(kc.state.composites['role-default']).toEqual(['role-manage']);
-    expect(kc.state.idpFlow).toBe('first broker login');
+    expect(kc.state.idps.corp).toBe('first broker login');
     // The note is gone and the other realm attributes are untouched.
     expect(kc.state.attributes).toEqual({ other: 'kept' });
   });
@@ -105,8 +116,8 @@ describe('KeycloakAdminService account linking lock', () => {
     // An admin had already taken manage-account off the default role.
     const kc = fakeKeycloak({ links: true, manage: false });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp', true);
-    await svc.setAccountLinking('corp', false);
+    await svc.setAccountLinking('corp');
+    await svc.releaseAccountLinking();
     expect(kc.state.composites['role-manage']).toEqual(['role-links']);
     expect(kc.state.composites['role-default']).toEqual([]);
   });
@@ -114,19 +125,53 @@ describe('KeycloakAdminService account linking lock', () => {
   it('keeps the note when the lock is applied again', async () => {
     const kc = fakeKeycloak({ links: true, manage: true });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp', true);
-    await svc.setAccountLinking('corp', true);
-    await svc.setAccountLinking('corp', false);
+    await svc.setAccountLinking('corp');
+    await svc.setAccountLinking('corp');
+    await svc.releaseAccountLinking();
     expect(kc.state.composites['role-manage']).toEqual(['role-links']);
     expect(kc.state.composites['role-default']).toEqual(['role-manage']);
   });
 
-  it('puts back both when a lock from before the note exists', async () => {
-    const kc = fakeKeycloak({ links: false, manage: false });
+  it('puts back both for a lock from before the note existed', async () => {
+    // Roles off, one method on the create-only flow, and no note.
+    const kc = fakeKeycloak({ links: false, manage: false, idps: { corp: 'gratis provider-only first login' } });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp', false);
+    await svc.releaseAccountLinking();
     expect(kc.state.composites['role-manage']).toEqual(['role-links']);
     expect(kc.state.composites['role-default']).toEqual(['role-manage']);
+    expect(kc.state.idps.corp).toBe('first broker login');
+  });
+
+  it('with two methods, one release restores once and a second changes nothing', async () => {
+    const kc = fakeKeycloak({ links: true, manage: true, idps: { corp: 'first broker login', other: 'first broker login' } });
+    globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
+    await svc.setAccountLinking('corp');
+    await svc.setAccountLinking('other');
+    await svc.releaseAccountLinking();
+    expect(kc.state.idps).toEqual({ corp: 'first broker login', other: 'first broker login' });
+    expect(kc.state.composites['role-default']).toEqual(['role-manage']);
+    // An admin then takes manage-account off the default role on purpose.
+    kc.state.composites['role-default'] = [];
+    await svc.releaseAccountLinking();
+    expect(kc.state.composites['role-default']).toEqual([]);
+    expect(kc.state.composites['role-manage']).toEqual(['role-links']);
+  });
+
+  it('turning off when it was never on changes nothing', async () => {
+    const kc = fakeKeycloak({ links: false, manage: false, idps: { corp: 'first broker login', custom: 'my own flow' } });
+    globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
+    await svc.releaseAccountLinking();
+    expect(kc.state.composites['role-manage']).toEqual([]);
+    expect(kc.state.composites['role-default']).toEqual([]);
+    expect(kc.state.idps).toEqual({ corp: 'first broker login', custom: 'my own flow' });
+  });
+
+  it('leaves a method on its own flow alone when turning off', async () => {
+    const kc = fakeKeycloak({ links: true, manage: true, idps: { corp: 'first broker login', custom: 'my own flow' } });
+    globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
+    await svc.setAccountLinking('corp');
+    await svc.releaseAccountLinking();
+    expect(kc.state.idps).toEqual({ corp: 'first broker login', custom: 'my own flow' });
   });
 });
 
