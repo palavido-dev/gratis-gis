@@ -16,7 +16,7 @@
 # a release with a fetch regression and broke prod writes). Bump
 # deliberately, both Dockerfiles together.
 
-FROM node:24.22.3-bookworm-slim AS base
+FROM node:24.23.0-bookworm-slim AS base
 # The Prisma CLI posts an anonymous usage ping unless this is set.
 ENV CHECKPOINT_DISABLE=1
 ENV PNPM_HOME=/pnpm
