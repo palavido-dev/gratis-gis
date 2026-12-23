@@ -1,38 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * The return address NextAuth carries through sign-in (`callbackUrl` in
- * the query, and a cookie of the same name). NextAuth checks it before
- * anything of ours runs and answers 500 for a value that is not a URL,
- * such as `?callbackUrl=123`. These helpers let the route replace junk
- * with the home page first, using a rule at least as strict as
- * NextAuth's: only this site, and nothing a browser could read as
- * another one.
+ * the query, and a cookie of the same name). Before anything of ours
+ * runs, NextAuth answers 500 for a value that is not a http(s) address
+ * or a path, such as `?callbackUrl=123`. These helpers find exactly
+ * those values so the route can replace them with the home page.
+ *
+ * They never decide whether an address belongs to this site. That stays
+ * with NextAuth's own redirect rule, which sends another origin to the
+ * base address, and which knows the right base on every install (the
+ * pinned NEXTAUTH_URL, or the forwarded host when routed by address).
  */
 
-/**
- * The address when it points at this site, otherwise null. A path on
- * this site and a full address on this site's own origin are kept;
- * everything else is junk: another origin, `//host`, backslashes or
- * control characters, `javascript:`, over-long or non-text values.
- */
-export function sameSiteCallback(value: unknown, siteOrigin: string): string | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return null;
-  // Control characters and backslashes are read differently by browsers
-  // and URL parsers; none belongs in a return address.
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f\\]/.test(value)) return null;
+/** The same test NextAuth's config check applies (next-auth core/lib/assert). */
+export function isUsableCallback(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return false;
   try {
-    const base = new URL(siteOrigin);
-    if (value.startsWith('//')) return null;
-    const target = value.startsWith('/') ? new URL(value, base) : new URL(value);
-    if (target.protocol !== 'https:' && target.protocol !== 'http:') return null;
-    return target.origin === base.origin ? value : null;
+    const url = value.startsWith('/') ? new URL(value, 'http://site.invalid') : new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
   } catch {
-    return null;
+    return false;
   }
 }
 
-/** The value to hand NextAuth: itself when fine, otherwise the home page. */
-export function callbackOrHome(value: unknown, siteOrigin: string): string {
-  return sameSiteCallback(value, siteOrigin) ?? '/';
+/** The value to hand NextAuth: itself when usable, otherwise the home page. */
+export function callbackOrHome(value: unknown): string {
+  return isUsableCallback(value) ? value : '/';
 }

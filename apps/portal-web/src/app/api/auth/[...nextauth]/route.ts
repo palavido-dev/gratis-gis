@@ -6,7 +6,7 @@ import { hostSlugOf } from '@/lib/tenant-host';
 import { decideSignInOrigin } from '@/lib/auth-origin';
 import { isCustomHostRequest } from '@/lib/custom-host';
 import { currentCookieNaming } from '@/lib/tenant-host';
-import { callbackOrHome, sameSiteCallback } from '@/lib/callback-url';
+import { isUsableCallback } from '@/lib/callback-url';
 
 type RouteContext = { params: Promise<{ nextauth: string[] }> };
 
@@ -30,29 +30,22 @@ function blockOtherSignInHost(req: NextRequest): NextResponse | null {
 
 /**
  * NextAuth answers 500 when `callbackUrl`, in the query or in its cookie,
- * is not a URL. Replace such a value with the home page before NextAuth
- * looks, so a bad link signs in normally and lands on the home page. A
- * bad cookie is cleared with a redirect to the same address (NextAuth
- * reads cookies itself, so the request cannot be edited). Never sends
- * anyone off this site.
+ * is not a path or an http(s) address. Replace such a value with the home
+ * page before NextAuth looks, so a bad link signs in normally. Whether a
+ * usable address belongs to this site is left to NextAuth, which knows the
+ * right base on every install. A bad cookie is cleared with a redirect to
+ * the same path (NextAuth reads cookies itself, so the request cannot be
+ * edited); the address is relative so it never carries the internal scheme
+ * or host.
  */
-function siteOrigin(req: NextRequest): string {
-  // The address NextAuth itself treats as this site; behind a proxy the
-  // request's own origin can be the internal one.
-  try {
-    if (process.env.NEXTAUTH_URL) return new URL(process.env.NEXTAUTH_URL).origin;
-  } catch {
-    /* use the request's origin */
-  }
-  return req.nextUrl.origin;
-}
-
 function withSafeCallback(req: NextRequest): NextRequest | NextResponse {
-  const site = siteOrigin(req);
   const naming = currentCookieNaming();
   const cookie = req.cookies.get(naming.callbackUrlName)?.value;
-  if (req.method === 'GET' && cookie !== undefined && sameSiteCallback(cookie, site) === null) {
-    const res = NextResponse.redirect(req.nextUrl, 303);
+  if (req.method === 'GET' && cookie !== undefined && !isUsableCallback(cookie)) {
+    const res = new NextResponse(null, {
+      status: 303,
+      headers: { Location: `${req.nextUrl.pathname}${req.nextUrl.search}` },
+    });
     res.cookies.set(naming.callbackUrlName, '', {
       path: '/',
       maxAge: 0,
@@ -62,9 +55,9 @@ function withSafeCallback(req: NextRequest): NextRequest | NextResponse {
     return res;
   }
   const param = req.nextUrl.searchParams.get('callbackUrl');
-  if (param !== null && sameSiteCallback(param, site) === null) {
+  if (param !== null && !isUsableCallback(param)) {
     const url = new URL(req.nextUrl);
-    url.searchParams.set('callbackUrl', callbackOrHome(param, site));
+    url.searchParams.set('callbackUrl', '/');
     return new NextRequest(url, {
       method: req.method,
       headers: req.headers,
