@@ -219,7 +219,11 @@ override, the migration step then runs from a copy of the migrations in which
 each of those lines only runs when the extension is missing
 (`apps/portal-api/prisma/guard-extensions.mjs`, run for you by
 `docker-compose.external-db.yml`). The migrations in the repository are not
-changed, so existing installs and `prisma migrate dev` are unaffected. If you
+changed, so existing installs and `prisma migrate dev` are unaffected
+(`prisma migrate deploy` and `migrate status` do not compare the stored
+checksum of an applied migration; checked with the Prisma version the portal
+pins). If an extension is missing and the login may not create it, the
+migration stops with a message that names the setup script. If you
 run `prisma migrate deploy` by hand against such a server, run the script
 first and set `PRISMA_MIGRATIONS_DIR` to its output.
 

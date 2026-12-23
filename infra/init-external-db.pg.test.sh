@@ -39,7 +39,7 @@ restore_template1() {
 }
 cleanup() {
   restore_template1
-  admin_db -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
+  admin_db -c "DROP DATABASE IF EXISTS gg_noext_test" -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
            -c "DROP ROLE IF EXISTS ${APP_ROLE}" -c "DROP ROLE IF EXISTS ${SYSTEM_ROLE}" \
            -c "DROP ROLE IF EXISTS ${ADMIN2}" -c "DROP ROLE IF EXISTS ${AZ_GROUP}" \
            -c "DROP ROLE IF EXISTS ${POSTGRES_USER}" -c "DROP ROLE IF EXISTS keycloak" >/dev/null 2>&1 || true
@@ -89,9 +89,10 @@ END \$f\$;
 CREATE EVENT TRIGGER gg_refuse_create_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION gg_refuse_create_extension();
 SQL
 # The repository's own first migration is refused: the test sees the problem.
-if psql "$owner_url" -v ON_ERROR_STOP=1 -q -1 -f "$here/../apps/portal-api/prisma/migrations/20260417214222_init/migration.sql" >/dev/null 2>&1; then
+if out="$(psql "$owner_url" -v ON_ERROR_STOP=1 -q -1 -f "$here/../apps/portal-api/prisma/migrations/20260417214222_init/migration.sql" 2>&1)"; then
   fail "the extension refusal is not in force, so this test proves nothing"
 fi
+grep -q 'azure_pg_admin' <<<"$out" || fail "the original migration failed, but not because of the extension refusal: $out"
 # The copy the external-database override runs is accepted, including on a
 # database that is already migrated (the second pass).
 guarded="$(mktemp -d)"
@@ -110,6 +111,22 @@ for m in "$guarded"/m/*/; do
   grep 'gg_ext' "$m/migration.sql" | psql "$owner_url" -v ON_ERROR_STOP=1 -q >/dev/null 2>&1 \
     || fail "guarded extension statements in $(basename "$m") fail on a migrated database"
 done
+# An extension that is missing, for a login that may not create it, gets a
+# message that says what to do.
+admin_db -c "CREATE DATABASE gg_noext_test OWNER ${POSTGRES_USER}" >/dev/null
+psql "${server}/gg_noext_test${query}" -v ON_ERROR_STOP=1 -q >/dev/null <<SQL
+CREATE FUNCTION gg_refuse_create_extension() RETURNS event_trigger LANGUAGE plpgsql AS \$f\$
+BEGIN
+  IF session_user = '${POSTGRES_USER}' THEN
+    RAISE EXCEPTION 'only members of "azure_pg_admin" are allowed to use CREATE EXTENSION' USING ERRCODE = '42501';
+  END IF;
+END \$f\$;
+CREATE EVENT TRIGGER gg_refuse_create_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION gg_refuse_create_extension();
+SQL
+out="$(grep 'gg_ext' "$guarded/m/20260417214222_init/migration.sql" | psql "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${hostpart}/gg_noext_test${query}" -v ON_ERROR_STOP=1 -q 2>&1)" \
+  && fail "a missing extension was accepted for the owner login"
+grep -q 'init-external-db.sh' <<<"$out" || fail "the missing-extension message does not name the setup script: $out"
+admin_db -c "DROP DATABASE gg_noext_test" >/dev/null
 rm -rf "$guarded"
 
 psql "$owner_url" -v ON_ERROR_STOP=1 -q -c 'CALL partman.run_maintenance_proc()' \
