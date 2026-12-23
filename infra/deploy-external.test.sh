@@ -57,7 +57,8 @@ if [[ -n "${ADMIN_DATABASE_URL:-}" ]]; then
   # Work in a database of its own, so no other test's tables are touched.
   psql "$ADMIN_DATABASE_URL" -qc 'DROP DATABASE IF EXISTS gg_deploy_guard_test' -c 'CREATE DATABASE gg_deploy_guard_test' >/dev/null 2>&1
   TEST_URL="$(python3 -c 'import sys,urllib.parse as u; p=u.urlsplit(sys.argv[1]); print(u.urlunsplit(p._replace(path="/gg_deploy_guard_test")))' "$ADMIN_DATABASE_URL")"
-  trap 'psql "$ADMIN_DATABASE_URL" -qc "DROP DATABASE IF EXISTS gg_deploy_guard_test" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+  SERVER_URL="$ADMIN_DATABASE_URL"
+  trap 'psql "$SERVER_URL" -qc "DROP DATABASE IF EXISTS gg_deploy_guard_test" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
   ADMIN_DATABASE_URL="$TEST_URL"
   q() { ( export PATH="$tmp/bin:$PATH" REAL_URL="$ADMIN_DATABASE_URL" FAKE_VOLUME=1 FAKE_COUNT=x COMPOSE=("$tmp/bin/compose")
           ( . "$tmp/block.sh" ) >"$tmp/out" 2>&1; echo $? ); }
