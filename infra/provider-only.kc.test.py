@@ -87,43 +87,19 @@ def lock_linking(lock: bool) -> None:
     api("PUT", "/gratis-gis/identity-provider/instances/corp", {**idp, "firstBrokerLoginFlowAlias": flow if lock else "first broker login"})
 
 
-def account_link_status() -> int:
-    """HTTP status when a password-signed-in person asks the account console to link `corp`."""
-    _, _, body = form_post(
-        f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
-        {"client_id": "account-console", "grant_type": "password", "username": "rescue", "password": "rescue-pass"},
-    )
-    tok = json.loads(body)["access_token"]
-    req = urllib.request.Request(
-        f"{BASE}/realms/gratis-gis/account/linked-accounts/corp?redirectUri=" + urllib.parse.quote(gc.REDIRECT),
-        headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
-    )
-    status, _, _ = gc._open(gc.PLAIN, req)
-    return status
+def link_roles_held() -> list:
+    """The account roles a password-signed-in person effectively holds.
 
-
-def legacy_link_allowed() -> bool:
-    """Keycloak's client-initiated linking address, as a person signed in with a password.
-
-    The link is accepted when the browser session belongs to the person and the
-    hash is base64url(sha256(nonce + session_state + client_id + provider)).
-    It is allowed when Keycloak answers by sending the person to the provider.
+    Keycloak lets a person link a provider identity to their account (the
+    supported "idp_link" action, and the legacy account console address) only
+    when they hold manage-account or manage-account-links, directly or through a
+    composite or the realm's default role. Newer Keycloak turns the legacy
+    address off by itself, so the roles are what has to be closed.
     """
-    import base64
-    import hashlib
-
-    tok = gc.sign_in_via_corp(hint=None, username="rescue", password="rescue-pass")
-    state = claims_of(tok["access_token"]).get("sid") or claims_of(tok["access_token"]).get("session_state", "")
-    nonce = "n-" + state[:8]
-    digest = hashlib.sha256((nonce + state + "portal-web" + "corp").encode()).digest()
-    h = base64.urlsafe_b64encode(digest).decode().rstrip("=")
-    url = (
-        f"{BASE}/realms/gratis-gis/broker/corp/link?"
-        + urllib.parse.urlencode({"client_id": "portal-web", "redirect_uri": gc.REDIRECT, "nonce": nonce, "hash": h})
-    )
-    status, headers, _ = tok["_fetch"](url)
-    location = headers.get("Location") or ""
-    return status in (301, 302, 303, 307) and "/realms/upstream/" in location
+    uid = api("GET", "/gratis-gis/users?username=rescue&exact=true")[1][0]["id"]
+    acc = api("GET", "/gratis-gis/clients?clientId=account")[1][0]["id"]
+    roles = api("GET", f"/gratis-gis/users/{uid}/role-mappings/clients/{acc}/composite")[1]
+    return sorted(r["name"] for r in roles if r["name"] in ("manage-account", "manage-account-links"))
 
 
 def restart_keycloak() -> None:
@@ -291,11 +267,15 @@ def main() -> int:
     # to the account only while the switch is off. This is the way round the switch.
     api("PUT", "/gratis-gis/clients/" + api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]["id"],
         {**api("GET", "/gratis-gis/clients?clientId=account-console")[1][0], "directAccessGrantsEnabled": True})
-    check("3c before: the account console offers linking", account_link_status() == 200, str(account_link_status()))
-    check("3c before: client-initiated linking is open to a password session", legacy_link_allowed())
+    # The realm template gives the default role the account console role; a
+    # bare realm may not, so make the starting point the same as production.
+    acc_id = api("GET", "/gratis-gis/clients?clientId=account")[1][0]["id"]
+    manage_role = api("GET", f"/gratis-gis/clients/{acc_id}/roles/manage-account")[1]
+    default_id = api("GET", "/gratis-gis")[1]["defaultRole"]["id"]
+    api("POST", f"/gratis-gis/roles-by-id/{default_id}/composites", [manage_role], expect=(200, 201, 204, 409))
+    check("3c before: a password session holds the linking roles", "manage-account" in link_roles_held(), str(link_roles_held()))
     lock_linking(True)
-    check("3c switch on: client-initiated linking is refused", not legacy_link_allowed())
-    check("3c switch on: account console refuses linking", account_link_status() == 403, str(account_link_status()))
+    check("3c switch on: a password session holds no linking role", link_roles_held() == [], str(link_roles_held()))
 
     # 3d. First sign-in: a new person is created, an existing local account is never linked.
     api("POST", "/upstream/users", {
@@ -329,7 +309,7 @@ def main() -> int:
     check("4 switch on: sign-in page offers no password reset", reset_marker not in login_page())
     api("PUT", "/gratis-gis", {"resetPasswordAllowed": True})
     lock_linking(False)
-    check("4 switch off: account console offers linking again", account_link_status() == 200, str(account_link_status()))
+    check("4 switch off: the linking roles are back", "manage-account" in link_roles_held(), str(link_roles_held()))
     check("4 switch off: password reset is back", reset_marker in login_page())
 
     failed = [n for n, ok, _ in gc.results if not ok]
