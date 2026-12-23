@@ -11,7 +11,7 @@
 FROM node:24.22.3-bookworm-slim
 
 # Fonts: the families the previous image shipped (Latin, Roboto, Open
-# Sans, Ubuntu, Calibri-metric Carlito, CJK, Thai, Arabic, the Indic
+# Sans, Calibri-metric Carlito, CJK, Thai, Arabic, the Indic
 # scripts, emoji), so a printed label in any script draws a glyph
 # instead of a box and an existing template lays out the same. tini reaps the
 # helper processes Chromium leaves behind.
@@ -33,7 +33,6 @@ RUN apt-get update \
       fonts-kacst \
       fonts-roboto \
       fonts-open-sans \
-      fonts-ubuntu \
       fonts-crosextra-carlito \
       fonts-indic \
       fonts-smc \
