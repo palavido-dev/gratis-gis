@@ -15,7 +15,7 @@ Enterprise organization, so leaving is always possible.
 
 | Here | In ArcGIS | Notes |
 | --- | --- | --- |
-| Data layer item | One hosted feature service, one layer or table per layer | Fields, yes/no (as a 0/1 field with a Yes/No pick list), dates, pick lists (including a shared pick list item, sent as a pick list on the field) and number ranges carry over. Each feature also gets a `gratis_id` field holding its stable id. |
+| Data layer item | One hosted feature service, one layer or table per layer | Fields, yes/no (as a 0/1 field with a Yes/No pick list), dates, pick lists (including a shared pick list item, sent as a pick list on the field) and number ranges carry over. Anyone who can see the ArcGIS layer can see every label in its pick lists, so check a shared list before you send a layer that uses it. Each feature also gets a `gratis_id` field holding its stable id. |
 | Feature attachments | Attachments on the same feature | Up to 25 MB each. |
 | Uploaded file item | One file item | Up to 50 MB, and only types ArcGIS has an item type for (PDF, images, CSV, Office files, KML, GeoJSON, text). |
 | Map item | One web map | Its layers point at the feature services sent, bottom layer first. Carried over: basemap, starting view, layer visibility and opacity, zoom limits, simple filters, a simple, unique-value or class-break colour scheme, and which fields the popup shows. Layers from ArcGIS services stay as they are. Labels, icons, expression fields, time and boundary filters, zoom-dependent symbols, drawings and 3D terrain are not carried over, and each is named in the report. A layer whose data was not sent is left out and named. A map with no sendable layers is not made. |

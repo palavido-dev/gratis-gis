@@ -13,7 +13,7 @@ import type { FeatureRecord } from '@gratis-gis/shared-types';
 
 import type { ExportAttachment, ExportItem, ExportSource } from '../org-export/export-builder.js';
 import { AgoTokenError, AgoWriteClient, AgoWriteError, MAX_THROTTLE_RETRIES } from './ago-write-client.js';
-import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD, resolvePickListRefs } from './esri-convert.js';
+import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD, resolvePickListRefs, statNotes } from './esri-convert.js';
 import { buildCodeAuthorizeUrl, exchangeCode, newPkce, openState, sealState } from './export-oauth.js';
 import { planExport, runExport, type ExportSelection, type MapKind, type MapRow, type MapStore } from './export-runner.js';
 import { FakeAgo } from './fake-ago.js';
@@ -114,6 +114,31 @@ describe('esri conversion', () => {
     expect(by['gone']!.domain).toBeUndefined();
     expect(by['empty']!.domain).toBeUndefined();
     expect(plan.notes.filter((n) => /shared list item/.test(n))).toHaveLength(2);
+  });
+
+  it('drops a fractional-code list on a whole-number field, counts values outside a list, and warns about a very long list', () => {
+    const f = (name: string, type: string, values: Array<{ code: string | number; label: string }>, extra: Record<string, unknown> = {}) =>
+      ({ name, label: name, type, nullable: true, domain: { type: 'coded-value', values }, ...extra }) as never;
+    const many = Array.from({ length: 1001 }, (_, i) => ({ code: `c${i}`, label: `Item ${i}` }));
+    const plan = planLayer({
+      geometryType: 'point',
+      fields: [
+        f('whole', 'number', [{ code: 1.5, label: 'a' }, { code: 2, label: 'b' }], { storage: { numberKind: 'integer' } }),
+        f('grade', 'string', [{ code: 'a', label: 'A' }]),
+        f('long', 'string', many),
+      ],
+    });
+    const by = Object.fromEntries(plan.fields.map((x) => [x.source, x.field]));
+    expect(by['whole']!.domain).toBeUndefined();
+    expect(by['long']!.domain).toBeDefined();
+    expect(plan.notes.join(' ')).toMatch(/not whole numbers/);
+    expect(plan.notes.join(' ')).toMatch(/1001 entries/);
+    const stats = newConvertStats();
+    for (const grade of ['a', 'b', 'z', null]) {
+      toEsriFeature({ type: 'Feature', id: 'x', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { grade } } as never, plan, stats);
+    }
+    expect(stats.notInList.get('grade')).toBe(2);
+    expect(statNotes(stats, (t) => t).join(' ')).toMatch(/2 value\(s\) of "grade" are not in its pick list/);
   });
 
   it('lists the choices of a multiple-choice field in its description', () => {
