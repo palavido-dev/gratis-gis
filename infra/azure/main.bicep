@@ -138,6 +138,16 @@ param vaultImmutability string = 'Disabled'
 @maxValue(730)
 param logRetentionDays int = 30
 
+@description('Most data the workspace takes in per day, in GB. When it is reached, collection stops until the next day, and that includes sign-in events, so alerts email at 80 percent and when the cap is hit (when alert contacts are set). -1 turns the cap off. Typical use is far below 1 GB a day; a load test or a debug log level can reach more. At about $2.30 a GB, 2 GB a day is at most about $140 a month.')
+@minValue(-1)
+param logDailyCapGb int = 2
+
+@description('Collect what the containers print (Keycloak sign-in events, the request log, application errors). Turn off to collect system logs only.')
+param collectContainerLogs bool = true
+
+@description('A KQL transformation applied to the syslog stream before it is stored, to keep only what you need and so pay less. The default keeps everything collected. Example that drops one noisy source: source | where ProcessName != "caddy"')
+param logTransformKql string = 'source'
+
 @description('Purge protection stops anyone, even an owner, from permanently deleting the vault or its secrets for 90 days. Keep it on for a real install. For a test you tear down and rebuild with the same names, turn it off.')
 param keyVaultPurgeProtection bool = true
 
@@ -770,6 +780,9 @@ resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   properties: {
     sku: { name: 'PerGB2018' }
     retentionInDays: logRetentionDays
+    workspaceCapping: {
+      dailyQuotaGb: logDailyCapGb
+    }
   }
 }
 
@@ -780,21 +793,40 @@ resource dcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
   kind: 'Linux'
   properties: {
     dataSources: {
-      syslog: [
-        {
-          name: 'system'
-          streams: ['Microsoft-Syslog']
-          facilityNames: ['auth', 'authpriv', 'cron', 'kern', 'syslog', 'user']
-          logLevels: ['Warning', 'Error', 'Critical', 'Alert', 'Emergency']
-        }
-        {
-          // Docker's journald driver logs containers as daemon messages.
-          name: 'containers'
-          streams: ['Microsoft-Syslog']
-          facilityNames: ['daemon']
-          logLevels: ['Info', 'Notice', 'Warning', 'Error', 'Critical', 'Alert', 'Emergency']
-        }
-      ]
+      syslog: concat(
+        [
+          {
+            name: 'system'
+            streams: ['Microsoft-Syslog']
+            facilityNames: collectContainerLogs
+              ? ['auth', 'authpriv', 'cron', 'kern', 'syslog']
+              : ['auth', 'authpriv', 'cron', 'kern', 'syslog', 'user']
+            logLevels: ['Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+          }
+        ],
+        collectContainerLogs
+          ? [
+              {
+                // Docker's journald driver writes container output as
+                // facility user (the journal has no facility for it) at
+                // priority info, and systemd units (the backup scripts)
+                // log as daemon. Both are needed, at info and above, or
+                // Keycloak sign-in events and the request log never arrive.
+                name: 'containers'
+                streams: ['Microsoft-Syslog']
+                facilityNames: ['daemon', 'user']
+                logLevels: ['Info', 'Notice', 'Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+              }
+            ]
+          : [
+              {
+                name: 'units'
+                streams: ['Microsoft-Syslog']
+                facilityNames: ['daemon']
+                logLevels: ['Info', 'Notice', 'Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+              }
+            ]
+      )
       performanceCounters: [
         {
           name: 'basics'
@@ -820,7 +852,13 @@ resource dcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
     }
     dataFlows: [
       {
-        streams: ['Microsoft-Syslog', 'Microsoft-Perf']
+        streams: ['Microsoft-Syslog']
+        destinations: ['law']
+        transformKql: logTransformKql
+        outputStream: 'Microsoft-Syslog'
+      }
+      {
+        streams: ['Microsoft-Perf']
         destinations: ['law']
       }
     ]
@@ -982,10 +1020,19 @@ Syslog
 | where SyslogMessage startswith 'archive_mode:'
 '''
 
+// Ingestion so far today against the cap (Usage is in MB), and the
+// workspace's own notice that it stopped collecting.
+var logCapNearQuery = 'Usage | where TimeGenerated > startofday(now()) and IsBillable == true | summarize mb = sum(Quantity) | where mb > ${logDailyCapGb * 819}'
+var logCapHitQuery = 'Operation | where Detail has "OverQuota"'
+
 var backupAlertRules = concat(
   alertOnFileBackup ? [
     { key: 'files-failed', title: 'File copy failed or reports a problem', query: fileFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
     { key: 'files-silent', title: 'File copy status has stopped reporting', query: fileHeartbeatQuery, op: 'LessThan', window: 'PT30M', every: 'PT10M' }
+  ] : [],
+  logDailyCapGb > 0 ? [
+    { key: 'log-cap-near', title: 'Log collection is at 80 percent of the daily cap', query: logCapNearQuery, op: 'GreaterThan', window: 'P1D', every: 'PT1H' }
+    { key: 'log-cap-hit', title: 'Log collection stopped at the daily cap', query: logCapHitQuery, op: 'GreaterThan', window: 'PT2H', every: 'PT15M' }
   ] : [],
   alertOnDatabaseBackup ? [
     { key: 'db-failed', title: 'Database backup failed or reports a problem', query: dbFailureQuery, op: 'GreaterThan', window: 'PT15M', every: 'PT5M' }
@@ -999,7 +1046,7 @@ resource backupAlerts 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for
   tags: tags
   properties: {
     displayName: '${namePrefix}: ${r.title}'
-    description: 'See docs/cloud/file-backup.md and docs/cloud/backup-design.md, "Monitoring".'
+    description: 'See docs/cloud/azure.md (Logs and monitoring) and docs/cloud/file-backup.md and backup-design.md (Monitoring).'
     enabled: true
     severity: 1
     evaluationFrequency: r.every
