@@ -153,6 +153,7 @@ hasnt "full pass looks at everything" "$run" "--max-age"
 hasnt "no key on the command line" "$run" "rootpw"
 has "key goes in the env file" "$(cat "$FAKE_ENVCAP")" "RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY=rootpw"
 has "source is the container address" "$(cat "$FAKE_ENVCAP")" "RCLONE_CONFIG_SRC_ENDPOINT=http://172.20.0.9:9000"
+has "restore does not pass the Azure tier on" "$(cat "$FAKE_ENVCAP")" "RCLONE_CONFIG_SRC_STORAGE_CLASS=STANDARD"
 has "destination uses the identity" "$(cat "$FAKE_ENVCAP")" "RCLONE_CONFIG_DST_USE_MSI=true"
 has "counts the copied files" "$(cat "$tmp/run1.out")" "3 new file(s)"
 leftover=0

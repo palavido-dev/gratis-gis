@@ -70,6 +70,10 @@ gfb_src_env() {
   echo "RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY=$secret"
   [[ -n "${region:-}" ]] && echo "RCLONE_CONFIG_SRC_REGION=$region"
   echo "RCLONE_CONFIG_SRC_NO_CHECK_BUCKET=true"
+  # A restore copies from Azure, whose blobs carry an access tier (Hot).
+  # rclone would hand that to the store as its storage class, which a
+  # MinIO-compatible store refuses (InvalidStorageClass). Say STANDARD.
+  echo "RCLONE_CONFIG_SRC_STORAGE_CLASS=STANDARD"
   return 0
 }
 
