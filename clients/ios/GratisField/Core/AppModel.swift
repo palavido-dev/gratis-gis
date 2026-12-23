@@ -28,7 +28,9 @@ final class AppModel: ObservableObject {
         var confirming = false
     }
     private var switchHosts: (new: String, old: String) = ("", "")
-    /// The account whose work is held, kept so it is still counted if the old sign-in expires meanwhile.
+    /// The old portal, as the database keys its rows: unsent work for any account on it is what holds the switch.
+    private var switchPortalKey: String?
+    /// The account that owns the waiting work, so a copy can be saved even when nobody is signed in.
     private var switchScope: AccountScope?
     private var managedSwitch: ManagedSwitch?
     @Published private(set) var busy = false
@@ -135,11 +137,11 @@ final class AppModel: ObservableObject {
         if cfg.locked, different {
             if managedSwitch != nil {
                 recheckSwitch(reopen: reopen)
-            } else if isSignedIn {
-                beginManagedSwitch(to: target)
             } else {
-                // Already signed out: nothing is held back by a session, and sign-out already asked about unsent work.
-                moveToManaged(target)
+                // Decided by the work on the phone, not by being signed in: an expired session, or a restart while a switch is
+                // held, must not move the phone past unsent work nobody was told about. The old address stays in settings until
+                // the switch happens, so a restart finds the same state and holds again.
+                beginManagedSwitch(to: target)
             }
         } else if !cfg.locked, different, !isSignedIn, defaults.string(forKey: Key.lastManagedPortal) != target {
             portalUrl = target
@@ -168,8 +170,8 @@ final class AppModel: ObservableObject {
         let oldHost = URL(string: portalUrl)?.host ?? portalUrl
         let newHost = URL(string: target)?.host ?? target
         switchHosts = (newHost, oldHost)
+        switchPortalKey = portal.map { AccountScope.portalKey($0.api.baseUrl) }
         Task {
-            switchScope = await accountScope()
             let ms = ManagedSwitch(
                 counts: { [weak self] in await self?.unsentForSwitch() ?? ManagedUnsent(waiting: 0, drafts: 0) },
                 sendNow: { [weak self] in
@@ -180,7 +182,7 @@ final class AppModel: ObservableObject {
                 },
                 doSwitch: { [weak self] in
                     guard let self else { return }
-                    await self.signOut()
+                    if self.isSignedIn { await self.signOut() }
                     self.moveToManaged(target)
                     self.managedSwitch = nil
                 })
@@ -217,10 +219,9 @@ final class AppModel: ObservableObject {
 
     /// The outbox used to save a copy of the unsent work (the same rescue file as the Outbox screen).
     func makeSwitchOutboxViewModel() -> OutboxViewModel {
-        let held = switchScope
         return OutboxViewModel(db: database, blobs: blobStore, scope: { [weak self] in
             if let s = await self?.accountScope() { return s }
-            return held
+            return self?.switchScope
         }, sync: { _ in nil })
     }
 
@@ -231,21 +232,35 @@ final class AppModel: ObservableObject {
         case .held(let c, let unreachable, let needsSignIn):
             let old = pendingSwitch
             pendingSwitch = PendingSwitch(newHost: switchHosts.new, oldHost: switchHosts.old, waiting: c.waiting, drafts: c.drafts,
-                                          unreachable: unreachable, needsSignIn: needsSignIn,
+                                          unreachable: unreachable, needsSignIn: needsSignIn || !isSignedIn,
                                           dismissed: reopen ? false : (old?.dismissed ?? false), confirming: old?.confirming ?? false)
         }
     }
 
-    /// What is still on the phone for the account: changes waiting (edits, photos) and unfinished forms.
+    /// What is still on the phone for the old portal, for any account on it: changes waiting (edits, photos) and unfinished forms.
     private func unsentForSwitch() async -> ManagedUnsent {
-        let current = await accountScope()
-        guard let scope = current ?? switchScope else { return ManagedUnsent(waiting: 0, drafts: 0) }
-        let waiting = (try? await database.unsentTotal(scope: scope)) ?? 0
-        var drafts = 0
-        for c in ((try? await database.allCollections()) ?? []) {
-            drafts += ((try? await database.drafts(collectionId: c.id)) ?? []).filter { scope.ownsDraft($0) }.count
+        guard let key = switchPortalKey else { return ManagedUnsent(waiting: 0, drafts: 0) }
+        var ids = Set((try? await database.collectionIdsWithWork()) ?? [])
+        for c in ((try? await database.allCollections()) ?? []) { ids.insert(c.id) }
+        var edits = 0, drafts = 0
+        var queuedKeys = Set<String>(), photoKeys = Set<String>()
+        var owner: String?
+        let sendable: Set<String> = [BlobStates.pending, BlobStates.uploading, BlobStates.failed, BlobStates.insertSent]
+        for id in ids {
+            let rows = ((try? await database.queuedRows(collectionId: id)) ?? []).filter { $0.portal == key }
+            edits += rows.count
+            for r in rows { queuedKeys.insert("\(r.dataLayerId)|\(r.layerKey)|\(r.globalId.lowercased())"); owner = owner ?? r.ownerUserId }
+            for b in ((try? await database.blobs(collectionId: id)) ?? []) where b.portal == key && sendable.contains(b.state) {
+                photoKeys.insert("\(b.dataLayerId)|\(b.layerKey)|\(b.globalId.lowercased())")
+            }
+            let ds = ((try? await database.drafts(collectionId: id)) ?? []).filter { $0.portal == key }
+            drafts += ds.count
+            for d in ds { owner = owner ?? d.ownerUserId }
         }
-        return ManagedUnsent(waiting: waiting, drafts: drafts)
+        // A sent record whose photos still wait counts once; a record still queued is already counted as its row.
+        let photos = photoKeys.subtracting(queuedKeys).count
+        switchScope = owner.map { AccountScope(userId: $0, portal: key) }
+        return ManagedUnsent(waiting: edits + photos, drafts: drafts)
     }
 
     private func rememberPortal(username: String?) {

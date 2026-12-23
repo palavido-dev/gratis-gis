@@ -10,14 +10,22 @@
     <string name="signin_managed_address">Ihre Organisation legt diese Adresse fest: %1$s</string>
     <string name="link_managed_other_portal">Ihre Organisation erlaubt auf diesem Telefon nur %1$s.</string>
     <string name="managed_switch_title">Ihre Organisation hat das Portal geändert</string>
+    <string name="managed_switch_intro">Ihre Organisation nutzt jetzt %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d Änderung für %2$s wurde noch nicht gesendet.</item>
+        <item quantity="other">%1$d Änderungen für %2$s wurden noch nicht gesendet.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d unfertiges Formular.</item>
+        <item quantity="other">%1$d unfertige Formulare.</item>
+    </plurals>
+    <string name="managed_switch_more">Weitere Optionen</string>
     <string name="managed_switch_close">Schließen</string>
     <string name="managed_switch_confirm">%1$d Änderungen bleiben auf diesem Telefon und können nicht an %2$s gesendet werden. Zuerst eine Kopie speichern?</string>
     <string name="managed_switch_anyway">Trotzdem wechseln</string>
     <string name="managed_switch_sign_in_again">Erneut bei %1$s anmelden</string>
     <string name="managed_switch_save_copy">Kopie speichern</string>
     <string name="managed_switch_open_unsent">Meine ungesendete Arbeit öffnen</string>
-    <string name="managed_switch_needs_sign_in">Ihre Anmeldung bei %1$s ist abgelaufen. Melden Sie sich erneut an, damit die wartenden Änderungen gesendet werden können.</string>
-    <string name="managed_switch_body">Ihre Organisation verlangt jetzt %1$s. Noch auf diesem Telefon für %2$s: %3$d Änderungen warten auf das Senden und %4$d unfertige Formulare. Nichts wird gelöscht.</string>
     <string name="managed_switch_unreachable">%1$s war nicht erreichbar. Ihre Änderungen bleiben auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
     <string name="managed_switch_send">Jetzt senden</string>
     <string name="managed_portal_url_title">Portaladresse</string>

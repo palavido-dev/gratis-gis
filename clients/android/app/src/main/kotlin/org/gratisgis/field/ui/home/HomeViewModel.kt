@@ -232,11 +232,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     if (cfg.locked && different) {
       if (managedSwitch != null) {
         recheckSwitch(reopen)
-      } else if (app.auth.isSignedIn) {
-        beginManagedSwitch(managed)
       } else {
-        // Already signed out: nothing is held back by a session, and sign-out already asked about unsent work.
-        moveToManaged(managed)
+        // Decided by the work on the phone, not by being signed in: an expired session, or a restart while a switch is held,
+        // must not move the phone past unsent work nobody was told about. The old address stays in settings until the
+        // switch happens, so a restart finds the same state and holds again.
+        beginManagedSwitch(managed)
       }
     } else if (!cfg.locked && different && !app.auth.isSignedIn && app.settings.lastManagedPortal != managed) {
       app.settings.portalUrl = managed
@@ -256,8 +256,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   private var managedSwitch: org.gratisgis.field.feature.auth.ManagedSwitch? = null
   private var switchHosts: Pair<String, String> = "" to ""
 
-  /** The account whose work is held, kept so it is still counted if the old sign-in expires meanwhile. */
-  private var switchScope: org.gratisgis.field.core.database.AccountScope? = null
+  /** The old portal, as the database keys its rows: unsent work for any account on it is what holds the switch. */
+  private var switchPortalKey: String? = null
 
   /**
    * The lock arrived while signed in to another portal. Sign out first, then move, but only once nothing is waiting for
@@ -267,7 +267,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val oldHost = runCatching { java.net.URI(app.settings.portalUrl).host }.getOrNull() ?: app.settings.portalUrl
     val newHost = runCatching { java.net.URI(managed).host }.getOrNull() ?: managed
     switchHosts = newHost to oldHost
-    switchScope = app.accountScope()
+    switchPortalKey = app.settings.portalInfoJson
+      ?.let { runCatching { json.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() }
+      ?.let { org.gratisgis.field.core.database.AccountScope.portalKey(it.api.baseUrl) }
     val ms = org.gratisgis.field.feature.auth.ManagedSwitch(
       counts = { unsentForSwitch() },
       sendNow = {
@@ -282,7 +284,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
       },
       doSwitch = {
-        signOut()
+        if (app.auth.isSignedIn) signOut()
         moveToManaged(managed)
         managedSwitch = null
       },
@@ -335,7 +337,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
               waiting = state.counts.waiting,
               drafts = state.counts.drafts,
               unreachable = state.unreachable,
-              needsSignIn = state.needsSignIn,
+              needsSignIn = state.needsSignIn || !app.auth.isSignedIn,
               dismissed = if (reopen) false else old?.dismissed ?: false,
               confirming = old?.confirming ?: false,
             ),
@@ -345,15 +347,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  /** What is still on the phone for the signed-in account: changes waiting (edits, photos) and unfinished forms. */
+  /** What is still on the phone for the old portal, for any account on it: changes waiting (edits, photos) and unfinished forms. */
   private suspend fun unsentForSwitch(): org.gratisgis.field.feature.auth.UnsentCounts {
-    val scope = app.accountScope() ?: switchScope ?: return org.gratisgis.field.feature.auth.UnsentCounts(0, 0)
+    val key = switchPortalKey ?: return org.gratisgis.field.feature.auth.UnsentCounts(0, 0)
     val db = app.db
-    val queue = db.queue().observeAll().first()
-    val edits = queue.count { scope.ownsQueueRow(it) && it.syncStatus != "synced" }
-    val drafts = db.drafts().all().count { scope.ownsDraft(it) }
-    val photos = org.gratisgis.field.core.database.PhotosWaiting.items(scope, queue, db.blobs().all())
-    return org.gratisgis.field.feature.auth.UnsentCounts(edits + photos, drafts)
+    val queue = db.queue().observeAll().first().filter { it.portal == key }
+    val edits = queue.count { it.syncStatus != "synced" }
+    val queued = queue.map { Triple(it.dataLayerId, it.layerKey, it.globalId) }.toSet()
+    val sendable = setOf(
+      org.gratisgis.field.core.database.BlobStates.PENDING, org.gratisgis.field.core.database.BlobStates.UPLOADING,
+      org.gratisgis.field.core.database.BlobStates.FAILED, org.gratisgis.field.core.database.BlobStates.INSERT_SENT,
+    )
+    // A sent record whose photos still wait counts once; a record still queued is already counted as its row.
+    val photos = db.blobs().all().filter { it.portal == key && it.state in sendable }
+      .map { Triple(it.dataLayerId, it.layerKey, it.globalId) }.toSet().count { it !in queued }
+    val drafts = db.drafts().all().filter { it.portal == key }
+    // Remember whose work it is, so "Save a copy" still works after the old sign-in has expired.
+    val owner = queue.firstNotNullOfOrNull { it.ownerUserId } ?: drafts.firstNotNullOfOrNull { it.ownerUserId }
+    app.switchScopeFallback = owner?.let { org.gratisgis.field.core.database.AccountScope(it, key) }
+    return org.gratisgis.field.feature.auth.UnsentCounts(edits + photos, drafts.size)
   }
 
   fun setPortalUrl(url: String) {

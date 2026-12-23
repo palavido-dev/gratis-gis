@@ -156,36 +156,52 @@ fun FieldApp(viewModel: HomeViewModel) {
         },
       )
     } else {
+      val res = LocalContext.current.resources
+      var more by rememberSaveable { mutableStateOf(false) }
       androidx.compose.material3.AlertDialog(
         onDismissRequest = viewModel::dismissSwitchNotice,
         title = { androidx.compose.material3.Text(stringResource(R.string.managed_switch_title)) },
         text = {
           androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+            // One short message, with no zero counts.
             androidx.compose.material3.Text(
-              stringResource(R.string.managed_switch_body, p.newHost, p.oldHost, p.waiting, p.drafts) +
-                (if (p.needsSignIn) "\n\n" + stringResource(R.string.managed_switch_needs_sign_in, p.oldHost) else "") +
-                (if (p.unreachable && !p.needsSignIn) "\n\n" + stringResource(R.string.managed_switch_unreachable, p.oldHost) else ""),
+              listOfNotNull(
+                stringResource(R.string.managed_switch_intro, p.newHost),
+                if (p.waiting > 0) res.getQuantityString(R.plurals.managed_switch_changes, p.waiting, p.waiting, p.oldHost) else null,
+                if (p.drafts > 0) res.getQuantityString(R.plurals.managed_switch_forms, p.drafts, p.drafts) else null,
+                if (p.unreachable && !p.needsSignIn) stringResource(R.string.managed_switch_unreachable, p.oldHost) else null,
+              ).joinToString(" "),
             )
-            if (p.needsSignIn) {
-              androidx.compose.material3.TextButton(onClick = viewModel::signInAgainForSwitch, modifier = Modifier.testTag("managed.sign_in_again")) {
-                androidx.compose.material3.Text(stringResource(R.string.managed_switch_sign_in_again, p.oldHost))
+            if (more) {
+              androidx.compose.material3.TextButton(onClick = { openOutboxAfterSwitchNotice = true; viewModel.dismissSwitchNotice() }, modifier = Modifier.testTag("managed.open_unsent")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_open_unsent))
               }
-            }
-            androidx.compose.material3.TextButton(onClick = viewModel::sendNowForSwitch, modifier = Modifier.testTag("managed.send_now")) {
-              androidx.compose.material3.Text(stringResource(R.string.managed_switch_send))
-            }
-            androidx.compose.material3.TextButton(onClick = { openOutboxAfterSwitchNotice = true; viewModel.dismissSwitchNotice() }, modifier = Modifier.testTag("managed.open_unsent")) {
-              androidx.compose.material3.Text(stringResource(R.string.managed_switch_open_unsent))
-            }
-            androidx.compose.material3.TextButton(onClick = viewModel::saveCopyForSwitch, modifier = Modifier.testTag("managed.save_copy")) {
-              androidx.compose.material3.Text(stringResource(R.string.managed_switch_save_copy))
-            }
-            androidx.compose.material3.TextButton(onClick = viewModel::askSwitchAnyway, modifier = Modifier.testTag("managed.switch_anyway")) {
-              androidx.compose.material3.Text(stringResource(R.string.managed_switch_anyway))
+              androidx.compose.material3.TextButton(onClick = viewModel::saveCopyForSwitch, modifier = Modifier.testTag("managed.save_copy")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_save_copy))
+              }
+              androidx.compose.material3.TextButton(onClick = viewModel::askSwitchAnyway, modifier = Modifier.testTag("managed.switch_anyway")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_anyway))
+              }
+            } else {
+              androidx.compose.material3.TextButton(onClick = { more = true }, modifier = Modifier.testTag("managed.more")) {
+                androidx.compose.material3.Text(stringResource(R.string.managed_switch_more))
+              }
             }
           }
         },
         confirmButton = {
+          // One main button: Send now, or Sign in again when the old sign-in has expired.
+          if (p.needsSignIn) {
+            androidx.compose.material3.Button(onClick = viewModel::signInAgainForSwitch, modifier = Modifier.testTag("managed.sign_in_again")) {
+              androidx.compose.material3.Text(stringResource(R.string.managed_switch_sign_in_again, p.oldHost))
+            }
+          } else {
+            androidx.compose.material3.Button(onClick = viewModel::sendNowForSwitch, modifier = Modifier.testTag("managed.send_now")) {
+              androidx.compose.material3.Text(stringResource(R.string.managed_switch_send))
+            }
+          }
+        },
+        dismissButton = {
           androidx.compose.material3.TextButton(onClick = viewModel::dismissSwitchNotice, modifier = Modifier.testTag("managed.close")) {
             androidx.compose.material3.Text(stringResource(R.string.managed_switch_close))
           }

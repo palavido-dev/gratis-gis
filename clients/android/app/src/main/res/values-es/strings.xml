@@ -10,14 +10,22 @@
     <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>
     <string name="link_managed_other_portal">Tu organización solo permite %1$s en este teléfono.</string>
     <string name="managed_switch_title">Tu organización cambió el portal</string>
+    <string name="managed_switch_intro">Tu organización ahora usa %1$s.</string>
+    <plurals name="managed_switch_changes">
+        <item quantity="one">%1$d cambio para %2$s aún no se ha enviado.</item>
+        <item quantity="other">%1$d cambios para %2$s aún no se han enviado.</item>
+    </plurals>
+    <plurals name="managed_switch_forms">
+        <item quantity="one">%1$d formulario sin terminar.</item>
+        <item quantity="other">%1$d formularios sin terminar.</item>
+    </plurals>
+    <string name="managed_switch_more">Más opciones</string>
     <string name="managed_switch_close">Cerrar</string>
     <string name="managed_switch_confirm">%1$d cambios se quedan en este teléfono y no se pueden enviar a %2$s. ¿Guardar una copia primero?</string>
     <string name="managed_switch_anyway">Cambiar de todos modos</string>
     <string name="managed_switch_sign_in_again">Iniciar sesión de nuevo en %1$s</string>
     <string name="managed_switch_save_copy">Guardar una copia</string>
     <string name="managed_switch_open_unsent">Abrir mi trabajo sin enviar</string>
-    <string name="managed_switch_needs_sign_in">Tu inicio de sesión en %1$s caducó. Inicia sesión de nuevo para poder enviar los cambios pendientes.</string>
-    <string name="managed_switch_body">Tu organización ahora exige %1$s. Siguen en este teléfono para %2$s: %3$d cambios esperando envío y %4$d formularios sin terminar. No se borra nada.</string>
     <string name="managed_switch_unreachable">No se pudo conectar con %1$s. Tus cambios se quedan en este teléfono. Inténtalo de nuevo cuando tengas conexión.</string>
     <string name="managed_switch_send">Enviar ahora</string>
     <string name="managed_portal_url_title">Dirección del portal</string>

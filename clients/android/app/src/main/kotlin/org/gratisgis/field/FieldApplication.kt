@@ -278,12 +278,17 @@ class FieldApplication : Application() {
     return true
   }
 
+  /** The account whose work holds a managed-portal switch, so a copy can be saved even when nobody is signed in. */
+  @Volatile
+  var switchScopeFallback: AccountScope? = null
+
   /** What the Outbox screen and its tab badge need. */
   val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
     override val db: FieldDatabase get() = this@FieldApplication.db
     override fun accountScope(): AccountScope? {
       connectFromCache()
-      return this@FieldApplication.accountScope()
+      // A held managed-portal switch saves a copy under the account that owns the waiting work, even after sign-out.
+      return this@FieldApplication.accountScope() ?: switchScopeFallback
     }
     override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
     override suspend fun onDiscarded(row: QueueEntity) {
