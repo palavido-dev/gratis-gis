@@ -41,6 +41,10 @@ COMPOSE_PROJECT="gratis-gis-prod"
 INFRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="$INFRA_DIR/docker-compose.prod.yml"
 ENV_FILE="$INFRA_DIR/.env.prod"
+# shellcheck source=infra/lib-db-mode.sh
+. "$INFRA_DIR/lib-db-mode.sh"
+gg_db_refuse_external "$ENV_FILE" "snapshot-golden.sh" \
+  "It dumps the databases from the bundled container. A database outside the stack is backed up by its own server."
 
 if [[ $EUID -ne 0 ]]; then
   echo "FATAL: snapshot-golden.sh must run as root (needs docker volume access)." >&2

@@ -361,6 +361,31 @@ class ExternalDatabaseTests(unittest.TestCase):
         block = service_block("portal-migrate")
         self.assertIn("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}", block)
 
+    def test_tools_that_need_the_bundled_database_refuse_an_external_one(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            self.assertIn("gg_db_refuse_external", text, f"{name} would try to use a database container that is not there")
+
+    def test_upgrade_does_not_copy_a_volume_that_is_not_there(self):
+        text = (INFRA / "upgrade.sh").read_text(encoding="utf-8")
+        self.assertIn("GG_KEEP_VOLUMES=(miniodata portal-api-backups caddy-data)", text)
+        self.assertIn("GG_EXTERNAL_DB_BACKUP_OK", text)
+        self.assertIn("-f infra/docker-compose.external-db.yml", text)
+
+    def test_refusals_come_before_the_first_docker_call(self):
+        for name in ("restore-from-offsite.sh", "restore-golden.sh", "snapshot-golden.sh", "pitr-restore.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            lines = text.splitlines()
+            refuse = next(i for i, l in enumerate(lines) if l.startswith("gg_db_refuse_external") or l.strip().startswith("gg_db_refuse_external"))
+            docker = [
+                i for i, l in enumerate(lines)
+                if re.search(r"(^|[^#\w-])(docker|dc|ggo_compose|ggo_psql)\s", l) and not l.lstrip().startswith("#") and i < refuse
+            ]
+            # Function bodies defined above the refusal are not calls; only
+            # top-level statements matter, which all start in column 0.
+            top = [i for i in docker if lines[i][:1] not in (" ", "\t", "}")]
+            self.assertEqual(top, [], f"{name}: a docker call runs before the external-database refusal")
+
 
 if __name__ == "__main__":
     unittest.main()

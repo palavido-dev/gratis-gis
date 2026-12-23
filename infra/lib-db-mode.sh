@@ -11,7 +11,8 @@
 # unquoted. Parsed, not sourced (see lib-env.sh for why).
 gg_env_file_value() {
   local v
-  v="$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1)"
+  # Compose's env-file parser accepts leading spaces and `export`.
+  v="$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$2=//p" "$1" 2>/dev/null | tail -1)"
   v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
   printf '%s' "$v"
 }
@@ -19,7 +20,9 @@ gg_env_file_value() {
 # gg_db_external_in FILE: success when FILE names an external database.
 gg_db_external_in() {
   local host
-  host="$(gg_env_file_value "$1" POSTGRES_HOST)"
+  # A POSTGRES_HOST set in the shell wins over --env-file in Compose, so
+  # it decides here too.
+  host="${POSTGRES_HOST:-$(gg_env_file_value "$1" POSTGRES_HOST)}"
   [[ -n "$host" && "$host" != "postgres" ]]
 }
 
@@ -67,5 +70,18 @@ gg_db_tls_problems() {
     elif [[ "$migrate" != *sslaccept=strict* || "$migrate" != *sslcert=* ]]; then
       echo "FAIL POSTGRES_MIGRATE_URL_PARAMS ($migrate) lacks sslaccept=strict or sslcert=, so migrations would not verify the server. Use: $want"
     fi
+  fi
+}
+
+# gg_db_refuse_external FILE WHAT ALTERNATIVE: stop the calling script
+# when FILE names an external database. For tools that drop and recreate
+# the database, copy its volume or use the bundled backup tool: they need
+# a server administrator (a managed server's owner login cannot create or
+# drop databases) or a container that is not there.
+gg_db_refuse_external() {
+  if gg_db_external_in "$1"; then
+    echo "FATAL: $2 only works with the database that comes with this stack. POSTGRES_HOST in $1 points at a database outside it." >&2
+    echo "  $3" >&2
+    exit 1
   fi
 }
