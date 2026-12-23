@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import NextAuth from 'next-auth';
 import { authOptionsForHost, sessionWithoutAccessToken } from '@/lib/auth';
 import { hostSlugOf } from '@/lib/tenant-host';
 import { decideSignInOrigin } from '@/lib/auth-origin';
 import { isCustomHostRequest } from '@/lib/custom-host';
+import { currentCookieNaming } from '@/lib/tenant-host';
+import { isUsableCallback } from '@/lib/callback-url';
 
 type RouteContext = { params: Promise<{ nextauth: string[] }> };
 
@@ -27,6 +28,46 @@ function blockOtherSignInHost(req: NextRequest): NextResponse | null {
   return NextResponse.redirect(url);
 }
 
+/**
+ * NextAuth answers 500 when `callbackUrl`, in the query or in its cookie,
+ * is not a path or an http(s) address. Replace such a value with the home
+ * page before NextAuth looks, so a bad link signs in normally. Whether a
+ * usable address belongs to this site is left to NextAuth, which knows the
+ * right base on every install. A bad cookie is cleared with a redirect to
+ * the same path (NextAuth reads cookies itself, so the request cannot be
+ * edited); the address is relative so it never carries the internal scheme
+ * or host.
+ */
+function withSafeCallback(req: NextRequest): NextRequest | NextResponse {
+  const naming = currentCookieNaming();
+  const cookie = req.cookies.get(naming.callbackUrlName)?.value;
+  if (req.method === 'GET' && cookie !== undefined && !isUsableCallback(cookie)) {
+    const res = new NextResponse(null, {
+      status: 303,
+      headers: { Location: `${req.nextUrl.pathname}${req.nextUrl.search}` },
+    });
+    res.cookies.set(naming.callbackUrlName, '', {
+      path: '/',
+      maxAge: 0,
+      sameSite: 'lax',
+      secure: naming.useSecureCookies,
+    });
+    return res;
+  }
+  const param = req.nextUrl.searchParams.get('callbackUrl');
+  if (param !== null && !isUsableCallback(param)) {
+    const url = new URL(req.nextUrl);
+    url.searchParams.set('callbackUrl', '/');
+    return new NextRequest(url, {
+      method: req.method,
+      headers: req.headers,
+      body: req.body,
+      duplex: 'half',
+    } as unknown as ConstructorParameters<typeof NextRequest>[1]);
+  }
+  return req;
+}
+
 async function handle(req: NextRequest, context: RouteContext): Promise<Response> {
   // An org's own address never runs NextAuth: its only session is the API's.
   if (isCustomHostRequest(req.headers)) return new NextResponse('Not found', { status: 404 });
@@ -35,7 +76,9 @@ async function handle(req: NextRequest, context: RouteContext): Promise<Response
   // Built per request: routed by address, the options carry the
   // address's org (see authOptionsForHost). Otherwise the same options.
   const handler = NextAuth(authOptionsForHost(hostSlugOf(req.headers)));
-  const res = await handler(req, context);
+  const safe = withSafeCallback(req);
+  if (safe instanceof NextResponse) return safe;
+  const res = await handler(safe, context);
   if (!req.nextUrl.pathname.endsWith('/session')) return res;
   const type = res.headers.get('content-type') ?? '';
   if (!type.includes('json')) return res;
