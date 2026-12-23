@@ -13,6 +13,7 @@ import { isMultiTenant, tenancyMode } from './common/tenancy.js';
 import { isFeedbackEnabled } from './feedback/feedback-config.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { ProviderOnlyService } from './auth/provider-only.service.js';
+import { fieldPolicy } from './field-apps/field-policy.js';
 import { isMapBooksEnabled } from './map-books/map-books-config.js';
 import { isScriptsEnabled } from './scripts/scripts-config.js';
 import { absoluteBase } from './public/ogc/url.js';
@@ -71,6 +72,7 @@ export class PortalInfoController {
       },
       timeZone: await expressionTimeZone(this.prisma, callerOrgId),
       tenancy: tenancyMode(),
+      fieldPolicy: fieldPolicy(),
       features: {
         feedback: isFeedbackEnabled(),
         scripts: isScriptsEnabled(),

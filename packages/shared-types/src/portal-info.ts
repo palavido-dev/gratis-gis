@@ -17,6 +17,18 @@
  * and prevents clients from impersonating each other by reading a
  * client_id off the wire.
  */
+/** Voice capture in the field apps: allowed (`on`), only when speech is recognised on the phone (`on_device`), or hidden (`off`). */
+export type FieldVoicePolicy = 'on' | 'on_device' | 'off';
+
+/** Track logs in the field apps. `off` stops new logging; tracks already recorded are kept until they are sent. */
+export type FieldTrackLogPolicy = 'on' | 'off';
+
+/** What the portal allows the field apps to do with the microphone and with track logs. */
+export interface FieldPolicy {
+  voice: FieldVoicePolicy;
+  trackLogs: FieldTrackLogPolicy;
+}
+
 export interface PortalInfo {
   /**
    * Human-readable portal name, suitable for showing in a "Connect
@@ -94,6 +106,13 @@ export interface PortalInfo {
    * `single`.
    */
   tenancy?: 'single' | 'multi';
+
+  /**
+   * Voice capture and track logging in the Android and iOS apps (`PORTAL_FIELD_VOICE`, `PORTAL_FIELD_TRACK_LOGS`). The
+   * apps keep the answer from their last sign-in or refresh, so it holds offline. Absent on older servers; the apps then
+   * behave as they did before (everything on).
+   */
+  fieldPolicy?: FieldPolicy;
 
   /**
    * Optional capabilities this portal has switched on. Absent members

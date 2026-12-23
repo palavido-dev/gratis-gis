@@ -551,6 +551,8 @@ services:
       MAP_BOOK_MAX_PAGES: ${MAP_BOOK_MAX_PAGES:-}
       # PDF map books are off until this is 1.
       PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
+      PORTAL_FIELD_VOICE: ${PORTAL_FIELD_VOICE:-}
+      PORTAL_FIELD_TRACK_LOGS: ${PORTAL_FIELD_TRACK_LOGS:-}
       # Service-account credentials for the api's admin operations
       # (user reconcile, password reset, role mutation). Matches the
       # portal-api-admin client in the realm import.
@@ -966,6 +968,8 @@ services:
       # address portal-web answers on inside the network, and the same
       # switch as portal-api (off until it is 1).
       PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
+      PORTAL_FIELD_VOICE: ${PORTAL_FIELD_VOICE:-}
+      PORTAL_FIELD_TRACK_LOGS: ${PORTAL_FIELD_TRACK_LOGS:-}
       CHROMIUM_WS_ENDPOINTS: ws://chromium-1:3000?token=${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D,ws://chromium-2:3000?token=${CHROMIUM_TOKEN}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D
       PRINT_PREVIEW_BASE_URL: http://portal-web:3000
       MAP_BOOK_WORK_DIR: ${MAP_BOOK_WORK_DIR:-}
