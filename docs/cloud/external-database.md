@@ -129,8 +129,17 @@ integration runs all migrations and partition maintenance this way
 - `upgrade.sh` copies files, backups and certificates but cannot copy the
   database. It stops until you confirm the server's own backups are on
   (`GG_EXTERNAL_DB_BACKUP_OK=1`), prints the time it starts, and its
-  `--rollback` does not put the database back. To undo an upgrade's
-  database changes, restore the server to just before that time.
+  `--rollback` does not put the database back. It records the time the
+  site stopped (the moment nothing writes any more) and, after a failed
+  upgrade, starts the old version only if no migration ran since then.
+  Otherwise it puts the files back and leaves the site stopped, with the
+  time and two ways forward. To undo an upgrade's database changes,
+  restore the server to just before that time. On Azure a point-in-time
+  restore creates a **new server with a new name**, so you also need to:
+  change `POSTGRES_HOST` (and the certificate, if its name changes) to the
+  new server; set up its private network access and firewall, which are not
+  copied; and check that the portal's logins came across (they do, because
+  the whole server is restored).
 - `restore-from-offsite.sh`, `pitr-restore.sh`, `restore-golden.sh` and
   `snapshot-golden.sh` refuse to run: they drop and recreate the database
   or use the bundled container, and a managed server's owner login cannot

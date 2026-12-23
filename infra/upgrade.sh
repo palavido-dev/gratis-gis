@@ -227,7 +227,7 @@ gg_restart_services() {
     if ! gg_running_services | grep -qxF -- "$svc"; then
       say "      starting $svc again"
       "${COMPOSE[@]}" --profile '*' up -d --no-deps "$svc" >/dev/null 2>&1 \
-        || say "      could not start $svc; start it with: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod --profile '*' up -d $svc"
+        || say "      could not start $svc; start it with: ${COMPOSE[*]} --profile '*' up -d $svc"
     fi
   done < "$listfile"
 }
@@ -351,6 +351,57 @@ gg_emergency_space() {
   fi
 }
 
+# External database: how many migrations started at or after the moment the
+# site stopped. Prints a number, or "unknown" when the database cannot be
+# read (treated as "yes" by the caller). Runs psql in the portal-api image.
+# Usage: gg_db_migrations_since <safety copy folder>
+gg_db_migrations_since() {
+  local since out sql
+  since="$(sed -n 's/^DB_RESTORE_BEFORE=//p' "$1/STATE" 2>/dev/null)"
+  [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || { echo unknown; return 0; }
+  # Two minutes of margin for the clocks of this server and the database.
+  sql="SELECT count(*) FROM _prisma_migrations WHERE started_at >= '$since+00'::timestamptz - interval '2 minutes'"
+  out="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+    'psql "$DATABASE_URL" -Atc "$1"' sh "$sql" 2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+  [[ "$out" =~ ^[0-9]+$ ]] && echo "$out" || echo unknown
+}
+
+# External database only: the site is put back from the copy, but the
+# database is not. If a migration ran since the site stopped, the old code
+# must not start on it: real users would write into a schema the old code
+# does not know, and a later restore to before the stop would wipe those
+# writes. Returns 0 when the old version may start, 4 when it must not
+# (the message is printed here).
+gg_external_db_gate() {
+  [[ "${GG_DB_EXTERNAL:-0}" == "1" ]] || return 0
+  local n at
+  at="$(sed -n 's/^DB_RESTORE_BEFORE=//p' "$1/STATE" 2>/dev/null)"
+  if [[ -z "$at" ]]; then
+    # The site never stopped under this run, so nothing touched the database.
+    return 0
+  fi
+  n="$(gg_db_migrations_since "$1")"
+  if [[ "$n" == "0" ]]; then
+    say "      no database migration ran since the site stopped, so the database is as it was"
+    return 0
+  fi
+  say ""
+  say "      The site is left STOPPED on purpose."
+  if [[ "$n" == "unknown" ]]; then
+    say "      The database could not be read to check whether a migration ran, so it is assumed one did."
+  else
+    say "      $n database migration(s) ran since the site stopped. Your database is outside this server,"
+  fi
+  say "      so putting the files back did not undo them, and the old version must not start on that schema."
+  say "      The site stopped at ${at:-an unknown time} UTC. Two ways forward:"
+  say "        a) Restore the database server to just before $at UTC (on Azure a point-in-time restore"
+  say "           makes a NEW server: set POSTGRES_HOST, and the certificate if its name changes, in"
+  say "           infra/.env.prod to the new one, and check its network access), then start the old"
+  say "           version: ${COMPOSE[*]} up -d"
+  say "        b) Fix the problem and run the upgrade again; it will go on from the migrated database."
+  return 4
+}
+
 # Put the old version back. Used after a failed or interrupted upgrade
 # and by --rollback. The site is stopped by now.
 #   $1 safety copy folder
@@ -381,6 +432,8 @@ gg_recover() {
     || { say "      could not put the old code back; see $log"; return 1; }
   cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
   chmod 600 infra/.env.prod
+
+  gg_external_db_gate "$dir" || return 4
 
   if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
     say "      starting the old site again"
@@ -456,7 +509,7 @@ gg_on_exit() {
       keep_list="$(mktemp)"
       cp "$GG_DIR/running-services" "$keep_list" 2>/dev/null || : > "$keep_list"
       [[ -n "$GG_DIR" && "$GG_DIR" == "$GG_SNAPSHOT_ROOT"/pre-upgrade-* ]] && rm -rf "$GG_DIR"
-      gg_start_previous "$keep_list" >/dev/null 2>&1 || say "      could not start the site; run: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d"
+      gg_start_previous "$keep_list" >/dev/null 2>&1 || say "      could not start the site; run: ${COMPOSE[*]} up -d"
       [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
       [[ "$rc" -eq 0 ]] && rc=1
       ;;
@@ -464,10 +517,20 @@ gg_on_exit() {
       say ""
       say "The upgrade stopped before it was checked. Going back to the old version."
       gg_save_failure_logs
-      if gg_recover "$GG_DIR" 1; then
+      local rrc=0
+      gg_recover "$GG_DIR" 1 || rrc=$?
+      if [[ "$rrc" -eq 0 ]]; then
         [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
-        say "You are back on the old version with your data as it was. The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        if [[ "${GG_DB_EXTERNAL:-0}" == "1" ]]; then
+          say "You are back on the old version. The database was not changed. The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        else
+          say "You are back on the old version with your data as it was. The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        fi
         rc=2
+      elif [[ "$rrc" -eq 4 ]]; then
+        [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
+        say "The logs are in $GG_DIR (upgrade.log, deploy.log)"
+        rc=4
       else
         manual_help "$GG_DIR"
         rc=3
@@ -599,7 +662,7 @@ EOF
     if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
       say "Your database is outside this server, so this does NOT put it back. If the upgrade changed"
       say "its tables, the old version may not run on them. To undo that, restore the database"
-      say "server to a point in time just before the upgrade (the time is printed when it starts)."
+      say "server to a point in time just before: $(sed -n 's/^DB_RESTORE_BEFORE=//p' "$ROLLBACK_DIR/STATE") UTC (when the site stopped)."
     fi
     if [[ "$restore" == "1" ]]; then
       say "Anything saved since that copy was made is lost, except the backup archives in Admin, Backup: those are kept."
@@ -611,13 +674,20 @@ EOF
     say "Going back"
     GG_PHASE=manual
     gg_write_marker rollback
-    if gg_recover "$GG_DIR" "$restore"; then
+    local rrc=0
+    gg_recover "$GG_DIR" "$restore" || rrc=$?
+    if [[ "$rrc" -eq 0 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
       [[ "$restore" == "0" ]] && rm -rf "$GG_DIR"
       say ""
       say "Done. The site is back on $back_to."
       exit 0
+    fi
+    if [[ "$rrc" -eq 4 ]]; then
+      GG_PHASE=""
+      rm -f "$GG_MARKER"
+      exit 4
     fi
     exit 3
   fi
@@ -628,7 +698,7 @@ EOF
   docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is missing."
   [[ -f infra/.env.prod ]] || die "infra/.env.prod is missing, so this does not look like a finished install. Run ./infra/bootstrap.sh first."
   [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$GG_PROJECT")" ]] \
-    || die "GratisGIS is not running here (no containers in project $GG_PROJECT). Start it again with: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod start   and run this again."
+    || die "GratisGIS is not running here (no containers in project $GG_PROJECT). Start it again with: ${COMPOSE[*]} start   and run this again."
   grep -q 'GG_DEPLOY_REEXEC' infra/deploy.sh \
     || die "this install is older than v1.6.0, whose deploy script this upgrade cannot work with. Move to v1.7.0 first: GG_REF=v1.7.0 ./infra/deploy.sh, then run this again."
 
@@ -680,7 +750,7 @@ EOF
     if [[ "${GG_EXTERNAL_DB_BACKUP_OK:-0}" != "1" ]]; then
       die "stopped. When the server's backups are confirmed, run this again as: GG_EXTERNAL_DB_BACKUP_OK=1 ./infra/upgrade.sh"
     fi
-    say "  Upgrade starts at $(date -u '+%Y-%m-%d %H:%M:%S') UTC. To undo database changes, restore the server to just before this time."
+    say "  The time to restore the database server to is recorded when the site stops (step 3)."
   fi
 
   # 2.0 reads the credential key more strictly than 1.7 did. Say so now,
@@ -800,6 +870,15 @@ EOF
   GG_PHASE=copy
   say "  stopping the site"
   "${COMPOSE[@]}" --profile '*' stop >> "$GG_LOG" 2>&1 || die "could not stop the site. Nothing was changed."
+  if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+    # The moment nothing writes to the database any more. A point-in-time
+    # restore to just before it loses nothing; a time taken earlier would
+    # lose everything written while the checks were running.
+    DB_STOPPED_AT="$(date -u '+%Y-%m-%d %H:%M:%S')"
+    echo "DB_RESTORE_BEFORE=$DB_STOPPED_AT" >> "$GG_DIR/STATE"
+    say "  the site stopped at $DB_STOPPED_AT UTC. To undo this upgrade's database changes, restore the database server to just before this time."
+    echo "DB_RESTORE_BEFORE=$DB_STOPPED_AT" >> "$GG_LOG"
+  fi
   say "  copying (this can take several minutes on a big database)..."
   if ! gg_bg gg_snapshot_volumes "$HELPER_IMAGE" "$GG_PROJECT" "$GG_DIR" "${GG_KEEP_VOLUMES[@]}" >> "$GG_LOG" 2>&1; then
     # A half-written copy is worth nothing, and on a full disk it would
@@ -881,14 +960,26 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
     say "The upgrade did not work: $problem"
     gg_save_failure_logs
     step 6 "Going back to $from_desc"
-    if gg_recover "$GG_DIR" 1; then
+    local rrc=0
+    gg_recover "$GG_DIR" 1 || rrc=$?
+    if [[ "$rrc" -eq 4 ]]; then
+      GG_PHASE=""
+      rm -f "$GG_MARKER"
+      say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      exit 4
+    fi
+    if [[ "$rrc" -eq 0 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
       local back_ok=0
       bash infra/doctor.sh > "$GG_DIR/doctor-rollback.txt" 2>&1 || back_ok=$?
       say ""
       if [[ "$back_ok" -eq 0 ]]; then
-        say "You are back on $from_desc and the site is healthy. Nothing was lost."
+        if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+          say "You are back on $from_desc and the site is healthy. The database was not changed."
+        else
+          say "You are back on $from_desc and the site is healthy. Nothing was lost."
+        fi
       else
         say "You are back on $from_desc, but doctor.sh reports problems; see $GG_DIR/doctor-rollback.txt."
       fi

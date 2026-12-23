@@ -341,6 +341,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/init-external-db.pg.test.sh
 
+      - name: Upgrade safety gate (real migrations table)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/upgrade-external.test.sh
+
   external-db-tls:
     name: External database certificate checks (psql, Node, JDBC, Prisma)
     runs-on: ubuntu-latest

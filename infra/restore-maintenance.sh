@@ -35,6 +35,15 @@ if gg_db_external_in "$here/.env.prod"; then
   [[ -z "$_rc" ]] || PG_ENV+=(-e "PGSSLROOTCERT=$_rc")
 fi
 
+# With an external database the login, database and password come from
+# infra/.env.prod, as they do for the stack; the GG_POSTGRES_* variables
+# still win. Otherwise a server that holds several installs' databases
+# could be cleared in the wrong one.
+if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  : "${GG_POSTGRES_USER:=$(gg_env_file_value "$here/.env.prod" POSTGRES_USER)}"
+  : "${GG_POSTGRES_DB:=$(gg_env_file_value "$here/.env.prod" POSTGRES_DB)}"
+  : "${GG_POSTGRES_PASSWORD:=$(gg_env_file_value "$here/.env.prod" POSTGRES_PASSWORD)}"
+fi
 PGUSER="${GG_POSTGRES_USER:-gratisgis}"
 PGDB="${GG_POSTGRES_DB:-gratisgis}"
 

@@ -11,7 +11,8 @@
 # unquoted. Parsed, not sourced (see lib-env.sh for why).
 gg_env_file_value() {
   local v
-  v="$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1)"
+  # Compose's env-file parser accepts leading spaces and `export`.
+  v="$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$2=//p" "$1" 2>/dev/null | tail -1)"
   v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
   printf '%s' "$v"
 }
@@ -19,7 +20,9 @@ gg_env_file_value() {
 # gg_db_external_in FILE: success when FILE names an external database.
 gg_db_external_in() {
   local host
-  host="$(gg_env_file_value "$1" POSTGRES_HOST)"
+  # A POSTGRES_HOST set in the shell wins over --env-file in Compose, so
+  # it decides here too.
+  host="${POSTGRES_HOST:-$(gg_env_file_value "$1" POSTGRES_HOST)}"
   [[ -n "$host" && "$host" != "postgres" ]]
 }
 
