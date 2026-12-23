@@ -112,6 +112,7 @@ import org.gratisgis.field.ui.scan.ScanToFind
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 import org.gratisgis.field.ui.voice.HandsFreeBar
+import org.gratisgis.field.ui.voice.HandsFreeProblemDialog
 import org.gratisgis.field.ui.voice.HandsFreeSession
 import org.gratisgis.field.ui.voice.rememberHandsFree
 import org.gratisgis.field.core.design.R as Design
@@ -760,7 +761,7 @@ private fun MapTab(
         {
           val points = captureVm.state.value.templates.filter { it.kind == GeometryKind.Point }
           when {
-            points.isEmpty() -> Unit
+            points.isEmpty() -> { handsFree.problemIsStop = false; handsFree.problem = org.gratisgis.field.ui.voice.VoiceProblem.NoPointLayer }
             points.size == 1 -> handsFree.begin(points.first())
             else -> {
               handsFree.awaitingPick = true
@@ -981,6 +982,7 @@ private fun MapTab(
     }
 
     HandsFreeSession(handsFree, captureVm, formOpen = pending != null)
+    HandsFreeProblemDialog(handsFree)
     HandsFreeBar(
       handsFree,
       Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),

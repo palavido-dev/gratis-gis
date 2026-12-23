@@ -24,6 +24,20 @@ private struct Geometry: GeometryChecking {
 /// The map's hands-free session, with the microphone left out: transcripts in, points out.
 @MainActor
 final class HandsFreeTests: XCTestCase {
+    private var savedPreflight: (() -> VoiceProblem?)?
+
+    /// What the test machine has installed (a speech pack, permissions) must not decide these tests.
+    override func setUp() {
+        super.setUp()
+        savedPreflight = VoiceProblem.preflight
+        VoiceProblem.preflight = { nil }
+    }
+
+    override func tearDown() {
+        if let savedPreflight { VoiceProblem.preflight = savedPreflight }
+        super.tearDown()
+    }
+
     private let layer = CaptureTemplate(dataLayerId: "d", layerKey: "pts", label: "Points", kind: .point)
 
     private func makeSession(withFix: Bool = true) async -> (HandsFreeState, CaptureModel, Source, Box) {
@@ -48,6 +62,68 @@ final class HandsFreeTests: XCTestCase {
     private func heard(_ text: String) -> Heard { Heard(alternatives: [text], confidences: []) }
 
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+
+    // MARK: starting never ends in silence
+
+    func testAskingWithNoPointLayerSaysSo() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        hands.request(points: [], capture: capture)
+        XCTAssertFalse(hands.on)
+        XCTAssertEqual(hands.problem, .noPointLayer)
+    }
+
+    func testARefusedPermissionIsSaidBeforeAnythingStarts() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        let saved = VoiceProblem.preflight
+        defer { VoiceProblem.preflight = saved }
+        VoiceProblem.preflight = { .noPermission }
+        hands.request(points: [layer], capture: capture)
+        XCTAssertFalse(hands.on, "no session without the permission")
+        XCTAssertEqual(hands.problem, .noPermission)
+        XCTAssertTrue(VoiceProblem.noPermission.opensSettings)
+    }
+
+    func testARestartedSessionDoesNotShowTheLastOnesStop() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.micStopped(.unavailable)
+        XCTAssertEqual(hands.problem, .unavailable, "the stop is waiting to be said")
+        hands.request(points: [layer], capture: capture)
+        XCTAssertNil(hands.problem, "a new session starts clean")
+        XCTAssertTrue(hands.on)
+        hands.micStopped(.noLanguagePack)
+        hands.begin(layer)
+        XCTAssertNil(hands.problem)
+        XCTAssertNil(hands.mic.stopped)
+    }
+
+    func testARestrictedSpeechPermissionHasNoSettingsButton() async {
+        XCTAssertFalse(VoiceProblem.restricted.opensSettings, "Screen Time or a device policy cannot be fixed in the app's Settings")
+        XCTAssertTrue(VoiceProblem.noMicrophone.opensSettings)
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        let saved = VoiceProblem.preflight
+        defer { VoiceProblem.preflight = saved }
+        VoiceProblem.preflight = { .restricted }
+        hands.request(points: [layer], capture: capture)
+        XCTAssertEqual(hands.problem, .restricted)
+        XCTAssertFalse(hands.problemIsStop, "a session that never started did not stop")
+    }
+
+    func testAMicrophoneThatCannotListenEndsTheSessionAndSaysWhy() async {
+        for (status, why) in [(SpeechStatus.noPermission, VoiceProblem.noPermission), (.unavailable, .unavailable), (.noLanguagePack, .noLanguagePack)] {
+            let (hands, _, _, _) = await makeSession()
+            hands.micStopped(.listening)
+            XCTAssertTrue(hands.on, "a microphone that is listening keeps the session")
+            XCTAssertNil(hands.problem)
+            hands.micStopped(status)
+            XCTAssertFalse(hands.on, "\(status) left the session on with nothing listening")
+            XCTAssertEqual(hands.problem, why)
+            XCTAssertTrue(hands.problemIsStop, "a session that was on says it stopped")
+            XCTAssertEqual(hands.mic.stopped, why, "the open form shows why it stopped listening")
+        }
+    }
 
     func testPointDropsAtTheFixAndKeepsTheWordsAfterIt() async {
         let (hands, _, _, box) = await makeSession()

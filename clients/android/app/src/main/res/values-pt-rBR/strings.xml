@@ -436,6 +436,17 @@
     <string name="more_voice_points">Pontos por voz, mãos livres</string>
     <string name="voice_points_on">Pontos por voz ativados. Diga “point” para soltar um na sua localização.</string>
     <string name="voice_points_stop">Parar</string>
+    <string name="voice_problem_title">Os pontos por voz não iniciaram</string>
+    <string name="voice_problem_no_permission">A voz mãos livres precisa do microfone. Permita em Ajustes e tente de novo.</string>
+    <string name="voice_problem_unavailable">Este telefone não consegue ouvir agora. Feche tudo que use o microfone, como uma chamada, e tente de novo.</string>
+    <string name="voice_problem_no_language">A voz mãos livres precisa de reconhecimento de fala offline em inglês. Instale o pacote de voz offline nas configurações do app Google e tente de novo.</string>
+    <string name="voice_problem_no_language_ios">A voz mãos livres precisa de reconhecimento de fala offline em inglês, que este iPhone não tem. Ative o ditado em Ajustes, Geral, Teclado, espere o download e tente de novo.</string>
+    <string name="voice_problem_no_point_layer">Esta coleção não tem camada de pontos, e a voz mãos livres só solta pontos.</string>
+    <string name="voice_problem_close">Fechar</string>
+    <string name="voice_problem_no_permission_ios">A voz mãos livres precisa do reconhecimento de fala. Permita em Ajustes e tente de novo.</string>
+    <string name="voice_problem_restricted">O reconhecimento de fala está desativado neste iPhone pelo Tempo de Uso ou por uma política do aparelho. Pergunte a quem administra o telefone e tente de novo.</string>
+    <string name="voice_problem_stopped_title">Os pontos por voz pararam</string>
+    <string name="voice_problem_needs_signal">A voz precisa de sinal ou do pacote de voz offline. Instale o pacote nas configurações do app Google ou tente de novo com sinal.</string>
     <string name="managed_clear_title">Apagar dados quando o acesso é removido</string>
     <string name="managed_clear_description">Quando o portal confirma que a conta foi desativada ou excluída, o telefone apaga suas cópias dos dados da conta. O trabalho não enviado é mantido.</string>
     <string name="managed_clear_unsent_title">Apagar também o trabalho não enviado</string>
