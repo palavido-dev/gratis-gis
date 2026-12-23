@@ -14,6 +14,10 @@ node "$here/seed.mjs" --base "http://localhost:$port/api" --key-file "$tmp/keys"
 CONFIRM_HOST="localhost:$port" STATE_FILE="$tmp/state.json" RESULTS_DIR="$tmp" "$here/run.sh" smoke "$tmp/keys" selftest
 grep -q "Photos sent: [1-9]" "$tmp/selftest-summary.md" || { echo "no photos were sent" >&2; exit 1; }
 grep -q "Failed steps: 0.00 percent" "$tmp/selftest-summary.md" || { echo "steps failed" >&2; cat "$tmp/selftest-summary.md"; exit 1; }
+# PHOTOS_MAX=0 must really run without photos (0 is not "unset").
+PHOTOS_MIN=0 PHOTOS_MAX=0 CONFIRM_HOST="localhost:$port" STATE_FILE="$tmp/state.json" RESULTS_DIR="$tmp" "$here/run.sh" smoke "$tmp/keys" nophotos
+grep -q "Photos sent: 0" "$tmp/nophotos-summary.md" || { echo "photos were sent with PHOTOS_MAX=0" >&2; exit 1; }
+grep -q "Failed steps: 0.00 percent" "$tmp/nophotos-summary.md" || { echo "steps failed without photos" >&2; cat "$tmp/nophotos-summary.md"; exit 1; }
 if node "$here/seed.mjs" --base "http://localhost:$port/api" --key-file "$tmp/keys" --state "$tmp/state.json" --confirm-host "localhost:$port" 2>/dev/null; then echo "second seed was allowed" >&2; exit 1; fi
 node "$here/cleanup.mjs" --key-file "$tmp/keys" --state "$tmp/state.json" --confirm-host "localhost:$port"
 echo "selftest passed"
