@@ -63,6 +63,7 @@ LAYER_SCHEMA_CACHE_TTL_MS both tuning knob with a code default
 TILE_CACHE_COMPUTE_TIMEOUT_MS both tuning knob with a code default
 TILE_CACHE_MAX_BYTES both tuning knob with a code default
 TILE_CACHE_MAX_CONCURRENT both tuning knob with a code default
+TILE_CACHE_SLOT_WAIT_MS both tuning knob with a code default
 TILE_CACHE_MAX_ENTRIES both tuning knob with a code default
 TILE_CACHE_TTL_MS both tuning knob with a code default
 PYRAMID_CMD_TIMEOUT_SEC both tuning knob with a code default
