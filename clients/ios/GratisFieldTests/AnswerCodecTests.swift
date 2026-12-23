@@ -38,4 +38,22 @@ final class AnswerCodecTests: XCTestCase {
         let text: JSONValue = .string(JSONValue.array([d("a")]).jsonString)
         XCTAssertEqual(QueueDrain.mergeDescriptors(existing: text, added: .array([d("z")])), .array([d("a"), d("z")]))
     }
+
+    func testTakingAStoredDescriptorOffKeepsTheOthersAndTheNewIds() {
+        func d(_ key: String) -> JSONValue { .object(["key": .string(key), "name": .string(key)]) }
+        let current: JSONValue = .array([d("a"), d("b"), .string("blob-1")])
+        XCTAssertEqual(AnswerCodec.removingStored(current, at: 0), .array([d("b"), .string("blob-1")]))
+        XCTAssertEqual(AnswerCodec.removingStored(current, at: 1), .array([d("a"), .string("blob-1")]))
+        XCTAssertEqual(AnswerCodec.removingStored(.array([d("a")]), at: 0), nil, "nothing left is no answer")
+        XCTAssertEqual(AnswerCodec.removingStored(current, at: 2), current, "the id of a new file is not a stored file")
+        XCTAssertEqual(AnswerCodec.removingStored(current, at: -1), current)
+    }
+
+    func testStoredDescriptorsAlsoReadAListWrittenAsText() {
+        let d: JSONValue = .object(["key": .string("a"), "name": .string("a.jpg")])
+        let text: JSONValue = .string(JSONValue.array([d]).jsonString)
+        XCTAssertEqual(AnswerCodec.storedDescriptors(text), [d])
+        XCTAssertEqual(AnswerCodec.removingStored(text, at: 0), nil)
+        XCTAssertEqual(AnswerCodec.storedDescriptors(nil), [])
+    }
 }

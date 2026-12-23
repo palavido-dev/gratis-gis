@@ -88,6 +88,16 @@ class FieldFlow(private val compose: ComposeTestRule) {
   }
 
   /**
+   * Open the draft on the collection page. A draft with a place shows its preview first, and Continue
+   * carries on; a draft with no place (a record on a table) opens at once. [effect] is what shows once
+   * the draft's form is open.
+   */
+  fun openDraft(what: String, timeoutMs: Long = 60_000, effect: () -> Boolean) {
+    tapUntil("collection.draft", what, timeoutMs) { effect() || hasTag("draft.continue") }
+    if (!effect()) tapUntil("draft.continue", what, timeoutMs, effect = effect)
+  }
+
+  /**
    * Tap a control whose effect is visible ([effect]), and tap it again if a slow emulator swallowed
    * the first tap (the control was still sliding in or being laid out). Only for taps that are safe
    * to repeat until they take: opening, navigating. Never for a toggle.

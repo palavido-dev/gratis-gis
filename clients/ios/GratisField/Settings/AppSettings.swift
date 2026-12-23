@@ -37,6 +37,8 @@ final class AppSettings: ObservableObject {
 
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: Key.theme) } }
     @Published var leftHanded: Bool { didSet { defaults.set(leftHanded, forKey: Key.leftHanded) } }
+    /// The placing pin snaps to nearby features and to the shape being drawn. On by default, as on Android.
+    @Published var snapToFeatures: Bool { didSet { defaults.set(snapToFeatures, forKey: Key.snapToFeatures) } }
     @Published var keepScreenOn: Bool { didSet { defaults.set(keepScreenOn, forKey: Key.keepScreenOn) } }
     /// Also copy photos taken in the app to the Photos library. Off by default.
     @Published var saveToGallery: Bool { didSet { defaults.set(saveToGallery, forKey: Key.saveToGallery) } }
@@ -71,6 +73,7 @@ final class AppSettings: ObservableObject {
         static let streamFeet = "app.settings.streamFeet"
         static let theme = "app.settings.theme"
         static let leftHanded = "app.settings.leftHanded"
+        static let snapToFeatures = "app.settings.snapToFeatures"
         static let keepScreenOn = "app.settings.keepScreenOn"
         static let saveToGallery = "app.settings.saveToGallery"
         static let gpsRequiredM = "app.settings.gpsRequiredM"
@@ -81,6 +84,7 @@ final class AppSettings: ObservableObject {
         self.defaults = defaults
         theme = Theme(rawValue: defaults.string(forKey: Key.theme) ?? "") ?? .system
         leftHanded = defaults.bool(forKey: Key.leftHanded)
+        snapToFeatures = defaults.object(forKey: Key.snapToFeatures) as? Bool ?? true
         keepScreenOn = defaults.bool(forKey: Key.keepScreenOn)
         saveToGallery = defaults.bool(forKey: Key.saveToGallery)
         // Unset means the default 3 m; a stored 0 means that rule is off.

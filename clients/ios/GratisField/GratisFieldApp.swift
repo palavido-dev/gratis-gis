@@ -15,6 +15,8 @@ struct GratisFieldApp: App {
         // Map tiles of a collection that is not downloaded come from the portal and need the sign-in.
         PortalTileAuth.install { await live.tileToken() }
         PortalTileAuth.setApiBase(live.client?.apiBaseUrl)
+        // Sending in the background must be registered before launch finishes.
+        BackgroundSend.register(model: live)
     }
 
     var body: some Scene {
@@ -85,7 +87,7 @@ struct RootView: View {
                     switch destination {
                     case .account: AccountScreen()
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
-                    case .collection(let id, _): CollectionScreen(collectionId: id)
+                    case .collection(let id, let showDrafts): CollectionScreen(collectionId: id, opensDrafts: showDrafts)
                     case .map(let id, let openDownload): MapScreen(collectionId: id, openDownload: openDownload, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
                                                       provision: { id in await model.provision(collectionId: id) })
                     case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)
@@ -95,7 +97,7 @@ struct RootView: View {
                         }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
-                    case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
+                    case .locationInstruments: InstrumentsScreen(model: model.makeInstrumentsModel(), sections: model.makeInstrumentsSections())
                     }
                 }
         }
@@ -103,10 +105,14 @@ struct RootView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.
-        .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon() }
+        .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon(); await model.trackLog.closeInterrupted() }
         .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
         .task(id: model.pendingLink) { await resolveLink() }
-        .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { model.syncSoon() }
+            // Leaving with records still waiting: ask iOS for a slot to send them in.
+            if phase == .background { Task { await model.scheduleBackgroundSend() } }
+        }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
     }
 }

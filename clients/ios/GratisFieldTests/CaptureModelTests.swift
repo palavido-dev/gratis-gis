@@ -281,4 +281,84 @@ final class CaptureModelTests: XCTestCase {
         XCTAssertEqual(got.count, 2, "hand placement is not confirmed")
     }
 
+
+    // MARK: an unfinished shape left by a closed app
+
+    private final class MemoryCheckpoints: PlacementCheckpoints {
+        var saved: PlacementCheckpoint?
+        func save(_ checkpoint: PlacementCheckpoint?) async { saved = checkpoint }
+        func load() async -> PlacementCheckpoint? { saved }
+    }
+
+    private func settleWrites() async { try? await Task.sleep(nanoseconds: 50_000_000) }
+
+    func testAShapeBeingDrawnIsSavedAndGoneOnceFinishedOrCancelled() async {
+        let store = MemoryCheckpoints()
+        let m = CaptureModel(source: FakeSource(), rules: FakeRules(requiredM: nil), geometry: FakeGeometry(), checkpoints: store, onPlaced: { _ in })
+        m.setCollection(id: "c1", name: "Streets")
+        m.setTemplates([pointLayer, lineLayer])
+        m.choose(lineLayer)
+        m.placeAtCrosshair(LatLon(lat: 1, lon: 2))
+        m.placeAtCrosshair(LatLon(lat: 1, lon: 3))
+        await settleWrites()
+        XCTAssertEqual(store.saved?.vertices.count, 2)
+        XCTAssertEqual(store.saved?.collectionId, "c1")
+        XCTAssertEqual(store.saved?.templateId, lineLayer.id)
+        m.cancel()
+        await settleWrites()
+        XCTAssertNil(store.saved)
+    }
+
+    func testAPointIsNeverSaved() async {
+        let store = MemoryCheckpoints()
+        let m = CaptureModel(source: FakeSource(), rules: FakeRules(requiredM: nil), geometry: FakeGeometry(), checkpoints: store, onPlaced: { _ in })
+        m.setTemplates([pointLayer])
+        m.choose(pointLayer)
+        m.placeAtCrosshair(LatLon(lat: 1, lon: 2))
+        await settleWrites()
+        XCTAssertNil(store.saved)
+    }
+
+    func testResumingKeepsEveryVertexAndDiscardingForgetsTheShape() async {
+        let store = MemoryCheckpoints()
+        store.saved = PlacementCheckpoint(templateId: lineLayer.id, vertices: [LatLon(lat: 1, lon: 2), LatLon(lat: 3, lon: 4)],
+                                          streamed: true, collectionId: "c1", collectionName: "Streets")
+        let m = CaptureModel(source: FakeSource(), rules: FakeRules(requiredM: nil), geometry: FakeGeometry(), checkpoints: store, onPlaced: { _ in })
+        m.setCollection(id: "c1", name: "Streets")
+        m.setTemplates([pointLayer, lineLayer])
+        await m.loadResumable()
+        XCTAssertNotNil(m.resumable)
+        m.resume()
+        XCTAssertEqual(m.phase, .placing)
+        XCTAssertEqual(m.vertices.count, 2)
+        XCTAssertEqual(m.stream, .paused)
+        XCTAssertNil(m.resumable)
+        // The resumed shape is written back; let that finish before a second model shares the store.
+        await settleWrites()
+
+        let other = CaptureModel(source: FakeSource(), rules: FakeRules(requiredM: nil), geometry: FakeGeometry(), checkpoints: store, onPlaced: { _ in })
+        other.setCollection(id: "c1", name: "Streets")
+        other.setTemplates([pointLayer, lineLayer])
+        await other.loadResumable()
+        other.discardResumable()
+        await settleWrites()
+        XCTAssertNil(store.saved)
+    }
+
+    func testAShapeFromAnotherCollectionAsksForItsCollectionAndCarriesOnWhenItsLayersArrive() async {
+        let store = MemoryCheckpoints()
+        store.saved = PlacementCheckpoint(templateId: lineLayer.id, vertices: [LatLon(lat: 1, lon: 2)], streamed: false,
+                                          collectionId: "c2", collectionName: "Trails")
+        let m = CaptureModel(source: FakeSource(), rules: FakeRules(requiredM: nil), geometry: FakeGeometry(), checkpoints: store, onPlaced: { _ in })
+        m.setCollection(id: "c1", name: "Streets")
+        m.setTemplates([pointLayer])
+        await m.loadResumable()
+        m.resume()
+        XCTAssertEqual(m.openCollection, "c2")
+        XCTAssertEqual(m.phase, .idle)
+        m.setCollection(id: "c2", name: "Trails")
+        m.setTemplates([pointLayer, lineLayer])
+        XCTAssertEqual(m.phase, .placing)
+        XCTAssertEqual(m.vertices.count, 1)
+    }
 }

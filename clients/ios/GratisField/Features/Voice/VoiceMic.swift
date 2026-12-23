@@ -24,7 +24,32 @@ final class VoiceMic: ObservableObject {
     @Published private(set) var lines: [String] = []
 
     /// Who gets what is heard. Nil: nobody is in front, so it is dropped.
-    var handler: ((Heard) -> Void)?
+    private(set) var handler: ((Heard) -> Void)?
+    /// Identity only: a form that is freed without letting go leaves a stale id, which no live form can match.
+    private var handlerOwner: ObjectIdentifier?
+
+    /// `owner` is in front now. Only the owner can let go again, so a screen that is closing late never
+    /// removes the handler of the one that has already taken over.
+    func setHandler(_ owner: AnyObject, _ next: @escaping (Heard) -> Void) {
+        handlerOwner = ObjectIdentifier(owner)
+        handler = next
+    }
+
+    /// The map's own handler, used when no form is open. It has no owner: whichever form takes over replaces it.
+    func setMapHandler(_ next: @escaping (Heard) -> Void) {
+        handlerOwner = nil
+        handler = next
+    }
+
+    func clearMapHandler() {
+        if handlerOwner == nil { handler = nil }
+    }
+
+    func clearHandler(_ owner: AnyObject) {
+        guard handlerOwner == ObjectIdentifier(owner) else { return }
+        handlerOwner = nil
+        handler = nil
+    }
     /// "Pause" was said: shared by the map and the forms, so a paused session stays paused from one record to the next.
     var paused = false
     /// False while the app is not on screen (the phone locked, or another app in front). Set by the session.

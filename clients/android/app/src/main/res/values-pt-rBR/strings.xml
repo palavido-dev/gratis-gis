@@ -308,6 +308,7 @@
     <string name="about_license_body">O GratisGIS Field é software livre sob a GNU Affero General Public License, versão 3 ou posterior. Você pode ler o código-fonte e compilar sua própria cópia no endereço abaixo.</string>
     <string name="about_source_code">Código-fonte</string>
     <string name="about_acknowledgements">Créditos de código aberto</string>
+    <string name="about_field_app">App de campo</string>
     <string name="undo_capture_saved">Salvo</string>
     <string name="undo_capture_action">Desfazer</string>
     <string name="undo_capture_too_late">Já enviado. Abra o registro para alterá-lo ou excluí-lo.</string>
@@ -372,6 +373,7 @@
     <string name="network_wont_turn">Não gira</string>
     <string name="network_turns_after_all">Gira, sim</string>
     <string name="map_continue_record">Continuar este registro</string>
+    <string name="draft_preview_handle">Rascunho</string>
     <string name="msg_draft_gone">Este rascunho não está mais no dispositivo.</string>
     <string name="msg_feature_gone">Este item não está mais no dispositivo.</string>
     <string name="msg_file_gone">O arquivo %1$s não está mais no dispositivo.</string>

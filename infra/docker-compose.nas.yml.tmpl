@@ -365,6 +365,8 @@ __NAS_INIT_BODY__
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
+      # Adds the arcgis-pro-addin client to the default JWT_ALLOWED_AZP. Off unless set to 1.
+      ENABLE_ARCGIS_PRO_ADDIN: ${ENABLE_ARCGIS_PRO_ADDIN:-}
       OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Page cap of a PDF map book (default 250, 1 to 2000).
       MAP_BOOK_MAX_PAGES: ${MAP_BOOK_MAX_PAGES:-}

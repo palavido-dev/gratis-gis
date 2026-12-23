@@ -565,14 +565,14 @@ class FormTypesTest {
       app.db.layers().upsertAll(listOf(layer.copy(schemaHash = "a-different-schema-hash")))
     }
     flow.reopenCollectionPage()
-    flow.tapUntil("collection.draft", "the drift warning") { flow.hasTag("form.drift") }
+    flow.openDraft("the drift warning") { flow.hasTag("form.drift") }
     Screenshots.captureScreen("form-drift-warning")
 
     // Reviewing it clears the warning, and it stays cleared when the draft is opened again.
     flow.tapUntil("form.drift.dismiss", "the warning to go") { absent("form.drift") }
     flow.tapUntil("form.back", "the form to close") { !flow.hasTag("capture.form") }
     flow.reopenCollectionPage()
-    flow.tapUntil("collection.draft", "the draft to open") { flow.hasTag("form.input.name") }
+    flow.openDraft("the draft to open") { flow.hasTag("form.input.name") }
     assertTrue(absent("form.drift"))
   }
 

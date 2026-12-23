@@ -75,6 +75,10 @@ data object LocationInstrumentsDestination : NavKey
 @Serializable
 data object AccountDestination : NavKey
 
+/** About: version, license, source code link and the open-source notices. Opened from Account. */
+@Serializable
+data object AboutDestination : NavKey
+
 /** The outbox: what is queued on this device. Opened from the Collections header. */
 @Serializable
 data object OutboxDestination : NavKey

@@ -41,6 +41,41 @@ final class HeldEditFilesTests: XCTestCase {
     }
 }
 
+final class FormPhotoSweepTests: XCTestCase {
+    private func photo(_ db: Database, id: String, globalId: String, state: String, capturedAt: String = "2026-12-01T00:00:00Z") throws {
+        try db.execute(sql: """
+            INSERT INTO blob (id, collectionId, dataLayerId, layerKey, globalId, fieldKey, fileName, mimeType, sizeBytes, capturedAt, state, retryCount)
+            VALUES (?, 'c', 'd', 'main', ?, 'photo', 'a.jpg', 'image/jpeg', 3, ?, ?, 0)
+            """, arguments: [id, globalId, capturedAt, state])
+    }
+
+    /// Record-first sending deletes the queue row while the photos are still to upload. The launch cleanup used to take
+    /// them: no draft, no queue row, so "orphaned" whatever their state.
+    func testAFormPhotoWaitingToBeSentSurvivesTheLaunchCleanupWithNoQueueRow() throws {
+        let q = try DatabaseQueue()
+        try FieldDatabase.migrator.migrate(q)
+        try q.write { db in
+            try photo(db, id: "pending", globalId: "g1", state: "pending")
+            try photo(db, id: "uploading", globalId: "g1", state: "uploading")
+            try photo(db, id: "failed", globalId: "g1", state: "failed")
+            try photo(db, id: "rejected", globalId: "g1", state: "rejected")
+            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db, before: "2026-12-10T00:00:00Z"), [])
+        }
+    }
+
+    func testOnlyAnOldHeldFormPhotoWithNoDraftOrQueueRowIsSwept() throws {
+        let q = try DatabaseQueue()
+        try FieldDatabase.migrator.migrate(q)
+        try q.write { db in
+            try db.execute(sql: "INSERT INTO draft (id, collectionId, formId, responseJson, updatedAt) VALUES ('g2', 'c', 'f', '{}', 't')")
+            try photo(db, id: "orphan", globalId: "g1", state: "held")
+            try photo(db, id: "of-a-draft", globalId: "g2", state: "held")
+            try photo(db, id: "fresh", globalId: "g3", state: "held", capturedAt: "2026-12-13T00:00:00Z")
+            XCTAssertEqual(try FieldDatabase.orphanedFormBlobIds(db, before: "2026-12-10T00:00:00Z"), ["orphan"])
+        }
+    }
+}
+
 final class PhotoSubmissionTests: XCTestCase {
     func testPhotosAloneAreListedAsAPhotoUpdateAndKeepAnEarlierOp() throws {
         let q = try DatabaseQueue()

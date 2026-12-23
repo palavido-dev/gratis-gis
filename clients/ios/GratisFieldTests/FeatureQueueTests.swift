@@ -189,6 +189,32 @@ final class FeatureQueueTests: XCTestCase {
                       "no window set means no limit")
     }
 
+    func testTheEditWindowNoteSaysHowLongIsLeftOrThatTheTimeHasPassed() {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        let week = JSONValue.parse(#"{"ownEditWindow":"P7D"}"#)
+        func window(_ created: String) -> EditWindow {
+            EditRules.window(layer: layer("own-rows-only"), properties: JSONValue.parse(#"{"_created_by":"u1","_created_at":"\#(created)"}"#),
+                             userId: "u1", collectionData: week, now: now)
+        }
+        XCTAssertEqual(window("2026-11-01T00:00:00Z"), .closed)
+        guard case .open(let left) = window("2026-11-29T12:00:00Z") else { return XCTFail("a record inside its window is open") }
+        XCTAssertGreaterThan(left, 0)
+        XCTAssertEqual(EditRules.window(layer: layer("own-rows-only"), properties: nil, userId: "u1", collectionData: JSONValue.parse("{}"), now: now), .unlimited)
+        // The same answer that hides Edit: closed here is exactly when mayEdit says no.
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("own-rows-only"), properties: JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-11-01T00:00:00Z"}"#),
+                                         queued: false, userId: "u1", collectionData: week, now: now))
+    }
+
+    func testTheTimeLeftIsSaidInTheLargestWholeUnit() {
+        XCTAssertEqual(EditRules.windowLeftText(3 * 86_400_000 + 5), "3 days left to edit")
+        XCTAssertEqual(EditRules.windowLeftText(86_400_000), "1 day left to edit")
+        XCTAssertEqual(EditRules.windowLeftText(5 * 3_600_000), "5 hours left to edit")
+        XCTAssertEqual(EditRules.windowLeftText(3_600_000), "1 hour left to edit")
+        XCTAssertEqual(EditRules.windowLeftText(90_000), "1 minute left to edit")
+        XCTAssertEqual(EditRules.windowLeftText(10), "1 minute left to edit", "never zero")
+        XCTAssertEqual(EditRules.windowLeftText(12 * 60_000), "12 minutes left to edit")
+    }
+
     func testDeleteIsNotOfferedOnTheParentEndOfARelationshipOrWhenNoLinksAreKnown() {
         let parent = layer("all-rows", layerKey: "sites")
         let cascade = [RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "sites", fkColumn: "site", recordName: "Visit", label: "Visits")]

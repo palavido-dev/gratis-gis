@@ -346,6 +346,22 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                               body: Data(JSONValue.object(body).jsonString.utf8)).0
     }
 
+    /// `GET .../features/{globalId}/related`: per related table of the feature, its count under the caller's own scope, the
+    /// newest few records and whether the caller may add one. For a collection that is not downloaded; a downloaded one
+    /// lists its related records from the phone.
+    func getRelated(dataLayerId: String, layerKey: String, globalId: String, latest: Int, collectionId: String) async throws -> JSONValue {
+        let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/related"
+        let data = try await send(path: path, query: [URLQueryItem(name: "latest", value: String(latest))],
+                                  headers: ["x-data-collection-id": collectionId]).0
+        return JSONValue.parse(String(decoding: data, as: UTF8.self)) ?? .object([:])
+    }
+
+    /// `POST /api/field/queue-manifest`: the phone's queue as metadata only, so an admin can see what is waiting. The
+    /// server answers 204. Throws on refusal; the caller treats that as best effort.
+    func postQueueManifest(_ body: JSONValue) async throws {
+        _ = try await send(path: "field/queue-manifest", query: [], method: "POST", body: Data(body.jsonString.utf8))
+    }
+
     /// `PATCH .../features/{globalId}/photos`: add photos to a record this person created. Works where editing is off or an
     /// own-edit window is set; the portal appends the descriptors whose `key` is not there yet and changes nothing else.
     func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {

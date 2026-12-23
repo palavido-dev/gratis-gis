@@ -398,18 +398,35 @@ final class QueueDrain {
         return list.first
     }
 
+    /// What to keep as the server's version of a row still in conflict: what was just read, `null` when the portal answered
+    /// with no feature, else what was kept before.
+    static func parkedCurrent(live: String?, gone: Bool, previous: String?) -> String? {
+        if let live { return live }
+        return gone ? "null" : previous
+    }
+
+    /// True when the portal answered and holds no such feature (as opposed to not answering).
+    private func featureIsGone(_ r: QueueRecord) async -> Bool {
+        guard let data = try? await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId),
+              let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"] else { return false }
+        return list.isEmpty
+    }
+
     /// A 409 on an update. When the server already holds what this device queued, the PATCH landed earlier and only its
     /// answer was lost (a timeout in poor coverage): the row is done. Otherwise somebody else's edit landed first; the
     /// row is parked with their version kept beside it, for a person to look at.
     private func updateConflict(_ r: QueueRecord, _ e: PortalError, geometry: JSONValue?, properties: JSONValue) async -> Replay {
         let current = await currentFeature(r)
+        // A feature the portal answers for but no longer holds was deleted by somebody else: kept as `null`, so the Outbox says so.
+        var currentText = current?.jsonString
+        if current == nil, await featureIsGone(r) { currentText = "null" }
         if let current, (try? await engine.isOwnEditEcho(geometry: geometry, properties: properties, current: current)) == true {
             return .done(sent: properties, head: Self.headOf(current))
         }
         if case .refused(let reason, let terminal, _) = await refused(e, op: r.op) {
-            return .refused(reason, terminal: terminal, current: current?.jsonString)
+            return .refused(reason, terminal: terminal, current: currentText)
         }
-        return .refused(Self.message("sync.serverRefused", ["serverMessage": e.message]), terminal: true, current: current?.jsonString)
+        return .refused(Self.message("sync.serverRefused", ["serverMessage": e.message]), terminal: true, current: currentText)
     }
 
     private func replayDelete(_ r: QueueRecord) async throws -> Replay {
@@ -950,5 +967,97 @@ extension BlobRecord {
                   fieldKey: nil, fileName: d.fileName, mimeType: d.mimeType, sizeBytes: 0, capturedAt: d.queuedAt,
                   ownerUserId: d.ownerUserId, portal: d.portal, state: d.state, retryCount: d.retryCount, lastAttemptAt: d.lastAttemptAt,
                   storageKey: nil, storageUrl: nil, failureJson: d.failureJson, storedAt: nil)
+    }
+}
+
+// MARK: Re-applying a conflict (Android `ConflictReapplier`)
+
+extension QueueDrain {
+    /// Looks at the live feature and plans the write, for the person to confirm. Planned from the version parked at
+    /// conflict time when the portal cannot be reached.
+    func reapplyPlan(for row: QueueRecord) async -> ConflictReapplyPlan {
+        let live: ConflictLiveHead
+        do {
+            let data = try await api.featuresByEntity(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: row.globalId)
+            if let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"] {
+                live = list.first.map { ConflictReapply.liveHead(currentJson: $0.jsonString) } ?? ConflictLiveHead(exists: false)
+            } else {
+                live = ConflictReapply.liveHead(currentJson: row.conflictCurrentJson)
+            }
+        } catch let e as PortalError {
+            if case .notFound = e { live = ConflictLiveHead(exists: false) } else { live = ConflictReapply.liveHead(currentJson: row.conflictCurrentJson) }
+        } catch {
+            live = ConflictReapply.liveHead(currentJson: row.conflictCurrentJson)
+        }
+        return ConflictReapply.plan(row, live: live)
+    }
+
+    /// Sends a confirmed plan. A new conflict parks the row again with the fresher server version. Anything else that
+    /// goes wrong is thrown and the row stays as it was.
+    func reapply(_ row: QueueRecord, plan: ConflictReapplyPlan, scope: AccountScope) async throws -> ReapplyOutcome {
+        var photoIds: [String] = []
+        do {
+            switch plan {
+            case .noop:
+                break
+            case .unavailable(let reason):
+                throw PortalError.server(status: 0, message: "Cannot re-apply: \(reason)")
+            case .patch(let featureId, var properties, let geometry, let base):
+                // The photos the person added go up now, and join the answers the live feature already has.
+                if row.op == "update" {
+                    let uploaded = try await uploadFormFiles(row, scope: scope)
+                    photoIds = uploaded.ids
+                    if !uploaded.answers.isEmpty {
+                        var o = properties.objectValue ?? [:]
+                        let live = await liveProperties(row)
+                        for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
+                        properties = .object(o)
+                    }
+                }
+                _ = try await api.patchFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: featureId,
+                                               properties: properties, geometry: geometry, baseObservationId: base, checkOnly: false)
+            case .delete(let featureId, let base):
+                let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.collectionId))) ?? []
+                let cascade = !RelatedLinks.cascadesFrom(links, dataLayerId: row.dataLayerId, layerKey: row.layerKey).isEmpty
+                try await api.deleteFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: featureId,
+                                            baseObservationId: base, checkOnly: false, deleteRelated: cascade)
+            case .post(let globalId, let properties, let geometry):
+                try await api.insertFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: globalId,
+                                            geometry: geometry, properties: properties)
+            }
+        } catch let e as PortalError {
+            guard case .conflict(_, let code) = e, code == "feature-conflict" else { throw e }
+            var parked = row
+            parked.syncStatus = "rejected"
+            parked.mayHaveReachedServer = true
+            parked.failureJson = Self.message("sync.conflict", ["serverMessage": e.message]).jsonString
+            // "null" (deleted on the server) only when the portal answered with no feature. A read that failed keeps what was
+            // parked before, so a dropped signal never turns a live feature into a deleted one.
+            let live = await currentFeature(row)
+            let gone = live == nil ? await featureIsGone(row) : false
+            parked.conflictCurrentJson = Self.parkedCurrent(live: live?.jsonString, gone: gone, previous: row.conflictCurrentJson)
+            parked.retryCount = (row.retryCount ?? 0) + 1
+            parked.lastAttemptAt = Self.stamp(now())
+            try await db.saveQueueRow(parked)
+            return .stillInConflict
+        }
+        try await db.deleteQueueRow(collectionId: row.collectionId, id: row.id)
+        for id in photoIds { await blobs?.delete(id) }
+        // The copy on the phone follows what the portal holds now, so the map shows it before the next pull.
+        if await ownsCache(row, scope) {
+            switch plan {
+            case .delete, .noop: try? await db.deleteFeature(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)
+            case .patch: await cacheUpdated(row, sent: nil)
+            case .post: break
+            case .unavailable: break
+            }
+        }
+        return .cleared
+    }
+
+    /// The live feature's properties, else the version parked at conflict time; empty when neither is readable.
+    private func liveProperties(_ row: QueueRecord) async -> JSONObject {
+        if let live = await currentFeature(row), let props = live["properties"]?.objectValue { return props }
+        return row.conflictCurrentJson.flatMap { JSONValue.parse($0) }?["properties"]?.objectValue ?? [:]
     }
 }

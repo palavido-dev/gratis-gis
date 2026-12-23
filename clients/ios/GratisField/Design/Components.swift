@@ -186,9 +186,18 @@ struct FieldListRow: View {
 
 /// The bar at the top of a screen, as Android's `FieldHeader`: a teal back arrow, a bold one-line title, then the
 /// actions (chips, buttons), with a hairline below. It draws under the status bar and replaces the system bar.
+/// One row of the menu a header title can open (the map's collection switcher).
+struct TitleChoice: Identifiable, Equatable {
+    let id: String
+    let label: String
+}
+
 struct FieldHeader<Actions: View>: View {
     let title: String
     var onBack: (() -> Void)?
+    /// More than one choice turns the title into a menu with a chevron, as on Android's map; picking one calls `onChoose`.
+    var choices: [TitleChoice] = []
+    var onChoose: ((String) -> Void)?
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
@@ -203,10 +212,27 @@ struct FieldHeader<Actions: View>: View {
                 } else {
                     Spacer().frame(width: Spacing.s12)
                 }
-                Text(verbatim: title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+                if choices.count > 1 {
+                    Menu {
+                        ForEach(choices) { choice in
+                            Button(choice.label) { onChoose?(choice.id) }
+                        }
+                    } label: {
+                        HStack(spacing: Spacing.s4) {
+                            Text(verbatim: title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                                .lineLimit(1).truncationMode(.tail)
+                            FieldIcon(FieldIcons.chevronDown).foregroundStyle(Contour.ink)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: Spacing.touchTarget)
+                    }
+                    .accessibilityIdentifier("map.title_menu")
+                } else {
+                    Text(verbatim: title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 actions()
             }
             .padding(.horizontal, Spacing.s4)
@@ -221,12 +247,14 @@ private struct FieldScreenModifier<Actions: View>: ViewModifier {
     let title: String
     let showsBack: Bool
     var onBack: (() -> Void)?
+    var choices: [TitleChoice] = []
+    var onChoose: ((String) -> Void)?
     @ViewBuilder let actions: () -> Actions
     @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
-            FieldHeader(title: title, onBack: showsBack ? (onBack ?? { dismiss() }) : nil, actions: actions)
+            FieldHeader(title: title, onBack: showsBack ? (onBack ?? { dismiss() }) : nil, choices: choices, onChoose: onChoose, actions: actions)
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -238,8 +266,9 @@ extension View {
     /// Put the field header above this screen in place of the system navigation bar: a teal back arrow (it goes back
     /// unless `onBack` says otherwise), a bold one-line title, and the actions on the right. Swipe-back still works.
     func fieldScreen<Actions: View>(title: String, showsBack: Bool = true, onBack: (() -> Void)? = nil,
+                                    choices: [TitleChoice] = [], onChoose: ((String) -> Void)? = nil,
                                     @ViewBuilder actions: @escaping () -> Actions) -> some View {
-        modifier(FieldScreenModifier(title: title, showsBack: showsBack, onBack: onBack, actions: actions))
+        modifier(FieldScreenModifier(title: title, showsBack: showsBack, onBack: onBack, choices: choices, onChoose: onChoose, actions: actions))
     }
 
     func fieldScreen(title: String, showsBack: Bool = true, onBack: (() -> Void)? = nil) -> some View {

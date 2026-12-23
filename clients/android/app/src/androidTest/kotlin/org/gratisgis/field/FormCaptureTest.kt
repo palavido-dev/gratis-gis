@@ -268,6 +268,9 @@ class FormCaptureTest {
     assertTrue("a draft keeps where it was placed", draft.geometryJson != null)
     waitForTag("collection.draft")
     compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
+    // A draft with a place shows its preview first; Continue opens it.
+    waitForTag("draft.continue")
+    compose.onNodeWithTag("draft.continue").performClick()
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
   }

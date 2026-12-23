@@ -53,6 +53,8 @@ const ID = {
   viewerApp: process.env.GG_SHOT_VIEWER ?? '9e235fd1-930c-4dfb-876e-64ee089990e6',
   customApp: process.env.GG_SHOT_CUSTOM_APP ?? '0575ebe7-3e52-40bc-aebb-688aa5379840',
   form: process.env.GG_SHOT_FORM ?? '1607ca7f-0c3a-485f-abbf-e52dc0aa2320',
+  // Kitchener Water Network, over Kitchener Water Mains and Kitchener Water Valves.
+  network: process.env.GG_SHOT_NETWORK ?? 'ec0caaf8-968d-4015-b7a2-97b742134427',
 };
 
 // ---------------------------------------------------------------- helpers
@@ -115,7 +117,96 @@ function recipeShot(file, tool, source = ID.parks) {
 
 // ---------------------------------------------------------------- shots
 
+/** Open the network item and scroll the page grid (map and Trace panel) to the top, clear of the kind bar above it. */
+async function openNetwork(page, as = 'contributor') {
+  await go(page, `/items/${ID.network}`, 5000);
+  const trace = page.getByRole('heading', { name: 'Trace', exact: true });
+  await trace.waitFor({ state: 'visible' });
+  const map = page.getByRole('img', { name: /Map of the network/ });
+  await scrollToTop(map, 90);
+  return map;
+}
+
 const SHOTS = [
+  // Items: Network
+  {
+    // The demo's network belongs to the operator, so this shot makes a network of its own as the
+    // contributor, fills in the layers, and deletes that one network again afterwards.
+    file: 'items/network-setup.png',
+    as: 'contributor',
+    tempItemId: null,
+    async run(page) {
+      const made = await page.evaluate(async () => {
+        const res = await fetch('/api/portal/items', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'network', title: 'Kitchener water network', description: '', data: {} }),
+        });
+        return { ok: res.ok, status: res.status, id: res.ok ? (await res.json()).id : null };
+      });
+      if (!made.ok) throw new Error(`could not create the temporary network (HTTP ${made.status})`);
+      this.tempItemId = made.id;
+      await go(page, `/items/${made.id}`, 4000);
+      const heading = page.getByRole('heading', { name: 'Set up this network' });
+      await heading.waitFor({ state: 'visible' });
+      const pickers = page.locator('select');
+      await pickers.nth(0).selectOption({ label: 'Kitchener Water Mains' });
+      await page.waitForTimeout(1500);
+      await pickers.nth(1).selectOption({ label: 'Kitchener Water Valves' });
+      await page.waitForTimeout(1500);
+      await scrollToTop(heading, 100);
+    },
+    async cleanup(page) {
+      if (!this.tempItemId) return;
+      const res = await page.evaluate(async (id) => (await fetch(`/api/portal/items/${id}`, { method: 'DELETE' })).status, this.tempItemId);
+      console.log(`  deleted the temporary network (HTTP ${res})`);
+      this.tempItemId = null;
+    },
+  },
+  {
+    file: 'items/network-trace-panel.png',
+    as: 'contributor',
+    async run(page) {
+      await openNetwork(page);
+      await page.getByText('Click a pipe on the map to start.').waitFor({ state: 'visible' });
+    },
+  },
+  {
+    file: 'items/network-shut-off.png',
+    as: 'contributor',
+    async run(page) {
+      const map = await openNetwork(page);
+      const box = await map.boundingBox();
+      const found = page.getByText(/Valves to close/).first();
+      // The map opens fitted to the mains, so a click near the middle usually lands on a pipe; try spots around it.
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      for (const [dx, dy] of [[0, 0], [24, 0], [-24, 0], [0, 24], [0, -24], [48, 24], [-48, -24], [80, 0], [-80, 0]]) {
+        if (await found.isVisible()) break;
+        await page.mouse.click(cx + dx, cy + dy);
+        await page.waitForTimeout(1500);
+      }
+      await found.waitFor({ state: 'visible', timeout: 20_000 });
+      // Come in on the numbered valve markers so the traced pipe and its valves read at a glance.
+      const marker = await page.locator('.maplibregl-marker').first().boundingBox();
+      if (marker) {
+        await page.mouse.move(marker.x + marker.width / 2, marker.y + marker.height / 2);
+        for (let i = 0; i < 25; i++) {
+          await page.mouse.wheel(0, -100);
+          await page.waitForTimeout(60);
+        }
+      }
+      await page.waitForTimeout(2500);
+    },
+  },
+  {
+    file: 'items/network-checker.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, `/items/${ID.network}`, 5000);
+      await scrollToTop(page.getByRole('heading', { name: 'Connection checker' }), 100);
+    },
+  },
   // Getting started
   {
     file: 'getting-started/what-is-gratisgis-items-grid.png',
@@ -386,6 +477,8 @@ async function main() {
       } catch (err) {
         failed.push(shot.file);
         console.log(`  FAIL  ${shot.file}: ${String(err.message ?? err).split('\n')[0]}`);
+      } finally {
+        if (shot.cleanup) await shot.cleanup(page).catch((e) => console.log(`  cleanup failed: ${String(e.message ?? e)}`));
       }
     }
   } finally {

@@ -11,9 +11,16 @@ struct FormScreen: View {
     let title: String
     /// Validate and save. True when saved: the screen then closes. False stays, with the messages shown.
     let submit: () async -> Bool
+    /// Replaces "Submit" on the last page (an edit's "Save changes").
+    var submitLabel: String?
+    /// Set where the form keeps a draft: a quiet "Save draft" under the main action, as on Android.
+    var onSaveDraft: (() async -> Void)?
     let onClose: () -> Void
     /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
     var onDiscard: (() -> Void)?
+    /// A hands-free session's microphone, and what to do after "point" has saved this record.
+    var voiceSession: VoiceMic?
+    var onNextPoint: (() -> Void)?
 
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
@@ -129,6 +136,20 @@ struct FormScreen: View {
     /// One thumb-sized row: Back (paged forms) beside a primary button that takes the rest of the width, Next or
     /// Submit, 56 pt tall (Android).
     private var footer: some View {
+        VStack(spacing: 0) {
+            footerRow
+            if let onSaveDraft {
+                // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
+                Button(String(localized: "form_save_draft")) { Task { await onSaveDraft() } }
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .padding(.horizontal, Spacing.s24).padding(.bottom, Spacing.s8)
+                    .disabled(controller.submitting)
+                    .accessibilityIdentifier("form.save_draft")
+            }
+        }
+    }
+
+    private var footerRow: some View {
         HStack(spacing: Spacing.s12) {
             if paged, pageIndex > 0 {
                 Button(String(localized: "form_back")) { controller.pageKey = pages[pageIndex - 1].position }
@@ -139,17 +160,17 @@ struct FormScreen: View {
                 Button(String(localized: "form_next")) { controller.pageKey = pages[pageIndex + 1].position }
                     .buttonStyle(PrimaryButtonStyle())
             } else {
-                Button(String(localized: "form_submit")) { runSubmit() }
+                Button(submitLabel ?? String(localized: "form_submit")) { runSubmit() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(controller.submitting)
             }
         }
-        .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, Spacing.s8)
+        .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, onSaveDraft == nil ? Spacing.s8 : 0)
         .readableWidth()
     }
 
     private func attachVoice() {
-        if controller.ready { voice.attach(form: controller, submit: submit, close: onClose) }
+        if controller.ready { voice.attach(form: controller, session: voiceSession, onNextPoint: onNextPoint, submit: submit, close: onClose) }
     }
 
     private func back() {

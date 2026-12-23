@@ -35,10 +35,29 @@ enum UITestSeam {
         } else {
             web = FixtureWebAuthenticator()
         }
+        let model: AppModel
         do {
-            return AppModel(auth: auth, web: web, database: try FieldDatabase.openDefault())
+            model = AppModel(auth: auth, web: web, database: try FieldDatabase.openDefault())
         } catch {
-            return AppModel(auth: auth, web: web, storageError: String(describing: error))
+            model = AppModel(auth: auth, web: web, storageError: String(describing: error))
+        }
+        keepTheFixFresh(model)
+        return model
+    }
+
+    /// The simulator's location never moves, so CoreLocation sends one fix and then nothing, and a fix older than ten
+    /// seconds is not a position on a route or a place to capture at. A real phone sends fixes all the time; here the
+    /// last one is renewed each second, at the same place and accuracy, so a screen that waits for a live fix gets one.
+    @MainActor
+    private static func keepTheFixFresh(_ model: AppModel) {
+        Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard model.location.permission == .granted, var fix = model.location.fix, fix.gnss == nil else { continue }
+                fix.elapsedMs = GpsFix.nowElapsedMs()
+                fix.fixAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+                model.location.ingest(fix)
+            }
         }
     }
 }
@@ -210,5 +229,12 @@ final class LocalhostTrustProtocol: URLProtocol, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error { client?.urlProtocol(self, didFailWithError: error) } else { client?.urlProtocolDidFinishLoading(self) }
     }
+}
+#else
+/// A Release build (the TestFlight archive) has no test hooks. The few places in the app that ask whether a UI test
+/// is running still compile, and always get "no", so every test-only branch does nothing. Everything else in this
+/// file stays out of a Release build.
+enum UITestSeam {
+    static var isActive: Bool { false }
 }
 #endif

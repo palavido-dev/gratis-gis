@@ -47,6 +47,12 @@ a downloaded collection stays on the phone until you remove it.
 - **The Outbox.** Everything you collect is saved on the phone first and
   sent when there is a connection, with conflicts shown for you to
   decide. See [The Outbox and syncing](/help/android/outbox).
+- **Voice capture.** Say answers into a form and watch them fill in, or run
+  a hands-free session that drops points at your position. See
+  [Voice capture](/help/android/voice-capture).
+- **Trace a network.** On a collection with a utility network, find the
+  valves to close, what is connected, or what is upstream or downstream. See
+  [Trace a network](/help/android/tracing).
 - **GPS details**, an external receiver option and a track log. See
   [GPS, receivers and track logs](/help/android/gps-and-receivers).
 

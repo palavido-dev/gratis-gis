@@ -327,41 +327,6 @@ def org_mappers() -> list[dict]:
     return [one("org"), one("org_role")]
 
 
-def group_mappers() -> list[dict]:
-    """idp_alias and idp_groups, so SSO group-to-role mapping applies to
-    tokens from this client the same as in the browser. They emit
-    nothing when the person did not sign in through a mapped provider."""
-    return [
-        {
-            "name": "idp_alias",
-            "protocol": "openid-connect",
-            "protocolMapper": "oidc-usersessionmodel-note-mapper",
-            "consentRequired": False,
-            "config": {
-                "user.session.note": "identity_provider",
-                "claim.name": "idp_alias",
-                "jsonType.label": "String",
-                "id.token.claim": "true",
-                "access.token.claim": "true",
-            },
-        },
-        {
-            "name": "idp_groups",
-            "protocol": "openid-connect",
-            "protocolMapper": "oidc-usermodel-attribute-mapper",
-            "consentRequired": False,
-            "config": {
-                "userinfo.token.claim": "true",
-                "user.attribute": "idp_groups",
-                "id.token.claim": "true",
-                "access.token.claim": "true",
-                "claim.name": "idp_groups",
-                "jsonType.label": "String",
-                "multivalued": "true",
-            },
-        },
-    ]
-
 
 # Same realm-management roles the dev realm and deploy.sh grant.
 # manage-users is what lets the Users page list people. Without it
@@ -519,18 +484,6 @@ def build_realm(values: dict[str, str]) -> dict:
                 "redirectUris": ["gratisgis-qgis://auth-callback", "http://127.0.0.1:*"],
                 "attributes": {"pkce.code.challenge.method": "S256"},
                 "protocolMappers": org_mappers(),
-            },
-            {
-                "clientId": "arcgis-pro-addin",
-                "name": "GratisGIS ArcGIS Pro add-in",
-                "enabled": True,
-                "publicClient": True,
-                "standardFlowEnabled": True,
-                "directAccessGrantsEnabled": False,
-                "redirectUris": ["http://127.0.0.1:*"],
-                "webOrigins": [],
-                "attributes": {"pkce.code.challenge.method": "S256"},
-                "protocolMappers": org_mappers() + group_mappers(),
             },
         ],
         "roles": {

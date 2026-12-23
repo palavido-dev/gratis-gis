@@ -15,12 +15,26 @@ struct CollectionPicture {
 /// the credit line, the collection's `updatedAt` and when the portal was last asked. The portal is asked again (with the
 /// ETag, so an unchanged picture costs a 304) when the collection's `updatedAt` changed or the last ask is over a day
 /// old, because the picture also changes when the map or its basemap does, which leave the collection untouched. A
-/// collection the portal could not draw is remembered the same way, but only for that day. Only cards on screen ask
+/// collection the portal could not draw is remembered for only 15 minutes (a portal upgrade, a fixed map or a tile
+/// hiccup all end it), and a pull to refresh asks again for every card. Only cards on screen ask
 /// (the list is lazy); nothing fetches ahead. The same folder holds the last catalogue's tags and descriptions, so the
 /// search still finds by them with no connection.
 final class CollectionPreviews: Sendable {
     private let dir: URL
     private static let day: TimeInterval = 24 * 60 * 60
+    static let noPicture: TimeInterval = 15 * 60
+    private let force = ForceSince()
+
+    /// A pull to refresh: every card asks the portal again, whatever it remembers.
+    func refreshRequested(now: Date = Date()) { force.set(now.timeIntervalSince1970) }
+
+    /// When the person last pulled to refresh; a card whose last ask is older than this asks again.
+    private final class ForceSince: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: TimeInterval = 0
+        func get() -> TimeInterval { lock.lock(); defer { lock.unlock() }; return value }
+        func set(_ v: TimeInterval) { lock.lock(); defer { lock.unlock() }; value = v }
+    }
 
     init(directory: URL? = nil) {
         dir = directory ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -56,7 +70,9 @@ final class CollectionPreviews: Sendable {
     /// The picture for `item`: the portal is asked when due and `client` is given; otherwise (or when it fails) what is on the phone.
     func load(_ item: CollectionSummary, client: PortalClient?, now: Date = Date()) async -> CollectionPicture? {
         let known = readNote(item.id)
-        let due = known == nil || known?.updatedAt != item.updatedAt || now.timeIntervalSince1970 - (known?.checked ?? 0) > Self.day
+        let ttl = FileManager.default.fileExists(atPath: imageURL(item.id).path) ? Self.day : Self.noPicture
+        let due = known == nil || known?.updatedAt != item.updatedAt || now.timeIntervalSince1970 - (known?.checked ?? 0) > ttl
+            || (known?.checked ?? 0) < force.get()
         if let client, due {
             // A failed ask (offline, server busy) leaves things as they were; only an answer is stored.
             let hasImage = FileManager.default.fileExists(atPath: imageURL(item.id).path)

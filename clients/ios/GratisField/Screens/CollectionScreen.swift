@@ -5,16 +5,19 @@ import SwiftUI
 /// drafts and the map arrive with later slices.
 struct CollectionScreen: View {
     let collectionId: String
+    var opensDrafts = false
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        CollectionContent(collectionId: collectionId, download: model.downloadModel(for: collectionId))
+        CollectionContent(collectionId: collectionId, opensDrafts: opensDrafts, download: model.downloadModel(for: collectionId))
     }
 }
 
 private struct CollectionContent: View {
     let collectionId: String
+    /// Opened from the drafts chip on its card: the drafts list comes up at once.
+    let opensDrafts: Bool
     @ObservedObject var download: DownloadModel
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var router: AppRouter
@@ -29,6 +32,11 @@ private struct CollectionContent: View {
     @State private var showDrafts = false
     @State private var preparing = false
     @State private var startError: String?
+    /// Remove from device: the first question, then (only when unsent work would be lost) a sharper second one.
+    @State private var removeAsk: RemovalPreview?
+    @State private var removeFinal = false
+    @State private var removeBusy = false
+    @State private var removeError: String?
 
     var body: some View {
         let item = list.collection(id: collectionId)
@@ -86,6 +94,7 @@ private struct CollectionContent: View {
                     Label { Text("submissions_title") } icon: { FieldIcon(FieldIcons.listChecks, size: 20) }
                 }
                 .buttonStyle(.bordered)
+                if let removeError { Banner(verbatim: removeError, tone: .danger, icon: FieldIcons.alertTriangle) }
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
                            tone: .danger, icon: FieldIcons.alertTriangle)
@@ -98,6 +107,16 @@ private struct CollectionContent: View {
                         }
                     }
                 }
+                if isDownloaded && !download.running {
+                    // Quiet and apart, in the danger colour: it deletes the copy (and any work not yet sent), so it is
+                    // not next to the buttons a wet thumb reaches for.
+                    Button(role: .destructive) { askRemove() } label: {
+                        Text("collection_remove").frame(maxWidth: .infinity, minHeight: 56)
+                    }
+                    .disabled(removeBusy)
+                    .padding(.top, Spacing.s16)
+                    .accessibilityIdentifier("collection.remove")
+                }
             }
             .padding(Spacing.gutter)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,8 +125,20 @@ private struct CollectionContent: View {
         .fieldScreen(title: item?.title ?? String(localized: "screen_collections"))
         .task { await download.loadLocal() }
         .task(id: formFirst) { if formFirst { await loadStart() } }
+        .task {
+            guard opensDrafts else { return }
+            await loadStart()
+            if !drafts.isEmpty { showDrafts = true }
+        }
         .onChange(of: download.running) { running in
             if !running && formFirst { Task { await loadStart() } }
+        }
+        .alert(Text(removeFinal ? "collection_remove_final_title" : "collection_remove_title"), isPresented: removeShown, presenting: removeAsk) { p in
+            Button(removeFinal ? "collection_remove_final_confirm" : (p.losesWork ? "collection_remove_next" : "collection_remove_confirm"),
+                   role: .destructive) { confirmRemove(p) }
+            Button("collection_remove_keep", role: .cancel) { removeAsk = nil; removeFinal = false }
+        } message: { p in
+            Text(verbatim: Self.removeMessage(p, final: removeFinal))
         }
         .fullScreenCover(item: $form) { f in
             if let support {
@@ -200,6 +231,52 @@ private struct CollectionContent: View {
                 .disabled(!(list.collection(id: collectionId)?.downloaded ?? false) && !connectivity.online)
             }
         }
+    }
+
+    private var removeShown: Binding<Bool> {
+        Binding(get: { removeAsk != nil }, set: { if !$0 { removeAsk = nil; removeFinal = false } })
+    }
+
+    private func askRemove() {
+        removeError = nil
+        Task { removeAsk = await app.removalPreview(collectionId: collectionId) }
+    }
+
+    /// The first Continue moves on to the sharper question when work would be lost; otherwise (or on the second) it removes.
+    private func confirmRemove(_ preview: RemovalPreview) {
+        if preview.losesWork && !removeFinal {
+            // The alert closes itself when a button is pressed: show the second question on the next turn.
+            Task { @MainActor in
+                removeAsk = preview
+                removeFinal = true
+            }
+            return
+        }
+        removeFinal = false
+        removeBusy = true
+        Task {
+            do {
+                if try await app.removeCollection(collectionId: collectionId) == false {
+                    removeError = String(localized: "collection_remove_sending")
+                }
+            } catch { removeError = AppModel.describe(error) }
+            removeBusy = false
+            await download.loadLocal()
+            await list.refreshLocal()
+            if list.collection(id: collectionId)?.entry == .form { await loadStart() }
+        }
+    }
+
+    private static func removeMessage(_ p: RemovalPreview, final: Bool) -> String {
+        if final { return String(format: String(localized: "collection_remove_final_body"), p.unsentEdits, p.drafts, p.photos) }
+        var text = String(localized: "collection_remove_body")
+        if p.bytes > 0 {
+            text += "\n" + String(format: String(localized: "collection_remove_frees"), ByteCountFormatter.string(fromByteCount: p.bytes, countStyle: .file))
+        }
+        if p.losesWork {
+            text += "\n" + String(format: String(localized: "collection_remove_unsent"), p.unsentEdits, p.drafts, p.photos)
+        }
+        return text
     }
 
     private static func statusText(_ status: OutboxStatus) -> String {

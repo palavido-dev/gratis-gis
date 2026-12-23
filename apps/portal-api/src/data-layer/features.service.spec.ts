@@ -1549,3 +1549,65 @@ describe('DataLayerFeaturesService.addPhotoAnswers', () => {
     expect(update).toHaveBeenCalledTimes(3);
   });
 });
+
+/**
+ * A client-supplied globalId becomes the feature's entity id, which the
+ * engine only takes in UUID form. A bad one used to reach the engine's
+ * validation and come back as an unexplained 500 for the whole request
+ * (a QGIS clone sent its GeoPackage row number, "44"). It is a 400 that
+ * names the row, before anything is written.
+ */
+describe('DataLayerFeaturesService.insertFeatures globalId check', () => {
+  it.each(['44', 'not-a-uuid', '', '0190a5b0-0000-7000-8000-00000000000'])(
+    'rejects globalId %j with a 400 and writes nothing',
+    async (bad) => {
+      const { service, writeFeaturesCreateIdempotent } = makeService([
+        { name: 'issue', type: 'string', label: 'Issue', nullable: true },
+      ]);
+      await expect(
+        service.insertFeatures(
+          ITEM_ID,
+          LAYER_ID,
+          [{ properties: { issue: 'x' }, globalId: bad }],
+          makeUser(),
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(writeFeaturesCreateIdempotent).not.toHaveBeenCalled();
+    },
+  );
+
+  it('names the offending row in a bulk append and writes none of them', async () => {
+    const { service, writeFeaturesCreateIdempotent } = makeService([
+      { name: 'issue', type: 'string', label: 'Issue', nullable: true },
+    ]);
+    await expect(
+      service.insertFeatures(
+        ITEM_ID,
+        LAYER_ID,
+        [
+          { properties: { issue: 'a' }, globalId: '0190a5b0-0000-7000-8000-000000000001' },
+          { properties: { issue: 'b' } },
+          { properties: { issue: 'c' }, globalId: '44' },
+        ],
+        makeUser(),
+      ),
+    ).rejects.toThrow(/features\[2\]\.globalId/);
+    expect(writeFeaturesCreateIdempotent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '0190a5b0-0000-7000-8000-000000000001',
+    '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+  ])('still accepts the UUID %s, v4 included', async (good) => {
+    const { service, writeFeaturesCreateIdempotent } = makeService([
+      { name: 'issue', type: 'string', label: 'Issue', nullable: true },
+    ]);
+    await service.insertFeatures(
+      ITEM_ID,
+      LAYER_ID,
+      [{ properties: { issue: 'x' }, globalId: good }],
+      makeUser(),
+    );
+    expect(writeFeaturesCreateIdempotent).toHaveBeenCalledTimes(1);
+  });
+});

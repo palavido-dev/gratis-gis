@@ -8,17 +8,52 @@ struct CaptureOverlay: View {
     @ObservedObject var location: LocationService
     /// Where the map is looking, for the crosshair commit.
     let center: LatLon?
+    /// Reads what the pin would snap to; nil where there is no map to ask.
+    var snapProbe: SnapProbe?
     /// Brings the map to a point, so a captured one can be judged against what is around it.
     /// How far a panel across the bottom of the map (the utility network trace) lifts the add button above it.
     var bottomLift: CGFloat = 0
     var onShow: (LatLon) -> Void = { _ in }
+    /// Opens another collection's map, so a shape saved there can carry on.
+    var onOpenCollection: (String) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var router: AppRouter
+
+    /// The shape being drawn, which no layer shows yet: the pin snaps to its earlier vertices and edges, not the last.
+    private var drawingShape: Snapping.Shape? {
+        guard let t = model.template, t.kind != .point else { return nil }
+        return Snapping.drawingShape(model.vertices)
+    }
+
+    /// What the pin in the middle of the map would snap to right now; nil when snapping is off or nothing is close.
+    private var snapNow: Snapping.Hit? {
+        guard settings.snapToFeatures, model.phase == .placing, !model.confirming, let center, let snapProbe else { return nil }
+        return snapProbe.hit(at: center, drawing: drawingShape)
+    }
+
+    /// The middle of the map as a commit takes it: rounded, and moved onto what the pin snaps to when snapping is on.
+    private var commitCenter: LatLon? {
+        guard let snapProbe else { return center.map(Snapping.round) }
+        return snapProbe.snapped(center, enabled: settings.snapToFeatures, drawing: drawingShape)
+    }
+
+    /// The offer's wording while there is a saved shape to offer. Offered on any collection, naming the one it belongs to; a
+    /// shape saved before collections were recorded is offered only where its layer is.
+    private var resumeOffer: String? {
+        guard let cp = model.resumable, model.phase == .idle, model.openCollection == nil else { return nil }
+        let here = model.templates.first { $0.id == cp.templateId }
+        if here == nil && cp.collectionId == nil { return nil }
+        let name = cp.collectionName ?? ""
+        if model.layerGone && here == nil { return String(format: String(localized: "capture_resume_layer_gone"), name) }
+        if let here { return String(format: String(localized: "capture_resume_body"), here.label, cp.vertices.count) }
+        return String(format: String(localized: "capture_resume_body_elsewhere"), name, cp.vertices.count)
+    }
 
     var body: some View {
         ZStack {
             if model.phase == .placing {
-                Reticle()
+                Reticle(snapped: snapNow != nil)
             }
             VStack(spacing: 0) {
                 if model.phase == .placing { topBar }
@@ -26,6 +61,14 @@ struct CaptureOverlay: View {
                 if model.phase == .placing { if model.confirming { confirmBar } else { bottomBar } } else if model.phase == .idle && !model.templates.isEmpty { addButton }
             }
         }
+        // A line or polygon left unfinished by a closed or killed app: carry on or let it go.
+        .alert(String(localized: "capture_resume_title"), isPresented: Binding(get: { resumeOffer != nil }, set: { _ in }), presenting: resumeOffer) { _ in
+            Button(String(localized: "capture_resume_yes")) { model.resume() }
+                .accessibilityIdentifier("capture.resume.yes")
+            Button(String(localized: "capture_resume_no"), role: .cancel) { model.discardResumable() }
+                .accessibilityIdentifier("capture.resume.no")
+        } message: { text in Text(verbatim: text) }
+        .onChange(of: model.openCollection) { id in if let id { onOpenCollection(id) } }
         // Placing, moving and averaging want the receiver at its fastest; the map sitting idle does not.
         .onChange(of: model.phase) { phase in
             if phase == .placing {
@@ -132,7 +175,7 @@ struct CaptureOverlay: View {
         case .notDetermined: location.requestPermission()
         case .denied, .approximateOnly:
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-        default: break
+        default: router.push(.locationInstruments)
         }
     }
 
@@ -143,8 +186,17 @@ struct CaptureOverlay: View {
         case .granted:
             guard let fix = location.fix, fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return String(localized: "capture_gps_waiting") }
             guard let acc = fix.accuracyM else { return String(localized: "capture_gps_accuracy_unknown") }
-            return String(format: String(localized: "capture_gps_accuracy"), Self.metres(acc)) + " · " + Self.band(acc)
+            return Self.accuracyLine(accuracy: acc, receiver: location.receiver?.name)
         }
+    }
+
+    /// With an external receiver the accuracy comes first and its (often long) name last, so only the name is ever cut
+    /// off (Android `GpsPill`): "±0.02 m · Excellent · Name". The phone's own GPS has no name.
+    static func accuracyLine(accuracy acc: Double, receiver: String?) -> String {
+        if let receiver, !receiver.isEmpty {
+            return String(format: String(localized: "capture_gps_receiver_band"), receiver, Self.metresWhole(acc), Self.band(acc))
+        }
+        return String(format: String(localized: "capture_gps_accuracy"), Self.metresWhole(acc)) + " · " + Self.band(acc)
     }
 
     /// The web runtime's bands: 5 m, 15 m and 50 m.
@@ -178,12 +230,16 @@ struct CaptureOverlay: View {
                         Text(String(format: String(localized: "capture_average"), FixAverager.defaultTarget)).font(FieldFont.secondary)
                     }
                 }
+                // A tap on the map brings that spot under the cross, as on Android.
+                Text("capture_tap_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("capture.tap_hint")
                 HStack(spacing: Spacing.s8) {
                     Button { model.placeAtFix() } label: {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_my_location" : "capture_vertex_gps")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    Button { model.placeAtCrosshair(center) } label: {
+                    Button { model.placeAtCrosshair(commitCenter) } label: {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_crosshair" : "capture_vertex_here")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -224,7 +280,7 @@ struct CaptureOverlay: View {
                 Text("capture_notice_no_center").font(FieldFont.caption).foregroundStyle(Contour.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: Spacing.s8) {
-                Button { model.confirmMove(to: center) } label: { Text("confirm_move").frame(maxWidth: .infinity) }
+                Button { model.confirmMove(to: commitCenter) } label: { Text("confirm_move").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).accessibilityIdentifier("confirm.move")
                 Button { model.confirmSave() } label: { Text("confirm_save").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("confirm.save")
@@ -309,13 +365,19 @@ struct CaptureOverlay: View {
     private func averagingRow(_ a: Averaging) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if let acc = a.accuracyM {
-                Text(String(format: String(localized: "capture_averaging"), a.counted, a.target, Self.metres(acc))).font(FieldFont.secondary)
+                Text(String(format: String(localized: "capture_averaging"), a.counted, a.target, Self.metresWhole(acc))).font(FieldFont.secondary)
             } else {
                 Text(String(format: String(localized: "capture_averaging_waiting"), a.counted, a.target)).font(FieldFont.secondary)
             }
-            if a.rejected > 0 {
-                Text(String(format: String(localized: "capture_averaging_skipped"), a.rejected, Self.metres(model.rejectLimitM)))
-                    .font(FieldFont.caption).foregroundStyle(Contour.muted)
+            if a.counted == 0 && a.rejected > 0 {
+                // Nothing counts: say why and how to carry on, rather than leave the person waiting.
+                Text(String(format: String(localized: "capture_averaging_none"), Self.metresWhole(model.rejectLimitM)))
+                    .font(FieldFont.caption).foregroundStyle(Contour.warn)
+                    .accessibilityIdentifier("capture.averaging_none")
+            } else if a.rejected > 0 {
+                Text(String(format: String(localized: "capture_averaging_skipped"), a.rejected, Self.metresWhole(model.rejectLimitM)))
+                    .font(FieldFont.caption).foregroundStyle(Contour.warn)
+                    .accessibilityIdentifier("capture.averaging_skipped")
             }
             Button("capture_accept_now") { model.acceptAverage() }.buttonStyle(.borderedProminent)
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import UIKit
 
 /// Sending what was captured. One pass at a time: a request made while one is running is folded into a second
 /// pass right after it, so a record submitted mid-send still goes out.
@@ -49,6 +50,9 @@ extension AppModel {
             return nil
         }
         guard let client, let scope = await accountScope() else { return nil }
+        // A pass is starting: it replaces any wait for a retry (it will set a new one if rows are left).
+        retryTask?.cancel()
+        retryTask = nil
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
         drainRunning = true
@@ -87,12 +91,14 @@ extension AppModel {
                     // A send that hangs must not hold every later one: the pass is cut off and its row is picked up again.
                     let reason = QueueDrain.message("sync.unexpected", ["error": String(localized: "outbox_pass_timed_out")])
                     try? await database.noteDrainFailure(collectionId: id, scope: scope, reason: reason.jsonString)
+                    total.remaining += await unsentLeft(collectionId: id, scope: scope)
                 } catch is CancellationError {
                     return total
                 } catch {
                     // Said on the rows, so the outbox and the details show why nothing went, not "Queued" with no reason.
                     let reason = QueueDrain.message("sync.unexpected", ["error": error.localizedDescription])
                     try? await database.noteDrainFailure(collectionId: id, scope: scope, reason: reason.jsonString)
+                    total.remaining += await unsentLeft(collectionId: id, scope: scope)
                 }
             }
             if drainAgain {
@@ -102,7 +108,49 @@ extension AppModel {
                 again = true
             }
         } while again
+        await postQueueManifest(scope: scope)
+        scheduleRetry(after: total)
         return total
+    }
+
+    /// What a collection still owes after a pass that threw or timed out: its unsent rows (a refused one is for a person, not
+    /// a retry), and at least 1, so the retry is still set for a collection whose only work was files following their record
+    /// (Android counts `max(1, pending)` on a timeout).
+    private func unsentLeft(collectionId: String, scope: AccountScope) async -> Int {
+        let rows = ((try? await database.queuedRows(collectionId: collectionId)) ?? [])
+            .filter { scope.ownsQueueRow($0) && $0.syncStatus != "rejected" && $0.syncStatus != "synced" }
+        return max(1, rows.count)
+    }
+
+    /// Tell the portal what is still waiting on this phone (metadata only), so an admin sees a queue that stuck or one that
+    /// just emptied. Best effort: a failed post is dropped and the next pass reports again.
+    private func postQueueManifest(scope: AccountScope) async {
+        guard let client else { return }
+        let collections = (try? await database.allCollections()) ?? []
+        var queue: [QueueRecord] = []
+        for c in collections { queue += (try? await database.queuedRows(collectionId: c.id)) ?? [] }
+        let agent = "GratisGIS Field/\(AppVersion.current) (iOS \(UIDevice.current.systemVersion); \(UIDevice.current.model))"
+        let used = (try? FieldDatabase.supportDirectory()).map { QueueManifest.storageUsage($0) }
+        let body = QueueManifest.build(deviceFingerprint: QueueManifest.deviceFingerprint(), scope: scope, collections: collections,
+                                       queue: queue, storageUsage: used, userAgent: agent)
+        try? await client.postQueueManifest(body)
+    }
+
+    /// Rows that did not go (no signal, a server error) are tried again while the app is open, after 30 s, then 60 s,
+    /// doubling, as Android's background job does. Each retry is an ordinary pass, so it takes the same claims and the same
+    /// per-row backoff as any other: a row another pass is sending is skipped, and an insert that may already have reached
+    /// the portal is checked before it is sent again. Not in the "Sync now only" mode, and not for rows only a person can fix.
+    private func scheduleRetry(after result: SyncResult) {
+        guard result.remaining > 0, SendPolicy.clean(sendMinutes) != SendPolicy.manual else { retryAttempt = 0; return }
+        if result.synced > 0 { retryAttempt = 0 }
+        let wait = RetryBackoff.delay(attempt: retryAttempt)
+        retryAttempt += 1
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            await self.syncOutbox(manual: false)
+        }
     }
 
     /// A pass in the background of whatever the person is doing: after a capture, on returning to the app, when the
@@ -143,8 +191,20 @@ extension AppModel {
 extension AppModel {
     func makeOutboxViewModel() -> OutboxViewModel {
         if engine == nil { engine = try? FieldEngine.load() }
-        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) }, scope: { [weak self] in await self?.accountScope() },
+        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) },
+                               reapplier: { [weak self] in await self?.makeReapplyDrain() }, scope: { [weak self] in await self?.accountScope() },
                         sync: { [weak self] manual in await self?.syncOutbox(manual: manual) })
+    }
+}
+
+extension AppModel {
+    /// The sender a re-apply of a refused edit uses: the portal client, with the same engine and file store as a pass.
+    func makeReapplyDrain() -> QueueDrain? {
+        guard let client else { return nil }
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        return QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client, blobs: blobStore,
+                          sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
     }
 }
 
@@ -156,6 +216,49 @@ extension AppModel {
     func outboxBadgeCount() async -> Int {
         guard let scope = await accountScope() else { return 0 }
         return ((try? await database.queuedRows(scope: scope)) ?? []).count
+    }
+
+    /// This account's queued rows, again after every change to the queue. Empty stream when signed out.
+    func queuedRowsStream() async -> AsyncStream<[QueueRecord]> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        return database.observeQueuedRows(scope: scope)
+    }
+
+    /// The count the sign-out dialog and Account use: unsent rows plus records whose files are still going. Empty stream when signed out.
+    func unsentTotalStream() async -> AsyncStream<Int> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        return database.observeUnsentTotal(scope: scope)
+    }
+
+    /// How many drafts of this account wait on each collection, for the chip on its card.
+    func draftCounts() async -> [String: Int] {
+        guard let scope = await accountScope() else { return [:] }
+        return Self.draftCounts((try? await database.allDrafts()) ?? [], scope: scope)
+    }
+
+    static func draftCounts(_ drafts: [DraftRecord], scope: AccountScope) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for d in drafts where scope.ownsDraft(d) { out[d.collectionId, default: 0] += 1 }
+        return out
+    }
+
+    /// The same counts, again after every change to the drafts.
+    func draftCountsStream() async -> AsyncStream<[String: Int]> {
+        guard let scope = await accountScope() else { return AsyncStream { $0.finish() } }
+        let rows = database.observeDrafts()
+        return AsyncStream { continuation in
+            let pump = Task {
+                for await drafts in rows { continuation.yield(Self.draftCounts(drafts, scope: scope)) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in pump.cancel() }
+        }
+    }
+
+    /// What this account has waiting or refused, for each collection.
+    func unsentByCollection() async -> [String: UnsentCounts] {
+        guard let scope = await accountScope() else { return [:] }
+        return UnsentCounts.byCollection((try? await database.queuedRows(scope: scope)) ?? [])
     }
 }
 
@@ -182,5 +285,28 @@ extension AppModel {
         lastCapture = nil
         undoneGlobalId = c.globalId
         return true
+    }
+}
+
+extension AppModel {
+    /// The diagnostics file's text for the signed-in account (what the app knows about itself, never what was collected).
+    func diagnosticsText(storage: StorageReport, online: Bool) async -> String {
+        let device = UIDevice.current
+        var machine = utsname()
+        uname(&machine)
+        let model = withUnsafeBytes(of: &machine.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        if engine == nil { engine = try? FieldEngine.load() }
+        let info = DiagnosticsInfo(
+            appVersion: AppVersion.current, engineVersion: engine?.info.engineVersion,
+            osRelease: "\(device.systemVersion)", device: model.isEmpty ? device.model : model,
+            locale: Locale.current.identifier, portalHost: URL(string: portalUrl)?.host, online: online)
+        guard let scope = await accountScope() else {
+            return Diagnostics.report(info: info, now: Date(), storage: storage, collectionCount: 0, queue: [], blobs: [], log: Diagnostics.recentLog(maxLines: 300))
+        }
+        let collections = ((try? await database.allCollections()) ?? []).filter { scope.ownsCollection($0) }
+        let queue = (try? await database.queuedRows(scope: scope)) ?? []
+        let blobs = (try? await database.blobs(scope: scope)) ?? []
+        return Diagnostics.report(info: info, now: Date(), storage: storage, collectionCount: collections.count, queue: queue, blobs: blobs,
+                                  log: Diagnostics.recentLog(maxLines: 300))
     }
 }

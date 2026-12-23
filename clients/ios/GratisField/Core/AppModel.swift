@@ -31,6 +31,9 @@ final class AppModel: ObservableObject {
     /// The record Undo took back last, so a screen that lists what was just captured can drop it.
     @Published var undoneGlobalId: String?
     var drainRunning = false
+    /// The wait before the next automatic retry of rows that did not go, and how many in a row have waited (see RetryBackoff).
+    var retryTask: Task<Void, Never>?
+    var retryAttempt = 0
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
     var drainAgainManual = false
@@ -42,12 +45,25 @@ final class AppModel: ObservableObject {
 
     let auth: AuthSession
     let database: FieldDatabase
+    /// The collection whose map should carry on a saved half-drawn shape as soon as it opens (set when Resume is tapped on another).
+    var resumeShapeFor: String?
     /// The bytes of captured files, next to the database.
     /// Nil only when the app's own folder cannot be made, which already stops the app on the storage error screen:
     /// photos never fall back to a temporary folder the system may empty.
     private(set) lazy var blobStore: BlobStore? = (try? FieldDatabase.supportDirectory()).map { BlobStore(supportDir: $0, db: database) }
     /// The device position, shared by every screen that places or navigates.
     let location = LocationService()
+    /// The Bluetooth receiver, when the person picked one. It feeds `location`, so capture, streaming and the map read
+    /// its fix without knowing which source it came from. Nothing connects until something holds the location.
+    private(set) lazy var gnss = ExternalGnssSource(
+        store: DefaultsReceiverStore(),
+        transport: { _ in BleUartTransport() },
+        decoder: { [weak self] in
+            guard let self else { throw CancellationError() }
+            if self.engine == nil { self.engine = try FieldEngine.load() }
+            guard let engine = self.engine else { throw CancellationError() }
+            return EngineNmeaDecoder(engine: engine)
+        })
     /// Set when the on-device database could not be opened. The app then blocks instead of
     /// quietly using memory, because from the download slice on that would lose data.
     let storageError: String?
@@ -79,6 +95,7 @@ final class AppModel: ObservableObject {
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
         savedPortals = SavedPortals.load(defaults)
         if let portal { connect(to: portal) }
+        location.attach(external: gnss)
     }
 
     private func rememberPortal(username: String?) {
@@ -200,7 +217,8 @@ final class AppModel: ObservableObject {
                 onPreparing: { onPhase(.preparing) },
                 onBytes: { received, total in onPhase(.map); onBytes(received, total) },
                 onMap: { reused in onPhase(reused ? .reused : .fetched) },
-                onPrepared: onPrepared)
+                onPrepared: onPrepared,
+                onImageryFailed: { onPhase(.imageryFailed($0)) })
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {
@@ -394,6 +412,17 @@ final class AppModel: ObservableObject {
         layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
     }
 
+    /// The portal's related summary for a record of a collection that is not downloaded, or nil offline or when it does not
+    /// answer. It returns at most 20 records per table; the count is the whole.
+    private func fetchLiveRelated(collectionId: String, parent: LoadedRecord) async -> JSONValue? {
+        guard let client else { return nil }
+        let layer = parent.layer
+        return await MapRepository.withTimeout(MapRepository.fetchTimeout) {
+            try await client.getRelated(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, globalId: parent.globalId, latest: 20,
+                                        collectionId: collectionId)
+        }
+    }
+
     /// The related tables under a record, each with its records read from the copy and the unsent inserts, newest first.
     func relatedCards(collectionId: String, parent: LoadedRecord) async -> [RelatedCard] {
         let db = database
@@ -401,10 +430,12 @@ final class AppModel: ObservableObject {
         let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
         if children.isEmpty { return [] }
         let account = await accountScope()
+        guard let account else { return [] }
         // The records are read from the copy on the phone. A collection that is not downloaded (or is another account's)
-        // has none here, and a card saying "0" would be wrong, so it shows none until it asks the portal.
-        guard let account, let collection = try? await db.collection(id: collectionId), collection.downloadedAt != nil,
-              account.ownsCollection(collection) else { return [] }
+        // has none here, so it asks the portal's related summary instead, as Android does.
+        let collection = try? await db.collection(id: collectionId)
+        let downloaded = collection.map { $0.downloadedAt != nil && account.ownsCollection($0) } ?? false
+        let live: JSONValue? = downloaded ? nil : await fetchLiveRelated(collectionId: collectionId, parent: parent)
         let layers = (try? await db.layers(collectionId: collectionId)) ?? []
         // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
@@ -412,8 +443,27 @@ final class AppModel: ObservableObject {
         }
         var cards: [RelatedCard] = []
         for link in children {
-            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
             let child = layers.first { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+            let childAddable = (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)
+            if !downloaded {
+                // Not on this phone: the portal's summary, plus this phone's unsent records. A summary that could not be read
+                // (offline, no answer) shows only the unsent ones, with a note that the rest cannot load.
+                let entry = live?["related"]?.arrayValue?.first { $0["layerId"]?.stringValue == link.childLayerKey }
+                // The portal leaves out a related table this person may not read.
+                if live != nil, entry == nil { continue }
+                let built = LiveRelated.build(entry: entry ?? .object([:]), queued: queued, link: link, parentId: parent.globalId)
+                let lines = built.rows.map { row in
+                    RelatedCardRow(globalId: row.globalId,
+                                   title: RelatedRows.rowTitle(row, sortField: link.sortField, recordName: link.recordName, formatMoment: Self.formatMoment),
+                                   subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
+                                   pending: row.pending)
+                }
+                cards.append(RelatedCard(link: link, rows: lines, canAdd: childAddable && (entry == nil || built.canAdd), unavailable: live == nil,
+                                         portalCount: entry == nil ? lines.count - built.rows.filter(\.pending).count : built.portalCount,
+                                         capped: built.capped))
+                continue
+            }
+            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
             let ordered = RelatedRows.order(rows, sortField: link.sortField)
             let lines = ordered.map { row in
                 RelatedCardRow(globalId: row.globalId,
@@ -421,7 +471,7 @@ final class AppModel: ObservableObject {
                                subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
                                pending: row.pending)
             }
-            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)))
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: childAddable))
         }
         return cards
     }
@@ -587,12 +637,32 @@ final class AppModel: ObservableObject {
                         undone: $undoneGlobalId.compactMap { $0 }.eraseToAnyPublisher())
     }
 
+    /// The Location and instruments screen's position source. The Bluetooth receiver slice swaps in a merged source here.
+    func makeInstrumentsModel() -> InstrumentsModel { InstrumentsModel(source: instrumentsSource) }
+
+    /// The position the Location screen and the track log read. `location` already folds in the Bluetooth receiver (its fix while fresh, the phone's otherwise).
+    var instrumentsSource: InstrumentsSource { location }
+
+    /// The track log, one for the whole app so a recording goes on while the screen is closed.
+    private(set) lazy var trackLog = TrackLog(source: instrumentsSource, location: location, database: database,
+                                              scope: { [weak self] in await self?.accountScope() })
+
+    /// The cards the other slices add to the Location screen (receivers, track log).
+    func makeInstrumentsSections() -> InstrumentsSections {
+        InstrumentsSections(receivers: AnyView(ReceiversCard(source: gnss)), tracks: AnyView(TrackLogCard(log: trackLog)), recent: AnyView(RecentTracksCard(log: trackLog)))
+    }
+
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
         let db = database
         let blobStore = self.blobStore
         let titles = makeMapRepository()
+        // The half-drawn shape is kept in one small file beside the database, for the signed-in account only.
+        let checkpoints: PlacementCheckpoints = (try? FieldDatabase.supportDirectory()).map {
+            FilePlacementCheckpoints(url: $0.appendingPathComponent("placement-checkpoint.json"),
+                                     owner: { [weak self] in await self?.accountScope().map { "\($0.userId)|\($0.portal)" } })
+        } ?? NoPlacementCheckpoints()
         return CaptureSupport(
             location: location,
             setup: { collectionId in
@@ -618,7 +688,7 @@ final class AppModel: ObservableObject {
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
-                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
+                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, checkpoints: checkpoints, onPlaced: onPlaced)
             },
             makeForm: { [weak self] placed, collectionId, scanned in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_fill")) }
@@ -678,6 +748,11 @@ final class AppModel: ObservableObject {
                     built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
+                    // A record still on this phone is always its person's own, so no window applies to it.
+                    if !record.queued {
+                        built.window = EditRules.window(layer: record.layer, properties: record.properties, userId: scope.userId,
+                                                        collectionData: collectionData, access: access)
+                    }
                     // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.
                     built.canDelete = record.onlyOnPhone
                         || EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
@@ -1082,6 +1157,23 @@ final class AppModel: ObservableObject {
         _ = try? await SharedPackages.releaseIfUnused(db: database, supportDir: supportDir, filePath: path)
     }
 
+    /// What taking a collection off this phone would lose, for the confirmation.
+    func removalPreview(collectionId: String) async -> RemovalPreview? {
+        guard let scope = await accountScope(), let supportDir = try? FieldDatabase.supportDirectory() else { return nil }
+        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
+    }
+
+    /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
+    func removeCollection(collectionId: String) async throws -> Bool {
+        guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
+        let supportDir = try FieldDatabase.supportDirectory()
+        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
+        // Under the collection's lock, so a download of it is not mid-way through writing.
+        return try await collectionLocks.withLock(collectionId) {
+            try await removal.remove(scope: scope, collectionId: collectionId)
+        }
+    }
+
     /// What the account holds on this device, for the Account screen's storage block.
     func storageReport() async -> StorageReport? {
         guard let scope = await accountScope() else { return nil }
@@ -1091,7 +1183,15 @@ final class AppModel: ObservableObject {
         let features = (try? await database.featureBytes()) ?? []
         let schema = (try? await database.schemaBytes()) ?? []
         let files = ((try? await database.allPackages()) ?? []).map { PackageFile(collectionId: $0.collectionId, path: $0.filePath, bytes: $0.sizeBytes) }
-        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, packageFiles: files)
+        // Work not yet sent: what is queued (the answers and the shape) and the files waiting to go.
+        let queuedRows = ((try? await database.queuedRows(scope: scope)) ?? [])
+        let queued = Dictionary(grouping: queuedRows, by: \.collectionId).map { id, rows in
+            CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + Int64(($1.propertiesJson ?? "").utf8.count + ($1.geometryJson ?? "").utf8.count) })
+        }
+        let held = Dictionary(grouping: (try? await database.blobs(scope: scope)) ?? [], by: \.collectionId).map { id, rows in
+            CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + $1.sizeBytes })
+        }
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, queued: queued, blobs: held, packageFiles: files)
     }
 
     /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the
