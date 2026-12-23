@@ -25,6 +25,7 @@ Backups
 
 Logs and security checks
 
+- Improved: web pages no longer allow `eval` in scripts (`unsafe-eval` is gone from the page policy; WebAssembly keeps `wasm-unsafe-eval`). The one component that needs it, the DuckDB engine behind the Analyze panel, runs in a worker that carries its own policy.
 - Added: a request log for security tools. Set `REQUEST_LOG=1` and portal-api writes one JSON line per request to its container output: time, request id, user, organization, role, how the caller signed in, method, route pattern, status, duration, client address and user agent. It never holds the URL, the query, a body, a password, a token or an API key. Off by default. See `docs/operations/request-log.md`.
 - Added: Keycloak now records sign-ins, failed sign-ins, password and two-step changes, lockouts and admin changes, keeps them for `KEYCLOAK_EVENTS_RETENTION_DAYS` (default 90) and writes them to its container output. New installs have this on; an existing install gets it on the next deploy or start. `KEYCLOAK_LOG_CONSOLE_OUTPUT=json` makes Keycloak's output JSON.
 - Added: Admin > Audit has a download for a date range, as CSV or JSON lines, and `operator audit:export` does the same from the server. Each download is recorded in the audit.
