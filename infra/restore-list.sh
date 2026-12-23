@@ -21,6 +21,9 @@
 #   - the schemas partman, tiles and topology, their comments, and the
 #     grants on partman and topology (infra/postgres/create-db-roles.sh makes
 #     the same grants on the server);
+#   - grants on objects that belong to an extension (functions, tables and
+#     sequences with no definition of their own in the dump), which the
+#     owner login cannot grant: pg_stat_statements_reset, PostGIS;
 #   - the rows of public.spatial_ref_sys and topology.topology,
 #     topology.layer, and the topology id sequence. Those tables belong to
 #     PostGIS; the server's own copy of them stays.
@@ -107,7 +110,39 @@ if [[ -n "$srs_rows" ]]; then
   echo "restore-list: continuing, GG_RESTORE_LIST_SRS_DONE=1: the added projections (SRIDs: ${srids% }) must already be on the server." >&2
 fi
 
+# Grants on objects that belong to an extension (pg_stat_statements_reset, the
+# PostGIS functions and tables) have no definition entry in the dump, because
+# the extension makes them. The owner login does not own them, so restoring
+# those grants fails or does nothing ("permission denied for function
+# pg_stat_statements_reset"). The role setup grants them again on the server.
+# Our own objects keep their grants and revokes.
+toc_file="$(mktemp)"
+trap 'rm -f "$tmp" "$toc_file"' EXIT
+printf '%s\n' "$toc" >"$toc_file"
+
 awk '
+  function class(kind) {
+    if (kind == "FUNCTION" || kind == "PROCEDURE" || kind == "AGGREGATE") return "F"
+    if (kind == "TABLE" || kind == "VIEW" || kind == "MATERIALIZED VIEW" || kind == "FOREIGN TABLE") return "T"
+    if (kind == "SEQUENCE") return "S"
+    return ""
+  }
+  # Pass 1: remember every object the dump defines.
+  NR == FNR {
+    if (match($0, /^[0-9]+; [0-9]+ [0-9]+ (FUNCTION|PROCEDURE|AGGREGATE|TABLE|VIEW|MATERIALIZED VIEW|FOREIGN TABLE|SEQUENCE) [^ ]+ /)) {
+      rest = substr($0, 1, RLENGTH)
+      tail = substr($0, RLENGTH + 1)
+      sub(/^[0-9]+; [0-9]+ [0-9]+ /, "", rest)       # "KIND SCHEMA "
+      sub(/ $/, "", rest)
+      schema = rest; sub(/^.* /, "", schema)
+      kind = rest; sub(/ [^ ]+$/, "", kind)
+      sub(/ [^ ]*$/, "", tail)                       # drop the owner
+      sub(/\(.*$/, "", tail)                         # the dump names arguments differently in grants
+      defined[class(kind) "|" schema "|" tail] = 1
+    }
+    next
+  }
+  # Pass 2: print the kept entries.
   $1 !~ /^[0-9]+;$/ { print; next }          # header comments
   {
     type = $4
@@ -119,8 +154,12 @@ awk '
     if (type == "TABLE" && $5 == "DATA" && $6 == "public" && $7 == "spatial_ref_sys") next
     if (type == "TABLE" && $5 == "DATA" && $6 == "topology" && ($7 == "topology" || $7 == "layer")) next
     if (type == "SEQUENCE" && $5 == "SET" && $6 == "topology" && $7 == "topology_id_seq") next
+    if (type == "ACL" && class($6) != "") {
+      name = $0; sub(/^[0-9]+; [0-9]+ [0-9]+ ACL [^ ]+ [A-Z]+ /, "", name); sub(/ [^ ]*$/, "", name); sub(/\(.*$/, "", name)
+      if (!((class($6) "|" $5 "|" name) in defined)) next
+    }
     print
-  }' <<<"$toc" >"$tmp"
+  }' "$toc_file" "$toc_file" >"$tmp"
 
 # An empty list restores nothing and still exits 0, so refuse one.
 tables="$(grep -c -E '^[0-9]+; [0-9]+ [0-9]+ TABLE ' "$tmp" || true)"

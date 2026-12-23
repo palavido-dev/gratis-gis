@@ -449,6 +449,20 @@ if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
   # go wrong, a point-in-time restore to just before them needs this time.
   echo "Migrations start after $(date -u '+%Y-%m-%d %H:%M:%S') UTC. A point-in-time restore to just before that time undoes them."
 fi
+# Multi-organization installs: refuse to start if the restricted logins can get
+# around the row policy on feature_current (wide grants, for example after a
+# restore that ran the role script first). Skipped when nothing is set up yet.
+GG_MULTI_ROLES="$(gg_multi_roles infra/.env.prod)"
+if [[ -n "$GG_MULTI_ROLES" && -f infra/postgres/multi-grants-check.sql ]]; then
+  if GG_GRANT_PROBLEMS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+      "psql \"\${MIGRATE_DATABASE_URL:-\$DATABASE_URL}\" -At -v ON_ERROR_STOP=1 -v app=${GG_MULTI_ROLES% *} -v sys=${GG_MULTI_ROLES#* }" \
+      < infra/postgres/multi-grants-check.sql 2>/dev/null)" && [[ -n "$GG_GRANT_PROBLEMS" ]]; then
+    echo "FATAL: the app or system login can get around the row policy on feature_current:" >&2
+    echo "$GG_GRANT_PROBLEMS" | sed 's/^/  /' >&2
+    echo "  Run infra/postgres/create-db-roles.sh again (it repeats the revokes), then deploy." >&2
+    exit 1
+  fi
+fi
 "${COMPOSE[@]}" up -d --remove-orphans
 # Drop the layers of the release that was just replaced.
 [[ "$GG_BUILD_ON_BOX" == "1" ]] || docker image prune -f >/dev/null 2>&1 || true

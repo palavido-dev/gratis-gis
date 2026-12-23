@@ -62,7 +62,7 @@ admin_db -c "CREATE ROLE ${POSTGRES_USER} LOGIN SUPERUSER PASSWORD '${POSTGRES_P
 src_url="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${hostpart}/${SRC}${query}"
 admin_db -c "CREATE DATABASE ${SRC} OWNER ${POSTGRES_USER}" >/dev/null
 src_db() { psql "$src_url" -v ON_ERROR_STOP=1 -At "$@"; }
-src_db -q -c 'CREATE EXTENSION postgis' -c 'CREATE EXTENSION postgis_topology' -c 'CREATE SCHEMA partman' \
+src_db -q -c 'CREATE EXTENSION postgis' -c 'CREATE EXTENSION postgis_topology' -c 'CREATE EXTENSION pg_stat_statements' -c 'CREATE SCHEMA partman' \
   -c 'CREATE EXTENSION pg_partman SCHEMA partman' -c 'CREATE SCHEMA tiles' >/dev/null
 for m in $(ls -d "$repo"/apps/portal-api/prisma/migrations/*/ | sort); do
   psql "$src_url" -v ON_ERROR_STOP=1 -q -1 -f "$m/migration.sql" >/dev/null 2>&1 \
@@ -155,6 +155,13 @@ for pat in 'EXTENSION' 'SCHEMA - partman' 'SCHEMA - tiles' 'SCHEMA - topology' '
   ! grep -q "$pat" "$work/portal.toc" || fail "the list still holds: $pat"
 done
 grep -q 'TABLE DATA partman part_config' "$work/portal.toc" || fail "the list lost partman.part_config"
+# Grants on extension objects are left out (the owner cannot grant them: the
+# plain restore stops at pg_stat_statements_reset), our own grants stay.
+! grep -q 'ACL public FUNCTION pg_stat_statements_reset' "$work/portal.toc" || fail "the list keeps the grant on pg_stat_statements_reset"
+! grep -q 'ACL public FUNCTION st_area' "$work/portal.toc" || fail "the list keeps a grant on a PostGIS function"
+grep -q "ACL public FUNCTION gg_feature_current_register" "$work/portal.toc" || fail "the list lost a grant on our own function"
+grep -q 'ACL public FUNCTION pg_stat_statements_reset' <(pg_restore -l "$work/portal.dump") \
+  || fail "the source dump has no grant on pg_stat_statements_reset, so this test proves nothing"
 pg_restore -L "$work/portal.toc" --no-owner --role="$POSTGRES_USER" --exit-on-error -d "$(owner_url "$POS")" "$work/portal.dump" \
   || fail "the restore with the list failed"
 target_url="$(owner_url "$POS")"
@@ -202,6 +209,19 @@ rls() { psql "$1" -At -c "select c.relname || '=' || c.relrowsecurity || c.relfo
 [[ "$(psql "$target_url" -At -c "select pg_get_userbyid(relowner) from pg_class where relname = 'organization'")" == "$POSTGRES_USER" ]] \
   || fail "organization is not owned by the owner login after the restore"
 psql "$target_url" -v ON_ERROR_STOP=1 -q -c 'CALL partman.run_maintenance_proc()' || fail "partition maintenance fails after the restore"
+
+# The grants check that deploy.sh and doctor.sh run: clean now, and it names
+# wide grants however they came about.
+grants() { psql "$target_url" -At -v ON_ERROR_STOP=1 -v "app=${APP_ROLE}" -v "sys=${SYSTEM_ROLE}" -f "$repo/infra/postgres/multi-grants-check.sql"; }
+[[ -z "$(grants)" ]] || fail "the grants check complains about a correct setup: $(grants)"
+part="$(psql "$target_url" -At -c "select relname from pg_class where relkind = 'r' and starts_with(relname, 'feature_current_p') limit 1")"
+[[ -n "$part" ]] || fail "no feature_current partition to test with"
+psql "$target_url" -q -c "GRANT SELECT ON public.${part} TO ${APP_ROLE}" -c "GRANT INSERT ON public.feature_current TO ${SYSTEM_ROLE}" >/dev/null
+out="$(grants)"
+grep -q "${APP_ROLE} can read the partition public.${part}" <<<"$out" || fail "a readable partition is not reported: $out"
+grep -q "${SYSTEM_ROLE} can INSERT public.feature_current" <<<"$out" || fail "a writable feature_current is not reported: $out"
+psql "$target_url" -q -c "REVOKE SELECT ON public.${part} FROM ${APP_ROLE}" -c "REVOKE INSERT ON public.feature_current FROM ${SYSTEM_ROLE}" >/dev/null
+[[ -z "$(grants)" ]] || fail "the grants check still complains after the revokes: $(grants)"
 
 # 3. A Keycloak-like dump (no extension but plpgsql) gives a list and restores.
 "$here/restore-list.sh" "$work/keycloak.dump" "$work/keycloak.toc" 2>"$work/err" || fail "the Keycloak list failed: $(cat "$work/err")"
