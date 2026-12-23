@@ -44,6 +44,30 @@ param vmSize string = 'Standard_D4as_v5'
 @allowed(['SCSI', 'NVMe'])
 param diskControllerType string = 'SCSI'
 
+@description('Image to start from. The default is the standard Ubuntu 24.04 image. A hardened image (a CIS benchmark image, for example) can go here: it must be Ubuntu 24.04, generation 2 and support trusted launch. See docs/cloud/azure-hardening.md.')
+param imagePublisher string = 'Canonical'
+param imageOffer string = 'ubuntu-24_04-lts'
+param imageSku string = 'server'
+param imageVersion string = 'latest'
+
+@description('Marketplace plan, for images that need one (most paid or CIS images do). Leave all three empty for the standard image. You must accept the image terms once per subscription first.')
+param imagePlanName string = ''
+param imagePlanProduct string = ''
+param imagePlanPublisher string = ''
+
+@description('Operating system patching. ImageDefault leaves it to unattended-upgrades on the VM. AutomaticByPlatform lets Azure assess and install patches on its schedule (it can restart the VM).')
+@allowed(['ImageDefault', 'AutomaticByPlatform'])
+param patchMode string = 'ImageDefault'
+
+@description('With AutomaticByPlatform: patch only inside your own maintenance window, set up in Azure Update Manager (a maintenance configuration assigned to the VM, see docs/cloud/azure-hardening.md). Without a window Azure patches in its own off-peak hours.')
+param patchOnCustomerSchedule bool = false
+
+@description('Resource id of a route table to attach to the VM subnet, for example one that sends outbound traffic through your own firewall. Empty attaches none.')
+param routeTableId string = ''
+
+@description('Create an Azure Container Registry (Basic) that the VM can pull from with its managed identity, so release images can be mirrored inside your tenant. Off by default.')
+param createContainerRegistry bool = false
+
 param adminUsername string = 'gratisadmin'
 
 @description('Public half of the SSH key used to sign in. Password sign-in is off.')
@@ -157,10 +181,12 @@ var stName = take('${namePrefix}${uniq}', 24)
 var backupContainerName = 'pgbackrest'
 var filesContainerName = 'portalfiles'
 var createBastion = bastionMode != 'none'
+var acrName = '${namePrefix}acr${take(uniq, 8)}'
 
 // Built-in role definition IDs.
 var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6' // gitleaks:allow
 var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7' // gitleaks:allow
+var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d' // gitleaks:allow
 
 var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
 var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
@@ -256,6 +282,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
           properties: {
             addressPrefix: '10.40.1.0/24'
             networkSecurityGroup: { id: nsg.id }
+            routeTable: empty(routeTableId) ? null : { id: routeTableId }
             // Lets Key Vault and the backup container accept traffic from
             // this subnet only, over the Azure backbone.
             serviceEndpoints: [
@@ -360,17 +387,24 @@ resource dataDisk 'Microsoft.Compute/disks@2024-03-02' = {
 resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
   name: vmName
   location: location
-  tags: tags
+  // The registry address goes in a tag, not in the first-boot text, so a
+  // registry can be added by redeploying over a running VM.
+  tags: union(tags, createContainerRegistry ? { 'gg-registry': '${acrName}.azurecr.io' } : {})
   identity: { type: 'SystemAssigned' }
+  plan: empty(imagePlanName) ? null : {
+    name: imagePlanName
+    product: imagePlanProduct
+    publisher: imagePlanPublisher
+  }
   properties: {
     hardwareProfile: { vmSize: vmSize }
     storageProfile: {
       diskControllerType: diskControllerType
       imageReference: {
-        publisher: 'Canonical'
-        offer: 'ubuntu-24_04-lts'
-        sku: 'server'
-        version: 'latest'
+        publisher: imagePublisher
+        offer: imageOffer
+        sku: imageSku
+        version: imageVersion
       }
       osDisk: {
         name: '${namePrefix}-os'
@@ -398,6 +432,16 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
       linuxConfiguration: {
         disablePasswordAuthentication: true
         provisionVMAgent: true
+        patchSettings: patchMode == 'AutomaticByPlatform'
+          ? {
+              patchMode: 'AutomaticByPlatform'
+              assessmentMode: 'AutomaticByPlatform'
+              automaticByPlatformSettings: {
+                bypassPlatformSafetyChecksOnUserSchedule: patchOnCustomerSchedule
+                rebootSetting: 'IfRequired'
+              }
+            }
+          : null
         ssh: {
           publicKeys: [
             {
@@ -480,6 +524,27 @@ resource kvVmRead 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     principalId: vm.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsUser)
+  }
+}
+
+resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = if (createContainerRegistry) {
+  name: acrName
+  location: location
+  tags: tags
+  sku: { name: 'Basic' }
+  properties: {
+    adminUserEnabled: false
+  }
+}
+
+// Pull only. The VM cannot push or delete images.
+resource acrVmPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (createContainerRegistry) {
+  name: guid(acr.id, vm.id, roleAcrPull)
+  scope: acr
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleAcrPull)
   }
 }
 
@@ -1027,6 +1092,7 @@ resource rsvLock 'Microsoft.Authorization/locks@2020-05-01' = if (deleteLocks) {
 // ---------- Outputs ----------
 
 output vmName string = vm.name
+output containerRegistryLoginServer string = createContainerRegistry ? acr!.properties.loginServer : ''
 output publicIpAddress string = publicIp.properties.ipAddress
 output keyVaultName string = kv.name
 output backupStorageAccount string = st.name

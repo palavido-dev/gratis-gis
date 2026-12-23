@@ -33,6 +33,7 @@ Logs and security checks
 - Hardened: the Keycloak, storage, Caddy and script-runner containers no longer hold the raw-socket capability (NET_RAW), so they cannot forge another container's network address. Nothing in them used it.
 - Added: a load test for sizing a server (`tools/loadtest/`). It uses k6 to run phones syncing points with photos and people viewing a map, with a seed and cleanup script and a server monitor that records CPU, memory, disk and database connections. See the README there. It changes nothing in the portal.
 - Improved: the Azure template backs the VM up with the Enhanced policy, which Azure Backup needs for a Trusted Launch VM, with options for a backup every 4 hours, how many days fast-restore snapshots are kept, and (off by default) vault immutability. It also gains `diskControllerType` for sizes that only take NVMe disks, and the Azure guide now covers checking VM size and quota before a deploy, choosing the version on the first install, and tearing a test install down. See docs/cloud/azure.md.
+- Added: optional Azure settings, all off by default: a choice of operating system image (for a hardened one), an Azure Container Registry the VM can pull from with its identity, platform patching, and a route table for the VM subnet. A new guide, docs/cloud/azure-hardening.md, covers them with notes on outbound traffic, Defender and scanning.
 
 Phones
 
