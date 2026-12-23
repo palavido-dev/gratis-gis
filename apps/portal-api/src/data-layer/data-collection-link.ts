@@ -21,8 +21,11 @@ import type { PrismaService } from '../prisma/prisma.service.js';
  * The same header carries the deployment's own-edit window on edits and
  * deletes, which is why the result includes it.
  */
+/** The only part of Prisma these lookups use. */
+export type ItemFinder = { item: Pick<PrismaService['item'], 'findFirst'> };
+
 export async function linkedDataCollection(
-  prisma: Pick<PrismaService, 'item'>,
+  prisma: ItemFinder,
   items: Pick<ItemsService, 'get'>,
   user: AuthUser,
   dataCollectionId: string,

@@ -9,7 +9,6 @@ import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { collectionWriteGrant, type CollectionGrantDeps, type CollectionWriteGrant } from './collection-grant.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
-import type { PrismaService } from '../prisma/prisma.service.js';
 
 /** What the caller may do on one layer through a data collection. */
 export interface LayerFieldAccess {
@@ -49,19 +48,21 @@ const NONE = { canAdd: false, canEdit: false, canDelete: false, editRows: 'own',
  * outlives the call, so no answer can be stale and no right is carried
  * from one request to another. A refusal is remembered too.
  */
-function rememberForThisCall<D extends CollectionGrantDeps & {
+type FieldAccessDeps = CollectionGrantDeps & {
   items: Pick<ItemsService, 'get' | 'assertCanEditData' | 'assertLayerEditingEnabled'> &
     Partial<Pick<ItemsService, 'getFormTableForCollector'>>;
   sharing: SharingService;
-}>(deps: D): D {
+};
+
+function rememberForThisCall(deps: FieldAccessDeps): FieldAccessDeps {
   const seen = new Map<string, Promise<unknown>>();
   const once = <T>(key: string, run: () => Promise<T>): Promise<T> => {
-    let hit = seen.get(key);
+    let hit = seen.get(key) as Promise<T> | undefined;
     if (!hit) {
       hit = run();
       seen.set(key, hit);
     }
-    return hit as Promise<T>;
+    return hit;
   };
   // Keyed by the principal object, not by its id: one call can carry two
   // principals for the same person (a read-only key and the full owner),
@@ -79,32 +80,30 @@ function rememberForThisCall<D extends CollectionGrantDeps & {
   // Plain objects holding only what this call uses. Never an object built on
   // top of the real service or the Prisma delegate: assigning to one of those
   // can reach through to the shared instance and replace its method for every
-  // request in the process.
+  // request in the process. The types name each method used, so a method the
+  // lookups start to need and this list lacks fails to compile.
   const real = deps.items;
-  const items = {
-    get: (u: AuthUser, id: string, opts?: { includeTrashed?: boolean }) =>
+  const items: FieldAccessDeps['items'] = {
+    get: (u, id, opts) =>
       once(`get:${who(u)}:${id}:${JSON.stringify(opts ?? null)}`, () => real.get(u, id, opts)),
-    assertCanEditData: (u: AuthUser, id: string) =>
-      once(`edit:${who(u)}:${id}`, () => real.assertCanEditData(u, id)),
-    assertLayerEditingEnabled: real.assertLayerEditingEnabled.bind(real),
+    assertCanEditData: (u, id) => once(`edit:${who(u)}:${id}`, () => real.assertCanEditData(u, id)),
+    assertLayerEditingEnabled: (u, item, layer) => real.assertLayerEditingEnabled(u, item, layer),
     ...(real.getFormTableForCollector
-      ? { getFormTableForCollector: real.getFormTableForCollector.bind(real) }
+      ? { getFormTableForCollector: (u: AuthUser, id: string) => real.getFormTableForCollector!(u, id) }
       : {}),
-  } as unknown as D['items'];
+  };
   const realItem = deps.prisma.item;
-  const prisma = {
+  const prisma: FieldAccessDeps['prisma'] = {
     item: {
-      findFirst: (args: unknown) =>
-        once(`find:${JSON.stringify(args)}`, () =>
-          (realItem.findFirst as (...a: unknown[]) => Promise<unknown>).call(realItem, args),
-        ),
+      findFirst: ((args: Parameters<typeof realItem.findFirst>[0]) =>
+        once(`find:${JSON.stringify(args)}`, () => realItem.findFirst(args))) as typeof realItem.findFirst,
     },
-  } as unknown as D['prisma'];
+  };
   return {
     ...deps,
     items,
     prisma,
-    principalFor: (id: string) => once(`principal:${id}`, () => deps.principalFor(id)),
+    principalFor: (id) => once(`principal:${id}`, () => deps.principalFor(id)),
   };
 }
 
