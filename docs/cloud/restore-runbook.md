@@ -70,7 +70,7 @@ What the script does:
 2. Prints a warning box and waits for you to type
    `RESTORE 2026-11-24 14:05:00+00` exactly.
 3. Switches to a new WAL file and waits until every WAL file has
-   reached the bucket, so the writes after your target time are kept
+   reached the repository (bucket or container), so the writes after your target time are kept
    in the repository (needed to undo, below).
 4. Stops the whole stack (`docker compose stop`).
 5. Runs `pgbackrest --delta --type=time --target=... --target-action=pause restore`
@@ -173,10 +173,13 @@ Use when the server is lost. D12: expect hours, not minutes.
    release** to `/opt/gratis-gis`.
 3. Put back the secrets: `infra/.env.prod` and the credential key
    from the sealed recovery bundle (`infra/recovery/README.md`).
-4. Create `infra/.env.pitr` from `infra/pitr/pitr.env.example`:
-   bucket, endpoint, region, the server key (or the new key from step
-   1), and the backup passphrase from the password manager.
-   `chmod 600 infra/.env.pitr`.
+4. Create `infra/.env.pitr` from `infra/pitr/pitr.env.example` (S3 or
+   B2: bucket, endpoint, region, the server key, or the new key from
+   step 1) or from `infra/pitr/pitr.env.azure.example` (Azure Blob:
+   storage account, container, and either the new VM's managed
+   identity, which needs the Storage Blob Data Contributor role on the
+   container first, or a key or SAS token), plus the backup passphrase
+   from the password manager. `chmod 600 infra/.env.pitr`.
 5. Build the images without starting anything:
    ```sh
    docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.pitr.yml \
@@ -295,7 +298,14 @@ docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.pitr.yml
 
 ## When the repository itself was attacked
 
-If files in the backup bucket were hidden (someone used the server
+On Azure there are no hide markers. If blobs in the backup container
+were deleted or overwritten, undelete them or restore their previous
+versions first (soft delete and versioning keep them for 14 days; see
+"Azure Blob Storage" in the backup design), then use
+`--repo-target-time` as below. Rotate the storage account key or SAS
+token, and review who holds the Storage Blob Data Contributor role.
+
+On S3, if files in the backup bucket were hidden (someone used the server
 key to "delete" them), pgBackRest can read the bucket as it was before:
 add `--repo-target-time='<time before the attack>'` to the `restore`
 or `info` command. Then remove the hide markers with the master key as

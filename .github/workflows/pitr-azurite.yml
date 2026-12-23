@@ -1,0 +1,45 @@
+# Continuous database backup against an Azure Blob container.
+#
+# Runs part B of docs/cloud/pitr-test-plan.md with an Azure repository
+# on Azurite (Microsoft's storage emulator): the real pitr-setup.sh,
+# pitr-status.sh, a restore to a time with pitr-restore.sh, and expire.
+# It builds the postgres image of the prod compose file, so a broken
+# pgBackRest install or Azure option fails here before it reaches main.
+#
+# Azurite cannot prove managed identity sign-in, the storage account
+# protections or real throughput (see the header of the script and
+# docs/cloud/backup-design.md, "Azure Blob Storage").
+
+name: Backup on Azure (Azurite)
+
+on:
+  pull_request:
+    paths:
+      - infra/pitr/**
+      - infra/pitr-*.sh
+      - infra/docker-compose.pitr.yml
+      - infra/docker-compose.prod.yml
+      - infra/postgres/**
+      - .github/workflows/pitr-azurite.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  azurite:
+    name: Setup, status, restore and expire on Azurite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pull Docker Hub images through a mirror
+        uses: ./.github/actions/docker-hub-mirror
+
+      - name: Backup on Azure, against Azurite
+        run: bash infra/pitr/azurite.pitr.test.sh

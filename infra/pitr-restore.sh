@@ -145,7 +145,8 @@ fi
 # A drill server must never write into the production repository.
 # pgBackRest's own --archive-mode=off goes into postgresql.auto.conf,
 # which the overlay's command-line flag would override, so the flag is
-# turned off too. The drill's bucket key should also be read-only.
+# turned off too. The drill's credential for the repository (bucket key, SAS token or
+# role) should also be read-only.
 if [[ "$DRILL" -eq 1 ]]; then
   args+=(--archive-mode=off)
   export GG_PITR_ARCHIVE_MODE=off
@@ -201,7 +202,7 @@ of the stack is still stopped. Nothing has been written yet.
    starts a new timeline; it cannot be paused again:
      docker exec -u postgres $PITR_CONTAINER psql -U $pg_user -d postgres -c 'SELECT pg_wal_replay_resume()'
    The healthcheck then reloads postgres within a few seconds, so that
-   new writes reach the bucket on time. To be sure, you can also run:
+   new writes reach the backup repository on time. To be sure, you can also run:
      docker exec -u postgres $PITR_CONTAINER psql -U $pg_user -d postgres -c 'SELECT pg_reload_conf()'
    If wrong, run this script again with another --time. Nothing is lost.
 3. Then: start the stack (infra/deploy.sh), tombstones (RB-21), the

@@ -12,9 +12,11 @@
 #
 # pgBackRest removes backups and WAL older than the 14-day window
 # after each successful backup (repo1-retention-full in
-# infra/pitr/pgbackrest.conf). With a bucket key that cannot delete,
-# that removal only hides files; the bucket's lifecycle rule removes
-# them later. See docs/cloud/backup-design.md.
+# infra/pitr/pgbackrest.conf). On S3 with a key that cannot delete,
+# that removal only hides files and the bucket's lifecycle rule removes
+# them later. On Azure the credential must be allowed to delete, and
+# soft delete plus versioning keep what it removes. See
+# docs/cloud/backup-design.md.
 set -euo pipefail
 
 # shellcheck source=infra/pitr/common.sh
