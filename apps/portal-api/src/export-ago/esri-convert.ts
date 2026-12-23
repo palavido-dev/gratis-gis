@@ -151,6 +151,17 @@ export function resolvePickListRefs(
   });
 }
 
+/**
+ * Map Viewer keeps a field's description as a small JSON text with the
+ * words and a value type, and shows nothing for a plain text. Angle
+ * brackets are not allowed in a description.
+ */
+export function withEsriDescription<T extends { description?: string }>(field: T): T {
+  if (!field.description) return field;
+  const value = field.description.replace(/[<>]/g, '');
+  return { ...field, description: JSON.stringify({ value, fieldValueType: 'typeOrCategory' }) };
+}
+
 export function planLayer(args: {
   geometryType: 'point' | 'line' | 'polygon' | null;
   fields: FeatureField[];
@@ -268,7 +279,7 @@ export function layerDefinition(args: {
       editable: true,
       length: 36,
     },
-    ...plan.fields.map((f) => f.field),
+    ...plan.fields.map((f) => withEsriDescription(f.field)),
   ];
   return {
     type: plan.geometry ? 'Feature Layer' : 'Table',

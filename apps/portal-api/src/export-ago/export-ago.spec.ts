@@ -13,7 +13,7 @@ import type { FeatureRecord } from '@gratis-gis/shared-types';
 
 import type { ExportAttachment, ExportItem, ExportSource } from '../org-export/export-builder.js';
 import { AgoTokenError, AgoWriteClient, AgoWriteError, MAX_THROTTLE_RETRIES } from './ago-write-client.js';
-import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD, resolvePickListRefs, statNotes } from './esri-convert.js';
+import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD, resolvePickListRefs, statNotes, withEsriDescription } from './esri-convert.js';
 import { buildCodeAuthorizeUrl, exchangeCode, newPkce, openState, sealState } from './export-oauth.js';
 import { planExport, runExport, type ExportSelection, type MapKind, type MapRow, type MapStore } from './export-runner.js';
 import { FakeAgo } from './fake-ago.js';
@@ -139,6 +139,13 @@ describe('esri conversion', () => {
     }
     expect(stats.notInList.get('grade')).toBe(2);
     expect(statNotes(stats, (t) => t).join(' ')).toMatch(/2 value\(s\) of "grade" are not in its pick list/);
+  });
+
+  it('writes a field description the way Map Viewer keeps it', () => {
+    const plain = { name: 'a', description: 'Choices: <r> = Root' };
+    expect(JSON.parse(withEsriDescription(plain).description!)).toEqual({ value: 'Choices: r = Root', fieldValueType: 'typeOrCategory' });
+    const none: { name: string; description?: string } = { name: 'b' };
+    expect(withEsriDescription(none)).toBe(none);
   });
 
   it('lists the choices of a multiple-choice field in its description', () => {
