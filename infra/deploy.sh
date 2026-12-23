@@ -367,7 +367,8 @@ echo "=== Checking Caddy config ==="
 # CADDYFILE normally lives in infra/.env.prod, which this script does
 # not source, so read it from there when the shell does not set it.
 caddyfile_name="$(gg_env_value infra/.env.prod CADDYFILE)"
-gg_sync_caddyfile gratis-gis-prod-caddy "infra/${caddyfile_name:-Caddyfile}" "${COMPOSE[@]}" || true
+GG_CADDY_SYNC_FAILED=0
+gg_sync_caddyfile gratis-gis-prod-caddy "infra/${caddyfile_name:-Caddyfile}" "${COMPOSE[@]}" || GG_CADDY_SYNC_FAILED=1
 
 echo "=== Checking Keycloak login theme ==="
 gg_sync_keycloak_themes gratis-gis-prod-keycloak infra/keycloak/themes "${COMPOSE[@]}" || true
@@ -853,3 +854,11 @@ fi
 echo
 echo "=== Tail of recent logs (last 30 lines per service) ==="
 "${COMPOSE[@]}" logs --tail=30
+
+# The rest of the deploy ran, but a Caddyfile that Caddy could not take
+# up must not read as a success: the proxy is still on its old config.
+if [[ "$GG_CADDY_SYNC_FAILED" == "1" ]]; then
+  echo "ERROR: Caddy is NOT serving the new Caddyfile (see the warning under 'Checking Caddy config')." >&2
+  echo "       The rest of the deploy finished. Fix the Caddyfile or the mount, then run this deploy again." >&2
+  exit 1
+fi
