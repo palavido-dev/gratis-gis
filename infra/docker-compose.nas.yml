@@ -2585,6 +2585,9 @@ services:
       # Proxies in front of the NAS stack's own proxy, and per-person limits.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
       RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
+      # How long (ms) a write to a data layer may wait behind other writes
+      # to the same layer before it gets a 503. Empty means 15000.
+      WRITE_GATE_WAIT_MS: ${WRITE_GATE_WAIT_MS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # One JSON line per request on stdout, for a log shipper. Off unless
       # REQUEST_LOG=1. REQUEST_LOG_TILES=off leaves tile requests out.
