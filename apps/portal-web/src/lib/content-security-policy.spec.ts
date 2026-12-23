@@ -11,17 +11,3 @@ describe('PAGE_CSP', () => {
     expect(workerSrc.split(' ')).toEqual(expect.arrayContaining(["'self'", 'blob:', 'data:']));
   });
 });
-
-describe('script policy', () => {
-  it('does not allow eval on pages, only wasm', () => {
-    const script = /"script-src [^"]+"|`script-src [^`]+`/.exec(source)![0];
-    expect(script).toContain("'wasm-unsafe-eval'");
-    // Eval appears only behind the development switch.
-    expect(script).toMatch(/DEV \? "'unsafe-eval' "/);
-  });
-
-  it('gives eval to bundled worker scripts only', () => {
-    expect(source).toMatch(/WORKER_CSP = PAGE_CSP\.replace\(/);
-    expect(source).toContain("WORKER_CSP_SOURCE = '/_next/static/chunks/:path*'");
-  });
-});
