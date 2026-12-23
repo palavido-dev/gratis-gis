@@ -145,6 +145,23 @@ SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'sys') AS sys_new \gs
 ALTER ROLE :"app" SET statement_timeout = '30s';
 ALTER ROLE :"sys" SET statement_timeout = '30s';
 
+-- Neither login may belong to any role. A member of the table owner (or
+-- of the administrator, or of the system login) can SET ROLE to it or
+-- inherit it, and the table owner skips row-level security and can switch
+-- it off, so the lock would mean nothing. The script does not create such
+-- memberships; this catches one made by hand or left from an earlier setup.
+SELECT EXISTS (
+  SELECT 1 FROM pg_auth_members m
+   WHERE m.member IN (SELECT oid FROM pg_roles WHERE rolname IN (:'app', :'sys'))
+) AS has_memberships \gset
+\if :has_memberships
+  \echo 'FATAL: the app or system login belongs to another role. Remove the membership (REVOKE <role> FROM <login>) and run this again:'
+  SELECT format('  %s is a member of %s', pg_get_userbyid(m.member), pg_get_userbyid(m.roleid))
+    FROM pg_auth_members m
+   WHERE m.member IN (SELECT oid FROM pg_roles WHERE rolname IN (:'app', :'sys'));
+  DO $$ BEGIN RAISE EXCEPTION 'the app or system login is a member of another role'; END $$;
+\endif
+
 GRANT CONNECT ON DATABASE :"db" TO :"app", :"sys";
 GRANT USAGE ON SCHEMA public TO :"app", :"sys";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app", :"sys";

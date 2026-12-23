@@ -85,6 +85,26 @@ check_roles() {
   for url in "$app" "$sys"; do
     if psql "$url" -q -c "CREATE TABLE ci_denied (id int)" 2>/dev/null; then fail "a restricted login created a table"; fi
   done
+  # Neither login belongs to any role (so it cannot become the owner).
+  [[ "$(admin_db -c "SELECT count(*) FROM pg_auth_members WHERE member IN ('${APP_ROLE}'::regrole, '${SYSTEM_ROLE}'::regrole)")" == "0" ]] \
+    || fail "a restricted login is a member of a role"
+  for r in "$POSTGRES_USER" "$ADMIN2" "$SYSTEM_ROLE"; do
+    [[ "$(admin_db -c "SELECT to_regrole('$r') IS NULL")" == "t" ]] && continue
+    [[ "$(admin_db -c "SELECT pg_has_role('${APP_ROLE}', '$r', 'MEMBER')")" == "f" ]] || fail "the app login can become $r"
+  done
+  [[ "$(admin_db -c "SELECT pg_has_role('${SYSTEM_ROLE}', '${POSTGRES_USER}', 'MEMBER')")" == "f" ]] || fail "the system login can become the owner"
+}
+
+# A membership made by hand is refused; the script names the problem.
+refuses_membership() {  # $1 = script URL, $2 = granted role, $3 = login
+  admin_db -c "GRANT $2 TO $3" >/dev/null
+  local out
+  if out="$(OWNER_DATABASE_URL="$1" "$here/postgres/create-db-roles.sh" 2>&1)"; then
+    admin_db -c "REVOKE $2 FROM $3" >/dev/null
+    fail "the script accepted $3 as a member of $2"
+  fi
+  admin_db -c "REVOKE $2 FROM $3" >/dev/null
+  grep -q "belongs to another role" <<<"$out" || fail "the script failed for another reason: $out"
 }
 
 export APP_DB_PASSWORD=app-test-pw SYSTEM_DB_PASSWORD=sys-test-pw
@@ -92,6 +112,8 @@ export APP_DB_PASSWORD=app-test-pw SYSTEM_DB_PASSWORD=sys-test-pw
 OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" >/dev/null \
   || fail "create-db-roles.sh fails as a superuser"
 check_roles
+refuses_membership "${server}/${POSTGRES_DB}${query}" "$POSTGRES_USER" "$APP_ROLE"
+refuses_membership "${server}/${POSTGRES_DB}${query}" "$SYSTEM_ROLE" "$APP_ROLE"
 psql "${server}/${POSTGRES_DB}${query}" -v ON_ERROR_STOP=1 -q \
   -c "DROP OWNED BY ${APP_ROLE}, ${SYSTEM_ROLE}" >/dev/null
 admin_db -c "DROP ROLE ${APP_ROLE}, ${SYSTEM_ROLE}" >/dev/null
@@ -109,5 +131,7 @@ for i in 1 2; do  # twice: it must be idempotent
     || fail "create-db-roles.sh fails as a non-superuser administrator (run $i)"
 done
 check_roles
+refuses_membership "$(roles_url "$ADMIN2" admin2-test-pw)" "$POSTGRES_USER" "$APP_ROLE"
+refuses_membership "$(roles_url "$ADMIN2" admin2-test-pw)" "$POSTGRES_USER" "$SYSTEM_ROLE"
 
 echo "ok: external database setup, migrations and partition maintenance as a non-superuser owner"
