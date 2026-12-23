@@ -1273,7 +1273,7 @@ export function viaKeysCacheKey(parentScope: string, request: unknown): string {
  * must not also feed the fingerprint. Everything else in the options
  * object does, whether or not this file has heard of it.
  */
-const FINGERPRINT_IGNORED = new Set(['itemId', 'layerId', 'z', 'x', 'y']);
+const FINGERPRINT_IGNORED = new Set(['itemId', 'layerId', 'z', 'x', 'y', 'signal']);
 
 /**
  * Compute a stable fingerprint over the per-tile options that change

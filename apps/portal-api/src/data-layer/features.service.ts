@@ -1980,6 +1980,8 @@ export class DataLayerFeaturesService {
       zoomRange?: { min: number; max: number };
       /** Expression fields; see DataLayerEngine.mvtTile. */
       computed?: TileComputed;
+      /** Aborts when the client hangs up, so a tile waiting for a compute slot gives up. */
+      signal?: AbortSignal;
     } = {},
   ): Promise<TileResult> {
     if (
@@ -2012,6 +2014,7 @@ export class DataLayerFeaturesService {
         : {}),
       ...(opts.labelPoints === true ? { labelPoints: true } : {}),
       ...(opts.computed ? { computed: opts.computed } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
   }
 

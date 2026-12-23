@@ -1291,8 +1291,16 @@ export class PublicController {
     let mvt: Buffer;
     let etag: string;
     try {
-      ({ mvt, etag } = await this.v3.mvtTile(itemId, layerId, z, x, y, opts));
+      ({ mvt, etag } = await this.v3.mvtTile(itemId, layerId, z, x, y, {
+        ...opts,
+        signal: requestAbortSignal(req, res),
+      }));
     } catch (e) {
+      if (e instanceof TileCacheAbortedError) {
+        // The client hung up while this tile waited for a slot: nobody to answer.
+        if (!res.writableEnded) res.end();
+        return;
+      }
       if (e instanceof TileCacheOverloadError) {
         res.setHeader('Retry-After', String(tileOverloadRetryAfterSeconds()));
         res.setHeader('Cache-Control', 'no-store');

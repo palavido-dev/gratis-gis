@@ -706,6 +706,59 @@ describe('TileCacheService', () => {
       });
     });
 
+    it('keeps a waiting tile for the joiner that is still there when the first caller hangs up', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '2000' }, async () => {
+        const cache = new TileCacheService();
+        let release!: (b: Buffer) => void;
+        const pinned = cache.getOrCompute('t|0', () => new Promise<Buffer>((r) => (release = r)));
+        const compute = jest.fn(async () => Buffer.from('shared'));
+        const a = new AbortController();
+        const b = new AbortController();
+        const first = cache.getOrCompute('t|1', compute, { signal: a.signal });
+        const second = cache.getOrCompute('t|1', compute, { signal: b.signal });
+        await new Promise((r) => setTimeout(r, 10));
+        a.abort();
+        await expect(first).rejects.toBeInstanceOf(TileCacheAbortedError);
+        release(Buffer.from('t'));
+        await pinned;
+        expect((await second).buf.toString()).toBe('shared');
+        expect(compute).toHaveBeenCalledTimes(1);
+        expect(cache.getStats().activeComputes).toBe(0);
+      });
+    });
+
+    it('drops a waiting tile from the list when every caller for it has hung up', async () => {
+      await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '2000' }, async () => {
+        const cache = new TileCacheService();
+        let release!: (b: Buffer) => void;
+        const pinned = cache.getOrCompute('t|0', () => new Promise<Buffer>((r) => (release = r)));
+        const compute = jest.fn(async () => Buffer.from('nobody'));
+        const a = new AbortController();
+        const b = new AbortController();
+        const first = cache.getOrCompute('t|1', compute, { signal: a.signal });
+        const second = cache.getOrCompute('t|1', compute, { signal: b.signal });
+        await new Promise((r) => setTimeout(r, 10));
+        a.abort();
+        b.abort();
+        await expect(first).rejects.toBeInstanceOf(TileCacheAbortedError);
+        await expect(second).rejects.toBeInstanceOf(TileCacheAbortedError);
+        release(Buffer.from('t'));
+        await pinned;
+        // The slot was never taken for the abandoned tile, and its query never ran.
+        expect(compute).not.toHaveBeenCalled();
+        expect(cache.getStats().activeComputes).toBe(0);
+        expect(cache.getStats().inFlight).toBe(0);
+        const next = await cache.getOrCompute('t|2', async () => Buffer.from('next'));
+        expect(next.buf.toString()).toBe('next');
+      });
+    });
+
+    it('does not make the cancel signal part of the cache key', () => {
+      const ac = new AbortController();
+      const base = { itemId: 'i', layerId: 'l', z: 1, x: 2, y: 3, isTable: false };
+      expect(optsFingerprint({ ...base, signal: ac.signal })).toBe(optsFingerprint(base));
+    });
+
     it('lets a tile that gave up waiting leave without taking a slot', async () => {
       await withEnv({ TILE_CACHE_MAX_CONCURRENT: '1', TILE_CACHE_SLOT_WAIT_MS: '2000' }, async () => {
         const cache = new TileCacheService();
