@@ -7,7 +7,7 @@ import { ESRI_TOKEN_KEY_LABEL, signEsriToken } from './esri-token.js';
 import { EsriTokenService } from './esri-token.service.js';
 import type { ProviderOnlyPolicy } from './provider-only.js';
 
-const SECRET = 'k3P9vQz2Lr8XwYt6NbHc4JmD7sFa1GeU';
+const SECRET = 'spec-only-signing-value-'.repeat(2);
 
 function build(policy: ProviderOnlyPolicy | null) {
   const cfg = { get: (n: string) => (n === 'GRATIS_SIGNING_SECRET' ? SECRET : undefined) } as unknown as ConfigService;
