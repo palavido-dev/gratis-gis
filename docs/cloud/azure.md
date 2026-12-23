@@ -1,0 +1,297 @@
+# Running GratisGIS on Azure
+
+> **Status: draft. The template compiles and lints, and the secret
+> scripts pass their tests against a fake Key Vault. It has not been
+> deployed to a real subscription yet. Sections that need a real run to
+> confirm are marked "Check on first deploy". Do not rely on it for a
+> production install until that run is recorded here.**
+
+This is Azure support for self-hosted installs. It is the normal
+GratisGIS stack (Docker Compose on one Linux VM, see
+[deployment.md](../deployment.md)) with the Azure services around it
+described as code, so an IT team can read, review and repeat the setup.
+Nothing in the application changes: the same images, the same
+`infra/install.sh`, the same `infra/doctor.sh`.
+
+The template is `infra/azure/main.bicep`. The example parameters are in
+`infra/azure/main.parameters.example.json`.
+
+## What it creates
+
+One resource group holds everything.
+
+| Resource | Purpose |
+| --- | --- |
+| Virtual network, one subnet, network security group | Inbound 80 and 443 only. Port 22 is denied from the internet. |
+| Public IP (Standard, static) | The address the three DNS names point at. |
+| Ubuntu 24.04 LTS VM | Runs the Compose stack. Trusted launch (secure boot, vTPM), SSH key only, system-assigned managed identity. Default size Standard_D4as_v5 (4 vCPU, 16 GB). |
+| OS disk (128 GB) and data disk (256 GB) | The data disk is mounted at `/var/lib/docker`, so Postgres, uploaded files and Keycloak data live on it. |
+| Key Vault (RBAC, purge protection) | Source of truth for the install's secrets. |
+| Storage account and a private container | Database backups from pgBackRest. Versioning, soft delete and a lifecycle rule. No public access, no shared key access. |
+| Log Analytics workspace, Azure Monitor Agent, data collection rule | System and container logs, plus CPU, memory and disk counters. |
+| Recovery Services vault with a daily VM backup policy | Second layer of backup. |
+| Azure Bastion (Developer by default) | Admin access with no public SSH port. |
+| Optional: budget alert, daily auto-shutdown | Cost controls, off unless you set them. |
+
+Region note: the free Bastion Developer SKU exists only in some regions
+and allows one session at a time. Set `bastionMode` to `basic` where it
+is not offered (Basic costs money while it exists), or `none` if you
+already have a way in.
+
+## Which disk holds what
+
+| Where | What | Protected by |
+| --- | --- | --- |
+| Data disk, `/var/lib/docker` | Postgres (the portal and Keycloak databases), uploaded files (photos, attachments) in the bundled storage service, other Docker volumes | Continuous database backup to Blob storage (primary), daily VM backup (second layer) |
+| OS disk | Ubuntu, the Git checkout in `/opt/gratis-gis`, `infra/.env.prod` and `infra/.env.pitr` | Rebuilt from the template and Key Vault. The VM backup covers it too. |
+| Blob container `pgbackrest` | Encrypted database backups and the write-ahead log | Soft delete, versioning, lifecycle rule |
+| Key Vault | Secrets, one per variable | Soft delete (90 days), purge protection, access by role |
+
+### Files: stored on the data disk (decision, AZ-5)
+
+Photos and uploads stay in the storage service that ships in the stack,
+on the data disk. They are not written to Azure Blob Storage. The
+reasons: it needs no code change, the field apps and the portal already
+work with it, and it keeps the install the same on every host. The cost
+is that files are protected by the daily VM backup (disk snapshots),
+not by a point-in-time stream like the database.
+
+Native Blob storage for files would need a new storage mode in the
+portal and in both phone apps' upload paths. It is not built. If your
+policy forbids data on VM disks, say so before deploying, because that
+is a different project, not a parameter.
+
+## Why two backup layers
+
+1. **Database point-in-time restore is the primary path.** pgBackRest
+   archives every write-ahead log segment to the Blob container
+   (about a minute behind at most when anything is written). You can
+   restore to a chosen minute, onto the same VM or onto a new one built
+   from this template. Steps: [restore-runbook.md](restore-runbook.md);
+   design: [backup-design.md](backup-design.md).
+2. **The daily VM backup is the second layer.** Azure Backup takes
+   snapshots of both disks. Without an agent script they are
+   crash-consistent: the files on disk are as they would be after a
+   power cut, which Postgres recovers from, but a restore of a snapshot
+   can lose up to a day. Use it to get the VM, the checkout and the
+   uploaded files back, then bring the database forward from the Blob
+   backups. Do not treat a VM snapshot as the way to recover the
+   database.
+
+Restoring the data disk alone loses the files written since the last
+snapshot. That is the gap that native Blob storage would close.
+
+## Before you deploy
+
+- An Azure subscription and a resource group where you can create
+  resources and role assignments (Owner, or Contributor plus User Access
+  Administrator, on the resource group).
+- The Azure CLI, signed in (`az login`).
+- An SSH key pair. Put the public half in the parameters file.
+- Three DNS names you control, for example `gis.example.org`,
+  `auth.gis.example.org` and `storage.gis.example.org`.
+- Your own object ID (`az ad signed-in-user show --query id -o tsv`)
+  for `keyVaultAdminObjectId`, so you can write secrets.
+
+Copy the example parameters, edit them, and look at what will be created:
+
+```bash
+cp infra/azure/main.parameters.example.json my.parameters.json
+az group create -n gratisgis-test -l eastus2
+infra/azure/gg-azure.sh what-if -g gratisgis-test -l eastus2 -p my.parameters.json
+```
+
+## Deploy
+
+```bash
+infra/azure/gg-azure.sh deploy -g gratisgis-test -l eastus2 -p my.parameters.json
+```
+
+The outputs list the public IP, Key Vault name, storage account and
+container. Create three A records pointing at the public IP.
+
+The first boot (cloud-init) formats the data disk and mounts it at
+`/var/lib/docker`, writes `/etc/gratisgis/azure.env`, installs the
+Key Vault boot step, and sets Docker to log to the journal.
+
+## Install GratisGIS
+
+Connect from the Azure portal: the VM, Connect, Bastion, with the user
+and key from the parameters. Then:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/main/infra/install.sh -o install.sh
+GRATIS_ASSUME_YES=1 sudo -E bash install.sh
+sudo /opt/gratis-gis/infra/doctor.sh
+```
+
+This is the standard install ([deployment.md](../deployment.md)). It
+writes `infra/.env.prod` with generated secrets and starts the stack.
+
+### Seed Key Vault
+
+The VM's identity can read secrets but not write them. A person with the
+Key Vault Secrets Officer role writes them once. On your own computer:
+
+```bash
+az account get-access-token --resource https://vault.azure.net --query accessToken -o tsv
+```
+
+On the VM, in the Bastion session (the token lasts about an hour and is
+not stored):
+
+```bash
+export GG_KV_TOKEN='<paste the token>'
+sudo -E /usr/local/sbin/gg-seed-keyvault --dry-run   # names only
+sudo -E /usr/local/sbin/gg-seed-keyvault
+sudo systemctl restart gratisgis-secrets
+unset GG_KV_TOKEN
+```
+
+Each variable becomes one secret: `POSTGRES_PASSWORD` is stored as
+`prod-postgres-password`, `PGBACKREST_REPO1_TYPE` in `.env.pitr` as
+`pitr-pgbackrest-repo1-type`. Empty values are stored as `__EMPTY__`.
+
+From now on, `gratisgis-secrets.service` runs before Docker at every
+boot, reads the secrets with the managed identity, and rewrites the two
+env files (owner root, mode 0600). If Key Vault cannot be reached it
+keeps the files already on disk, so a vault outage does not stop a
+server that has booted before.
+
+Edits made directly to the env files are overwritten at the next boot
+or restart of that unit; the log says which variables were dropped (names
+only). After an upgrade that adds a variable, run the seed command again.
+It skips secrets that already exist and adds the new ones.
+
+Honest limit: Compose needs the values in a file, so the secrets are on
+the VM's disk too. Key Vault is the source of truth, the audit trail and
+the way a rebuilt VM gets them back, not a way to keep them off the disk.
+Reading them without a file needs `_FILE` support in the stack, which is
+not built.
+
+### Database backup to Blob storage
+
+Create `infra/.env.pitr` from the deployment outputs, then run
+`infra/pitr-setup.sh` as described in [backup-design.md](backup-design.md):
+
+```
+PGBACKREST_REPO1_TYPE=azure
+PGBACKREST_REPO1_AZURE_ACCOUNT=<backupStorageAccount output>
+PGBACKREST_REPO1_AZURE_CONTAINER=pgbackrest
+PGBACKREST_REPO1_AZURE_KEY_TYPE=auto
+PGBACKREST_REPO1_CIPHER_PASS=<generated by pitr-setup.sh --new-key>
+```
+
+`auto` means pgBackRest signs in with the VM's managed identity, so no
+storage key exists anywhere. Seed the file into Key Vault afterwards
+with the same seed command. Keep the cipher passphrase somewhere other
+than this VM too: without it the backups cannot be read.
+
+Check on first deploy: that the pgBackRest in the Postgres image accepts
+`auto` and reaches the container through the subnet's service endpoint.
+
+## Rotating a secret
+
+Change the secret in Key Vault (a new version of the same secret), then
+on the VM:
+
+```bash
+sudo systemctl restart gratisgis-secrets
+cd /opt/gratis-gis && sudo ./infra/deploy.sh
+```
+
+Some secrets need more than a new value: the credential encryption key
+has a re-encrypt procedure that must run first
+([secret-rotation.md](../operations/secret-rotation.md)). Never change
+the backup passphrase once backups exist. Key Vault keeps old versions,
+which helps a rollback. Any rotation schedule is your policy; the stack
+does not enforce one.
+
+## Access
+
+- **Admin:** Bastion, with an SSH key. No public SSH port exists. The
+  Developer SKU supports only the portal (no native client, no file
+  transfer) and one session at a time.
+- **Key Vault and the backup container** accept traffic from the VM's
+  subnet only. To reach them from an office, add its public range to
+  `adminAllowedIpRanges`.
+- **People:** the portal at the public name. Sign-in options (including
+  Microsoft Entra ID) are covered in [sign-in-providers.md](../sign-in-providers.md).
+
+## Certificates and DNS
+
+Caddy gets certificates from Let's Encrypt for all three names, which
+needs inbound 80 and 443 from the internet and the three A records to
+resolve to the VM's public IP before the install finishes. To use your
+own certificate authority instead, that is a change to the stack's
+Caddy configuration, not a template setting; ask before relying on it.
+`webSourcePrefix` can narrow who may reach 80 and 443, but phones on
+cellular and the Let's Encrypt check need the internet.
+
+## Outbound connections the VM needs
+
+The full, code-checked list is in [network-requirements.md](../network-requirements.md).
+For this template, also: the Azure instance metadata service
+(169.254.169.254) and `*.vault.azure.net` for secrets, `*.blob.core.windows.net`
+for backups, and the Azure Monitor endpoints for logs. Everything else
+(GitHub, the container registries, Let's Encrypt, map tile and geocoding
+services) is as listed there. A firewall that blocks one of those fails
+during the install or build, not at deploy time.
+
+## Logs and monitoring
+
+Syslog (warnings and above for system facilities, informational and
+above for containers) and CPU, memory and disk counters go to the Log
+Analytics workspace, default retention 30 days. Containers log through
+Docker's journald driver, so `docker logs` still works.
+
+Check on first deploy: that container logs arrive in the `Syslog` table
+with usable tags. If they do not, the fallback is a text-file collection
+rule, which needs a custom table.
+
+## Defender for Servers and scanning
+
+The template does not enable Microsoft Defender for Servers; that is a
+subscription-level choice. If you enable it, real-time scanning of the
+Postgres data directory can slow the database. Microsoft documents path
+exclusions for the Linux sensor with `mdatp exclusion folder add`. We
+have not measured this: test the exclusion on a non-production copy
+first and compare query times with and without it, rather than assuming.
+The paths that matter are under `/var/lib/docker/volumes/` (the Postgres
+volume). Do not exclude the checkout or the env files.
+
+## Cost
+
+Estimates for US East at pay-as-you-go prices. Treat them as rough and
+check the Azure pricing calculator for your region and size.
+
+| Setup | Monthly |
+| --- | --- |
+| VM left running all month (D4as_v5, both disks, backups, IP, logs) | about $190 to $215 |
+| VM deallocated outside test sessions (about 60 hours a month) | about $75 to $90 |
+
+A deallocated VM stops compute billing only. Disks, the public IP, VM
+backups, Key Vault and the storage account keep billing. For a test,
+set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
+`budgetAmount`), and use `infra/azure/gg-azure.sh stop` and `start`.
+
+## Tearing down a test install
+
+Deleting the VM keeps the data disk on purpose (`deleteOption` is
+`Detach`). Delete the resource group to remove everything. Key Vault has
+purge protection: its name stays reserved for 90 days after deletion, and
+a redeploy into a group with the same name can then fail. For a test you
+rebuild often, set `keyVaultPurgeProtection` to false in your parameters.
+
+## Not covered yet
+
+- Native Blob storage for files (see "Files" above).
+- Secrets read without an env file (`_FILE` support).
+- Application Gateway, Front Door or a WAF in front of the portal.
+- Private endpoints and a VM with no public IP.
+- Customer-managed encryption keys for the disks and storage.
+- Immutable (WORM) backup storage. pgBackRest deletes its own expired
+  files, which immutability would block until the lock ran out. If a
+  policy requires it, the retention settings need to be designed together.
+- A measured restore time on Azure. The restore drill
+  ([pitr-test-plan.md](pitr-test-plan.md)) records it.

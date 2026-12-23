@@ -1,0 +1,739 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Reference deployment of GratisGIS on Azure: one Ubuntu VM that runs the
+// normal Docker Compose stack, plus the Azure services around it.
+// Guide: docs/cloud/azure.md
+//
+//   az group create -n gratisgis-test -l eastus2
+//   az deployment group create -g gratisgis-test \
+//     -f infra/azure/main.bicep -p infra/azure/main.parameters.example.json
+//
+// What it creates, all in one resource group:
+//   - network, NSG (80 and 443 in, nothing else), static public IP
+//   - Ubuntu 24.04 LTS VM (trusted launch, SSH key only, managed identity)
+//     with a separate data disk that holds Docker's storage
+//   - Key Vault (RBAC) that holds the install's secrets
+//   - storage account with a private container for database backups
+//   - Log Analytics workspace, Azure Monitor Agent, data collection rule
+//   - Recovery Services vault with a daily VM backup policy
+//   - Azure Bastion (Developer by default) for admin access, no public SSH
+//   - optional: a monthly budget alert and a daily auto-shutdown
+
+targetScope = 'resourceGroup'
+
+// ---------- Names and placement ----------
+
+@description('Short lowercase prefix for resource names, letters and digits only.')
+@minLength(3)
+@maxLength(10)
+param namePrefix string = 'gratisgis'
+
+param location string = resourceGroup().location
+
+@description('Tags put on every resource.')
+param tags object = {
+  app: 'gratisgis'
+}
+
+// ---------- Virtual machine ----------
+
+@description('VM size. 4 vCPU and 16 GB is the starting point.')
+param vmSize string = 'Standard_D4as_v5'
+
+param adminUsername string = 'gratisadmin'
+
+@description('Public half of the SSH key used to sign in. Password sign-in is off.')
+param adminSshPublicKey string
+
+@minValue(64)
+param osDiskSizeGB int = 128
+
+@description('Holds Docker storage: Postgres, uploaded files, Keycloak.')
+@minValue(64)
+param dataDiskSizeGB int = 256
+
+@allowed(['Premium_LRS', 'PremiumV2_LRS', 'StandardSSD_LRS'])
+param dataDiskSku string = 'Premium_LRS'
+
+// ---------- Access ----------
+
+@description('Who may reach ports 80 and 443. Internet is needed for phones on cellular. Use a CIDR or service tag.')
+param webSourcePrefix string = 'Internet'
+
+@description('Admin access without a public SSH port. developer is free, one session at a time, and only in some regions. basic needs its own subnet and a public IP. none leaves no admin path except what you add.')
+@allowed(['developer', 'basic', 'none'])
+param bastionMode string = 'developer'
+
+@description('Object ID of the person or group that may write Key Vault secrets (role Key Vault Secrets Officer). Empty to skip.')
+param keyVaultAdminObjectId string = ''
+
+@description('Public IP ranges (CIDR) allowed to reach Key Vault and the backup container from outside the VM subnet, for example your office. Empty for none.')
+param adminAllowedIpRanges array = []
+
+// ---------- Backups and logs ----------
+
+@description('Days a deleted or overwritten backup blob stays recoverable.')
+@minValue(1)
+@maxValue(365)
+param backupSoftDeleteDays int = 14
+
+@description('Days old versions of backup blobs are kept before the lifecycle rule removes them.')
+@minValue(1)
+param backupVersionRetentionDays int = 30
+
+@description('Daily VM backup time in UTC, as 02:00.')
+param vmBackupTimeUtc string = '02:00'
+
+@minValue(7)
+@maxValue(365)
+param vmBackupRetentionDays int = 14
+
+@minValue(30)
+@maxValue(730)
+param logRetentionDays int = 30
+
+@description('Purge protection stops anyone, even an owner, from permanently deleting the vault or its secrets for 90 days. Keep it on for a real install. For a test you tear down and rebuild with the same names, turn it off.')
+param keyVaultPurgeProtection bool = true
+
+// ---------- Cost controls (both optional) ----------
+
+@description('Email addresses for the budget alert. Empty creates no budget.')
+param budgetContactEmails array = []
+
+@description('Monthly budget in US dollars. Alerts at 50, 80 and 100 percent of actual spend.')
+param budgetAmount int = 150
+
+@description('First day of the month the budget starts, as 2026-12-01. Leave the default to use the current month.')
+param budgetStartDate string = '${utcNow('yyyy-MM')}-01'
+
+@description('Shut the VM down every day at this UTC time, as 0300. Empty turns it off. The VM then has to be started by hand. Useful for test installs.')
+param autoShutdownTimeUtc string = ''
+
+@description('Where to send the auto-shutdown notice. Empty for none.')
+param autoShutdownNotifyEmail string = ''
+
+// ---------- Names ----------
+
+var uniq = uniqueString(resourceGroup().id)
+var vmName = '${namePrefix}-vm'
+var kvName = take('${namePrefix}-kv-${uniq}', 24)
+var stName = take('${namePrefix}${uniq}', 24)
+var backupContainerName = 'pgbackrest'
+var createBastion = bastionMode != 'none'
+
+// Built-in role definition IDs.
+var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0f2c66ed7f09'
+var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2d9f0ccd'
+var roleStorageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+
+var syncScriptB64 = loadFileAsBase64('scripts/gg-secrets-sync.sh')
+var seedScriptB64 = loadFileAsBase64('scripts/gg-seed-keyvault.sh')
+var unitB64 = loadFileAsBase64('gratisgis-secrets.service')
+var cloudInit = replace(
+  replace(
+    replace(
+      replace(loadTextContent('cloud-init.yaml'), '__KEY_VAULT_NAME__', kvName),
+      '__SYNC_SCRIPT_B64__',
+      syncScriptB64
+    ),
+    '__SEED_SCRIPT_B64__',
+    seedScriptB64
+  ),
+  '__UNIT_B64__',
+  unitB64
+)
+
+// ---------- Network ----------
+
+resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
+  name: '${namePrefix}-nsg'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: [
+      {
+        name: 'allow-https'
+        properties: {
+          priority: 100
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: webSourcePrefix
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '443'
+        }
+      }
+      {
+        // Needed for the Let's Encrypt certificate check and the
+        // redirect to HTTPS.
+        name: 'allow-http'
+        properties: {
+          priority: 110
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: webSourcePrefix
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '80'
+        }
+      }
+      {
+        // The default rules already let the Bastion service reach the VM
+        // over the virtual network. This rule blocks every other source,
+        // the internet included, from port 22.
+        name: 'deny-ssh-from-internet'
+        properties: {
+          priority: 200
+          direction: 'Inbound'
+          access: 'Deny'
+          protocol: 'Tcp'
+          sourceAddressPrefix: 'Internet'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '22'
+        }
+      }
+    ]
+  }
+}
+
+resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: '${namePrefix}-vnet'
+  location: location
+  tags: tags
+  properties: {
+    addressSpace: {
+      addressPrefixes: ['10.40.0.0/16']
+    }
+    subnets: concat(
+      [
+        {
+          name: 'app'
+          properties: {
+            addressPrefix: '10.40.1.0/24'
+            networkSecurityGroup: { id: nsg.id }
+            // Lets Key Vault and the backup container accept traffic from
+            // this subnet only, over the Azure backbone.
+            serviceEndpoints: [
+              { service: 'Microsoft.KeyVault' }
+              { service: 'Microsoft.Storage' }
+            ]
+          }
+        }
+      ],
+      bastionMode == 'basic'
+        ? [
+            {
+              name: 'AzureBastionSubnet'
+              properties: { addressPrefix: '10.40.255.0/26' }
+            }
+          ]
+        : []
+    )
+  }
+}
+
+resource publicIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
+  name: '${namePrefix}-ip'
+  location: location
+  tags: tags
+  sku: { name: 'Standard' }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+    publicIPAddressVersion: 'IPv4'
+  }
+}
+
+resource nic 'Microsoft.Network/networkInterfaces@2024-05-01' = {
+  name: '${namePrefix}-nic'
+  location: location
+  tags: tags
+  properties: {
+    ipConfigurations: [
+      {
+        name: 'primary'
+        properties: {
+          privateIPAllocationMethod: 'Dynamic'
+          subnet: { id: '${vnet.id}/subnets/app' }
+          publicIPAddress: { id: publicIp.id }
+        }
+      }
+    ]
+  }
+}
+
+// ---------- Admin access ----------
+
+resource bastionIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = if (bastionMode == 'basic') {
+  name: '${namePrefix}-bastion-ip'
+  location: location
+  tags: tags
+  sku: { name: 'Standard' }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+  }
+}
+
+resource bastion 'Microsoft.Network/bastionHosts@2024-05-01' = if (createBastion) {
+  name: '${namePrefix}-bastion'
+  location: location
+  tags: tags
+  sku: { name: bastionMode == 'developer' ? 'Developer' : 'Basic' }
+  properties: bastionMode == 'developer'
+    ? {
+        virtualNetwork: { id: vnet.id }
+      }
+    : {
+        ipConfigurations: [
+          {
+            name: 'bastion-ip'
+            properties: {
+              subnet: { id: '${vnet.id}/subnets/AzureBastionSubnet' }
+              publicIPAddress: { id: bastionIp.id }
+            }
+          }
+        ]
+      }
+}
+
+// ---------- Data disk ----------
+
+resource dataDisk 'Microsoft.Compute/disks@2024-03-02' = {
+  name: '${namePrefix}-data'
+  location: location
+  tags: tags
+  sku: { name: dataDiskSku }
+  properties: {
+    creationData: { createOption: 'Empty' }
+    diskSizeGB: dataDiskSizeGB
+    networkAccessPolicy: 'DenyAll'
+    publicNetworkAccess: 'Disabled'
+  }
+}
+
+// ---------- Virtual machine ----------
+
+resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
+  name: vmName
+  location: location
+  tags: tags
+  identity: { type: 'SystemAssigned' }
+  properties: {
+    hardwareProfile: { vmSize: vmSize }
+    storageProfile: {
+      imageReference: {
+        publisher: 'Canonical'
+        offer: 'ubuntu-24_04-lts'
+        sku: 'server'
+        version: 'latest'
+      }
+      osDisk: {
+        name: '${namePrefix}-os'
+        createOption: 'FromImage'
+        diskSizeGB: osDiskSizeGB
+        deleteOption: 'Delete'
+        managedDisk: { storageAccountType: 'StandardSSD_LRS' }
+      }
+      dataDisks: [
+        {
+          lun: 0
+          name: dataDisk.name
+          createOption: 'Attach'
+          // The data survives deleting the VM. Delete the disk by hand
+          // when you really mean to.
+          deleteOption: 'Detach'
+          managedDisk: { id: dataDisk.id }
+        }
+      ]
+    }
+    osProfile: {
+      computerName: vmName
+      adminUsername: adminUsername
+      customData: base64(cloudInit)
+      linuxConfiguration: {
+        disablePasswordAuthentication: true
+        provisionVMAgent: true
+        ssh: {
+          publicKeys: [
+            {
+              path: '/home/${adminUsername}/.ssh/authorized_keys'
+              keyData: adminSshPublicKey
+            }
+          ]
+        }
+      }
+    }
+    securityProfile: {
+      securityType: 'TrustedLaunch'
+      uefiSettings: {
+        secureBootEnabled: true
+        vTpmEnabled: true
+      }
+    }
+    networkProfile: {
+      networkInterfaces: [
+        {
+          id: nic.id
+          properties: { deleteOption: 'Delete' }
+        }
+      ]
+    }
+    diagnosticsProfile: {
+      bootDiagnostics: { enabled: true }
+    }
+  }
+}
+
+resource autoShutdown 'Microsoft.DevTestLab/schedules@2018-09-15' = if (!empty(autoShutdownTimeUtc)) {
+  name: 'shutdown-computevm-${vmName}'
+  location: location
+  tags: tags
+  properties: {
+    status: 'Enabled'
+    taskType: 'ComputeVmShutdownTask'
+    dailyRecurrence: { time: autoShutdownTimeUtc }
+    timeZoneId: 'UTC'
+    targetResourceId: vm.id
+    notificationSettings: {
+      status: empty(autoShutdownNotifyEmail) ? 'Disabled' : 'Enabled'
+      timeInMinutes: 30
+      emailRecipient: autoShutdownNotifyEmail
+      notificationLocale: 'en'
+    }
+  }
+}
+
+// ---------- Key Vault ----------
+
+resource kv 'Microsoft.KeyVault/vaults@2024-04-01-preview' = {
+  name: kvName
+  location: location
+  tags: tags
+  properties: {
+    tenantId: subscription().tenantId
+    sku: { family: 'A', name: 'standard' }
+    enableRbacAuthorization: true
+    enableSoftDelete: true
+    softDeleteRetentionInDays: 90
+    enablePurgeProtection: keyVaultPurgeProtection ? true : null
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      defaultAction: 'Deny'
+      bypass: 'AzureServices'
+      virtualNetworkRules: [
+        { id: '${vnet.id}/subnets/app' }
+      ]
+      ipRules: [for r in adminAllowedIpRanges: { value: r }]
+    }
+  }
+}
+
+resource kvVmRead 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(kv.id, vm.id, roleKeyVaultSecretsUser)
+  scope: kv
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsUser)
+  }
+}
+
+resource kvOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(keyVaultAdminObjectId)) {
+  name: guid(kv.id, keyVaultAdminObjectId, roleKeyVaultSecretsOfficer)
+  scope: kv
+  properties: {
+    principalId: keyVaultAdminObjectId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsOfficer)
+  }
+}
+
+// ---------- Backup storage ----------
+
+resource st 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: stName
+  location: location
+  tags: tags
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    defaultToOAuthAuthentication: true
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      defaultAction: 'Deny'
+      bypass: 'AzureServices'
+      virtualNetworkRules: [
+        {
+          id: '${vnet.id}/subnets/app'
+          action: 'Allow'
+        }
+      ]
+      ipRules: [for r in adminAllowedIpRanges: { value: r, action: 'Allow' }]
+    }
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: st
+  name: 'default'
+  properties: {
+    isVersioningEnabled: true
+    deleteRetentionPolicy: {
+      enabled: true
+      days: backupSoftDeleteDays
+    }
+    containerDeleteRetentionPolicy: {
+      enabled: true
+      days: backupSoftDeleteDays
+    }
+  }
+}
+
+resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: backupContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// pgBackRest expires its own files. This only removes old *versions*
+// that overwrites and deletes leave behind, so a mistake stays
+// recoverable for a while and the account does not grow forever.
+resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: st
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-old-versions'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['${backupContainerName}/']
+            }
+            actions: {
+              version: {
+                delete: { daysAfterCreationGreaterThan: backupVersionRetentionDays }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+  dependsOn: [backupContainer]
+}
+
+resource stVmWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(st.id, vm.id, roleStorageBlobDataContributor)
+  scope: st
+  properties: {
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleStorageBlobDataContributor)
+  }
+}
+
+// ---------- Logs ----------
+
+resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: '${namePrefix}-logs'
+  location: location
+  tags: tags
+  properties: {
+    sku: { name: 'PerGB2018' }
+    retentionInDays: logRetentionDays
+  }
+}
+
+resource dcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
+  name: '${namePrefix}-dcr'
+  location: location
+  tags: tags
+  kind: 'Linux'
+  properties: {
+    dataSources: {
+      syslog: [
+        {
+          name: 'system'
+          streams: ['Microsoft-Syslog']
+          facilityNames: ['auth', 'authpriv', 'cron', 'kern', 'syslog', 'user']
+          logLevels: ['Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+        }
+        {
+          // Docker's journald driver logs containers as daemon messages.
+          name: 'containers'
+          streams: ['Microsoft-Syslog']
+          facilityNames: ['daemon']
+          logLevels: ['Info', 'Notice', 'Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+        }
+      ]
+      performanceCounters: [
+        {
+          name: 'basics'
+          streams: ['Microsoft-Perf']
+          samplingFrequencyInSeconds: 60
+          counterSpecifiers: [
+            'Processor(*)\\% Processor Time'
+            'Memory(*)\\% Used Memory'
+            'Logical Disk(*)\\% Used Space'
+            'Logical Disk(*)\\Disk Reads/sec'
+            'Logical Disk(*)\\Disk Writes/sec'
+          ]
+        }
+      ]
+    }
+    destinations: {
+      logAnalytics: [
+        {
+          name: 'law'
+          workspaceResourceId: law.id
+        }
+      ]
+    }
+    dataFlows: [
+      {
+        streams: ['Microsoft-Syslog', 'Microsoft-Perf']
+        destinations: ['law']
+      }
+    ]
+  }
+}
+
+resource ama 'Microsoft.Compute/virtualMachines/extensions@2024-07-01' = {
+  parent: vm
+  name: 'AzureMonitorLinuxAgent'
+  location: location
+  tags: tags
+  properties: {
+    publisher: 'Microsoft.Azure.Monitor'
+    type: 'AzureMonitorLinuxAgent'
+    typeHandlerVersion: '1.0'
+    autoUpgradeMinorVersion: true
+    enableAutomaticUpgrade: true
+    settings: {
+      authentication: {
+        managedIdentity: {
+          'identifier-name': 'mi_res_id'
+          'identifier-value': vm.id
+        }
+      }
+    }
+  }
+}
+
+resource dcra 'Microsoft.Insights/dataCollectionRuleAssociations@2023-03-11' = {
+  name: '${namePrefix}-dcra'
+  scope: vm
+  properties: {
+    dataCollectionRuleId: dcr.id
+  }
+  dependsOn: [ama]
+}
+
+// ---------- VM backup ----------
+
+resource rsv 'Microsoft.RecoveryServices/vaults@2024-04-01' = {
+  name: '${namePrefix}-rsv'
+  location: location
+  tags: tags
+  sku: {
+    name: 'RS0'
+    tier: 'Standard'
+  }
+  properties: {
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2024-04-01' = {
+  parent: rsv
+  name: 'gratisgis-daily'
+  properties: {
+    backupManagementType: 'AzureIaasVM'
+    instantRpRetentionRangeInDays: 2
+    schedulePolicy: {
+      schedulePolicyType: 'SimpleSchedulePolicy'
+      scheduleRunFrequency: 'Daily'
+      scheduleRunTimes: ['2000-01-01T${vmBackupTimeUtc}:00Z']
+    }
+    retentionPolicy: {
+      retentionPolicyType: 'LongTermRetentionPolicy'
+      dailySchedule: {
+        retentionTimes: ['2000-01-01T${vmBackupTimeUtc}:00Z']
+        retentionDuration: {
+          count: vmBackupRetentionDays
+          durationType: 'Days'
+        }
+      }
+    }
+    timeZone: 'UTC'
+  }
+}
+
+resource vmProtection 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems@2024-04-01' = {
+  name: '${rsv.name}/Azure/iaasvmcontainer;iaasvmcontainerv2;${resourceGroup().name};${vmName}/vm;iaasvmcontainerv2;${resourceGroup().name};${vmName}'
+  properties: {
+    protectedItemType: 'Microsoft.Compute/virtualMachines'
+    policyId: backupPolicy.id
+    sourceResourceId: vm.id
+  }
+}
+
+// ---------- Budget ----------
+
+resource budget 'Microsoft.Consumption/budgets@2023-11-01' = if (!empty(budgetContactEmails)) {
+  name: '${namePrefix}-monthly'
+  properties: {
+    category: 'Cost'
+    amount: budgetAmount
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: budgetStartDate
+    }
+    notifications: {
+      actual50: {
+        enabled: true
+        operator: 'GreaterThan'
+        threshold: 50
+        thresholdType: 'Actual'
+        contactEmails: budgetContactEmails
+      }
+      actual80: {
+        enabled: true
+        operator: 'GreaterThan'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: budgetContactEmails
+      }
+      actual100: {
+        enabled: true
+        operator: 'GreaterThan'
+        threshold: 100
+        thresholdType: 'Actual'
+        contactEmails: budgetContactEmails
+      }
+    }
+  }
+}
+
+// ---------- Outputs ----------
+
+output vmName string = vm.name
+output publicIpAddress string = publicIp.properties.ipAddress
+output keyVaultName string = kv.name
+output backupStorageAccount string = st.name
+output backupContainer string = backupContainerName
+output logAnalyticsWorkspace string = law.name
+output recoveryVault string = rsv.name
+output bastionName string = createBastion ? bastion.name : ''

@@ -1,0 +1,47 @@
+# Lints the Azure reference template and tests its secret-sync scripts.
+# Runs only when the template, its scripts or this file change.
+name: Azure template
+
+on:
+  pull_request:
+    paths:
+      - 'infra/azure/**'
+      - '.github/workflows/azure-bicep.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/azure/**'
+      - '.github/workflows/azure-bicep.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bicep:
+    name: Bicep lint, shellcheck, script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Bicep build and lint
+        # The Azure CLI is preinstalled on the runner and fetches the
+        # Bicep compiler itself. Lint warnings fail the job.
+        run: |
+          az bicep install
+          az bicep build --file infra/azure/main.bicep --stdout >/dev/null
+          out="$(az bicep lint --file infra/azure/main.bicep 2>&1 || true)"
+          echo "$out"
+          if echo "$out" | grep -Eq '(Warning|Error) '; then
+            echo "Fix the Bicep lint findings above." >&2
+            exit 1
+          fi
+
+      - name: Parameters example is valid JSON
+        run: python3 -c "import json; json.load(open('infra/azure/main.parameters.example.json'))"
+
+      - name: Shellcheck
+        run: shellcheck infra/azure/*.sh infra/azure/scripts/*.sh
+
+      - name: Secret sync and seed tests
+        run: bash infra/azure/scripts/gg-secrets.test.sh

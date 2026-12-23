@@ -1,0 +1,52 @@
+#cloud-config
+# First-boot setup for the GratisGIS VM. main.bicep fills in the
+# __TOKENS__ and the file contents; nothing here is a secret.
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - jq
+  - openssl
+  - python3
+  - unattended-upgrades
+
+# The data disk (lun 0) becomes Docker's storage, so the database, files
+# and Keycloak data live on it and not on the OS disk.
+fs_setup:
+  - label: gg-data
+    filesystem: ext4
+    device: /dev/disk/azure/scsi1/lun0
+    partition: none
+mounts:
+  - ["LABEL=gg-data", "/var/lib/docker", "ext4", "defaults,nofail", "0", "2"]
+
+write_files:
+  - path: /etc/gratisgis/azure.env
+    permissions: "0644"
+    content: |
+      KEY_VAULT_NAME=__KEY_VAULT_NAME__
+      GRATIS_DIR=/opt/gratis-gis
+  # Container logs go to the journal, and from there to syslog, which
+  # the Azure Monitor agent collects.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {"log-driver": "journald"}
+  - path: /usr/local/sbin/gg-secrets-sync
+    permissions: "0755"
+    encoding: b64
+    content: __SYNC_SCRIPT_B64__
+  - path: /usr/local/sbin/gg-seed-keyvault
+    permissions: "0755"
+    encoding: b64
+    content: __SEED_SCRIPT_B64__
+  - path: /etc/systemd/system/gratisgis-secrets.service
+    permissions: "0644"
+    encoding: b64
+    content: __UNIT_B64__
+
+runcmd:
+  - mkdir -p /var/lib/docker
+  - systemctl daemon-reload
+  - systemctl enable gratisgis-secrets.service

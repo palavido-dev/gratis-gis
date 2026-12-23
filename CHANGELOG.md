@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Azure: a reference template (Bicep) and guide for running a self-hosted install on one Azure VM, with a data disk, Key Vault for the install's secrets, a Blob container for database backups, logging, VM backup, and Bastion for admin access. Draft until it has been deployed and measured on a real subscription. See docs/cloud/azure.md.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.
