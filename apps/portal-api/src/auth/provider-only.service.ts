@@ -88,22 +88,22 @@ export class ProviderOnlyService {
       allowedIps = ['0.0.0.0/32'];
     }
     const envUser = process.env.GRATIS_BREAK_GLASS_USER?.trim();
-    const activeAdmin = async (where: { id: string } | { username: string }): Promise<string | null> => {
+    const activeAdmin = async (by: 'id' | 'username', value: string): Promise<string | null> => {
+      const select = { id: true, orgRole: true, deletedAt: true, disabledAt: true } as const;
       const row = await runAsSystem('auth-sync', () =>
-        this.prisma.user.findFirst({
-          where: { orgId, ...where },
-          select: { id: true, orgRole: true, deletedAt: true, disabledAt: true },
-        }),
+        by === 'id'
+          ? this.prisma.user.findFirst({ where: { orgId, id: value }, select })
+          : this.prisma.user.findFirst({ where: { orgId, username: value }, select }),
       );
       return row && row.orgRole === 'admin' && row.deletedAt === null && row.disabledAt === null ? row.id : null;
     };
     // The exemption holds only while the account is still an active admin,
     // whichever way it was named: a demoted or disabled account loses it.
     if (breakGlassUserId !== null && !(envAlias !== null && envUser)) {
-      breakGlassUserId = await activeAdmin({ id: breakGlassUserId });
+      breakGlassUserId = await activeAdmin('id', breakGlassUserId);
     }
     if (envAlias !== null && envUser) {
-      breakGlassUserId = await activeAdmin({ username: envUser });
+      breakGlassUserId = await activeAdmin('username', envUser);
       const envIps = process.env.GRATIS_BREAK_GLASS_IPS?.trim();
       if (envIps) {
         try {
