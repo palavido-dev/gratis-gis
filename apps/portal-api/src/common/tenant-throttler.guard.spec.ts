@@ -10,6 +10,7 @@ import {
   ORG_CEILING_FACTOR,
   OrgThrottlerGuard,
   perPersonLimits,
+  THROTTLE_BY_ADDRESS_KEY,
 } from './tenant-throttler.guard.js';
 
 const LIMIT = 3;
@@ -20,7 +21,18 @@ class SomeController {
   handler(): void {}
 }
 
-type Caller = { ip: string; token?: string; user?: { id: string; orgId: string } | null };
+class ByAddressController {
+  handler(): void {}
+}
+Reflect.defineMetadata(THROTTLE_BY_ADDRESS_KEY, true, ByAddressController.prototype.handler);
+
+type Caller = {
+  ip: string;
+  token?: string;
+  esri?: string;
+  byAddress?: boolean;
+  user?: { id: string; orgId: string } | null;
+};
 
 /** Response headers each call set, in order; the last call's at the end. */
 const sentHeaders: Array<Map<string, unknown>> = [];
@@ -29,8 +41,11 @@ function contextFor(caller: Caller): ExecutionContext {
   const req = {
     ip: caller.ip,
     headers: caller.token ? { authorization: `Bearer ${caller.token}` } : {},
+    path: caller.esri ? '/api/geoservices/rest/services/x/FeatureServer/0/query' : '/api/items',
+    query: caller.esri ? { token: caller.esri } : {},
     user: caller.user ?? null,
   };
+  const handler = caller.byAddress ? ByAddressController.prototype.handler : SomeController.prototype.handler;
   const headers = new Map<string, unknown>();
   sentHeaders.push(headers);
   const res = {
@@ -41,7 +56,7 @@ function contextFor(caller: Caller): ExecutionContext {
   return {
     getType: () => 'http',
     getClass: () => SomeController,
-    getHandler: () => SomeController.prototype.handler,
+    getHandler: () => handler,
     switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
   } as unknown as ExecutionContext;
 }
@@ -168,6 +183,38 @@ describe('request limits by caller', () => {
     }
     expect(await call({ ip: '10.0.0.31', token: 't', user: { id: 'x-last', orgId: ORG_A } })).toBe('limited');
   });
+
+  it.each(['single', 'multi'] as const)(
+    '%s: ArcGIS Pro users sending token= behind one address do not share a budget',
+    async (m) => {
+      mode(m);
+      const pro1 = { ip: '10.6.0.1', esri: 'tok1', user: { id: 'pro1', orgId: ORG_A } };
+      const pro2 = { ip: '10.6.0.1', esri: 'tok2', user: { id: 'pro2', orgId: ORG_A } };
+      await spend(pro1, LIMIT);
+      expect(await call(pro1)).toBe('limited');
+      expect(await call(pro2)).toBe('ok');
+    },
+  );
+
+  it('an Esri token that signs nobody in shares the address budget', async () => {
+    mode('single');
+    const bad = { ip: '10.6.0.2', esri: 'bad', user: null };
+    await spend(bad, LIMIT);
+    expect(await call(bad)).toBe('limited');
+    expect(await call({ ip: '10.6.0.2' })).toBe('limited');
+  });
+
+  it.each(['single', 'multi'] as const)(
+    '%s: a password route counts by address even with a valid session, one budget for all accounts',
+    async (m) => {
+      mode(m);
+      const k = (id: string) => ({ ip: '10.7.0.1', token: 't', byAddress: true, user: { id, orgId: ORG_A } });
+      await spend(k('k1'), LIMIT);
+      // Other accounts from the same address are held to the same budget.
+      expect(await call(k('k2'))).toBe('limited');
+      expect(await call({ ip: '10.7.0.2', token: 't', byAddress: true, user: { id: 'k1', orgId: ORG_A } })).toBe('ok');
+    },
+  );
 
   it('RATE_LIMIT_PER_PERSON accepts false, 0, no and off, and ignores case', () => {
     mode('single');

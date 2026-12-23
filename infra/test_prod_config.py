@@ -150,6 +150,8 @@ class CaddyTests(unittest.TestCase):
             ],
         )
         self.assertNotIn("private_ranges", caddy)
+        # Keycloak gets one address, not the chain.
+        self.assertIn("header_up X-Forwarded-For {client_ip}", caddy)
 
     def test_proxy_settings_reach_both_ends(self):
         # Caddy and portal-api must be told about the same proxies.

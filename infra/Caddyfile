@@ -405,8 +405,14 @@ www.{$PORTAL_DOMAIN} {
 
     reverse_proxy keycloak:8080 {
         # Keycloak (with --proxy-headers=xforwarded) trusts the
-        # X-Forwarded-* headers Caddy sets by default, so no extra
-        # config is needed here.
+        # X-Forwarded-* headers Caddy sets. Send it one address, the
+        # client's, never the whole chain: behind a trusted proxy the
+        # chain starts with whatever the caller wrote, and Keycloak's
+        # brute-force lockout and login events would key on that.
+        # Caddy works the client address out from the right of the
+        # chain, so a forged entry is never it. Same value as before
+        # when no proxy is trusted.
+        header_up X-Forwarded-For {client_ip}
     }
 
     header {

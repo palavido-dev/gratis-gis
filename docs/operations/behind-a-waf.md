@@ -43,9 +43,9 @@ other way round), the person's address comes out wrong, usually as your
 proxy's address. Everyone then shares one rate-limit budget and audit
 entries show the proxy. Set both.
 
-Keycloak (the sign-in service) reads `X-Forwarded-For` for its own login
-events. Behind a proxy it may record the proxy's address there. This
-does not affect rate limits or the portal's audit log.
+Keycloak (the sign-in service) is handed a single address, the
+person's, worked out by Caddy from the right of the chain, so its login
+events and brute-force lockout see the person and not the proxy.
 
 ## Rate limits
 
@@ -53,7 +53,11 @@ Every route has a request limit per minute. Signed-in people are counted
 one by one, so an office or a VPN that shares one public address does not
 share one budget. People who are not signed in, and callers that present
 a credential the server cannot match to a person, are counted by address,
-as before. The token endpoint keeps its own tight per-address limit.
+as before. A token an ArcGIS client sends as `token=` or in
+`X-Esri-Authorization` counts as that person too, so ArcGIS Pro users in
+one office do not share a FeatureServer budget. The token endpoint
+(`generateToken`) always counts by address, with its own tight limit,
+whatever credential comes with the request.
 
 To go back to counting every request by address, set
 `RATE_LIMIT_PER_PERSON=false` in `.env.prod` and restart portal-api.
