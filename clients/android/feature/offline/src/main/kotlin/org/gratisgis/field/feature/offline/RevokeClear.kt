@@ -29,10 +29,39 @@ data class HeldWork(
   val scope: AccountScope get() = AccountScope(userId, portal)
   val untilMs: Long get() = sinceMs + 14L * 24 * 60 * 60 * 1000
 
+  companion object {
+    /** Every account's held work on this phone, one entry per account and portal. */
+    fun encodeAll(list: List<HeldWork>): String = Json.encodeToString(list)
+
+    fun decodeAll(text: String?): List<HeldWork> =
+      text?.let { runCatching { Json.decodeFromString<List<HeldWork>>(it) }.getOrNull() } ?: emptyList()
+
+    /** The list with [held] in place of any earlier entry for the same account and portal. */
+    fun replace(list: List<HeldWork>, held: HeldWork): List<HeldWork> = list.filterNot { it.scope == held.scope } + held
+
+    fun without(list: List<HeldWork>, scope: AccountScope): List<HeldWork> = list.filterNot { it.scope == scope }
+  }
+}
+
+/**
+ * Written before anything is deleted, and removed once the clear and the held record are saved. If the app is killed in
+ * between, the next launch finds this and runs the clear again, which is safe to repeat. Without it a kill would leave
+ * part of the data on the phone and the unsent work with no screen.
+ */
+@Serializable
+data class ClearingMarker(
+  val userId: String,
+  val portal: String,
+  val portalHost: String,
+  val sinceMs: Long,
+  val clearUnsent: Boolean,
+) {
+  val scope: AccountScope get() = AccountScope(userId, portal)
+
   fun encode(): String = Json.encodeToString(this)
 
   companion object {
-    fun decode(text: String?): HeldWork? = text?.let { runCatching { Json.decodeFromString<HeldWork>(it) }.getOrNull() }
+    fun decode(text: String?): ClearingMarker? = text?.let { runCatching { Json.decodeFromString<ClearingMarker>(it) }.getOrNull() }
   }
 }
 
@@ -70,11 +99,17 @@ class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
     return held.takeIf { it.any }
   }
 
-  /** Wipe the held work too (the organization's second switch), after the person saved it or chose Done, or after 14 days. */
-  suspend fun clearHeld(held: HeldWork) {
+  /**
+   * Wipe the held work too (the organization's second switch), after the person saved it or chose Done, or after 14 days.
+   * Returns false when a send was under way for one of the collections: that one is kept, and the caller keeps the held
+   * record so the next launch tries again.
+   */
+  suspend fun clearHeld(held: HeldWork): Boolean {
+    var all = true
     for (c in db.collections().all()) {
       if (!held.scope.ownsCollection(c)) continue
-      removal.remove(held.scope, c.id)
+      if (!removal.remove(held.scope, c.id)) all = false
     }
+    return all
   }
 }

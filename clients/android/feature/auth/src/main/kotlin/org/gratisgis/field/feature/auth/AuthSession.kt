@@ -153,6 +153,7 @@ class AuthSession(
     if (issued == null || issued.trimEnd('/') != pending.issuer.trimEnd('/')) {
       throw SignInException("The sign-in server did not match the one confirmed")
     }
+    revocation?.clear()
     synchronized(stateLock) {
       store.save(set)
       _tokens.value = set
@@ -163,6 +164,8 @@ class AuthSession(
   /** Forget the session locally. The Keycloak offline session stays
    *  revocable server-side; ending it from the device is later work. */
   fun signOut() {
+    // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
+    revocation?.clear()
     synchronized(stateLock) {
       store.clear()
       store.savePending(null)
@@ -175,13 +178,21 @@ class AuthSession(
     if (status in 200..299) {
       watch.clear()
     } else if (RevocationSignal.fromApi(status, code)) {
-      confirmed(watch.signal())
+      val account = accountKey() ?: return
+      confirmed(watch.signal(account))
     }
+  }
+
+  /** Who the signed-in session belongs to: the person and the sign-in server, so a sighting is only ever counted for them. */
+  private fun accountKey(): String? {
+    val t = _tokens.value ?: return null
+    val sub = t.subject ?: return null
+    val iss = (t.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return null
+    return "$sub|${iss.trimEnd('/')}"
   }
 
   private fun confirmed(outcome: RevocationWatch.Outcome) {
     if (outcome != RevocationWatch.Outcome.CONFIRMED) return
-    revocation?.clear()
     try {
       onRevoked()
     } finally {
@@ -235,7 +246,8 @@ class AuthSession(
     val refusal = if (status == 401 || status == 400) response.bodyAsText() else ""
     if (revocation != null && RevocationSignal.fromRefresh(status, oauthError(refusal), oauthDescription(refusal))) {
       // The sign-in server says the user is disabled. Look twice before acting; the tokens stay until then.
-      confirmed(revocation.signal())
+      val account = accountKey() ?: return null
+      confirmed(revocation.signal(account))
       return null
     }
     if (status == 401 || (status == 400 && oauthError(refusal) == "invalid_grant")) {

@@ -27,7 +27,7 @@ class RevocationTest {
       enc.encodeToString("""{"sub":"u1","iss":"$issuer","preferred_username":"matt","exp":9999999999}""".toByteArray()) + ".sig"
   }
 
-  private class Mem(override var firstSeenAt: Long? = null) : RevocationStore
+  private class Mem(override var sighting: Sighting? = null) : RevocationStore
 
   // The rule itself.
 
@@ -42,6 +42,14 @@ class RevocationTest {
     assertTrue(RevocationSignal.fromRefresh(400, "invalid_grant", "User disabled"))
     assertFalse("an idled-out or revoked session", RevocationSignal.fromRefresh(400, "invalid_grant", "Session not active"))
     assertFalse(RevocationSignal.fromRefresh(400, "invalid_grant", null))
+    // Keycloak 26.8.2: only a real disable says "User disabled"; a deleted user, a signed-out-everywhere session and
+    // an idle session each say something else.
+    assertFalse(RevocationSignal.fromRefresh(400, "invalid_grant", "Offline user session not found"))
+    assertFalse(RevocationSignal.fromRefresh(400, "invalid_grant", "Stale token"))
+    assertFalse(RevocationSignal.fromRefresh(400, "invalid_grant", "Token is not active"))
+    assertFalse(RevocationSignal.fromRefresh(401, "invalid_client", "Invalid client or Invalid client credentials"))
+    assertFalse(RevocationSignal.fromRefresh(400, "invalid_grant", "User disabled by an admin, see the log"))
+    assertTrue(RevocationSignal.fromRefresh(400, "invalid_grant", "user disabled"))
     assertFalse(RevocationSignal.fromRefresh(503, "invalid_grant", "User disabled"))
     assertFalse(RevocationSignal.fromRefresh(429, null, null))
   }
@@ -50,21 +58,41 @@ class RevocationTest {
   fun aSignalMustBeSeenTwiceTenMinutesApart() {
     var now = 1_000L
     val watch = RevocationWatch(Mem(), { now })
-    assertEquals(RevocationWatch.Outcome.FIRST, watch.signal())
+    assertEquals(RevocationWatch.Outcome.FIRST, watch.signal("u1|a"))
     now += 9 * 60_000
-    assertEquals(RevocationWatch.Outcome.WAITING, watch.signal())
+    assertEquals(RevocationWatch.Outcome.WAITING, watch.signal("u1|a"))
     now += 2 * 60_000
-    assertEquals(RevocationWatch.Outcome.CONFIRMED, watch.signal())
+    assertEquals(RevocationWatch.Outcome.CONFIRMED, watch.signal("u1|a"))
+  }
+
+  @Test
+  fun aSightingOfOneAccountNeverConfirmsAnother() {
+    var now = 1_000L
+    val watch = RevocationWatch(Mem(), { now })
+    assertEquals(RevocationWatch.Outcome.FIRST, watch.signal("u1|a"))
+    now += 60 * 60_000
+    assertEquals("a different account starts over", RevocationWatch.Outcome.FIRST, watch.signal("u2|a"))
+    now += 11 * 60_000
+    assertEquals(RevocationWatch.Outcome.CONFIRMED, watch.signal("u2|a"))
+  }
+
+  @Test
+  fun aClockThatWentBackStartsOver() {
+    var now = 10_000_000L
+    val watch = RevocationWatch(Mem(), { now })
+    watch.signal("u1|a")
+    now = 1_000L
+    assertEquals(RevocationWatch.Outcome.FIRST, watch.signal("u1|a"))
   }
 
   @Test
   fun anAccountThatIsFineAgainIsForgotten() {
     var now = 1_000L
     val watch = RevocationWatch(Mem(), { now })
-    watch.signal()
+    watch.signal("u1|a")
     watch.clear()
     now += 60 * 60_000
-    assertEquals("the clock starts again", RevocationWatch.Outcome.FIRST, watch.signal())
+    assertEquals("the clock starts again", RevocationWatch.Outcome.FIRST, watch.signal("u1|a"))
   }
 
   // The session.
@@ -114,7 +142,7 @@ class RevocationTest {
       val (session, _) = makeSession(refusing(status, """{"error":"invalid_grant","error_description":"User disabled"}"""), RevocationWatch(mem, { now }), { now }) { revoked++ }
       session.accessToken()
       assertEquals(status.toString(), 0, revoked)
-      assertNull(status.toString(), mem.firstSeenAt)
+      assertNull(status.toString(), mem.sighting)
       assertTrue(session.isSignedIn)
     }
   }
@@ -128,7 +156,7 @@ class RevocationTest {
     val (session, _) = makeSession(engine, RevocationWatch(mem, { now }), { now }) { revoked++ }
     runCatching { session.accessToken() }
     assertEquals(0, revoked)
-    assertNull(mem.firstSeenAt)
+    assertNull(mem.sighting)
     assertTrue(session.isSignedIn)
   }
 
@@ -156,6 +184,24 @@ class RevocationTest {
     now += 11 * 60_000
     session.noteResponse(401, "account_disabled")
     assertEquals("the account was fine in between", 0, revoked)
+  }
+
+  @Test
+  fun signingOutForgetsTheFirstSighting() = runTest {
+    var now = 5_000_000L
+    var revoked = 0
+    val mem = Mem()
+    val (session, _) = makeSession(MockEngine { respondError(HttpStatusCode.InternalServerError) }, RevocationWatch(mem, { now }), { now }) { revoked++ }
+    session.noteResponse(401, "account_disabled")
+    assertEquals(Sighting(now, "u1|$issuer"), mem.sighting)
+    session.signOut()
+    assertNull(mem.sighting)
+    // Months later the same person is signed in again and a single signal arrives: a first sighting, not a confirmation.
+    now += 90L * 24 * 60 * 60_000
+    val (again, _) = makeSession(MockEngine { respondError(HttpStatusCode.InternalServerError) }, RevocationWatch(mem, { now }), { now }) { revoked++ }
+    again.noteResponse(401, "account_disabled")
+    assertEquals(0, revoked)
+    assertEquals(Sighting(now, "u1|$issuer"), mem.sighting)
   }
 
   @Test

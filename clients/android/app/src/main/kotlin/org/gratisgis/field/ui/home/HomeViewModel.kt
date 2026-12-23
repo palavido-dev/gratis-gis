@@ -42,8 +42,8 @@ data class IssuerConfirm(val portalHost: String, val issuerHost: String, val api
  */
 data class HomeState(
   val portalUrl: String,
-  /** Unsent work held after the portal removed the account, shown on the sign-in screen until the person is done with it. */
-  val held: org.gratisgis.field.feature.offline.HeldWork? = null,
+  /** Unsent work held after the portal removed an account, one entry per account, shown on the sign-in screen until the person is done with it. */
+  val held: List<org.gratisgis.field.feature.offline.HeldWork> = emptyList(),
   /** Set while a managed address is waiting for unsent work on the old portal to go out. The app shows a blocking notice. */
   val pendingSwitch: PendingSwitch? = null,
   /** True when the organization fixes the portal address; the address box is then read-only. */
@@ -134,7 +134,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     applyManagedConfig()
-    viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h?.takeIf { x -> !x.dismissed }) } } }
+    viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h.filter { x -> !x.dismissed }) } } }
     viewModelScope.launch {
       try {
         _state.update { it.copy(engineVersion = app.engine.await().info.engineVersion) }
@@ -372,13 +372,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   /** Save the held, unsent records and photos to files the person can hand on (the same rescue file as the Outbox). */
-  fun saveHeldRescue() {
+  fun saveHeldRescue(held: org.gratisgis.field.feature.offline.HeldWork) {
+    app.heldRescueScope = held.scope
     viewModelScope.launch { org.gratisgis.field.feature.outbox.OutboxController(app.outboxEnvironment).saveRescue() }
   }
 
   /** Done with the held work: removed from the phone when the organization asked for that, otherwise just hidden. */
-  fun finishHeld() {
-    viewModelScope.launch { app.heldWork.value?.let { app.finishHeld(it) } }
+  fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) {
+    viewModelScope.launch { app.finishHeld(held) }
   }
 
   fun setPortalUrl(url: String) {
