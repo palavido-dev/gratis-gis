@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Provider sign-in only (SEC-1) against a REAL Keycloak. One container
 # brokers to a second realm on itself, so no outside provider is needed.
 # The script in provider-only.kc.test.py holds the steps and assertions.
