@@ -102,6 +102,11 @@ run "manual run on main with green CI publishes" 0 true EVENT=workflow_dispatch 
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA"
 run "manual run on main with red Security is refused" 1 false EVENT=workflow_dispatch \
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA" FAKE_SEC="completed failure"
+run "weekly run on main with green CI publishes edge" 0 true EVENT=schedule \
+  GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA"
+grep -q '^edge=true$' "$work/out" || { echo "FAIL weekly run does not move edge"; fails=$((fails + 1)); }
+run "weekly run with red Security is refused" 1 false EVENT=schedule \
+  GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_SHA="$SHA" FAKE_SEC="completed failure"
 run "release tag with green CI publishes" 0 true EVENT=push \
   GITHUB_REF=refs/tags/v1.2.3 GITHUB_REF_NAME=v1.2.3 GITHUB_REF_TYPE=tag GITHUB_SHA="$SHA"
 grep -q '^ref_type=tag$' "$work/out" && grep -q '^ref_name=v1.2.3$' "$work/out" \

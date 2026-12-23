@@ -51,7 +51,10 @@ case "$EVENT" in
     sha="$GITHUB_SHA"; ref_type=tag; ref_name="$GITHUB_REF_NAME"
     edge=false
     ;;
-  workflow_dispatch)
+  # A weekly run counts as a manual run on main: it republishes the tip of
+  # main so the Chromium image picks up Debian security updates in a week
+  # with no merges.
+  workflow_dispatch|schedule)
     case "$GITHUB_REF" in
       refs/heads/main) ref_type=branch; ref_name=main; edge=true ;;
       refs/tags/v[0-9]*.[0-9]*.[0-9]*) ref_type=tag; ref_name="$GITHUB_REF_NAME"; edge=false ;;
