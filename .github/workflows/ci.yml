@@ -309,8 +309,10 @@ jobs:
         run: |
           docker build -t gg-postgres-ext -f infra/postgres/Dockerfile infra
           docker run -d --name gg-pg-ext -e POSTGRES_PASSWORD=adminpw -p 5432:5432 gg-postgres-ext
-          for i in $(seq 1 30); do
-            docker exec gg-pg-ext pg_isready -U postgres && break
+          # The image restarts once after first-boot init, and only the
+          # final server listens on TCP, so wait on a real connection.
+          for i in $(seq 1 60); do
+            PGPASSWORD=adminpw psql -h 127.0.0.1 -U postgres -c 'select 1' >/dev/null 2>&1 && break
             sleep 2
           done
 
