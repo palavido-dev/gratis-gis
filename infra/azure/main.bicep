@@ -625,9 +625,11 @@ resource backupWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' =
     type: 'CustomRole'
     permissions: [
       {
-        actions: []
-        dataActions: [
+        // Container read is a control-plane action, not a data action.
+        actions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+        ]
+        dataActions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete'
@@ -663,9 +665,11 @@ resource filesWriterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = 
     type: 'CustomRole'
     permissions: [
       {
-        actions: []
-        dataActions: [
+        // Container read is a control-plane action, not a data action.
+        actions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/read'
+        ]
+        dataActions: [
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'
           'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
