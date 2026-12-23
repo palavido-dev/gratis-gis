@@ -165,4 +165,76 @@ describe('a form\'s own Submissions table the collector cannot open', () => {
     const r = await run(tableDeps(false) as never);
     expect(r.layers).toEqual([]);
   });
+
+  describe('repeated lookups within one call', () => {
+    it('reads each item and each right once, however many sublayers and operations', async () => {
+      const d = deps({ layerEdit: false });
+      const r = await run(d);
+      expect(by(r, 'sites')).toMatchObject({ canAdd: true, canEdit: true });
+      const gets = (d.items.get as jest.Mock).mock.calls;
+      // The collection once, the layer once for the caller and once for the owner.
+      expect(gets.filter((c) => c[1] === DC)).toHaveLength(1);
+      expect(gets.filter((c) => c[1] === LAYER)).toHaveLength(2);
+      const edits = (d.items.assertCanEditData as jest.Mock).mock.calls;
+      expect(edits.filter((c) => c[0].id === 'u')).toHaveLength(1);
+      expect(edits.filter((c) => c[0].id === 'owner')).toHaveLength(1);
+    });
+
+    it('asks the database the same way again on the next call, so nothing is carried over', async () => {
+      const d = deps({ layerEdit: false });
+      await run(d);
+      await run(d);
+      const gets = (d.items.get as jest.Mock).mock.calls.filter((c) => c[1] === DC);
+      expect(gets).toHaveLength(2);
+    });
+
+    it('still refuses when the owner cannot edit the layer', async () => {
+      const r = await run(deps({ layerEdit: false, ownerCanEdit: false }));
+      expect(by(r, 'sites')).toMatchObject({ canAdd: false, canEdit: false, via: 'none' });
+    });
+
+    it('does not share an answer between two principals for the same person', async () => {
+      // The caller owns the collection but signed in with a read-only key: the
+      // principal the call carries cannot edit the layer, while the owner
+      // principal it looks up for the same person can. Same id, same org.
+      const readOnlyKey = { id: 'owner', orgId: ORG } as AuthUser;
+      const fullOwner = { id: 'owner', orgId: ORG } as AuthUser;
+      const d = deps({ layerEdit: false });
+      const freeze = <T extends object>(o: T): T => {
+        for (const v of Object.values(o)) if (v && typeof v === 'object') freeze(v as object);
+        return Object.freeze(o);
+      };
+      const get = d.items.get;
+      d.items.get = jest.fn(async (u: unknown, id: string) => freeze(structuredClone(await get(u, id)))) as never;
+      d.items.assertCanEditData = jest.fn(async (who: AuthUser) => {
+        if (who === readOnlyKey) throw new ForbiddenException();
+      }) as never;
+      d.principalFor = async () => fullOwner;
+      const r = await collectionFieldAccess(d as never, readOnlyKey, DC);
+      // The read-only key may not edit the layer itself (layerEdit false) but the owner
+      // principal can, so the collection path is open. A shared answer would have refused both.
+      expect(by(r, 'sites')).toMatchObject({ canAdd: true, via: 'collection' });
+      const edits = (d.items.assertCanEditData as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(edits).toContain(readOnlyKey);
+      expect(edits).toContain(fullOwner);
+    });
+
+    it('leaves the real service and Prisma delegate untouched', async () => {
+      // A delegate that writes any assignment through to the shared target, as a
+      // wrapped Prisma client can. Replacing a method on it would recurse for
+      // every request in the process.
+      const d = deps({ layerEdit: false });
+      const findFirst = d.prisma.item.findFirst;
+      const target = { findFirst } as { findFirst: unknown };
+      d.prisma.item = new Proxy(target, {
+        set: (tgt, key, value) => Reflect.set(tgt, key, value),
+      }) as never;
+      const get = d.items.get;
+      const edit = d.items.assertCanEditData;
+      await run(d);
+      expect(target.findFirst).toBe(findFirst);
+      expect(d.items.get).toBe(get);
+      expect(d.items.assertCanEditData).toBe(edit);
+    });
+  });
 });

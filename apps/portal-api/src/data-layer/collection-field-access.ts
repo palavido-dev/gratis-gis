@@ -40,6 +40,75 @@ export interface CollectionFieldAccess {
 const NONE = { canAdd: false, canEdit: false, canDelete: false, editRows: 'own', via: 'none' } as const;
 
 /**
+ * Answers to the same question, remembered for the length of one call.
+ * One call asks the same things many times: the collection, the layer
+ * and the owner's rights are looked up again for every sublayer and for
+ * each of the three operations. Each repeat was a database round trip
+ * (and a fresh read of the whole layer item), so under load the call
+ * spent most of its time waiting for a pool connection. Nothing here
+ * outlives the call, so no answer can be stale and no right is carried
+ * from one request to another. A refusal is remembered too.
+ */
+function rememberForThisCall<D extends CollectionGrantDeps & {
+  items: Pick<ItemsService, 'get' | 'assertCanEditData' | 'assertLayerEditingEnabled'> &
+    Partial<Pick<ItemsService, 'getFormTableForCollector'>>;
+  sharing: SharingService;
+}>(deps: D): D {
+  const seen = new Map<string, Promise<unknown>>();
+  const once = <T>(key: string, run: () => Promise<T>): Promise<T> => {
+    let hit = seen.get(key);
+    if (!hit) {
+      hit = run();
+      seen.set(key, hit);
+    }
+    return hit as Promise<T>;
+  };
+  // Keyed by the principal object, not by its id: one call can carry two
+  // principals for the same person (a read-only key and the full owner),
+  // and they must not share an answer.
+  const ids = new WeakMap<object, number>();
+  let counter = 0;
+  const who = (u: AuthUser): number => {
+    let n = ids.get(u);
+    if (n === undefined) {
+      n = counter++;
+      ids.set(u, n);
+    }
+    return n;
+  };
+  // Plain objects holding only what this call uses. Never an object built on
+  // top of the real service or the Prisma delegate: assigning to one of those
+  // can reach through to the shared instance and replace its method for every
+  // request in the process.
+  const real = deps.items;
+  const items = {
+    get: (u: AuthUser, id: string, opts?: { includeTrashed?: boolean }) =>
+      once(`get:${who(u)}:${id}:${JSON.stringify(opts ?? null)}`, () => real.get(u, id, opts)),
+    assertCanEditData: (u: AuthUser, id: string) =>
+      once(`edit:${who(u)}:${id}`, () => real.assertCanEditData(u, id)),
+    assertLayerEditingEnabled: real.assertLayerEditingEnabled.bind(real),
+    ...(real.getFormTableForCollector
+      ? { getFormTableForCollector: real.getFormTableForCollector.bind(real) }
+      : {}),
+  } as unknown as D['items'];
+  const realItem = deps.prisma.item;
+  const prisma = {
+    item: {
+      findFirst: (args: unknown) =>
+        once(`find:${JSON.stringify(args)}`, () =>
+          (realItem.findFirst as (...a: unknown[]) => Promise<unknown>).call(realItem, args),
+        ),
+    },
+  } as unknown as D['prisma'];
+  return {
+    ...deps,
+    items,
+    prisma,
+    principalFor: (id: string) => once(`principal:${id}`, () => deps.principalFor(id)),
+  };
+}
+
+/**
  * The capability every field app reads instead of guessing: for each
  * layer (and related table) a collection writes to, whether the caller
  * may add, edit and delete records, and on whose records. It is worked
@@ -47,7 +116,7 @@ const NONE = { canAdd: false, canEdit: false, canDelete: false, editRows: 'own',
  * Collect when `canAdd` is false never disagrees with the server.
  */
 export async function collectionFieldAccess(
-  deps: CollectionGrantDeps & {
+  callerDeps: CollectionGrantDeps & {
     items: Pick<ItemsService, 'get' | 'assertCanEditData' | 'assertLayerEditingEnabled'> &
       Partial<Pick<ItemsService, 'getFormTableForCollector'>>;
     sharing: SharingService;
@@ -55,6 +124,7 @@ export async function collectionFieldAccess(
   user: AuthUser,
   collectionId: string,
 ): Promise<CollectionFieldAccess> {
+  const deps = rememberForThisCall(callerDeps);
   const dc = await deps.items.get(user, collectionId);
   if (dc.type !== 'data_collection') throw new NotFoundException('Not a data_collection item');
   const dcData = dc.data as { mapId?: unknown; targets?: unknown } | null;
