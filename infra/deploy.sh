@@ -353,9 +353,10 @@ fi
 #      existing realm user holds it, so the native clients'
 #      refresh-token flow doesn't 400 on first sign-in, including
 #      for users created after this deploy.
-#   3. The realm's offline session idle timeout is pinned to 30 days
-#      (Keycloak's default, made explicit because the Android field
-#      client's sign-in lifetime depends on it).
+#   3. (Retired.) The offline session idle timeout used to be pinned
+#      to 30 days here. It is now set in Admin > Security and left
+#      alone, so a deploy no longer undoes an admin's choice. New
+#      realms still start at 30 days from the realm template.
 #   4. The portal-api-admin service account can authenticate against
 #      portal-api as an org admin (org / org_role protocol mappers on
 #      the client, org + org_role attributes on the service-account
@@ -508,16 +509,6 @@ json.dump({"redirectUris": nxt}, sys.stdout)
       echo "qgis-plugin redirect list already tight (or could not be read)."
     fi
     rm -f /tmp/gg-qgis-update.json
-  fi
-
-  # --- realm: offline session idle timeout ---
-  # 30 days is Keycloak's default; the Android field client's sign-in
-  # lifetime is exactly this value, so it is pinned rather than
-  # inherited. Matches offlineSessionIdleTimeout in the realm template.
-  if KC update realms/gratis-gis -s offlineSessionIdleTimeout=2592000; then
-    echo "offlineSessionIdleTimeout pinned to 30 days."
-  else
-    echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
   fi
 
   # --- user profile: declare org and org_role ---

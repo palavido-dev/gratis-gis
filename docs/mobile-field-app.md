@@ -326,9 +326,9 @@ Done 2026-09-13 (checked against the live realm first):
   restore would otherwise undo a one-off edit. The two scripts also
   gained a shared `kc_ensure_client` so a realm created from an older
   template gets `field-app` the same way it gets `qgis-plugin`.
-- `offlineSessionIdleTimeout` is pinned to 2592000 in both templates
-  and by both reconcile scripts. Live it was already that value by
-  default.
+- `offlineSessionIdleTimeout` is 2592000 in both realm templates. The
+  reconcile scripts used to pin it on every run; they no longer do, so
+  an admin's choice in Admin > Security survives a deploy.
 - The Android redirect URI is therefore `gratisgis://auth-callback`
   (not `gratisgis-field://`, which an earlier draft of this document
   proposed before the existing client was found).

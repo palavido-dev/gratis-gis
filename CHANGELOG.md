@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: Admin > Security has "Phone and plugin sign-ins", where an admin sets how many days a field app, QGIS or ArcGIS Pro sign-in may go unused (default 30) and an optional total limit (off by default). Deploys no longer reset the value. The auth guide now says what keeps working when an outside sign-in provider disables someone and how to cut them off at once.
 - Added, Android and iOS: when records or photos have been waiting more than an hour, the Outbox offers "Save unsent records to a file". It makes one zip per collection (records as plain JSON, photos as files) and opens the share sheet. In the portal's field view, More has "Add work from a saved copy", which queues the file's work for the normal send. A record the portal already has is skipped, so nothing is doubled. The file is not encrypted.
 - Improved: a refused edit that the portal gave no reason for now says what the number means (sign in again, no permission, too big, portal problem) in the web app, Android and iOS.
 
