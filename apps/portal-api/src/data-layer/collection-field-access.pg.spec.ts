@@ -9,7 +9,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
-import { Pool } from 'pg';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { ItemsService } from '../items/items.service.js';
@@ -38,7 +37,6 @@ const LAYER = '7a000000-0000-4000-8000-000000000011';
 const COLLECTION = '7a000000-0000-4000-8000-000000000022';
 
 d('field access, two people in a row, real database', () => {
-  let pool: Pool;
   let client: PrismaClient;
   let deps: Parameters<typeof collectionFieldAccess>[0];
 
@@ -47,9 +45,8 @@ d('field access, two people in a row, real database', () => {
 
   beforeAll(async () => {
     const url = await createMigratedDatabase(TEST_URL!, DB);
-    pool = new Pool({ connectionString: url, max: 2 });
-    await pool.query("INSERT INTO organization (id, slug, name) VALUES ($1, 'fa', 'fa')", [ORG]);
     client = new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: 2 }) });
+    await client.organization.create({ data: { id: ORG, slug: 'fa', name: 'fa' } });
     for (const [id, role] of [[OWNER, 'admin'], [BOB, 'contributor'], [CAROL, 'contributor']] as const) {
       await client.user.create({
         data: { id, orgId: ORG, username: id, email: `${id}@example.com`, fullName: id, orgRole: role },
@@ -116,7 +113,6 @@ d('field access, two people in a row, real database', () => {
 
   afterAll(async () => {
     await client?.$disconnect();
-    await pool?.end();
     await dropDatabase(TEST_URL!, DB);
   });
 
