@@ -21,6 +21,8 @@ is the tested path, not aspiration.
 
 ## Install
 
+On Azure, [cloud/azure.md](cloud/azure.md) describes a template that builds the VM and the services around it.
+
 One command:
 
 ```bash

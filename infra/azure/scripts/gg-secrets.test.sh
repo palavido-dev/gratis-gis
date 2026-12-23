@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Tests gg-secrets-sync.sh and gg-seed-keyvault.sh against a small fake
+# of the metadata service and Key Vault (no Azure needed).
+#   bash infra/azure/scripts/gg-secrets.test.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+T="$(mktemp -d)"
+MOCK_PID=""
+cleanup() { [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null || true; rm -rf "$T"; }
+trap cleanup EXIT
+pass=0
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { pass=$((pass + 1)); echo "  ok  $*"; }
+
+cat >"$T/mock.py" <<'PY'
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+store = json.load(open(sys.argv[1]))
+port = int(sys.argv[2])
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, code, obj=None):
+        body = json.dumps(obj or {}).encode()
+        self.send_response(code); self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        path = self.path.split('?')[0]
+        if path == '/token':
+            return self.send(200, {'access_token': 'tok'})
+        if self.headers.get('Authorization') != 'Bearer tok':
+            return self.send(401)
+        base = 'http://127.0.0.1:%d' % port
+        if path == '/secrets':
+            if 'page=2' in self.path:
+                return self.send(200, {'value': [{'id': base + '/secrets/prod-b', 'attributes': {'enabled': True}}]})
+            items = [{'id': base + '/secrets/' + k, 'attributes': {'enabled': k != 'prod-off'}} for k in ['prod-a-secret', 'prod-off', 'pitr-x-y', 'other-ignored']]
+            return self.send(200, {'value': items, 'nextLink': base + '/secrets?page=2&api-version=7.4'})
+        if path.startswith('/secrets/'):
+            n = path.split('/')[-1]
+            return self.send(200, {'value': store[n]}) if n in store else self.send(404)
+        self.send(404)
+    def do_PUT(self):
+        n = self.path.split('?')[0].split('/')[-1]
+        if self.headers.get('Authorization') != 'Bearer tok':
+            return self.send(401)
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        store[n] = body['value']
+        json.dump(store, open(sys.argv[1], 'w'))
+        self.send(200)
+HTTPServer(('127.0.0.1', port), H).serve_forever()
+PY
+PORT=$((20000 + RANDOM % 20000))
+cat >"$T/store.json" <<'JSON'
+{"prod-a-secret": "one", "prod-b": "__EMPTY__", "prod-off": "no", "pitr-x-y": "p=1", "other-ignored": "zzz"}
+JSON
+python3 "$T/mock.py" "$T/store.json" "$PORT" &
+MOCK_PID=$!
+for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/token" >/dev/null 2>&1 && break; sleep 0.2; done
+
+export GG_VAULT_URL="http://127.0.0.1:$PORT" GG_IMDS_URL="http://127.0.0.1:$PORT/token"
+mkdir -p "$T/gg/infra"
+printf 'KEY_VAULT_NAME=testkv\nGRATIS_DIR=%s\n' "$T/gg" >"$T/azure.env"
+export GG_AZURE_CONF="$T/azure.env"
+
+# 1. Sync writes both files, maps names, handles paging and __EMPTY__.
+bash "$HERE/gg-secrets-sync.sh" 2>"$T/err"
+grep -qx 'A_SECRET=one' "$T/gg/infra/.env.prod" || fail "A_SECRET"
+grep -qx 'B=' "$T/gg/infra/.env.prod" || fail "empty value on page 2"
+grep -q 'OFF' "$T/gg/infra/.env.prod" && fail "disabled secret was written"
+grep -q 'IGNORED' "$T/gg/infra/.env.prod" && fail "unprefixed secret was written"
+grep -qx 'X_Y=p=1' "$T/gg/infra/.env.pitr" || fail "pitr file"
+[ "$(stat -c %a "$T/gg/infra/.env.prod")" = "600" ] || fail "mode"
+grep -q 'one' "$T/err" && fail "a value reached the log"
+ok "sync writes env files, 0600, no values logged"
+
+# 2. A newline in a value is refused.
+printf '{"prod-a-secret": "x\\ny", "prod-b": "b", "prod-off": "n", "pitr-x-y": "p"}' >"$T/store.json"
+# the mock loaded the store at start; restart it with the new data
+kill "$MOCK_PID"; python3 "$T/mock.py" "$T/store.json" "$PORT" & MOCK_PID=$!
+for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/token" >/dev/null 2>&1 && break; sleep 0.2; done
+cp "$T/gg/infra/.env.prod" "$T/before"
+if bash "$HERE/gg-secrets-sync.sh" 2>/dev/null; then fail "newline value accepted"; fi
+cmp -s "$T/before" "$T/gg/infra/.env.prod" || fail "file changed after a refused value"
+ok "newline in a value is refused and the old file stays"
+
+# 2b. A variable only the old file has is kept, unless pruning is asked for.
+printf '{"prod-a-secret": "one", "prod-b": "b", "pitr-x-y": "p"}' >"$T/store.json"
+kill "$MOCK_PID"; python3 "$T/mock.py" "$T/store.json" "$PORT" & MOCK_PID=$!
+for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/token" >/dev/null 2>&1 && break; sleep 0.2; done
+printf 'A_SECRET=old\nADDED_BY_UPGRADE=keepme\n' >"$T/gg/infra/.env.prod"
+bash "$HERE/gg-secrets-sync.sh" 2>"$T/err"
+grep -qx 'A_SECRET=one' "$T/gg/infra/.env.prod" || fail "vault value not used"
+grep -qx 'ADDED_BY_UPGRADE=keepme' "$T/gg/infra/.env.prod" || fail "variable missing from the vault was dropped"
+grep -q 'ADDED_BY_UPGRADE' "$T/err" || fail "kept variable not logged"
+grep -q 'keepme' "$T/err" && fail "a value reached the log"
+GG_SYNC_PRUNE=1 bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
+grep -q 'ADDED_BY_UPGRADE' "$T/gg/infra/.env.prod" && fail "prune kept the variable"
+ok "variables missing from the vault are kept (logged by name), pruned on request"
+
+# 3. Vault unreachable: keeps the existing file, exits 0.
+cp "$T/gg/infra/.env.prod" "$T/before"
+GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" 2>/dev/null || fail "outage with an existing file should exit 0"
+cmp -s "$T/before" "$T/gg/infra/.env.prod" || fail "file changed during outage"
+rm "$T/gg/infra/.env.prod"
+if GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" 2>/dev/null; then fail "outage with no file should fail"; fi
+ok "vault outage keeps the old file, fails only when there is none"
+
+# 4. Not installed yet: nothing to do.
+printf 'KEY_VAULT_NAME=testkv\nGRATIS_DIR=%s\n' "$T/missing" >"$T/azure2.env"
+GG_AZURE_CONF="$T/azure2.env" bash "$HERE/gg-secrets-sync.sh" 2>/dev/null || fail "missing install dir should exit 0"
+ok "no install yet exits 0"
+
+# 5. Seed: dry run, store, skip existing, --force.
+printf 'POSTGRES_PASSWORD=pw1\nKEYCLOAK_CLIENT_SECRET=\n# c\n\nA_B=x=y\n' >"$T/gg/infra/.env.prod"
+rm -f "$T/gg/infra/.env.pitr"
+bash "$HERE/gg-seed-keyvault.sh" --dry-run >"$T/dry"
+grep -q 'would store prod-postgres-password' "$T/dry" || fail "dry run"
+if bash "$HERE/gg-seed-keyvault.sh" 2>/dev/null; then fail "seed without a token should fail"; fi
+export GG_KV_TOKEN=tok
+GG_VAULT_URL="http://127.0.0.1:$PORT" bash "$HERE/gg-seed-keyvault.sh" >/dev/null
+python3 - "$T/store.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert s['prod-postgres-password'] == 'pw1', s
+assert s['prod-keycloak-client-secret'] == '__EMPTY__', s
+assert s['prod-a-b'] == 'x=y', s
+PY
+printf 'POSTGRES_PASSWORD=changed\n' >"$T/gg/infra/.env.prod"
+bash "$HERE/gg-seed-keyvault.sh" >/dev/null
+grep -q '"pw1"' "$T/store.json" || fail "existing secret was overwritten without --force"
+bash "$HERE/gg-seed-keyvault.sh" --force >/dev/null
+grep -q '"changed"' "$T/store.json" || fail "--force did not overwrite"
+ok "seed stores, skips existing, overwrites with --force"
+
+echo "all $pass checks passed"
