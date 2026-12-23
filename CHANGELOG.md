@@ -6,9 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- Added: a request log for security tools. Set `REQUEST_LOG=1` and portal-api writes one JSON line per request to its container output: time, request id, user, organization, role, how the caller signed in, method, route pattern, status, duration, client address and user agent. It never holds the URL, the query, a body, a password, a token or an API key. Off by default. See `docs/operations/request-log.md`.
-- Added: Keycloak now records sign-ins, failed sign-ins, password and two-step changes, lockouts and admin changes, keeps them for `KEYCLOAK_EVENTS_RETENTION_DAYS` (default 90) and writes them to its container output. New installs have this on; an existing install gets it on the next deploy or start. `KEYCLOAK_LOG_CONSOLE_OUTPUT=json` makes Keycloak's output JSON.
-- Added: Admin > Audit has a download for a date range, as CSV or JSON lines, and `operator audit:export` does the same from the server. Each download is recorded in the audit.
+- Azure: a reference template (Bicep) and guide for running a self-hosted install on one Azure VM, with a data disk, Key Vault for the install's secrets, a Blob container for database backups, logging, VM backup, and Bastion for admin access. Draft until it has been deployed and measured on a real subscription. See docs/cloud/azure.md.
+- Improved: deploying a release tag with `infra/deploy.sh` now verifies the signed release manifest (cosign) and pulls every image except the database image by the digest in it. If the check fails it stops before pulling anything and leaves the checkout on the running commit. It needs Docker (it runs a pinned cosign image when the server has no cosign) and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev. A commit that is not a release is pulled by its sha tag as before. `GG_VERIFY_RELEASE=0` skips the check for mirrored or offline installs. See docs/UPGRADING.md.
 
 ## [2.6.0] - 2026-12-22
 
