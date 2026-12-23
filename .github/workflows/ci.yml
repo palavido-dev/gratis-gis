@@ -189,6 +189,20 @@ jobs:
           # secrets, which is the security boundary of that feature.
           REQUIRE_PYTHON_SPECS: '1'
 
+      # The same organization-isolation suite again, with the database
+      # built the way a managed server hands it over: the tables belong
+      # to an ordinary login, and the app and system logins are made by
+      # an administrator that is not a superuser. Every route is probed
+      # through those logins. See createManagedDatabase in
+      # apps/portal-api/src/testing/isolation/harness.ts.
+      - name: Org isolation through a non-superuser administrator
+        run: pnpm --filter @gratis-gis/portal-api exec jest isolation.multi.pg
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
+          ISOLATION_MANAGED_ADMIN: '1'
+          TEST_DATABASE_URL: postgresql://gratisgis:devpassword@localhost:5432/gg_engine_ci
+          REQUIRE_PG_SPECS: '1'
+
       - name: Build
         run: pnpm build
 
