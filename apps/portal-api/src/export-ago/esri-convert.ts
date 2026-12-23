@@ -171,7 +171,9 @@ export function planLayer(args: {
         length = f.storage?.maxLength ?? DEFAULT_STRING_LENGTH;
     }
     const dom = f.domain;
-    if (dom?.type === 'coded-value' && f.type !== 'boolean') {
+    if (dom?.type === 'coded-value' && f.type === 'multi_select') {
+      notes.push(`The pick list of "${f.name}" was not sent: the field holds several choices as one text.`);
+    } else if (dom?.type === 'coded-value' && f.type !== 'boolean') {
       const textual = type === 'esriFieldTypeString';
       domain = {
         type: 'codedValue',

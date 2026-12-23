@@ -145,7 +145,7 @@ run.
 Findings and what was done about each:
 
 1. **Wrong privilege name.** The dry run asked for `portal:user:publishFeatures`, which does not exist, and so blocked every account. The name is `portal:publisher:publishFeatures`. Fixed.
-2. **Pick lists did not arrive.** The layer definition carried the coded value lists, but the hosted layer came back with none (ArcGIS did not keep a domain given while the layer was added). They are now set in a second call (`updateDefinition`) once the layer exists, and a failure there is named in the run result instead of dropped.
+2. **Pick lists did not arrive.** The layer reader shared with the organization export dropped each field's pick list or range before the export saw it, so none was sent (the yes/no lists, which are built on the way, did arrive). The reader now keeps them. A field that holds several choices as one text is sent without a list, and the dry run says so. Not yet confirmed live.
 3. **Blank web map.** A web map with an empty list of base layers draws nothing. When the map has no basemap of its own, the web map now names ArcGIS's topographic basemap.
 
 Fixes 2 and 3 are **not yet confirmed live**. Still to check after a run with them: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view, and a long text value over 4000 characters (unlimited text is sent as 4000 characters, so check what happens to a longer one).

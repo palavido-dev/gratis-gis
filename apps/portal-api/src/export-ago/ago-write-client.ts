@@ -310,19 +310,6 @@ export class AgoWriteClient {
     return [...(r.layers ?? []), ...(r.tables ?? [])];
   }
 
-  /**
-   * Put pick lists and ranges on fields. Hosted layers ignore a domain given
-   * in addToDefinition, so it is set afterwards, field by field.
-   */
-  async setFieldDomains(serviceUrl: string, layerIndex: number, fields: Array<{ name: string; domain?: unknown }>): Promise<void> {
-    const r = await this.call<{ success?: boolean }>(
-      `${this.adminUrl(serviceUrl)}/${layerIndex}/updateDefinition`,
-      { updateDefinition: { fields } },
-      { idempotent: true },
-    );
-    if (!r.success) throw new AgoWriteError(200, undefined, 'ArcGIS did not set the pick lists.');
-  }
-
   /** Add features; resolves to the new object ids, in order. */
   async addFeatures(layerUrl: string, features: unknown[]): Promise<Array<number | null>> {
     const r = await this.call<{ addResults?: Array<{ objectId?: number; success?: boolean; error?: { description?: string } }> }>(
