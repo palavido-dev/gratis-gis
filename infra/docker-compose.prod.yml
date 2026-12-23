@@ -816,6 +816,9 @@ services:
       # office behind one NAT or VPN address does not share one budget.
       # On by default; false counts every request by address.
       RATE_LIMIT_PER_PERSON: ${RATE_LIMIT_PER_PERSON:-}
+      # How long (ms) a write to a data layer may wait behind other writes
+      # to the same layer before it gets a 503. Empty means 15000.
+      WRITE_GATE_WAIT_MS: ${WRITE_GATE_WAIT_MS:-}
       # An internal certificate authority that signed the certificate on
       # the public names (docs/operations/behind-a-waf.md): path of its
       # file inside this container, e.g. /etc/gratis-certs/ca.pem.
