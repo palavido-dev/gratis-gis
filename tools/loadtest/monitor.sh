@@ -39,7 +39,7 @@ while true; do
   sleep "$every"
   read -r b1 t1 < <(cpu_line)
   read -r r1 w1 < <(disk_sectors)
-  cpu=$(awk -v b0="$b0" -v b1="$b1" -v t0="$t0" -v t1="$t1" 'BEGIN{d=t1-t0; printf "%.1f", d>0 ? 100*(b1-b0)/d : 0}')
+  cpu=$(awk -v b0="$b0" -v b1="$b1" -v t0="$t0" -v t1="$t1" 'BEGIN{d=t1-t0; printf "%.1f", (d>0) ? 100*(b1-b0)/d : 0}')
   rd=$(awk -v a="$r0" -v b="$r1" -v s="$every" 'BEGIN{printf "%.2f", (b-a)*512/1048576/s}')
   wr=$(awk -v a="$w0" -v b="$w1" -v s="$every" 'BEGIN{printf "%.2f", (b-a)*512/1048576/s}')
   b0=$b1; t0=$t1; r0=$r1; w0=$w1
