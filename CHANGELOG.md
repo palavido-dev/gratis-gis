@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Added: Admin > Security has "Phone and plugin sign-ins", where an admin sets how many days a field app, QGIS or ArcGIS Pro sign-in may go unused (default 30) and an optional total limit (off by default). Deploys no longer reset the value. The auth guide now says what keeps working when an outside sign-in provider disables someone and how to cut them off at once.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.
