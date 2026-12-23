@@ -17,8 +17,10 @@ setResetPasswordAllowed in apps/portal-api/src/admin/keycloak-admin.service.ts.
 """
 from __future__ import annotations
 
+import html
 import importlib.util
 import json
+import re
 import os
 import subprocess
 import sys
@@ -139,6 +141,18 @@ def idp_link_reaches_provider() -> str:
         if status in (301, 302, 303, 307):
             url = urllib.parse.urljoin(url, headers.get("Location") or "")
             continue
+        # Keycloak asks the person to confirm before it sends them to the provider.
+        form = re.search(r'<form[^>]+action="([^"]+)"', _body) if status == 200 and "required-action" in url else None
+        if form:
+            action = html.unescape(form.group(1))
+            try:
+                status, headers, _body = fetch(action, {})
+            except OSError as exc:
+                return f"{' > '.join(trail)} then {type(exc).__name__} confirming"
+            trail.append(f"confirm {status}")
+            if status in (301, 302, 303, 307):
+                url = urllib.parse.urljoin(action, headers.get("Location") or "")
+                continue
         return " > ".join(trail)
     return "too many redirects: " + " > ".join(trail)
 
