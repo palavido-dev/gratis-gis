@@ -14,6 +14,7 @@ describe('AdminSecurityController in public-testing mode', () => {
     createOidcProvider: jest.fn(),
     deleteIdentityProvider: jest.fn(),
     setMfaRequired: jest.fn(),
+    getOfflineSessionLimits: jest.fn(),
     setOfflineSessionLimits: jest.fn(),
   };
   const prisma = { systemSetting: { upsert: jest.fn(), findFirst: jest.fn() } };

@@ -239,6 +239,7 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
               onChange={(event) => setMaxDays(event.target.value)}
             />
           </label>
+          <p className="mt-1 text-xs text-ink-1">{t('adminSecurity.offlineMaxWarn')}</p>
           <div className="mt-3 flex items-center gap-3">
             <button
               type="button"

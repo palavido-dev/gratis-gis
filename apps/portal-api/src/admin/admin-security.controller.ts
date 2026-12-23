@@ -338,6 +338,9 @@ export class AdminSecurityController {
         'The hard limit cannot be shorter than the idle limit.',
       );
     }
+    // Best effort: the audit row records the old values, but a read
+    // failure must not stop the change.
+    const before = await this.keycloak.getOfflineSessionLimits().catch(() => null);
     await this.keycloak.setOfflineSessionLimits(dto.idleDays, dto.maxDays);
     void this.audit?.record({
       orgId: user.orgId,
@@ -346,7 +349,12 @@ export class AdminSecurityController {
       targetType: 'offline_sessions',
       targetId: user.orgId,
       outcome: 'succeeded',
-      detail: { idleDays: dto.idleDays, maxDays: dto.maxDays },
+      detail: {
+        idleDays: dto.idleDays,
+        maxDays: dto.maxDays,
+        previousIdleDays: before?.idleDays ?? null,
+        previousMaxDays: before?.maxDays ?? null,
+      },
     });
     return { offlineSessions: { idleDays: dto.idleDays, maxDays: dto.maxDays } };
   }
