@@ -44,6 +44,14 @@ class ManagedConfigTest {
   }
 
   @Test
+  fun plainHttpIsIgnoredEvenOnAPrivateNetwork() {
+    assertNull(parse("portal_url" to "http://10.1.2.3").portalUrl)
+    assertNull(parse("portal_url" to "http://portal.local").portalUrl)
+    assertNull(parse("portal_url" to "http://localhost:3000").portalUrl)
+    assertFalse(parse("portal_url" to "http://10.1.2.3", "lock_portal_url" to true).locked)
+  }
+
+  @Test
   fun managedPortalMatchIgnoresCaseAndSlash() {
     val c = parse("portal_url" to "https://Gis.Example.org/")
     assertTrue(c.isManagedPortal("https://gis.example.org"))

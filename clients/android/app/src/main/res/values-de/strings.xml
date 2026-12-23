@@ -9,6 +9,10 @@
     <string name="signin_button">Anmelden</string>
     <string name="signin_managed_address">Ihre Organisation legt diese Adresse fest: %1$s</string>
     <string name="link_managed_other_portal">Ihre Organisation erlaubt auf diesem Telefon nur %1$s.</string>
+    <string name="managed_switch_title">Ihre Organisation hat das Portal geändert</string>
+    <string name="managed_switch_body">Ihre Organisation verlangt jetzt %1$s. Sie haben %2$d ungesendete Änderungen für %3$s. Sie werden zuerst gesendet, dann wechselt dieses Telefon zum neuen Portal.</string>
+    <string name="managed_switch_unreachable">%1$s war nicht erreichbar. Ihre Änderungen bleiben auf diesem Telefon und nichts wurde gelöscht. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
+    <string name="managed_switch_send">Jetzt senden</string>
     <string name="managed_portal_url_title">Portaladresse</string>
     <string name="managed_portal_url_description">Die Adresse, bei der sich Personen anmelden, zum Beispiel https://gis.example.org</string>
     <string name="managed_lock_title">Portaladresse sperren</string>

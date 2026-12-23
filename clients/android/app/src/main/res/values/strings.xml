@@ -13,6 +13,10 @@
     <string name="signin_button">Sign in</string>
     <string name="signin_managed_address">Your organization sets this address: %1$s</string>
     <string name="link_managed_other_portal">Your organization allows only %1$s on this phone.</string>
+    <string name="managed_switch_title">Your organization changed the portal</string>
+    <string name="managed_switch_body">Your organization now requires %1$s. You have %2$d unsent changes for %3$s. They are sent first, then this phone moves to the new portal.</string>
+    <string name="managed_switch_unreachable">%1$s could not be reached. Your changes are kept on this phone and nothing was cleared. Try again when you have a connection.</string>
+    <string name="managed_switch_send">Send now</string>
     <string name="managed_portal_url_title">Portal address</string>
     <string name="managed_portal_url_description">The address people sign in to, for example https://gis.example.org</string>
     <string name="managed_lock_title">Lock the portal address</string>

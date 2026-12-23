@@ -31,7 +31,8 @@ data class ManagedConfig(val portalUrl: String?, val lockPortalUrl: Boolean) {
     fun parse(get: (String) -> Any?): ManagedConfig {
       val url = (get(KEY_PORTAL_URL) as? String)
         ?.let { SignInAddress.normalize(it) }
-        ?.takeIf { it.isNotEmpty() && SignInAddress.isAllowed(it) }
+        // A managed address reaches a whole fleet, so it must be https: plain http (even to a private address) is ignored.
+        ?.takeIf { it.startsWith("https://", ignoreCase = true) && SignInAddress.isAllowed(it) }
       val lock = when (val v = get(KEY_LOCK_PORTAL_URL)) {
         is Boolean -> v
         is String -> v.trim().equals("true", ignoreCase = true)

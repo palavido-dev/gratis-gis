@@ -134,6 +134,24 @@ import androidx.activity.compose.BackHandler
 @Composable
 fun FieldApp(viewModel: HomeViewModel) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  state.pendingSwitch?.let { p ->
+    // Device management now requires another portal. Unsent work for this one goes out first; nothing is cleared.
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = {},
+      title = { androidx.compose.material3.Text(stringResource(R.string.managed_switch_title)) },
+      text = {
+        androidx.compose.material3.Text(
+          stringResource(R.string.managed_switch_body, p.newHost, p.unsent, p.oldHost) +
+            if (p.unreachable) "\n\n" + stringResource(R.string.managed_switch_unreachable, p.oldHost) else "",
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.TextButton(onClick = viewModel::sendNowForSwitch, modifier = Modifier.testTag("managed.send_now")) {
+          androidx.compose.material3.Text(stringResource(R.string.managed_switch_send))
+        }
+      },
+    )
+  }
   if (state.signedInAs == null) {
     SignInScreen(viewModel = viewModel)
     return

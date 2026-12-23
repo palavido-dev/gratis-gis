@@ -13,6 +13,10 @@ final class AppModel: ObservableObject {
     @Published var portalUrl: String
     /// True when the organization fixes the portal address: the box is then read-only and links to other portals are refused.
     @Published private(set) var portalLocked = false
+    /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
+    @Published private(set) var pendingSwitch: PendingSwitch?
+    struct PendingSwitch: Equatable { let newHost: String; let oldHost: String; let unsent: Int; let unreachable: Bool }
+    private var managedSwitch: ManagedSwitch?
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private(set) var portal: PortalInfo?
@@ -115,13 +119,11 @@ final class AppModel: ObservableObject {
         guard let target = cfg.portalUrl else { portalLocked = false; return }
         let different = !cfg.isManagedPortal(portalUrl)
         if cfg.locked, different {
-            if isSignedIn { Task { await signOut() } }
-            portalUrl = target
-            portal = nil
-            defaults.removeObject(forKey: Key.portalInfo)
-            defaults.set(target, forKey: Key.portalUrl)
-            savedPortals = []
-            pendingLink = nil
+            if isSignedIn {
+                beginManagedSwitch(to: target)
+            } else {
+                moveToManaged(target)
+            }
         } else if !cfg.locked, different, !isSignedIn, defaults.string(forKey: Key.lastManagedPortal) != target {
             portalUrl = target
             portal = nil

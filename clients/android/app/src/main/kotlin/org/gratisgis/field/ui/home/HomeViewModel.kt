@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,8 @@ data class IssuerConfirm(val portalHost: String, val issuerHost: String, val api
  */
 data class HomeState(
   val portalUrl: String,
+  /** Set while a managed address is waiting for unsent work on the old portal to go out. The app shows a blocking notice. */
+  val pendingSwitch: PendingSwitch? = null,
   /** True when the organization fixes the portal address; the address box is then read-only. */
   val portalLocked: Boolean = false,
   /** Portals signed in to before on this phone, newest first. */
@@ -98,6 +101,9 @@ internal fun HomeState.afterFailedRefresh(
     error = if (authFailed) null else if (keep) null else networkError,
   )
 }
+
+/** The notice shown while the phone waits to move to the portal device management now requires. */
+data class PendingSwitch(val newHost: String, val oldHost: String, val unsent: Int, val unreachable: Boolean)
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -213,10 +219,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
     val different = !cfg.isManagedPortal(app.settings.portalUrl)
     if (cfg.locked && different) {
-      if (app.auth.isSignedIn) signOut()
-      app.settings.portalUrl = managed
-      app.settings.portalInfoJson = null
-      _state.update { it.copy(portalUrl = managed, portal = null, savedPortals = emptyList(), pendingLink = null) }
+      if (app.auth.isSignedIn) {
+        beginManagedSwitch(managed)
+      } else {
+        moveToManaged(managed)
+      }
     } else if (!cfg.locked && different && !app.auth.isSignedIn && app.settings.lastManagedPortal != managed) {
       app.settings.portalUrl = managed
       app.settings.portalInfoJson = null
@@ -224,6 +231,60 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
     app.settings.lastManagedPortal = managed
     _state.update { it.copy(portalLocked = cfg.locked) }
+  }
+
+  private fun moveToManaged(managed: String) {
+    app.settings.portalUrl = managed
+    app.settings.portalInfoJson = null
+    _state.update { it.copy(portalUrl = managed, portal = null, savedPortals = emptyList(), pendingLink = null, pendingSwitch = null) }
+  }
+
+  private var managedSwitch: org.gratisgis.field.feature.auth.ManagedSwitch? = null
+
+  /**
+   * The lock arrived while signed in to another portal. Sign out first, then move, but only once nothing is waiting to
+   * be sent to the old portal: the lock would stop the person ever going back to send it.
+   */
+  private fun beginManagedSwitch(managed: String) {
+    if (managedSwitch != null) return
+    val oldHost = runCatching { java.net.URI(app.settings.portalUrl).host }.getOrNull() ?: app.settings.portalUrl
+    val newHost = runCatching { java.net.URI(managed).host }.getOrNull() ?: managed
+    val ms = org.gratisgis.field.feature.auth.ManagedSwitch(
+      unsent = { unsentForSwitch() },
+      sendNow = { org.gratisgis.field.feature.outbox.OutboxController(app.outboxEnvironment).syncNow() },
+      doSwitch = {
+        signOut()
+        moveToManaged(managed)
+        managedSwitch = null
+      },
+    )
+    managedSwitch = ms
+    viewModelScope.launch { showSwitch(ms.apply(), newHost, oldHost) }
+  }
+
+  fun sendNowForSwitch() {
+    val ms = managedSwitch ?: return
+    val p = _state.value.pendingSwitch ?: return
+    viewModelScope.launch { showSwitch(ms.sendAndRetry(), p.newHost, p.oldHost) }
+  }
+
+  private fun showSwitch(state: org.gratisgis.field.feature.auth.ManagedSwitch.State, newHost: String, oldHost: String) {
+    _state.update {
+      when (state) {
+        is org.gratisgis.field.feature.auth.ManagedSwitch.State.Switched -> it.copy(pendingSwitch = null)
+        is org.gratisgis.field.feature.auth.ManagedSwitch.State.Held -> it.copy(pendingSwitch = PendingSwitch(newHost, oldHost, state.unsent, state.unreachable))
+      }
+    }
+  }
+
+  /** Unsent changes for the signed-in account: queued edits, drafts, and records whose photos still wait. */
+  private suspend fun unsentForSwitch(): Int {
+    val scope = app.accountScope() ?: return 0
+    val db = app.db
+    val queue = db.queue().observeAll().first()
+    val edits = queue.count { scope.ownsQueueRow(it) && it.syncStatus != "synced" }
+    val drafts = db.drafts().all().count { scope.ownsDraft(it) }
+    return edits + drafts + org.gratisgis.field.core.database.PhotosWaiting.items(scope, queue, db.blobs().all())
   }
 
   fun setPortalUrl(url: String) {

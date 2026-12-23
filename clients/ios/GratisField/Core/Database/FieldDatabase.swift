@@ -611,6 +611,11 @@ final class FieldDatabase {
         }
     }
 
+    /// The unsent total (see `UnsentCounts.unsentTotal`) right now.
+    func unsentTotal(scope: AccountScope) async throws -> Int {
+        try await queue.read { db in try UnsentCounts.unsentTotal(db, scope: scope) }
+    }
+
     /// The unsent total (see `UnsentCounts.unsentTotal`) now, and again after every write to the queue or the files.
     func observeUnsentTotal(scope: AccountScope) -> AsyncStream<Int> {
         AsyncStream { continuation in

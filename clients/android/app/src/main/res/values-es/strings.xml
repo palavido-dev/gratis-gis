@@ -9,6 +9,10 @@
     <string name="signin_button">Iniciar sesión</string>
     <string name="signin_managed_address">Tu organización fija esta dirección: %1$s</string>
     <string name="link_managed_other_portal">Tu organización solo permite %1$s en este teléfono.</string>
+    <string name="managed_switch_title">Tu organización cambió el portal</string>
+    <string name="managed_switch_body">Tu organización ahora exige %1$s. Tienes %2$d cambios sin enviar para %3$s. Se envían primero y luego este teléfono pasa al nuevo portal.</string>
+    <string name="managed_switch_unreachable">No se pudo conectar con %1$s. Tus cambios se quedan en este teléfono y no se borró nada. Inténtalo de nuevo cuando tengas conexión.</string>
+    <string name="managed_switch_send">Enviar ahora</string>
     <string name="managed_portal_url_title">Dirección del portal</string>
     <string name="managed_portal_url_description">La dirección en la que las personas inician sesión, por ejemplo https://gis.example.org</string>
     <string name="managed_lock_title">Bloquear la dirección del portal</string>

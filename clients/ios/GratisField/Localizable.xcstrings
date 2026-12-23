@@ -19027,6 +19027,146 @@
         }
       }
     },
+    "managed_switch_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization now requires %1$@. You have %2$lld unsent changes for %3$@. They are sent first, then this phone moves to the new portal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation exige désormais %1$@. Vous avez %2$lld modifications non envoyées pour %3$@. Elles sont envoyées d'abord, puis ce téléphone passe au nouveau portail."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización ahora exige %1$@. Tienes %2$lld cambios sin enviar para %3$@. Se envían primero y luego este teléfono pasa al nuevo portal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation verlangt jetzt %1$@. Sie haben %2$lld ungesendete Änderungen für %3$@. Sie werden zuerst gesendet, dann wechselt dieses Telefon zum neuen Portal."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização agora exige %1$@. Você tem %2$lld alterações não enviadas para %3$@. Elas são enviadas primeiro, depois este telefone passa para o novo portal."
+          }
+        }
+      }
+    },
+    "managed_switch_send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send now"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer maintenant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar ahora"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar agora"
+          }
+        }
+      }
+    },
+    "managed_switch_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization changed the portal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation a changé de portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización cambió el portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation hat das Portal geändert"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização mudou o portal"
+          }
+        }
+      }
+    },
+    "managed_switch_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ could not be reached. Your changes are kept on this phone and nothing was cleared. Try again when you have a connection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ est injoignable. Vos modifications restent sur ce téléphone et rien n'a été effacé. Réessayez quand vous avez une connexion."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con %1$@. Tus cambios se quedan en este teléfono y no se borró nada. Inténtalo de nuevo cuando tengas conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ war nicht erreichbar. Ihre Änderungen bleiben auf diesem Telefon und nichts wurde gelöscht. Versuchen Sie es erneut, wenn Sie eine Verbindung haben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar %1$@. Suas alterações ficam neste telefone e nada foi apagado. Tente de novo quando tiver conexão."
+          }
+        }
+      }
+    },
     "map_basemap_not_offline": {
       "extractionState": "manual",
       "localizations": {

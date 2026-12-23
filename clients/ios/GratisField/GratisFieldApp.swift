@@ -114,5 +114,14 @@ struct RootView: View {
             if phase == .background { Task { await model.scheduleBackgroundSend() } }
         }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
+        // Device management now requires another portal. Unsent work for this one goes out first; nothing is cleared.
+        .alert("managed_switch_title", isPresented: Binding(get: { model.pendingSwitch != nil }, set: { _ in })) {
+            Button("managed_switch_send") { model.sendNowForSwitch() }
+        } message: {
+            if let p = model.pendingSwitch {
+                Text(String(format: String(localized: "managed_switch_body"), p.newHost, p.unsent, p.oldHost)
+                     + (p.unreachable ? "\n\n" + String(format: String(localized: "managed_switch_unreachable"), p.oldHost) : ""))
+            }
+        }
     }
 }
