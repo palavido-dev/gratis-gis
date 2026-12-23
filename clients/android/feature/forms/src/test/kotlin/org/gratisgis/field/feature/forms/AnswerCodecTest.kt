@@ -142,4 +142,16 @@ class AnswerCodecTest {
     assertNull(AnswerCodec.fromParts(emptyMap()))
     assertEquals(emptyMap<String, String>(), AnswerCodec.toParts(null))
   }
+
+  @Test
+  fun aTickedConsentShowsLocalTimeNotTheUtcDate() {
+    // 5 PM Pacific on Dec 23 is already Dec 24 in UTC.
+    val shown = org.gratisgis.field.feature.forms.ui.tickedAtText(
+      "2026-12-24T01:00:00.000Z",
+      java.time.ZoneId.of("America/Los_Angeles"),
+      java.util.Locale.US,
+    )
+    assertEquals(true, shown.contains("Dec 23, 2026"))
+    assertEquals("not a date", org.gratisgis.field.feature.forms.ui.tickedAtText("not a date"))
+  }
 }

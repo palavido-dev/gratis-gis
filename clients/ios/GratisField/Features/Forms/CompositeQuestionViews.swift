@@ -13,6 +13,20 @@ struct AcknowledgeQuestionView: View {
     let enabled: Bool
     let onChange: (Bool) -> Void
 
+    /// When the box was ticked, in the phone's own time zone and language (the stored text is UTC). Unreadable text is
+    /// shown as stored.
+    static func tickedAtText(_ at: String, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = f.date(from: at) ?? ISO8601DateFormatter().date(from: at) else { return at }
+        let out = DateFormatter()
+        out.timeZone = timeZone
+        out.locale = locale
+        out.dateStyle = .medium
+        out.timeStyle = .short
+        return out.string(from: date)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
@@ -34,7 +48,7 @@ struct AcknowledgeQuestionView: View {
                         } else {
                             Text("form_agree_default").font(FieldFont.body).foregroundStyle(Contour.ink)
                         }
-                        if checked, let at { Text(verbatim: String(at.prefix(10))).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                        if checked, let at { Text(verbatim: Self.tickedAtText(at)).font(FieldFont.caption).foregroundStyle(Contour.muted) }
                     }
                     Spacer(minLength: 0)
                 }

@@ -65,10 +65,23 @@ internal fun AcknowledgeQuestion(
       Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
       Column(Modifier.padding(start = 8.dp)) {
         Text(agree, style = MaterialTheme.typography.bodyLarge)
-        if (checked && at != null) Text(at.take(10), style = MaterialTheme.typography.bodySmall)
+        if (checked && at != null) Text(tickedAtText(at), style = MaterialTheme.typography.bodySmall)
       }
     }
   }
+}
+
+/** When the box was ticked, in the phone's own time zone and language (the stored text is UTC). Unreadable text is shown as stored. */
+internal fun tickedAtText(
+  at: String,
+  zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+  locale: java.util.Locale = java.util.Locale.getDefault(),
+): String {
+  val instant = runCatching { java.time.Instant.parse(at) }.getOrNull() ?: return at
+  return java.time.format.DateTimeFormatter
+    .ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+    .withLocale(locale)
+    .format(instant.atZone(zone))
 }
 
 /** The shown parts of a name or address question, in the order the web lays them out. */

@@ -107,4 +107,13 @@ final class AnswerCodecTests: XCTestCase {
         XCTAssertNil(AnswerCodec.fromParts([:]))
         XCTAssertEqual(AnswerCodec.toParts(nil), [:])
     }
+
+    func testATickedConsentShowsLocalTimeNotTheUtcDate() {
+        // 5 PM Pacific on Dec 23 is already Dec 24 in UTC.
+        let shown = AcknowledgeQuestionView.tickedAtText("2026-12-24T01:00:00.000Z",
+                                                         timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+                                                         locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(shown.contains("Dec 23, 2026"), shown)
+        XCTAssertEqual(AcknowledgeQuestionView.tickedAtText("not a date"), "not a date")
+    }
 }
