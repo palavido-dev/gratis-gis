@@ -289,6 +289,10 @@ class FieldApplication : Application() {
   /** Unsent work kept on the phone after the portal removed accounts, one entry per account and portal. The sign-in screen shows it. */
   val heldWork = kotlinx.coroutines.flow.MutableStateFlow<List<org.gratisgis.field.feature.offline.HeldWork>>(emptyList())
 
+  /** The account whose work holds a managed-portal switch, so a copy can be saved even when nobody is signed in. */
+  @Volatile
+  var switchScopeFallback: AccountScope? = null
+
   /** The held account whose rescue file is being saved, so the Outbox can find its work with nobody signed in. */
   @Volatile var heldRescueScope: AccountScope? = null
 
