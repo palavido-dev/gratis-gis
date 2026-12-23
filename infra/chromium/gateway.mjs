@@ -53,6 +53,10 @@ const BASE_ARGS = [
   '--no-first-run',
   '--no-default-browser-check',
   '--hide-scrollbars',
+  // The profile folder is a memory-backed /tmp, and a map book is one long
+  // session. Keep the tile cache small so it cannot fill the container.
+  '--disk-cache-size=33554432',
+  '--media-cache-size=1',
   '--mute-audio',
   '--remote-debugging-address=127.0.0.1',
   '--remote-debugging-port=0',
