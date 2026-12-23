@@ -6,7 +6,7 @@ const USGS =
 
 function rasterSource(cs: ReturnType<typeof basemapDataToStyle>): Record<string, unknown> {
   if (!cs || cs.kind !== 'inline') throw new Error('expected an inline style');
-  return (cs.style.sources as Record<string, Record<string, unknown>>).raster;
+  return (cs.style.sources as Record<string, Record<string, unknown>>).raster as Record<string, unknown>;
 }
 
 describe('basemap raster max zoom', () => {
