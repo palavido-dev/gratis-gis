@@ -726,7 +726,7 @@ __NAS_INIT_BODY__
     image: ghcr.io/palavido-dev/gratis-gis/chromium:${GG_IMAGE_TAG:-edge}
     pull_policy: always
     restart: unless-stopped
-    mem_limit: ${CHROMIUM_MEM_LIMIT:-1280m}
+    mem_limit: ${CHROMIUM_MEM_LIMIT:-1536m}
     # No capabilities: Chrome runs with --no-sandbox as the unprivileged
     # node user, inside this container and on its own network.
     security_opt:

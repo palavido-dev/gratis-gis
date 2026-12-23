@@ -287,9 +287,11 @@ Links in email use the address in the bootstrap log.
   processing and needs about 2.5 GB of RAM plus scratch disk. Set
   it to `off` on a small box. The portal then answers those requests
   with 503.
-- Chromium (printing and map books) gets 1280 MB of memory. A long map
-  book of busy imagery pages can come close to that: set
-  `CHROMIUM_MEM_LIMIT` (for example `2g`) if a book fails partway.
+- Chromium (printing and map books) gets 1536 MB of memory, a ceiling
+  and not a reservation. A map book of 240 pages with light imagery
+  peaked at about 1.1 GB. A book of very heavy imagery pages can come
+  closer: set `CHROMIUM_MEM_LIMIT` (for example `2g`) if a book fails
+  partway.
 - pg_tileserv is not in this file. The portal draws its own vector
   tiles on the API. Nothing in the app calls pg_tileserv, so maps
   do not need it.
