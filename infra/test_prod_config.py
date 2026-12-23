@@ -354,6 +354,13 @@ class ExternalDatabaseTests(unittest.TestCase):
         # No probe goes straight into a container named postgres any more.
         self.assertNotIn('"$PG_CTR" \\\n      psql', doctor)
 
+    def test_migration_tool_can_have_its_own_connection_parameters(self):
+        text = uncommented(PROD)
+        self.assertEqual(text.count("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}"), 1)
+        # Only the migrate service: every other client takes the shared one.
+        block = service_block("portal-migrate")
+        self.assertIn("${POSTGRES_MIGRATE_URL_PARAMS:-${POSTGRES_URL_PARAMS:-}}", block)
+
 
 if __name__ == "__main__":
     unittest.main()

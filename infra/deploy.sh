@@ -326,6 +326,14 @@ if gg_db_external_in infra/.env.prod; then
   GG_DB_HOST="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
   GG_DB_PORT="$(gg_env_file_value infra/.env.prod POSTGRES_PORT)"; GG_DB_PORT="${GG_DB_PORT:-5432}"
   echo "Database: external, ${GG_DB_HOST}:${GG_DB_PORT} (the bundled postgres service is not started)."
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    case "$line" in
+      FAIL*) echo "FATAL: ${line#FAIL }" >&2; GG_DB_TLS_FATAL=1 ;;
+      WARN*) echo "WARNING: ${line#WARN }" >&2 ;;
+    esac
+  done < <(gg_db_tls_problems infra/.env.prod)
+  [[ "${GG_DB_TLS_FATAL:-0}" == "0" ]] || exit 1
   # Fail now, with a clear message, rather than after the stack is half up.
   if ! timeout 10 bash -c "exec 3<>/dev/tcp/${GG_DB_HOST}/${GG_DB_PORT}" 2>/dev/null; then
     echo "FATAL: this server cannot reach the database at ${GG_DB_HOST}:${GG_DB_PORT}." >&2
@@ -384,6 +392,11 @@ else
 fi
 
 echo "=== Bringing up stack ==="
+if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
+  # The database server keeps its own backups. If this release's migrations
+  # go wrong, a point-in-time restore to just before them needs this time.
+  echo "Migrations start after $(date -u '+%Y-%m-%d %H:%M:%S') UTC. A point-in-time restore to just before that time undoes them."
+fi
 "${COMPOSE[@]}" up -d --remove-orphans
 # Drop the layers of the release that was just replaced.
 [[ "$GG_BUILD_ON_BOX" == "1" ]] || docker image prune -f >/dev/null 2>&1 || true

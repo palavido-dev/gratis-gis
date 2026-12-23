@@ -47,14 +47,18 @@ if [ "$DB_EXTERNAL" -eq 1 ]; then
   [ -n "$(gg_env_file_value "$ENV_FILE" POSTGRES_PORT)" ] || PG_ENV[3]="PGPORT=5432"
   _sm="$(gg_db_sslmode_in "$ENV_FILE")"
   [ -n "$_sm" ] && PG_ENV+=(-e "PGSSLMODE=$_sm")
+  _rc="$(gg_db_param_in "$ENV_FILE" sslrootcert)"
+  [ -n "$_rc" ] && PG_ENV+=(-e "PGSSLROOTCERT=$_rc")
 fi
 # pgx PASSWORD [-i] psql-args...: run psql where the database can be reached.
 pgx() {
   local pw="$1"; shift
   local flags=()
   if [ "${1:-}" = "-i" ]; then flags=(-i); shift; fi
-  docker exec ${flags[@]+"${flags[@]}"} ${PG_ENV[@]+"${PG_ENV[@]}"} \
-    -e PGPASSWORD="$pw" "$PG_CTR" psql "$@"
+  # The password goes through docker's own environment (-e NAME with no
+  # value), so it never shows in the host's process list.
+  PGPASSWORD="$pw" docker exec ${flags[@]+"${flags[@]}"} ${PG_ENV[@]+"${PG_ENV[@]}"} \
+    -e PGPASSWORD "$PG_CTR" psql "$@"
 }
 # The container pgx runs in.
 find_pg_ctr() {
@@ -391,6 +395,23 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   fi
 else
   warn "skipped (docker unavailable)"
+fi
+
+if [ "$DB_EXTERNAL" -eq 1 ]; then
+  section "Database connection security"
+  _tls="$(gg_db_tls_problems "$ENV_FILE")"
+  if [ -z "$_tls" ]; then
+    pass "external database: sslmode=verify-full with a certificate"
+  else
+    while IFS= read -r _l; do
+      case "$_l" in
+        FAIL*) fail "${_l#FAIL }" ;;
+        WARN*) warn "${_l#WARN }" ;;
+      esac
+    done <<TLS
+$_tls
+TLS
+  fi
 fi
 
 section "Store reachability"

@@ -79,15 +79,22 @@ verifies it. To check the server's identity everywhere:
 2. Set `POSTGRES_URL_PARAMS=?sslmode=verify-full&sslrootcert=/etc/gratisgis/db-ca.crt`.
    The file shows up at that path inside every container, so the same
    setting serves the portal, Keycloak and the backup tools.
+3. Set `POSTGRES_MIGRATE_URL_PARAMS=?sslmode=require&sslaccept=strict&sslcert=/etc/gratisgis/db-ca.crt`.
+   The migration tool (Prisma) ignores `sslrootcert` and `verify-full` and
+   would accept any certificate; these are its own names for the same
+   check. Do not skip this line.
 
 `verify-full` also checks that the host name matches the certificate, so
 `POSTGRES_HOST` must be the server's own name, not an IP address.
 
-Not yet confirmed: that the migration tool (Prisma) honors `sslrootcert`
-the way the others do. It is part of the trial on a real server. Until that
-is confirmed, and until you have run it, **use this only on a private
-network** (a private endpoint or a delegated subnet), never across the
-internet.
+`deploy.sh` stops if `POSTGRES_CA_FILE` is missing or empty, and both
+`deploy.sh` and `doctor.sh` warn when the mode is anything but `verify-full`.
+`infra/external-db-tls.test.sh` checks these settings against a server with a
+private CA: for psql, the portal's Node driver, Keycloak's JDBC driver and
+Prisma, the right CA connects and a different CA, no CA and a wrong host
+name are refused. What is not covered is Azure's own certificate chain
+(its root certificates change over time); that is part of the trial on a
+real server. Keycloak is tested through its driver, not the full container.
 
 ## Passwords and server logs
 
