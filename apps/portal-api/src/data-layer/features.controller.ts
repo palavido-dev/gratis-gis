@@ -10,6 +10,7 @@ import {
   HttpException,
   HttpStatus,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
   Optional,
   Param,
@@ -120,6 +121,8 @@ import {
 } from './feature-paging.js';
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
+import { extractDependencies } from '../items/dependency-extractor.js';
+import { compositeExportColumns, linkedFormQuestions, orphanAnswerQuestions } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
@@ -281,6 +284,8 @@ function assertFeatureIdShape(featureId: string): void {
   }
 }
 
+
+const csvExportLog = new Logger('CsvExport');
 
 /**
  * Per-layer feature CRUD for v3 data_layer items.
@@ -1591,8 +1596,6 @@ export class DataLayerFeaturesController {
     const isPoint =
       (layer as { geometryType?: string } | undefined)?.geometryType ===
       'point';
-    const plan = csvColumnPlan(fields, csvOpts, isPoint);
-
     // Pull the first page BEFORE any header is sent, as
     // streamFeatureCollection does, so a bad `at`, a bad filter or a
     // failed first read is a real error response and not a 200 with
@@ -1600,6 +1603,39 @@ export class DataLayerFeaturesController {
     const batches = this.v3.iterateFeatures(itemId, layerId, iterOpts);
     const iterator = batches[Symbol.asyncIterator]();
     let step = await iterator.next();
+
+    // Consent, name, address and grid answers have no declared field;
+    // columns for them come from the form(s) that write to this layer, and
+    // from answers whose question is gone, so records already collected
+    // export too. A failure here is logged, never silent, and does not
+    // stop the export.
+    try {
+      const questions = await linkedFormQuestions(
+        this.prisma,
+        item.orgId,
+        itemId,
+        layerId,
+        (data) => extractDependencies({ type: 'map', data }).itemIds,
+        (m) => csvExportLog.warn(`${itemId}/${layerId}: ${m}`),
+      );
+      const known = new Set<string>();
+      for (const q of questions) {
+        const id = (q as { id?: unknown } | null)?.id;
+        if (typeof id === 'string') known.add(id);
+      }
+      const firstPage = step.done ? [] : (step.value as Array<{ properties?: unknown }>);
+      const all = [...questions, ...orphanAnswerQuestions(firstPage, known, fields.map((f) => f.name))];
+      const reserved = [...fields.map((f) => f.label || f.name), 'geometry_lon', 'geometry_lat', 'geometry_wkt'];
+      const extra = compositeExportColumns(all, fields.map((f) => f.name), reserved);
+      if (extra.length > 0) csvOpts.extraColumns = extra;
+    } catch (err) {
+      csvExportLog.error(
+        `${itemId}/${layerId}: the consent, name and address columns were left out of this export: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    const plan = csvColumnPlan(fields, csvOpts, isPoint);
 
     const filenameStem = layerId.replace(/[^\w.-]+/g, '_');
     res.setHeader('content-type', 'text/csv; charset=utf-8');
