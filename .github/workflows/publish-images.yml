@@ -42,6 +42,12 @@ on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
+  # Mondays, 07:30 UTC: republish the tip of main so the Chromium image
+  # gets Debian's security updates (the build refreshes its package layer
+  # each ISO week), even when nothing merged. Needs CI and Security green
+  # on that commit, like a manual run.
+  schedule:
+    - cron: "30 7 * * 1"
 
 permissions:
   contents: read

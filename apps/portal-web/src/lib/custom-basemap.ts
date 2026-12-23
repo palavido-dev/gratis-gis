@@ -8,7 +8,7 @@ import type { PMTiles } from 'pmtiles';
 // handler shape are unchanged from 0.8.
 import { cogProtocol } from '@geomatico/maplibre-cog-protocol';
 import type { BasemapData } from '@gratis-gis/shared-types';
-import { sanitizeAttributionHtml } from '@gratis-gis/shared-types';
+import { basemapImageryCeiling, sanitizeAttributionHtml } from '@gratis-gis/shared-types';
 
 // Register the pmtiles:// AND cog:// protocols with MapLibre
 // once per page load.
@@ -119,6 +119,19 @@ export interface CustomBasemap {
   isDefault: boolean;
 }
 
+/**
+ * `maxzoom` for a raster tile source, or nothing when the deepest level is
+ * not known. With it, MapLibre stretches the deepest tile past that level.
+ * Without it MapLibre asks for tiles down to level 22, a provider that stops
+ * earlier (USGS imagery stops at 16) answers 404, and the basemap goes blank
+ * once the map is zoomed in further than the imagery goes, which a printed
+ * page at 1 inch = 100 ft or closer always is.
+ */
+function rasterMaxZoom(data: BasemapData): { maxzoom?: number } {
+  const ceiling = basemapImageryCeiling(data);
+  return ceiling === undefined ? {} : { maxzoom: ceiling };
+}
+
 // The bundled Noto Sans under public/basemap/fonts, so no basemap depends
 // on a third-party font server (#1518). Relative: transformRequest makes
 // it absolute in the browser, and the book renderer resolves it too.
@@ -196,6 +209,7 @@ export function customBasemapToStyle(b: CustomBasemap): CustomStyle {
             type: 'raster',
             tiles: [b.url],
             tileSize: 256,
+            ...rasterMaxZoom({ version: 1, kind: 'tile-url', tileUrl: b.url }),
             attribution,
           },
         },
@@ -374,6 +388,7 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
             type: 'raster',
             tiles: [tileUrl],
             tileSize: 256,
+            ...rasterMaxZoom(d),
             attribution,
           },
         },
