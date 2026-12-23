@@ -8,7 +8,7 @@
 # before. Node's standard modules only; there is nothing to npm-install.
 #
 # Same Node base as portal-api, so one base to scan and bump.
-FROM node:24.22.3-bookworm-slim
+FROM node:24.23.0-bookworm-slim
 
 # Bumped by the publish workflow once a week. A cached build would
 # otherwise keep the Chromium of the first build for ever, and the
