@@ -63,7 +63,19 @@ function rememberForThisCall<D extends CollectionGrantDeps & {
     }
     return hit as Promise<T>;
   };
-  const who = (u: AuthUser) => `${u.id}:${u.orgId}`;
+  // Keyed by the principal object, not by its id: one call can carry two
+  // principals for the same person (a read-only key and the full owner),
+  // and they must not share an answer.
+  const ids = new WeakMap<object, number>();
+  let counter = 0;
+  const who = (u: AuthUser): number => {
+    let n = ids.get(u);
+    if (n === undefined) {
+      n = counter++;
+      ids.set(u, n);
+    }
+    return n;
+  };
   const items = Object.create(deps.items) as D['items'];
   items.get = ((u: AuthUser, id: string, opts?: unknown) =>
     once(`get:${who(u)}:${id}:${JSON.stringify(opts ?? null)}`, () =>

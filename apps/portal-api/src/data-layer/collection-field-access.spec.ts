@@ -192,5 +192,31 @@ describe('a form\'s own Submissions table the collector cannot open', () => {
       const r = await run(deps({ layerEdit: false, ownerCanEdit: false }));
       expect(by(r, 'sites')).toMatchObject({ canAdd: false, canEdit: false, via: 'none' });
     });
+
+    it('does not share an answer between two principals for the same person', async () => {
+      // The caller owns the collection but signed in with a read-only key: the
+      // principal the call carries cannot edit the layer, while the owner
+      // principal it looks up for the same person can. Same id, same org.
+      const readOnlyKey = { id: 'owner', orgId: ORG } as AuthUser;
+      const fullOwner = { id: 'owner', orgId: ORG } as AuthUser;
+      const d = deps({ layerEdit: false });
+      const freeze = <T extends object>(o: T): T => {
+        for (const v of Object.values(o)) if (v && typeof v === 'object') freeze(v as object);
+        return Object.freeze(o);
+      };
+      const get = d.items.get;
+      d.items.get = jest.fn(async (u: unknown, id: string) => freeze(structuredClone(await get(u, id)))) as never;
+      d.items.assertCanEditData = jest.fn(async (who: AuthUser) => {
+        if (who === readOnlyKey) throw new ForbiddenException();
+      }) as never;
+      d.principalFor = async () => fullOwner;
+      const r = await collectionFieldAccess(d as never, readOnlyKey, DC);
+      // The read-only key may not edit the layer itself (layerEdit false) but the owner
+      // principal can, so the collection path is open. A shared answer would have refused both.
+      expect(by(r, 'sites')).toMatchObject({ canAdd: true, via: 'collection' });
+      const edits = (d.items.assertCanEditData as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(edits).toContain(readOnlyKey);
+      expect(edits).toContain(fullOwner);
+    });
   });
 });
