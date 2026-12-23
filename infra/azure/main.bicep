@@ -40,6 +40,10 @@ param tags object = {
 @description('VM size. 4 vCPU and 16 GB is the starting point.')
 param vmSize string = 'Standard_D4as_v5'
 
+@description('Disk controller. Newer sizes (the v7 series, for example) only take NVMe and a new subscription may have nothing else open; older sizes only take SCSI. Check docs/cloud/azure.md before the first deploy.')
+@allowed(['SCSI', 'NVMe'])
+param diskControllerType string = 'SCSI'
+
 param adminUsername string = 'gratisadmin'
 
 @description('Public half of the SSH key used to sign in. Password sign-in is off.')
@@ -169,6 +173,7 @@ var guardWatchB64 = loadFileAsBase64('gratisgis-imds-watch.service')
 var cloudInitTemplate = loadTextContent('cloud-init.yaml')
 var cloudInitTokens = [
   { token: '__KEY_VAULT_NAME__', value: kvName }
+  { token: '__DATA_DISK_DEVICE__', value: diskControllerType == 'NVMe' ? '/dev/disk/azure/data/by-lun/0' : '/dev/disk/azure/scsi1/lun0' }
   { token: '__SYNC_SCRIPT_B64__', value: syncScriptB64 }
   { token: '__SEED_SCRIPT_B64__', value: seedScriptB64 }
   { token: '__UNIT_B64__', value: unitB64 }
@@ -360,6 +365,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
   properties: {
     hardwareProfile: { vmSize: vmSize }
     storageProfile: {
+      diskControllerType: diskControllerType
       imageReference: {
         publisher: 'Canonical'
         offer: 'ubuntu-24_04-lts'
