@@ -1,0 +1,14 @@
+[Unit]
+Description=Update the metadata guard when the postgres container starts
+Documentation=https://github.com/palavido-dev/gratis-gis/blob/main/docs/cloud/azure.md
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+ExecStart=/usr/local/sbin/gg-imds-guard --watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

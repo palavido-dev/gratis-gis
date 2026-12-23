@@ -20,3 +20,8 @@ ef36199440ce729abca69ed7b016e916b29c5a9f:infra/reset-portal-password.sh:generic-
 f76ad8ce250e533f1b865ccab39f86974140d3db:apps/portal-api/src/storage/storage-inline-pdf.spec.ts:generic-api-key:10
 # Azurite's well-known development account key, published in Microsoft's docs. It only opens the local emulator used by the backup test (2026-12-23).
 9503214511fba23825fe1f5e8d582d405e7194ba:infra/pitr/azurite.pitr.test.sh:generic-api-key:39
+# 2026-12-23: Azure built-in role definition IDs in infra/azure/main.bicep.
+# They are public, identical in every tenant (Key Vault Secrets Officer and
+# Storage Blob Data Contributor), and grant nothing by themselves.
+347452c0ec35e2ace302978514b66c2567d03d74:infra/azure/main.bicep:generic-api-key:125
+347452c0ec35e2ace302978514b66c2567d03d74:infra/azure/main.bicep:generic-api-key:126

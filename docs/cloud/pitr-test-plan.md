@@ -1,9 +1,10 @@
 # Continuous backup test plan
 
-Status: draft (RB-18 stage 1). Part B passed on 2026-11-29 on one
-Windows PC with Docker. Parts C to E have **not been run yet**.
-Run them in order before turning this on for any client. Record
-results and times at the bottom.
+Status: RB-18 stage 1. Part B passed on 2026-11-29 on one Windows PC
+with Docker. Part C ran on a staging server on 2026-12-08 with the
+gaps listed in part E. Part D has not run. Run the open items before
+turning this on for any client. Record results and times at the
+bottom.
 
 Design: [backup-design.md](backup-design.md). Restore steps:
 [restore-runbook.md](restore-runbook.md).
@@ -332,6 +333,16 @@ result in the table below with the part name "E-Azure".
 | Date | Part | Result | Restore time | Data lost | Who |
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-29 | B | Pass, see notes | under 1 minute (66 MB test database) | B2: about 30 seconds | Local Docker, Windows PC |
+| 2026-12-08 | C, steps 1 to 3, 6 | Pass | n/a | Abrupt loss: 46 s of writes (limit 300 s); timed archive after restore 36 s (limit 90 s) | Staging server, B2 test bucket |
+| 2026-12-08 | C, step 4 | Pass with limits | n/a | n/a | Staging server. Marker row and a Keycloak user checked through the admin API; nobody signed in with a password |
+| 2026-12-08 | C, step 5 | Pass on local S3 only | n/a | n/a | Not run on B2. A stand-in object was used, not the attachment API |
+| 2026-12-08 | C, step 7 | Pass for the mechanics | restore 27.5 s, replay about 1 min, about 6 min from "server created" to a checked database | n/a | Second hourly server, read-only drill key. The source database had no organization data, and no user signed in on the new server |
+| 2026-12-08 | C, step 8 | Partial | n/a | n/a | Base compose file has no `archive_mode`. The check on a server without `infra/.env.pitr` was not run |
+
+Still to run: part C steps 4 and 5 with real data, a real sign-in and the
+B2 bucket, step 7 with a sign-in, step 8 as written, and part D. Part D
+has never run, so by the 35-day rule above it counts as overdue from
+2027-01-12.
 
 Notes on the 2026-11-29 run (the last one that day):
 
