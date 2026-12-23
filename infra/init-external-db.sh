@@ -35,46 +35,15 @@ set -euo pipefail
 : "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}"
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD
 
-psql_major="$(psql --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
-if [[ ! "$psql_major" =~ ^[0-9]+$ ]] || (( psql_major < 15 )); then
-  echo "FATAL: psql 15 or newer is required (found: $(psql --version 2>&1 | head -1))" >&2
-  exit 1
-fi
-
-# Percent-decode a URL part.
-urldecode() {
-  # Backslashes first: %b would read them as escapes.
-  local s="${1//\\/\\\\}"
-  printf '%b' "${s//%/\\x}"
-}
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib-pg-conn.sh
+. "$here/lib-pg-conn.sh"
+gg_require_psql15
 
 # Turn ADMIN_DATABASE_URL into libpq environment variables, so psql is
 # started with no URL (and no password) on its command line.
 if [[ -n "${ADMIN_DATABASE_URL:-}" ]]; then
-  re='^postgres(ql)?://(([^:@/]*)(:([^@]*))?@)?([^:/?]+|\[[^]]+\])(:([0-9]+))?(/([^?]*))?(\?(.*))?$'
-  if [[ ! "$ADMIN_DATABASE_URL" =~ $re ]]; then
-    echo "FATAL: ADMIN_DATABASE_URL is not a postgresql:// URL" >&2
-    exit 1
-  fi
-  [[ -n "${BASH_REMATCH[3]}" ]] && export PGUSER="$(urldecode "${BASH_REMATCH[3]}")"
-  [[ -n "${BASH_REMATCH[5]}" ]] && export PGPASSWORD="$(urldecode "${BASH_REMATCH[5]}")"
-  host="${BASH_REMATCH[6]}"; host="${host#[}"; host="${host%]}"
-  export PGHOST="$(urldecode "$host")"
-  [[ -n "${BASH_REMATCH[8]}" ]] && export PGPORT="${BASH_REMATCH[8]}"
-  query="${BASH_REMATCH[12]}"
-  IFS='&' read -ra pairs <<< "$query"
-  for pair in "${pairs[@]}"; do
-    key="${pair%%=*}"; val="$(urldecode "${pair#*=}")"
-    case "$key" in
-      sslmode) export PGSSLMODE="$val" ;;
-      sslrootcert) export PGSSLROOTCERT="$val" ;;
-      sslcert) export PGSSLCERT="$val" ;;
-      sslkey) export PGSSLKEY="$val" ;;
-      connect_timeout) export PGCONNECT_TIMEOUT="$val" ;;
-      schema|"") ;;
-      *) echo "FATAL: ADMIN_DATABASE_URL has a parameter this script does not pass on: $key (use the PG* variables)" >&2; exit 1 ;;
-    esac
-  done
+  gg_pg_env_from_url ADMIN_DATABASE_URL
 fi
 : "${PGHOST:?set ADMIN_DATABASE_URL or PGHOST (with PGUSER and PGPASSWORD)}"
 : "${PGUSER:?the administrator login is missing (ADMIN_DATABASE_URL or PGUSER)}"

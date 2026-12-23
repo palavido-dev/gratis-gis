@@ -25,8 +25,13 @@ hostpart="${server#*://}"; hostpart="${hostpart#*@}"
 owner_url="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${hostpart}/${POSTGRES_DB}${query}"
 admin_db() { psql "${server}/postgres${query}" -v ON_ERROR_STOP=1 -At "$@"; }
 
+ADMIN2=gg_admin_ns_test
+APP_ROLE=gg_test_app SYSTEM_ROLE=gg_test_sys
+export APP_ROLE SYSTEM_ROLE
 cleanup() {
   admin_db -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
+           -c "DROP ROLE IF EXISTS ${APP_ROLE}" -c "DROP ROLE IF EXISTS ${SYSTEM_ROLE}" \
+           -c "DROP ROLE IF EXISTS ${ADMIN2}" \
            -c "DROP ROLE IF EXISTS ${POSTGRES_USER}" -c "DROP ROLE IF EXISTS keycloak" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -58,5 +63,51 @@ psql "$owner_url" -v ON_ERROR_STOP=1 -q -c 'CALL partman.run_maintenance_proc()'
   || fail "observation is not owned by the owner login"
 psql "$owner_url" -v ON_ERROR_STOP=1 -At -f "$here/postgres/partition-runway.sql" | grep -q . \
   || fail "partition runway check returned nothing"
+
+# --- The two restricted logins, as a superuser and as a managed-style admin.
+roles_url() { echo "postgresql://${1}:${2}@${hostpart}/${POSTGRES_DB}${query}"; }
+check_roles() {
+  local app="postgresql://${APP_ROLE}:app-test-pw@${hostpart}/${POSTGRES_DB}${query}"
+  local sys="postgresql://${SYSTEM_ROLE}:sys-test-pw@${hostpart}/${POSTGRES_DB}${query}"
+  local org=1a000000-0000-4000-8000-00000000000a
+  psql "$owner_url" -v ON_ERROR_STOP=1 -q \
+    -c "DELETE FROM org_entitlement WHERE org_id = '$org'" -c "DELETE FROM organization WHERE id = '$org'" \
+    -c "INSERT INTO organization (id, slug, name) VALUES ('$org', 'ci-lock', 'ci-lock')" \
+    -c "INSERT INTO org_entitlement (org_id) VALUES ('$org')"
+  rows() { psql "$1" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM org_entitlement"; }
+  [[ "$(rows "$owner_url")" == "1" ]] || fail "the owner does not see the seeded row"
+  [[ "$(rows "$app")" == "0" ]] || fail "the app login sees rows with no stamp"
+  [[ "$(rows "$sys")" == "1" ]] || fail "the system login does not see every row"
+  [[ "$(psql "$app" -At -v ON_ERROR_STOP=1 -c "SELECT set_config('gratis.org_id', '$org', false), set_config('gratis.ctx', 'org', false)" -c "SELECT count(*) FROM org_entitlement" | tail -1)" == "1" ]] \
+    || fail "the app login does not see its own org"
+  [[ "$(psql "$app" -At -c "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")" == "f|f" ]] || fail "app login attributes"
+  [[ "$(psql "$sys" -At -c "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")" == "f|t" ]] || fail "system login attributes"
+  for url in "$app" "$sys"; do
+    if psql "$url" -q -c "CREATE TABLE ci_denied (id int)" 2>/dev/null; then fail "a restricted login created a table"; fi
+  done
+}
+
+export APP_DB_PASSWORD=app-test-pw SYSTEM_DB_PASSWORD=sys-test-pw
+# 1. A superuser (as before).
+OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" >/dev/null \
+  || fail "create-db-roles.sh fails as a superuser"
+check_roles
+psql "${server}/${POSTGRES_DB}${query}" -v ON_ERROR_STOP=1 -q \
+  -c "DROP OWNED BY ${APP_ROLE}, ${SYSTEM_ROLE}" >/dev/null
+admin_db -c "DROP ROLE ${APP_ROLE}, ${SYSTEM_ROLE}" >/dev/null
+
+# 2. An administrator that is not a superuser: CREATEROLE, CREATEDB and
+# BYPASSRLS, a member of the table owner, and the owner of what it
+# installed (the way a managed server's administrator is). This is a
+# stand-in; the real one is checked on an Azure server.
+admin_db -c "CREATE ROLE ${ADMIN2} LOGIN PASSWORD 'admin2-test-pw' NOSUPERUSER CREATEROLE CREATEDB BYPASSRLS" \
+         -c "GRANT ${POSTGRES_USER} TO ${ADMIN2}" >/dev/null
+psql "${server}/${POSTGRES_DB}${query}" -v ON_ERROR_STOP=1 -q \
+  -c "ALTER SCHEMA partman OWNER TO ${ADMIN2}" >/dev/null
+for i in 1 2; do  # twice: it must be idempotent
+  OWNER_DATABASE_URL="$(roles_url "$ADMIN2" admin2-test-pw)" "$here/postgres/create-db-roles.sh" >/dev/null 2>&1 \
+    || fail "create-db-roles.sh fails as a non-superuser administrator (run $i)"
+done
+check_roles
 
 echo "ok: external database setup, migrations and partition maintenance as a non-superuser owner"

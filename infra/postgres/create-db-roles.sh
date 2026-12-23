@@ -4,13 +4,23 @@
 # serves several organizations. Idempotent. Never run it from a Prisma
 # migration (roles belong to the whole cluster and need passwords).
 #
-# MUST run as a database SUPERUSER (in the production compose that is
-# POSTGRES_USER). Creating a login that bypasses row-level security
-# needs it, and the script stops with a clear message otherwise.
+# Run it as an administrator login. That is either
+#   - a database SUPERUSER (in the production compose that is
+#     POSTGRES_USER), or
+#   - on a managed server with no superuser (Azure Database for
+#     PostgreSQL, PostgreSQL 16 or newer), the administrator login: it
+#     needs CREATEROLE and the BYPASSRLS attribute itself (a login can
+#     only hand out attributes it has), and it must be a member of the
+#     table owner (infra/init-external-db.sh arranges that).
+# Creating a login that bypasses row-level security needs one of the two,
+# and the script stops with a clear message otherwise.
 #
-#   OWNER_DATABASE_URL=postgresql://superuser:pw@host:5432/gratisgis \
+#   OWNER_DATABASE_URL=postgresql://admin:pw@host:5432/gratisgis \
 #   APP_DB_PASSWORD=... SYSTEM_DB_PASSWORD=... \
 #   infra/postgres/create-db-roles.sh
+#
+# The URL's password and the two new passwords never appear on a command
+# line (they go to psql through the environment). Needs psql 15 or newer.
 #
 # Logins:
 #   gratisgis_app     Reads and writes rows, cannot change tables, and
@@ -69,25 +79,39 @@ if [[ "$APP_ROLE" == "$SYSTEM_ROLE" ]]; then
   exit 1
 fi
 
-# libpq rejects Prisma's ?schema= parameter. Remove only that one, so
-# sslmode and the rest still apply.
-conn="$(printf '%s' "$OWNER_DATABASE_URL" | sed -E 's/([?&])schema=[^&]*&/\1/; s/[?&]schema=[^&]*$//')"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib-pg-conn.sh
+. "$here/../lib-pg-conn.sh"
+gg_require_psql15
+gg_pg_env_from_url OWNER_DATABASE_URL
+unset OWNER_DATABASE_URL
+export APP_DB_PASSWORD SYSTEM_DB_PASSWORD
 
-psql "$conn" -v ON_ERROR_STOP=1 -q \
-  -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" \
-  -v app_pw="$APP_DB_PASSWORD" -v sys_pw="$SYSTEM_DB_PASSWORD" <<'SQL'
+psql -v ON_ERROR_STOP=1 -q -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" <<'SQL'
+\getenv app_pw APP_DB_PASSWORD
+\getenv sys_pw SYSTEM_DB_PASSWORD
 SELECT current_database() AS db,
        coalesce(
          (SELECT pg_get_userbyid(c.relowner) FROM pg_class c
            WHERE c.relname = '_prisma_migrations' AND c.relnamespace = 'public'::regnamespace),
          (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database())
        ) AS owner,
-       (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS is_super \gset
+       (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS is_super,
+       (SELECT rolcreaterole AND rolbypassrls FROM pg_roles WHERE rolname = current_user) AS can_make_bypass \gset
 
 \if :is_super
+\elif :can_make_bypass
+  -- A managed server's administrator. It has to act for the table owner
+  -- (default privileges and grants on the owner's tables).
+  SELECT pg_has_role(current_user, :'owner', 'MEMBER') AS is_owner_member \gset
+  \if :is_owner_member
+  \else
+    \echo 'FATAL: this login must be a member of the table owner role. Run: GRANT <owner> TO <this login>; (infra/init-external-db.sh does it).'
+    DO $$ BEGIN RAISE EXCEPTION 'the administrator login is not a member of the table owner'; END $$;
+  \endif
 \else
-  \echo 'FATAL: run create-db-roles.sh as a database superuser. A login that bypasses row-level security can only be created by one.'
-  DO $$ BEGIN RAISE EXCEPTION 'create-db-roles.sh needs a superuser login'; END $$;
+  \echo 'FATAL: run create-db-roles.sh as a database superuser, or as a login that has both CREATEROLE and BYPASSRLS (a managed server administrator on PostgreSQL 16 or newer). A login that bypasses row-level security can only be created by one of those.'
+  DO $$ BEGIN RAISE EXCEPTION 'create-db-roles.sh needs a superuser or an administrator with CREATEROLE and BYPASSRLS'; END $$;
 \endif
 
 -- Create each login once; always reset the password and attributes.
@@ -100,8 +124,22 @@ SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'sys') AS sys_new \gs
   CREATE ROLE :"sys" LOGIN;
 \endif
 
-ALTER ROLE :"app" LOGIN PASSWORD :'app_pw' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
-ALTER ROLE :"sys" LOGIN PASSWORD :'sys_pw' NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+-- Only a superuser may write the SUPERUSER or REPLICATION attributes, even
+-- to switch them off. A managed server's administrator skips those two
+-- clauses; a login this script creates has neither, and one that already
+-- existed with either is refused below.
+\if :is_super
+  ALTER ROLE :"app" LOGIN PASSWORD :'app_pw' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+  ALTER ROLE :"sys" LOGIN PASSWORD :'sys_pw' NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+\else
+  ALTER ROLE :"app" LOGIN PASSWORD :'app_pw' NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  ALTER ROLE :"sys" LOGIN PASSWORD :'sys_pw' BYPASSRLS NOCREATEDB NOCREATEROLE;
+  SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (:'app', :'sys') AND (rolsuper OR rolreplication)) AS bad_attrs \gset
+  \if :bad_attrs
+    \echo 'FATAL: the app or system login already exists with SUPERUSER or REPLICATION. Only a superuser can remove those; drop the login or have a superuser fix it.'
+    DO $$ BEGIN RAISE EXCEPTION 'restricted login has SUPERUSER or REPLICATION'; END $$;
+  \endif
+\endif
 
 -- Same query time limit as the owner (migration 20260518150000).
 ALTER ROLE :"app" SET statement_timeout = '30s';
@@ -111,7 +149,20 @@ GRANT CONNECT ON DATABASE :"db" TO :"app", :"sys";
 GRANT USAGE ON SCHEMA public TO :"app", :"sys";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app", :"sys";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app", :"sys";
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"app", :"sys";
+-- A superuser grants every function in the schema, as before. A managed
+-- server's administrator may not own the extension functions (the
+-- platform installs pg_stat_statements, and its reset function cannot be
+-- granted by anyone else: the whole statement fails), so it grants only
+-- the functions the table owner created. Extension functions that the
+-- portal calls (PostGIS, pg_trgm) already allow PUBLIC to run them.
+\if :is_super
+  GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"app", :"sys";
+\else
+  SELECT format('GRANT EXECUTE ON ROUTINE %s TO %I, %I', p.oid::regprocedure, :'app', :'sys')
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND pg_get_userbyid(p.proowner) = :'owner' \gexec
+\endif
 
 -- Tables, sequences and functions the owner creates later (new
 -- migrations) get the same grants without rerunning this script.
