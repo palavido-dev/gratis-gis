@@ -225,6 +225,64 @@ describe('KeycloakAdminService.setMfaRequired reaches existing accounts', () => 
   });
 });
 
+describe('KeycloakAdminService offline session limits', () => {
+  const realFetch = globalThis.fetch;
+  let svc: KeycloakAdminService;
+  let realm: Record<string, unknown>;
+  let puts: Array<Record<string, unknown>>;
+
+  beforeEach(() => {
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = {
+      accessToken: 'token',
+      expiresAt: Date.now() + 60_000,
+    };
+    realm = { offlineSessionIdleTimeout: 2_592_000 };
+    puts = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify(realm), { status: 200 });
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('reads the Keycloak defaults as 30 days idle and no maximum', async () => {
+    await expect(svc.getOfflineSessionLimits()).resolves.toEqual({ idleDays: 30, maxDays: 0 });
+  });
+
+  it('reports a maximum only while it is switched on', async () => {
+    realm = {
+      offlineSessionIdleTimeout: 7 * 86_400,
+      offlineSessionMaxLifespanEnabled: false,
+      offlineSessionMaxLifespan: 60 * 86_400,
+    };
+    await expect(svc.getOfflineSessionLimits()).resolves.toEqual({ idleDays: 7, maxDays: 0 });
+    realm.offlineSessionMaxLifespanEnabled = true;
+    await expect(svc.getOfflineSessionLimits()).resolves.toEqual({ idleDays: 7, maxDays: 60 });
+  });
+
+  it('writes seconds and switches the maximum on or off', async () => {
+    await svc.setOfflineSessionLimits(14, 90);
+    await svc.setOfflineSessionLimits(30, 0);
+    expect(puts).toEqual([
+      {
+        offlineSessionIdleTimeout: 14 * 86_400,
+        offlineSessionMaxLifespanEnabled: true,
+        offlineSessionMaxLifespan: 90 * 86_400,
+      },
+      { offlineSessionIdleTimeout: 30 * 86_400, offlineSessionMaxLifespanEnabled: false },
+    ]);
+  });
+});
+
 describe('KeycloakAdminService.listServiceAccountUsernames', () => {
   const realFetch = globalThis.fetch;
   let svc: KeycloakAdminService;

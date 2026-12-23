@@ -586,7 +586,8 @@ fi
 #   2. Every restored realm user holds offline_access, so the
 #      native clients' PKCE flow doesn't 400 with "Offline tokens
 #      not allowed for the user or client" on first sign-in.
-#   3. The realm's offline session idle timeout is pinned to 30 days.
+#   3. (Retired.) The offline session idle timeout is no longer pinned
+#      here; it is set in Admin > Security.
 #   4. The portal-api-admin service account keeps its portal-admin
 #      identity (org / org_role mappers + attributes), which the
 #      pre-snapshot cleanup in snapshot-golden.sh depends on.
@@ -727,13 +728,6 @@ json.dump({"redirectUris": nxt}, sys.stdout)
       echo "qgis-plugin redirect list already tight (or could not be read)."
     fi
     rm -f /tmp/gg-qgis-update.json
-  fi
-
-  # --- realm: offline session idle timeout (30 days, pinned) ---
-  if KC update realms/gratis-gis -s offlineSessionIdleTimeout=2592000; then
-    echo "offlineSessionIdleTimeout pinned to 30 days."
-  else
-    echo "WARN: realm offlineSessionIdleTimeout update failed." >&2
   fi
 
   # --- realm: sign-in and admin events ---
