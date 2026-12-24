@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,10 +11,11 @@ import {
   Optional,
   Param,
   Post,
+  Query,
   Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import type { RegisterFeatureAttachmentInput } from '@gratis-gis/shared-types';
 
@@ -46,6 +48,8 @@ class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
   @IsInt() @Min(0) @Max(FEATURE_ATTACHMENT_MAX_BYTES) sizeBytes!: number;
   @IsString() @MaxLength(1024) storageKey!: string;
   @IsString() @MaxLength(2048) storageUrl!: string;
+  /** A copy job of the caller's on this layer that this file is part of. See FeatureAttachment.copyJobId. */
+  @IsOptional() @IsUUID() copyJobId?: string;
 }
 
 /**
@@ -148,6 +152,7 @@ export class DataLayerAttachmentsController {
       dto,
       user.id,
       access,
+      dto.copyJobId ? { copyJobId: dto.copyJobId } : {},
     );
   }
 
@@ -233,7 +238,11 @@ export class DataLayerAttachmentsController {
     @Param('fid') featureId: string,
     @Param('attId') attachmentId: string,
     @Headers('x-data-collection-id') dataCollectionId?: string,
+    @Query('copyJobId') copyJobId?: string,
   ) {
+    if (copyJobId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(copyJobId)) {
+      throw new BadRequestException('copyJobId must be a UUID.');
+    }
     const access = await assertAttachmentAccess(
       this.items,
       this.sharing,
@@ -274,6 +283,9 @@ export class DataLayerAttachmentsController {
         });
       }
     }
-    await this.attachments.remove(itemId, layerId, featureId, attachmentId);
+    await this.attachments.remove(itemId, layerId, featureId, attachmentId, {
+      userId: user.id,
+      ...(copyJobId !== undefined ? { copyJobId } : {}),
+    });
   }
 }

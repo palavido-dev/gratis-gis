@@ -1205,6 +1205,25 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  */
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
+/**
+ * The layer as a replace import leaves it, for the edit guard of the next one: its syncVersion, the time, how
+ * many attachment edits it has seen, and the job that made the copy. Built from the layer row read under the
+ * item lock in the import's own transaction.
+ */
+function copyPointOf(
+  layer: Record<string, unknown>,
+  syncVersion: number,
+  copyJobId: string | undefined,
+): { syncVersion: number; copiedAt: string; attachmentEdits: number; copyJobId?: string } {
+  const edits = typeof layer.attachmentEdits === 'number' ? layer.attachmentEdits : 0;
+  return {
+    syncVersion,
+    copiedAt: new Date().toISOString(),
+    attachmentEdits: edits,
+    ...(copyJobId !== undefined ? { copyJobId } : {}),
+  };
+}
+
 function asItemData(value: unknown): {
   version?: number;
   layers?: Array<Record<string, unknown>>;
@@ -1473,6 +1492,15 @@ export class DataLayerEngine {
        * whole copy is rolled back.
        */
       expectSyncVersion?: number;
+      /**
+       * A replace import: record where it left the layer (syncVersion, time, attachments) in the same
+       * transaction, so a guarded replace later has a copy point to compare with.
+       */
+      recordCopyPoint?: boolean;
+      /** The import job doing this replace; recorded in the copy point so only it may tag attachments. */
+      copyJobId?: string;
+      /** The layer's attachmentEdits when the guard looked; checked again under the lock. */
+      expectAttachmentEdits?: number;
     },
   ): Promise<{ wrote: boolean; syncVersion: number }> {
     const scope = this.scope(args.itemId, args.layerId);
@@ -1486,7 +1514,11 @@ export class DataLayerEngine {
         const now = asItemData(locked.rows[0]?.data_json);
         const layerNow = now?.layers?.find((l) => l.id === args.layerId);
         const seen = typeof layerNow?.syncVersion === 'number' ? layerNow.syncVersion : 0;
-        if (seen !== args.expectSyncVersion) {
+        const seenAttachments = typeof layerNow?.attachmentEdits === 'number' ? layerNow.attachmentEdits : 0;
+        if (
+          seen !== args.expectSyncVersion ||
+          (args.expectAttachmentEdits !== undefined && seenAttachments !== args.expectAttachmentEdits)
+        ) {
           throw new ConflictException(
             'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
           );
@@ -1543,6 +1575,26 @@ export class DataLayerEngine {
       const layer = data?.layers?.find((l) => l.id === args.layerId);
       const prev =
         layer && typeof layer.syncVersion === 'number' ? layer.syncVersion : 0;
+      if (args.replace && args.recordCopyPoint && data && Array.isArray(data.layers)) {
+        // A replace that changed nothing still defines the layer as an untouched copy.
+        const lockedNow = await writer.query<{ data_json: unknown }>(
+          'SELECT data_json FROM item WHERE id = $1::uuid FOR UPDATE',
+          [args.itemId],
+        );
+        const nowData = asItemData(lockedNow.rows[0]?.data_json);
+        const at = nowData?.layers?.findIndex((l) => l.id === args.layerId) ?? -1;
+        if (nowData && Array.isArray(nowData.layers) && at >= 0) {
+          const layersNow = nowData.layers.slice();
+          const was = layersNow[at]!;
+          const syncNow = typeof was.syncVersion === 'number' ? was.syncVersion : 0;
+          layersNow[at] = { ...was, copyPoint: copyPointOf(was, syncNow, args.copyJobId) };
+          await writer.query(
+            `UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1::uuid`,
+            [args.itemId, JSON.stringify({ ...nowData, layers: layersNow })],
+          );
+          return { wrote: false, syncVersion: syncNow };
+        }
+      }
       return { wrote: false, syncVersion: prev };
     }
     locked ??= await writer.query<{ data_json: unknown }>(
@@ -1614,7 +1666,13 @@ export class DataLayerEngine {
       );
     }
     const nextLayers = data.layers.slice();
-    nextLayers[idx] = { ...current, syncVersion: next };
+    nextLayers[idx] = {
+      ...current,
+      syncVersion: next,
+      ...(args.replace && args.recordCopyPoint
+        ? { copyPoint: copyPointOf(current, next, args.copyJobId) }
+        : {}),
+    };
     await writer.query(
       `UPDATE item
        SET data_json = $2::jsonb, updated_at = now()

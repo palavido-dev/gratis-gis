@@ -284,7 +284,7 @@ describe('feature attachments (failure c)', () => {
   }
 
   it("register refuses another feature's attachment key", async () => {
-    const prisma = { ...prismaWith(), featureAttachment: { create: jest.fn() } };
+    const prisma = { ...prismaWith(), featureAttachment: { create: jest.fn() }, $executeRaw: jest.fn(async () => 1) };
     const t = service(prisma);
     await expect(
       t.svc.register(
@@ -302,6 +302,8 @@ describe('feature attachments (failure c)', () => {
     const own = 'feature-attachment/attacker-photo';
     const prisma = {
       ...prismaWith({ grants: { [own]: 'attacker' } }),
+      $executeRaw: jest.fn(async () => 1),
+      $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
       featureAttachment: {
         findFirst: jest.fn(async () => null),
         create: jest.fn(async (args: unknown) => ({
@@ -335,6 +337,8 @@ describe('feature attachments (failure c)', () => {
   it('remove leaves an object another row still references', async () => {
     const prisma = {
       ...prismaWith({ referenced: true }),
+      $executeRaw: jest.fn(async () => 1),
+      $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
       featureAttachment: {
         findFirst: jest.fn(async () => ({ id: 'a1', storageKey: VICTIM_ATTACHMENT })),
         delete: jest.fn(async () => ({})),

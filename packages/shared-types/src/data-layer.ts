@@ -173,9 +173,8 @@ export interface DataLayerSource {
   /** UserId who ran the import. Absent on sample and legacy layers. */
   importedBy?: string;
   /**
-   * The layer's syncVersion right after the import committed. A later replace that must not overwrite
-   * edits compares it with the current syncVersion: when they differ, someone edited the layer since.
-   * Absent on layers not made by an import.
+   * Older form of `DataLayerSublayer.copyPoint`, written after the import committed. Read as a fallback for
+   * layers copied before copyPoint existed; new copies no longer write it.
    */
   copySyncVersion?: number;
   /** When that copy committed (ISO time). A guarded replace counts edits made after it. */
@@ -349,10 +348,39 @@ export interface DataLayerSublayer {
    * drop first. Mergin-shaped recoverability without a second store.
    */
   syncConflicts?: SyncConflictArtifact[];
+  /**
+   * Where a replace import left the layer, written in the same transaction as the import's own commit so
+   * it cannot be missing for a copy that exists. A guarded replace compares the layer with it to tell
+   * whether anyone edited the copy since. Absent on a layer no replace import has made.
+   */
+  copyPoint?: DataLayerCopyPoint;
+  /**
+   * How many times a person has added or removed an attachment on this layer. Adding or removing an
+   * attachment leaves no feature edit behind, so the edit guard of a replace import compares this with the
+   * copy point. Files a copy job marks as part of its own copy do not count.
+   */
+  attachmentEdits?: number;
   /** Provenance of the most recent ingest into this layer. Per-layer
    *  because different layers in one v3 item might be sourced from
    *  different files. */
   source?: DataLayerSource;
+}
+
+/** What a replace import recorded about the layer it just wrote. See `DataLayerSublayer.copyPoint`. */
+export interface DataLayerCopyPoint {
+  /** The layer's syncVersion right after the import committed. */
+  syncVersion: number;
+  /** When the import committed (ISO time). */
+  copiedAt: string;
+  /**
+   * The layer's `attachmentEdits` at that moment. See `DataLayerSublayer.attachmentEdits`.
+   */
+  attachmentEdits: number;
+  /**
+   * The import job that wrote this copy point. Only this job (once it has succeeded) may mark attachments
+   * as part of the copy, and only until a later copy point replaces it.
+   */
+  copyJobId?: string;
 }
 
 /** One losing-side edit kept after an optimistic-concurrency 409. */

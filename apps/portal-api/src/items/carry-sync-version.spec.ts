@@ -28,6 +28,23 @@ describe('carryLayerSyncVersions', () => {
     expect(next).toEqual({ layers: [{ id: 'a' }, { id: 'new' }] });
   });
 
+  it('keeps the stored attachment edit count and copy point, so a settings save cannot roll them back', async () => {
+    const point = { syncVersion: 3, copiedAt: '2026-12-24T00:00:00.000Z', attachmentEdits: 5, copyJobId: 'job-1' };
+    const next = await carryLayerSyncVersions(
+      tx({ layers: [{ id: 'a', syncVersion: 3, attachmentEdits: 6, copyPoint: point }] }),
+      'item-1',
+      {
+        layers: [
+          { id: 'a', title: 'renamed', syncVersion: 3, attachmentEdits: 5, copyPoint: { ...point, attachmentEdits: 99, copyJobId: 'mine' } },
+          { id: 'new', attachmentEdits: 4, copyPoint: point },
+        ],
+      },
+    );
+    expect(next).toEqual({
+      layers: [{ id: 'a', title: 'renamed', syncVersion: 3, attachmentEdits: 6, copyPoint: point }, { id: 'new' }],
+    });
+  });
+
   it('leaves data without layers unchanged', async () => {
     const data = { version: 1, features: [] };
     expect(await carryLayerSyncVersions(tx({ layers: [] }), 'item-1', data)).toBe(data);

@@ -13,6 +13,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type ImportJob } from '@prisma/client';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { DataLayerAttachmentsService } from '../data-layer/attachments.service.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { EngineService } from '../engine/engine.service.js';
@@ -143,6 +144,31 @@ d('an import that keeps the source ids', () => {
     );
   }
 
+  /** A worker whose reader hands over the rows in several batches, as a big file does. */
+  function batchedWorker(batches: Array<Array<Record<string, unknown>>>) {
+    const ingest = {
+      streamLayerFromPath: async (
+        _file: string,
+        _layer: string | undefined,
+        onBatch: (
+          batch: Array<{ geometry: unknown; properties: Record<string, unknown> }>,
+          progress: { processed: number; total: number },
+        ) => Promise<void>,
+      ) => {
+        let n = 0;
+        for (const rows of batches) {
+          n += rows.length;
+          await onBatch(
+            rows.map((properties) => ({ geometry: null, properties })),
+            { processed: n, total: batches.flat().length },
+          );
+        }
+        return { fields: [], driver: 'OpenFileGDB', layerName: 'x', sourceSrs: 'EPSG:4326', total: n };
+      },
+    } as unknown as IngestService;
+    return worker([], ingest);
+  }
+
   async function heads(layer = LAYER): Promise<Map<string, string>> {
     const r = await pool.query<{ entity: string; kind: string }>(
       `SELECT DISTINCT ON (entity) entity::text AS entity, kind
@@ -196,6 +222,22 @@ d('an import that keeps the source ids', () => {
             { id: 'layer-g1', syncVersion: 0, fields: [] },
             { id: 'layer-g2', syncVersion: 0, fields: [] },
             { id: 'layer-g3', syncVersion: 0, fields: [] },
+            { id: 'layer-g4', syncVersion: 0, fields: [] },
+            { id: 'layer-g5', syncVersion: 0, fields: [] },
+            { id: 'layer-g10', syncVersion: 0, fields: [] },
+            { id: 'layer-g7', syncVersion: 0, fields: [] },
+            { id: 'layer-g8', syncVersion: 0, fields: [] },
+            { id: 'layer-g9', syncVersion: 0, fields: [] },
+            { id: 'parent-l', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['child-l'] },
+            {
+              id: 'child-l',
+              syncVersion: 0,
+              fields: [],
+              geometryType: null,
+              parentLayerId: 'parent-l',
+              parentFkColumn: 'PARCEL_ID',
+              recordName: 'Inspection',
+            },
           ],
         }),
       ],
@@ -385,7 +427,7 @@ d('an import that keeps the source ids', () => {
       await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g2', 'GlobalID', false));
       await pool.query(
         `UPDATE item SET data_json = jsonb_set(data_json, '{layers}', (
-           SELECT jsonb_agg(CASE WHEN l->>'id' = 'layer-g2' THEN l - 'source' ELSE l END) FROM jsonb_array_elements(data_json->'layers') l)) WHERE id = $1`,
+           SELECT jsonb_agg(CASE WHEN l->>'id' = 'layer-g2' THEN l - 'source' - 'copyPoint' ELSE l END) FROM jsonb_array_elements(data_json->'layers') l)) WHERE id = $1`,
         [ITEM],
       );
       failures.length = 0;
@@ -393,6 +435,127 @@ d('an import that keeps the source ids', () => {
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatch(/already holds 1 feature and was not made by an earlier copy/);
       expect(await live('layer-g2')).toEqual([G1]);
+    });
+
+    const layerJson = async (layer: string) => {
+      const r = await pool.query<{ l: Record<string, any> }>(
+        `SELECT l FROM item, jsonb_array_elements(data_json->'layers') l WHERE id = $1 AND l->>'id' = $2`,
+        [ITEM, layer],
+      );
+      return r.rows[0]!.l;
+    };
+    const setLayer = async (layer: string, patch: string) => {
+      await pool.query(
+        `UPDATE item SET data_json = jsonb_set(data_json, '{layers}', (
+           SELECT jsonb_agg(CASE WHEN l->>'id' = $2 THEN ${patch} ELSE l END) FROM jsonb_array_elements(data_json->'layers') l)) WHERE id = $1`,
+        [ITEM, layer],
+      );
+    };
+    const addAttachment = (layer: string, feature: string, key: string, copyJobId: string | null) =>
+      pool.query(
+        `INSERT INTO feature_attachment (item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_by, copy_job_id)
+         VALUES ($1, $2, $3, 'photo.jpg', 'image/jpeg', 1, $4, '/' || $4, $5, $6)`,
+        [ITEM, layer, feature, key, USER, copyJobId],
+      );
+
+    // The attachments service counts a person's change on the layer. It is the real service on the real database,
+    // with the parts that only touch storage left out.
+    const attachmentsService = () =>
+      new DataLayerAttachmentsService(prismaClient as never, {} as never, {} as never) as unknown as {
+        attachmentEditCount(itemId: string, layerId: string): PromiseLike<unknown>;
+      };
+    const COPY_JOB = '32000000-0000-4000-8000-000000000010';
+
+    it('records the copy point in the commit itself, with the job and the layer\'s attachment edits', async () => {
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      const l = await layerJson('layer-g4');
+      expect(l.copyPoint.syncVersion).toBe(l.syncVersion);
+      expect(l.copyPoint.attachmentEdits).toBe(0);
+      expect(l.copyPoint.copyJobId).toBe(COPY_JOB);
+      expect(typeof l.copyPoint.copiedAt).toBe('string');
+    });
+
+    it('treats an attachment a person adds after the copy as an edit', async () => {
+      await addAttachment('layer-g4', G1, 'k-person', null);
+      await attachmentsService().attachmentEditCount(ITEM, 'layer-g4');
+      expect((await layerJson('layer-g4')).attachmentEdits).toBe(1);
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/Attachments were added or removed once on the portal copy/);
+      expect(await live('layer-g4')).toEqual([G1]);
+    });
+
+    it('treats a person removing a file the copy uploaded as an edit (the copy would upload it again)', async () => {
+      failures.length = 0;
+      await pool.query(`DELETE FROM feature_attachment WHERE item_id = $1 AND layer_id = 'layer-g7'`, [ITEM]);
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      // The copy's own file, uploaded after the copy point and tagged: not an edit.
+      await addAttachment('layer-g7', G1, 'k-move-a', COPY_JOB);
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      // A person removes it: the row is gone, so only the counter can tell.
+      await pool.query(`DELETE FROM feature_attachment WHERE storage_key = 'k-move-a'`);
+      await attachmentsService().attachmentEditCount(ITEM, 'layer-g7');
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/Attachments were added or removed once/);
+    });
+
+    it('does not count the attachments a copy job uploaded itself, and a later replace goes through', async () => {
+      failures.length = 0;
+      await pool.query(`DELETE FROM feature_attachment WHERE item_id = $1 AND layer_id = 'layer-g8'`, [ITEM]);
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g8', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      await addAttachment('layer-g8', G1, 'k-move', COPY_JOB);
+      await worker([{ GlobalID: braces(G1) }, { GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g8', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      expect(await live('layer-g8')).toEqual([G1, G2]);
+    });
+
+    it('does not let a person edit the attachments while the copy runs and slip past the guard', async () => {
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g9', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      await worker([{ GlobalID: braces(G2) }], undefined, async () => {
+        await attachmentsService().attachmentEditCount(ITEM, 'layer-g9');
+      }).runJob(job('replace', 'layer-g9', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/edited while the copy was running/);
+      expect(await live('layer-g9')).toEqual([G1]);
+    });
+
+    it('cannot tell about attachments on a layer copied before they were counted', async () => {
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g10', 'GlobalID', false));
+      await addAttachment('layer-g10', G1, 'k-old', null);
+      await setLayer('layer-g10', `jsonb_set(l, '{copyPoint}', (l->'copyPoint') - 'attachmentEdits')`);
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g10', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/copied before the portal counted attachment changes, and it holds 1 attachment/);
+    });
+
+    it('says plainly that it cannot tell when a layer was copied before copy points existed', async () => {
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g5', 'GlobalID', false));
+      await setLayer('layer-g5', `l - 'copyPoint'`);
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g5', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/cannot tell whether anyone has edited it since/);
+      expect(await live('layer-g5')).toEqual([G1]);
+    });
+
+    it('still honours the older copy point kept on the source block', async () => {
+      const v = (await layerJson('layer-g5')).syncVersion;
+      await setLayer(
+        'layer-g5',
+        `jsonb_set(jsonb_set(l, '{source,copySyncVersion}', to_jsonb(${v}::int)), '{source,copiedAt}', to_jsonb(now()::text))`,
+      );
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g5', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      expect(await live('layer-g5')).toEqual([G2]);
     });
 
     it('rolls the whole copy back when an edit lands while the copy is running', async () => {
@@ -412,6 +575,41 @@ d('an import that keeps the source ids', () => {
       expect(failures).toHaveLength(1);
       expect(failures[0]).toContain('edited while the copy was running');
       expect(await live(L)).toEqual(before);
+    });
+  });
+
+  describe('related records in an import', () => {
+    const P1 = G1;
+    const P2 = G2;
+    it('turns braces and capitals in the parent key into the stored form, and keeps the child with its parent', async () => {
+      await worker([{ GlobalID: braces(P1) }, { GlobalID: braces(P2) }]).runJob(job('replace', 'parent-l', 'GlobalID'));
+      expect(failures).toEqual([]);
+      await worker([{ ID: braces(G3), PARCEL_ID: braces(P1) }]).runJob(job('replace', 'child-l', 'ID'));
+      expect(failures).toEqual([]);
+      const r = await pool.query<{ key: string }>(
+        `SELECT attrs->>'PARCEL_ID' AS key FROM observation WHERE scope = $1 AND kind = 'create'`,
+        [scope('child-l')],
+      );
+      expect(r.rows.map((x) => x.key)).toEqual([P1]);
+    });
+
+    it('names the row in the file, not the row in the batch, when a child has no parent', async () => {
+      await worker([{ ID: braces(G3), PARCEL_ID: braces(P1) }]).runJob(job('replace', 'child-l', 'ID'));
+      failures.length = 0;
+      const missing = '9c9619ff-8b86-d011-b42d-00c04fc964ff';
+      await batchedWorker([
+        [
+          { ID: braces(G1), PARCEL_ID: braces(P1) },
+          { ID: braces(G2), PARCEL_ID: braces(P2) },
+        ],
+        [
+          { ID: braces(G3), PARCEL_ID: braces(P1) },
+          { ID: braces('a19619ff-8b86-d011-b42d-00c04fc964ff'), PARCEL_ID: braces(missing) },
+        ],
+      ]).runJob(job('replace', 'child-l', 'ID'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/^Row 4: /);
+      expect(failures[0]).toContain('does not exist');
     });
   });
 

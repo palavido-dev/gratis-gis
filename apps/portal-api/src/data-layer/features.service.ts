@@ -776,7 +776,7 @@ export class DataLayerFeaturesService {
     }>,
     mode: 'create' | 'patch',
     user: AuthUser,
-    opts: { schema?: LayerSchema; context?: string; roundComputed?: readonly string[] } = {},
+    opts: { schema?: LayerSchema; context?: string; roundComputed?: readonly string[]; rowOffset?: number } = {},
   ): Promise<Array<Record<string, unknown> | undefined>> {
     const originals = inputs.map((f) => f.properties);
     const layerSchema = opts.schema ?? (await this.loadLayerSchema(itemId, layerId));
@@ -794,8 +794,9 @@ export class DataLayerFeaturesService {
 
     const declaresSubmittedBy = fields.some((f) => f.name === 'submitted_by');
     const declaresSubmittedAt = fields.some((f) => f.name === 'submitted_at');
+    const rowOffset = opts.rowOffset ?? 0;
     const rowLabel = (i: number) =>
-      opts.context ? `${opts.context}: ` : originals.length > 1 ? `Row ${i + 1}: ` : '';
+      opts.context ? `${opts.context}: ` : originals.length > 1 || rowOffset > 0 ? `Row ${rowOffset + i + 1}: ` : '';
 
     return originals.map((original, i) => {
       if (original === undefined) return undefined;
@@ -893,14 +894,15 @@ export class DataLayerFeaturesService {
     itemId: string,
     schema: LayerSchema,
     keys: readonly unknown[],
-    opts: { pending?: ReadonlySet<string>; context?: string } = {},
+    opts: { pending?: ReadonlySet<string>; context?: string; rowOffset?: number } = {},
   ): Promise<void> {
     const problem = await this.findParentKeyProblem(itemId, schema, keys, opts.pending);
     if (!problem) return;
+    const offset = opts.rowOffset ?? 0;
     const prefix = opts.context
       ? `${opts.context}: `
-      : keys.length > 1
-        ? `Row ${problem.index + 1}: `
+      : keys.length > 1 || offset > 0
+        ? `Row ${offset + problem.index + 1}: `
         : '';
     const link = schema.relations!.parent!;
     throw problem.kind === 'required'
@@ -1598,6 +1600,8 @@ export class DataLayerFeaturesService {
     user: AuthUser,
     writer: import('../engine/copy-writer.js').CopyWriter,
     schema?: LayerSchema,
+    /** How many rows of the file came before this batch, so an error names the row in the file. */
+    rowOffset = 0,
   ): Promise<{ inserted: number }> {
     if (inputs.length === 0) return { inserted: 0 };
 
@@ -1609,11 +1613,12 @@ export class DataLayerFeaturesService {
     const layerSchema = schema ?? (await this.loadLayerSchema(itemId, layerId));
     const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, {
       schema: layerSchema,
+      rowOffset,
     });
     const fk = layerSchema.relations?.parent?.fkColumn;
     if (fk !== undefined) {
       this.normalizeKeys(layerSchema, validated);
-      await this.assertParentKeys(itemId, layerSchema, validated.map((p) => p?.[fk]));
+      await this.assertParentKeys(itemId, layerSchema, validated.map((p) => p?.[fk]), { rowOffset });
     }
     const args: CreateFeatureArgs[] = inputs.map((f, i) => ({
       itemId,
@@ -1650,6 +1655,9 @@ export class DataLayerFeaturesService {
       authorSub: string;
       replace?: boolean;
       expectSyncVersion?: number;
+      recordCopyPoint?: boolean;
+      copyJobId?: string;
+      expectAttachmentEdits?: number;
     },
   ) {
     return this.dataLayer.commitCopiedLayer(writer, args);
