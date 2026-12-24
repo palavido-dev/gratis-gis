@@ -25,7 +25,7 @@
 import { OAUTH_WELL_KNOWN_PATHS } from '../../oauth/well-known.js';
 import { generateKeyPairSync, createSign, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -124,10 +124,20 @@ function withLogin(base: string, name: string, user: string, password: string): 
 async function createManagedDatabase(baseUrl: string, name: string): Promise<string> {
   const ownerRole = `${name}_own`.slice(0, 40);
   const adminRole = `${name}_adm`.slice(0, 40);
+  const groupRole = `${name}_grp`.slice(0, 40);
   const ownerPw = randomUUID().replaceAll('-', '');
   const adminPw = randomUUID().replaceAll('-', '');
   const admin = new Pool({ connectionString: baseUrl, max: 1 });
+  // On a real managed server the connection in baseUrl is already the
+  // platform's administrator (not a superuser, a member of the group that owns
+  // `public`), so the database is set up through it directly. On a plain
+  // Postgres (CI, a laptop) baseUrl is a superuser: this stands in for the
+  // platform, and a second, ordinary administrator login does the setup the
+  // way Azure's administrator does.
+  let platformIsSuperuser = true;
   try {
+    const me = await admin.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
+    platformIsSuperuser = me.rows[0]?.rolsuper === true;
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     for (const role of [adminRole, ownerRole]) {
       await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
@@ -137,70 +147,92 @@ async function createManagedDatabase(baseUrl: string, name: string): Promise<str
       `CREATE ROLE ${adminRole} LOGIN PASSWORD '${adminPw}' NOSUPERUSER CREATEROLE BYPASSRLS`,
     );
     await admin.query(`GRANT ${ownerRole} TO ${adminRole}`);
+    // CREATE DATABASE ... OWNER needs the creating login to be a member of the
+    // owner (a superuser is anyway; a managed administrator is not by default).
+    if (!platformIsSuperuser) await admin.query(`GRANT ${ownerRole} TO CURRENT_USER`);
     await admin.query(`CREATE DATABASE ${name} OWNER ${ownerRole}`);
   } finally {
     await admin.end();
   }
   // Set the database up the way a managed server hands it over, using the
-  // same SQL files as infra/init-external-db.sh so the two cannot drift:
-  // the platform (this superuser) installs the extensions and gives the
-  // owner CREATE on public; the owner may not create an extension.
+  // same SQL files as infra/init-external-db.sh so the two cannot drift: the
+  // administrator gives the owner CREATE on public and installs what the
+  // migrations need; the owner may not create an extension.
   const infraDir = join(__dirname, '../../../../../infra/postgres');
-  const db = new Pool({ connectionString: databaseUrl(baseUrl, name), max: 1 });
-  try {
-    // Azure's public schema belongs to an administrators' group and gives
-    // everyone else only USAGE.
-    const groupRole = `${name}_grp`.slice(0, 40);
-    await db.query(`DROP ROLE IF EXISTS ${groupRole}`).catch(() => undefined);
-    await db.query(`CREATE ROLE ${groupRole} NOLOGIN`);
-    await db.query(`ALTER SCHEMA public OWNER TO ${groupRole}`);
-    await db.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
-    await db.query('GRANT USAGE ON SCHEMA public TO PUBLIC');
-  } finally {
-    await db.end();
-  }
-  const psqlFile = (file: string): void => {
+  const adminUrl = withLogin(baseUrl, name, adminRole, adminPw);
+  const psqlFile = (url: string, file: string): void => {
     const r = spawnSync(
       'psql',
-      [
-        databaseUrl(baseUrl, name),
-        '-v',
-        'ON_ERROR_STOP=1',
-        '-q',
-        '-v',
-        `owner=${ownerRole}`,
-        '-f',
-        join(infraDir, file),
-      ],
+      [url, '-v', 'ON_ERROR_STOP=1', '-q', '-v', `owner=${ownerRole}`, '-f', join(infraDir, file)],
       { encoding: 'utf8' },
     );
     if (r.status !== 0) throw new Error(`${file} failed\n${r.stderr}`);
   };
-  psqlFile('external-db-setup.sql');
-  const probe = new Pool({ connectionString: databaseUrl(baseUrl, name), max: 1 });
-  try {
-    const partman = await probe.query(
-      "SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'",
+  const hasPartman = async (url: string): Promise<boolean> => {
+    const probe = new Pool({ connectionString: url, max: 1 });
+    try {
+      const r = await probe.query("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'");
+      return (r.rowCount ?? 0) > 0;
+    } finally {
+      await probe.end();
+    }
+  };
+  const platformUrl = databaseUrl(baseUrl, name);
+  // The stock PostGIS image used by most CI runs has no pg_partman;
+  // applyTestMigrations replaces the partman calls there.
+  const partman = await hasPartman(platformUrl);
+  if (platformIsSuperuser) {
+    // 1. The platform installs the extensions (an ordinary login may not):
+    //    the ones external-db-setup.sql names, read from the file so the list
+    //    cannot drift, and pg_partman where the server has it.
+    const setupSql = readFileSync(join(infraDir, 'external-db-setup.sql'), 'utf8');
+    const names = [...setupSql.matchAll(/^CREATE EXTENSION IF NOT EXISTS\s+("?)([\w-]+)\1\s*;/gm)].map(
+      (m) => m[2]!,
     );
-    // The stock PostGIS image used by most CI runs has no pg_partman;
-    // applyTestMigrations replaces the partman calls there.
-    if (partman.rowCount) psqlFile('external-db-partman.sql');
-    // Azure refuses CREATE EXTENSION to a login that is not an administrator,
-    // even when the extension is installed. Do the same for the owner, so
-    // only the guarded copy of the migrations can pass.
-    await probe.query(`
-      CREATE FUNCTION pg_catalog.gg_test_refuse_extension() RETURNS event_trigger
-      LANGUAGE plpgsql AS $f$
-      BEGIN
-        IF session_user = '${ownerRole}' THEN
-          RAISE EXCEPTION 'permission denied to create extension "%": must be azure_pg_admin', 'any';
-        END IF;
-      END $f$`);
-    await probe.query(
-      "CREATE EVENT TRIGGER gg_test_refuse_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION pg_catalog.gg_test_refuse_extension()",
-    );
-  } finally {
-    await probe.end();
+    const plat = new Pool({ connectionString: platformUrl, max: 1 });
+    try {
+      for (const ext of names) await plat.query(`CREATE EXTENSION IF NOT EXISTS "${ext}"`);
+    } finally {
+      await plat.end();
+    }
+    if (partman) psqlFile(platformUrl, 'external-db-partman.sql');
+    // 2. Azure's public schema belongs to an administrators' group and gives
+    //    everyone else only USAGE; its administrator is a member of that group
+    //    and is not a superuser.
+    const db = new Pool({ connectionString: platformUrl, max: 1 });
+    try {
+      await db.query(`DROP ROLE IF EXISTS ${groupRole}`).catch(() => undefined);
+      await db.query(`CREATE ROLE ${groupRole} NOLOGIN`);
+      await db.query(`GRANT ${groupRole} TO ${adminRole}`);
+      await db.query(`ALTER SCHEMA public OWNER TO ${groupRole}`);
+      await db.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+      await db.query('GRANT USAGE ON SCHEMA public TO PUBLIC');
+      // Azure refuses CREATE EXTENSION to a login that is not an
+      // administrator, even when the extension is installed. Do the same for
+      // the owner, so only the guarded copy of the migrations can pass.
+      await db.query(`
+        CREATE FUNCTION pg_catalog.gg_test_refuse_extension() RETURNS event_trigger
+        LANGUAGE plpgsql AS $f$
+        BEGIN
+          IF session_user = '${ownerRole}' THEN
+            RAISE EXCEPTION 'permission denied to create extension "%": must be azure_pg_admin', 'any';
+          END IF;
+        END $f$`);
+      await db.query(
+        "CREATE EVENT TRIGGER gg_test_refuse_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION pg_catalog.gg_test_refuse_extension()",
+      );
+    } finally {
+      await db.end();
+    }
+    // 3. The real setup file, run for the first time by the ordinary
+    //    administrator. If a statement in it needs more than that login has,
+    //    the owner ends up without its rights and the migrations stop with
+    //    "permission denied for schema public", as on a managed server.
+    psqlFile(adminUrl, 'external-db-setup.sql');
+  } else {
+    // A real server: its own administrator, its own public schema.
+    psqlFile(platformUrl, 'external-db-setup.sql');
+    if (partman) psqlFile(platformUrl, 'external-db-partman.sql');
   }
   const ownerUrl = withLogin(baseUrl, name, ownerRole, ownerPw);
   // The migrations run from a guarded copy, as on a real external database.
@@ -220,12 +252,7 @@ async function createManagedDatabase(baseUrl: string, name: string): Promise<str
   } finally {
     rmSync(guardDir, { recursive: true, force: true });
   }
-  managedLogins.set(name, {
-    ownerRole,
-    adminRole,
-    ownerUrl,
-    adminUrl: withLogin(baseUrl, name, adminRole, adminPw),
-  });
+  managedLogins.set(name, { ownerRole, adminRole, ownerUrl, adminUrl });
   return ownerUrl;
 }
 
