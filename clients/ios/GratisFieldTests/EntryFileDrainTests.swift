@@ -210,8 +210,10 @@ final class EntryFileDrainTests: XCTestCase {
         let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await addRow(db, id: "q2", op: "update", properties: record([entry("one"), entry("two", [ph(files[0].id)])]), at: "2026-12-19T11:00:00.000Z")
         let api = EntryAPI()
-        let r = try await drain(db, store, api)
-        XCTAssertEqual(r.synced, 2)
+        // One write of a record goes per pass, so the second edit goes in the next one.
+        let first = try await drain(db, store, api)
+        let second = try await drain(db, store, api)
+        XCTAssertEqual(first.synced + second.synced, 2)
         XCTAssertFalse(api.patched.first?.jsonString.contains("storage.test") ?? true, "the first edit does not carry the second edit's photo")
         XCTAssertTrue(api.patched.last?.jsonString.contains("storage.test") ?? false, "the second edit carries it")
         let left = try await db.blob(id: files[0].id)
@@ -222,6 +224,7 @@ final class EntryFileDrainTests: XCTestCase {
         let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "insert") { _ in self.record([self.entry("one")]) }
         try await addRow(db, id: "q2", op: "update", properties: record([entry("one"), entry("two", [ph(files[0].id)])]), at: "2026-12-19T11:00:00.000Z")
         let api = EntryAPI()
+        _ = try await drain(db, store, api)
         _ = try await drain(db, store, api)
         XCTAssertFalse(api.sentProperties.last?.jsonString.contains("storage.test") ?? false, "the insert does not take the edit's photo")
         XCTAssertTrue(api.patched.last?.jsonString.contains("storage.test") ?? false, "the edit's photo went with the edit")

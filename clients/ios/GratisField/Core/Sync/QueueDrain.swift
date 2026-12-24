@@ -319,7 +319,9 @@ final class QueueDrain {
             if case .object(let o) = properties {
                 // Each file an entry's answer names by a placeholder becomes its descriptor. A file still missing stops the
                 // write, which fails where the person can see it, rather than going out without the photo.
-                sent = .object(try Self.resolved(PendingFiles.resolveAll(o, uploaded.ofEntries)))
+                var withAnswers = o
+                for (question, answer) in uploaded.answers { withAnswers[question] = answer }
+                sent = .object(try Self.resolved(PendingFiles.resolveAll(withAnswers, uploaded.ofEntries)))
             }
             try await api.insertFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId,
                                         globalId: r.globalId, geometry: geometry, properties: sent)
