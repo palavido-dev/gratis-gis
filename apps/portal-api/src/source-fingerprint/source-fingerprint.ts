@@ -18,9 +18,6 @@ export const MAX_VISIBILITY_CHECKS = 150;
 /** The most other-people rows read for each source, newest first, so a few hidden copies cannot hide a visible older one. */
 export const MAX_LOOKUP_ROWS_PER_SOURCE = 25;
 
-/** The most records one lookup reads, however many sources it asks about. */
-export const MAX_LOOKUP_ROWS = 500;
-
 /**
  * Put a source description in one form, so two people who describe the same feature class
  * differently (case, stray spaces) get the same fingerprint. The ArcGIS Pro add-in already

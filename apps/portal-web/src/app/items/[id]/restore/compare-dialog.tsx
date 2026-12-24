@@ -6,12 +6,14 @@ import { Loader2, X } from 'lucide-react';
 
 import {
   KIND_LABEL,
+  moveSummary,
   showPlace,
   showValue,
   shortId,
   type CompareVersion,
   type CompareView,
 } from '@/lib/restore-flow';
+import type { MeasureSystem } from '@gratis-gis/shared-types';
 import { KindGlyph } from './kind-glyph';
 
 /**
@@ -25,9 +27,10 @@ export function CompareDialog(props: {
   recordId: string;
   recordName: string | null;
   locale: string;
+  system: MeasureSystem;
   onClose: () => void;
 }) {
-  const { url, recordId, recordName, locale, onClose } = props;
+  const { url, recordId, recordName, locale, system, onClose } = props;
   const [view, setView] = useState<CompareView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -136,6 +139,13 @@ export function CompareDialog(props: {
                     <td className={cell}>{showPlace(view.geometry.before)}</td>
                     <td className={`${cell} ${view.geometry.changedInPeriod ? 'bg-warn/10' : ''}`}>
                       {showPlace(view.geometry.mistaken)}
+                      {view.geometry.changedInPeriod &&
+                      moveSummary(view.geometry.before, view.geometry.mistaken, system) ? (
+                        <span className="mt-0.5 block text-xs text-ink-0" data-testid="moved-by">
+                          Moved {moveSummary(view.geometry.before, view.geometry.mistaken, system)}{' '}
+                          from where it was
+                        </span>
+                      ) : null}
                     </td>
                     <td className={`${cell} ${view.geometry.changedSince ? 'bg-accent/10' : ''}`}>
                       {showPlace(view.geometry.now)}

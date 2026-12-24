@@ -20,7 +20,6 @@ import {
   leftAloneLines,
   planLines,
   periodZoneLabel,
-  utcOffset,
   quickPeriods,
   representativePoint,
   reviewSelection,
@@ -373,6 +372,9 @@ export function RestoreFlow({
     if (!search || !summary || summary.total > max) return;
     setSelectAllBusy(true);
     setFindErr(null);
+    // If the filters change while this pages, the list it is building is the
+    // old one: stop, and choose nothing from it.
+    const gen = generation.current;
     try {
       let all = rows;
       let after = nextAfter;
@@ -382,9 +384,11 @@ export function RestoreFlow({
           `${api}/searches/${search.id}/changes`,
           { ...filterBody(filters), limit: 100, after },
         );
+        if (gen !== generation.current) return;
         all = [...all, ...r.items];
         after = r.nextAfter;
       }
+      if (gen !== generation.current) return;
       setChosen((prev) => {
         const next = new Map(prev);
         for (const c of all) if (next.size < max || next.has(c.id)) next.set(c.id, c);
@@ -693,13 +697,7 @@ export function RestoreFlow({
             </button>
           </div>
 
-          {zone ? (
-            <p className="text-xs text-muted">
-              Times are in your time zone: {zone}. From is sent as{' '}
-              {fromLocalInput(fromStr) ? utcOffset(fromLocalInput(fromStr)!) : '?'}, To as{' '}
-              {fromLocalInput(toStr) ? utcOffset(fromLocalInput(toStr)!) : '?'}.
-            </p>
-          ) : null}
+          {zone ? <p className="text-xs text-muted">{zone}</p> : null}
           {sessionsErr ? <p className="text-sm text-danger">{sessionsErr}</p> : null}
           {sessions ? (
             sessions.length === 0 ? (
@@ -937,7 +935,14 @@ export function RestoreFlow({
                   disabled={corners.length < 3}
                   onClick={() => {
                     const area = areaFromCorners(corners);
-                    if (area) setFilter({ area }, ['bbox']);
+                    if (area) {
+                      setFilter({ area }, ['bbox']);
+                      setFindErr(null);
+                    } else {
+                      setFindErr(
+                        'That shape is too wide to draw in one go (it would cross the date line). Draw it in two parts.',
+                      );
+                    }
                     setDrawing(false);
                     setCorners([]);
                   }}
@@ -1441,6 +1446,7 @@ export function RestoreFlow({
 
       {comparing && search ? (
         <CompareDialog
+          system={system}
           url={`${api}/searches/${search.id}/records/${comparing.id}`}
           recordId={comparing.id}
           recordName={comparing.name ?? null}

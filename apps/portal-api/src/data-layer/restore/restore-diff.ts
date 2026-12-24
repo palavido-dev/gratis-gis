@@ -90,11 +90,41 @@ export function checkFilters(f: RestoreFilters): void {
     if (JSON.stringify(a).length > 200_000) {
       throw new BadRequestException('The area is too detailed. Draw a simpler shape.');
     }
+    if (!areaReadable(a.type, a.coordinates)) {
+      throw new BadRequestException('The area could not be read. Draw it again.');
+    }
   }
 }
 
+/** Every position is [longitude, latitude] in range, and every ring closes on at least 4 positions. */
+function areaReadable(type: string, coordinates: unknown[]): boolean {
+  const position = (p: unknown): boolean =>
+    Array.isArray(p) &&
+    p.length >= 2 &&
+    typeof p[0] === 'number' &&
+    typeof p[1] === 'number' &&
+    Number.isFinite(p[0]) &&
+    Number.isFinite(p[1]) &&
+    Math.abs(p[0]) <= 180 &&
+    Math.abs(p[1]) <= 90;
+  const ring = (r: unknown): boolean => {
+    if (!Array.isArray(r) || r.length < 4 || !r.every(position)) return false;
+    const a = r[0] as number[];
+    const b = r[r.length - 1] as number[];
+    return a[0] === b[0] && a[1] === b[1];
+  };
+  const polygon = (p: unknown): boolean => Array.isArray(p) && p.length > 0 && p.every(ring);
+  return type === 'Polygon'
+    ? polygon(coordinates)
+    : coordinates.length > 0 && coordinates.every(polygon);
+}
+
 /** SQL for the area test on a pair of geometries, or null when no area filter. */
-export function areaTest(f: RestoreFilters, oldGeom: Prisma.Sql, newGeom: Prisma.Sql): Prisma.Sql | null {
+export function areaTest(
+  f: RestoreFilters,
+  oldGeom: Prisma.Sql,
+  newGeom: Prisma.Sql,
+): Prisma.Sql | null {
   let shape: Prisma.Sql;
   if (f.area !== undefined) {
     shape = Prisma.sql`ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(f.area)}), 4326))`;
