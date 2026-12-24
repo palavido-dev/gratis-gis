@@ -275,6 +275,8 @@ describe('postgisGuardedStream', () => {
         socket.destroy();
         resolve(undefined);
       });
+      // An address nothing answers on can hang; the lookups are what is checked.
+      setTimeout(() => resolve(undefined), 500).unref();
       socket.connect(port, host);
     });
     socket.destroy();
