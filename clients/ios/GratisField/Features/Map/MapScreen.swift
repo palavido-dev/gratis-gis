@@ -1332,7 +1332,7 @@ struct MapScreen: View {
             let scanned = scanForNew
             scanForNew = nil
             // Hands-free: the point is on its way to a form from now until the form is up or has failed.
-            handsFree.formPending = true
+            handsFree.pointHandedToForm()
             Task {
                 captureError = nil
                 do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch {

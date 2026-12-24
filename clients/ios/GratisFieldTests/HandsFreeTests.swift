@@ -169,6 +169,32 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.lines.contains("Last point not finished"), "the next point is taken, not refused")
     }
 
+    func testWordsFromACancelledPointAreNotTakenByAFormOpenedByHand() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point cover forty"))
+        await wait(0.2)
+        capture.cancel()
+        await wait(0.2)
+        // A form opened by hand now would take the words only if they were ready (VoiceInput.attach asks `carryReady`).
+        XCTAssertEqual(hands.mic.carry, "cover forty", "kept until a new point replaces it")
+        XCTAssertFalse(hands.mic.carryReady, "but a cancelled point's words are for no form")
+        hands.mapHeard(heard("point"))
+        XCTAssertNil(hands.mic.carry, "a new point with no words replaces them")
+    }
+
+    func testWordsAfterAPointAreReadyOnlyOnceItsFormIsHandedTheMap() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        hands.mapHeard(heard("point cover forty"))
+        await wait(0.2)
+        XCTAssertFalse(hands.mic.carryReady, "placed, but not handed to a form yet")
+        hands.pointHandedToForm()
+        XCTAssertTrue(hands.mic.carryReady, "its form may take them now")
+        XCTAssertEqual(hands.mic.carry, "cover forty")
+    }
+
     func testAFormThatFailsToBuildDoesNotRefuseTheNextPoint() async {
         let (hands, capture, _, _) = await makeSession()
         hands.mic.appVisible = true

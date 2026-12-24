@@ -111,6 +111,13 @@ final class HandsFreeState: ObservableObject {
     /// failed to build. With `formsBuilding` it covers the whole time between the point being placed and its form showing.
     var formPending = false { didSet { settleDropping() } }
 
+    /// The capture has placed a point and is handing it to a form (called as it does, before the capture is observed idle).
+    /// What was said after "point" now belongs to that form and to no other.
+    func pointHandedToForm() {
+        formPending = true
+        if mic.carry != nil { mic.carryReady = true }
+    }
+
     /// `dropping` is a point being turned into a form. It is over as soon as the capture is idle with nothing on its way to
     /// a form, however it got there (a failed form, the person cancelling, a layer with nothing to open), so no path has to
     /// remember to clear it and a later spoken "point" is never refused for a point that is gone.

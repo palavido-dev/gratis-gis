@@ -54,7 +54,7 @@ final class VoiceInput: ObservableObject {
         mic.setHints(vocab.hints)
         mic.setHandler(self) { [weak self] heard in self?.process(heard) }
         // Words said right after "point" were carried from the last record: they are for this one.
-        if let carried = mic.carry, !vocab.fields.isEmpty {
+        if let carried = mic.carry, mic.carryReady, !vocab.fields.isEmpty {
             mic.carry = nil
             process(Heard(alternatives: [carried], confidences: []))
         }
