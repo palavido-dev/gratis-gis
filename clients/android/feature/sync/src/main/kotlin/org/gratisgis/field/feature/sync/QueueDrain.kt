@@ -316,7 +316,8 @@ class QueueDrain(
           // answer, as the web runtime does.
           val uploaded = if (blobDrain.recordFirst(r)) UploadedPhotos(JsonObject(emptyMap()), emptyList()) else blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
-          val withPhotos = JsonObject(properties + uploaded.answers)
+          // A file taken for an entry of a repeating group goes into the entry its id names; then no id leaves the phone.
+          val withPhotos = EntryFiles.strip(EntryFiles.place(properties, uploaded.answers))
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),

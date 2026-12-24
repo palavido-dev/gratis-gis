@@ -272,7 +272,7 @@ object FormModelParser {
     hasInlineChoices: Boolean,
     hasCalculate: Boolean,
     insideRepeat: Boolean = false,
-    /** This session cannot keep the files of an entry (editing a record that already holds them). */
+    // True when this session cannot keep the files of an entry (editing a record that already holds them).
     entryFilesOnWeb: Boolean = false,
   ): QuestionKind =
     when (type) {

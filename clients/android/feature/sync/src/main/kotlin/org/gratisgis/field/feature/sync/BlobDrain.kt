@@ -267,6 +267,8 @@ internal class BlobDrain(
    * access this phone never learned keeps the old order: photos, then record.
    */
   suspend fun recordFirst(row: QueueEntity): Boolean {
+    // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
+    if (db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).any { it.fieldKey?.let(EntryFiles::isEntryKey) == true }) return false
     val access = CollectionFieldAccess.load(db, row.collectionId) ?: return false
     if (!access.photosAfterRecord) {
       if (access.hasOwnEditWindow) return false
