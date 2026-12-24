@@ -33,7 +33,10 @@ calls portal-api with a `portal-api-admin` client-credentials token.
 That call is refused unless `JWT_ALLOWED_AZP` lists
 `portal-api-admin` along with the defaults, for example
 `JWT_ALLOWED_AZP=portal-web,field-app,qgis-plugin,arcgis-pro-addin,portal-api-admin`.
+
 The purge fails closed when it is refused.
+
+An explicit `JWT_ALLOWED_AZP` replaces the default list entirely, so `ENABLE_ARCGIS_PRO_ADDIN=1` does not add the add-in to it: list `arcgis-pro-addin` yourself, or the add-in gets 401. The API logs a warning at startup when the flag is on and the list leaves it out.
 
 ## Token Flow
 

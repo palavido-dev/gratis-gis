@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { passportJwtSecret } from 'jwks-rsa';
 
 import { AuthSyncService, type AuthUser } from './auth-sync.service.js';
 import {
+  addinAzpWarning,
   assertAllowedAzp,
   parseJwtAllowedAzp,
 } from './jwt-allowed-azp.js';
@@ -43,6 +44,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         : issuers.length === 1
           ? issuers[0]
           : issuers;
+
+    const azpWarning = addinAzpWarning();
+    if (azpWarning) new Logger(JwtStrategy.name).warn(azpWarning);
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
