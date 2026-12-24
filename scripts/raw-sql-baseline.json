@@ -412,7 +412,7 @@
       "raw": 0
     },
     "apps/portal-api/src/storage/key-ownership.ts": {
-      "prisma": 2,
+      "prisma": 3,
       "pg": 0,
       "raw": 0
     },
