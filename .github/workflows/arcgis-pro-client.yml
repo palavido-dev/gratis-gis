@@ -4,7 +4,7 @@ name: ArcGIS Pro client
 # Tests the portal client behind the ArcGIS Pro add-in, and compiles the add-in
 # project itself on Windows with the Esri NuGet package (ArcGIS Pro does not have
 # to be installed to compile). It does not package, sign or load the add-in.
-# Not part of any release.
+# Not part of any release. (proof run)
 on:
   pull_request:
     paths:
