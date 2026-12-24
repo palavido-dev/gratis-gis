@@ -215,9 +215,8 @@ struct MapScreen: View {
     @State private var pendingDetails: (layerId: String, globalId: String)?
     @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
-    @State private var locateDialog: LocateDialog?
-    /// A location alert was asked for while a form, the scanner or a sheet was up: shown half a second after the last has gone.
-    @State private var locateAsked = false
+    /// Every alert the map shows goes through this queue (see `MapAlertQueue`), so two never collide and none is dropped.
+    @StateObject private var alerts = MapAlertQueue()
     /// What waits to send and what was refused, for the header chips.
     @State private var unsentCounts = UnsentCounts()
     @StateObject private var battery = BatteryMonitor()
@@ -404,14 +403,14 @@ struct MapScreen: View {
             assistiveTechOn = Self.assistiveTechIsOn
         }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
-        .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
-            if locateDialog == .settings {
+        .alert(alertTitle, isPresented: Binding(get: { alerts.current != nil }, set: { if !$0 { alerts.answered() } })) {
+            if alertOpensSettings {
                 Button(String(localized: "capture_settings_open")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             }
-            Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
-        } message: { Text("capture_settings_body") }
+            Button(String(localized: alertCloseKey), role: .cancel) {}
+        } message: { alertMessage }
         .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }, choices: titleMenuShown ? titleChoices : [], onChoose: switchCollection) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
@@ -558,11 +557,9 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
-            .onChange(of: anyCoverOrSheetUp) { up in
-                if !up { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { presentHeldLocateDialog() } }
-            }
-            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil,
-                                       sheetUp: anySheetUp))
+            .onChange(of: anySheetUp) { alerts.setSheet($0) }
+            .onAppear { handsFree.alerts = alerts; alerts.setSheet(anySheetUp) }
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, alerts: alerts))
     }
 
     /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
@@ -579,23 +576,10 @@ struct MapScreen: View {
     /// (the parent's details) is not yet in what the hands-free session knows.
     private func coverLeft() {
         let still = formModel != nil || showScan
-        handsFree.coverDismissed(stillCovered: still, sheetUp: anySheetUp)
-    }
-
-    /// Any cover or sheet of the map is up: a location alert asked for now would be dropped.
-    private var anyCoverOrSheetUp: Bool { formModel != nil || showScan || anySheetUp }
-
-    /// Present the location alert that was held, once nothing covers the map any more. The permission is read again:
-    /// if location was turned on meanwhile, there is nothing to explain and the alert is dropped.
-    private func presentHeldLocateDialog() {
-        guard locateAsked, !anyCoverOrSheetUp, let support else { return }
-        locateAsked = false
-        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "restricted" { locateDialog = .restricted; return }
-        switch support.location.permission {
-        case .denied, .approximateOnly: locateDialog = .settings
-        case .restricted: locateDialog = .restricted
-        default: break
-        }
+        // What the cover's closing opened (a related record's form reopens the parent's details) is told first, so the
+        // map is never seen as quiet in between.
+        alerts.setSheet(anySheetUp)
+        handsFree.coverDismissed(stillCovered: still)
     }
 
     /// Any sheet of the map is on screen. A stop message waits for them all: an alert from under a sheet is dropped.
@@ -625,7 +609,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .onChange(of: showLayers) { open in
+        .onChange(of: anySheetUp) { open in
             // UI tests: listening stops while a sheet is up, to check the stop message waits for it.
             if open, UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_sheet" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { handsFree.micStopped(.unavailable) }
@@ -1201,10 +1185,46 @@ struct MapScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
-    /// One rule for the location alert: held while any cover or sheet is up (the map stays touchable behind some sheets),
-    /// shown half a second after the last one has gone.
-    private func askLocateDialog(_ d: LocateDialog) {
-        if anyCoverOrSheetUp { locateAsked = true } else { locateDialog = d }
+    /// The location alert goes through the queue like every other: it is shown when nothing covers the map, and dropped
+    /// if location has been turned on by then.
+    private func askLocateDialog(_ d: LocationAlert) {
+        alerts.add(.location(d), stillNeeded: { [self] in
+            guard let support else { return false }
+            if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "restricted" { return true }
+            switch support.location.permission {
+            case .denied, .approximateOnly, .restricted: return true
+            default: return false
+            }
+        })
+    }
+
+    private var alertTitle: String {
+        switch alerts.current {
+        case .location?: return String(localized: "capture_settings_title")
+        case .voice(_, let stop)?: return String(localized: stop ? "voice_problem_stopped_title" : "voice_problem_title")
+        case nil: return ""
+        }
+    }
+
+    private var alertOpensSettings: Bool {
+        switch alerts.current {
+        case .location(let d)?: return d == .settings
+        case .voice(let p, _)?: return p.opensSettings
+        case nil: return false
+        }
+    }
+
+    private var alertCloseKey: String.LocalizationValue {
+        if case .location? = alerts.current { return "capture_permission_not_now" }
+        return "voice_problem_close"
+    }
+
+    @ViewBuilder private var alertMessage: some View {
+        switch alerts.current {
+        case .location?: Text("capture_settings_body")
+        case .voice(let p, _)?: Text(p.message)
+        case nil: EmptyView()
+        }
     }
 
     /// Centre the map on the phone. With no fresh fix yet it waits for the next one (a tap right after the map opens
@@ -1360,7 +1380,7 @@ struct MapScreen: View {
         handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
         // UI tests: the location alert is up when listening stops, to check the stop message waits behind it.
         if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_locate_dialog" {
-            locateDialog = .restricted
+            askLocateDialog(.restricted)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handsFree.micStopped(.unavailable) }
         }
     }
@@ -2170,7 +2190,6 @@ extension DraftSummary {
 }
 
 /// What Locate says when it cannot centre the map.
-private enum LocateDialog { case settings, restricted }
 
 /// The compass, in its own view so only it redraws as the map turns.
 private struct CompassControl: View {

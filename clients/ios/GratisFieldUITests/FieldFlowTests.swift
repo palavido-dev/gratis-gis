@@ -251,6 +251,41 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
+    /// A stop message and a location alert both wait behind the same sheet: once it is closed both are said, one after the
+    /// other, and neither is lost.
+    func testAStopAndALocationAlertBehindOneSheetAreBothSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "restricted"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        list.tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        let locate = app.buttons["My location"]
+        XCTAssertTrue(locate.exists && locate.isHittable, "the map is not touchable behind the list sheet")
+        locate.tap()
+        // The stop arrives about a second and a half after the sheet opened.
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "an alert was shown over the sheet")
+        close.tap()
+        let first = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(first, 15), "neither alert was shown once the sheet was closed")
+        // Both have one button here (no Settings): the one on screen is answered, then the other must follow.
+        first.buttons.firstMatch.tap()
+        let second = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(second, 15), "the second alert was lost")
+        app.terminate()
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)

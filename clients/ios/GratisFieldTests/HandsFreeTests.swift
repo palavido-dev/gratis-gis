@@ -154,57 +154,6 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.active, "and the session's microphone was never started")
     }
 
-    func testAStopWaitsBehindTheLocationAlertAndIsReleasedWhenItIsGone() async {
-        let (hands, _, _, _) = await makeSession()
-        hands.otherAlertUp = true
-        hands.micStopped(.unavailable)
-        XCTAssertEqual(hands.problem, .unavailable, "kept while the location alert is up")
-        XCTAssertFalse(hands.canShowProblem, "not shown over the other alert")
-        hands.otherAlertUp = false
-        XCTAssertTrue(hands.canShowProblem, "released once the alert has really gone")
-        XCTAssertEqual(hands.problem, .unavailable, "and still there to say")
-        hands.covered = true
-        XCTAssertFalse(hands.canShowProblem, "a cover holds it too")
-    }
-
-    func testAStopWhileASheetIsUpWaitsForItAndIsThenSaid() async {
-        let (hands, _, _, _) = await makeSession()
-        hands.sheetUp = true
-        hands.micStopped(.unavailable)
-        XCTAssertFalse(hands.canShowProblem, "an alert from under the details sheet would be dropped")
-        XCTAssertEqual(hands.problem, .unavailable, "kept for after the sheet")
-        hands.sheetUp = false
-        XCTAssertTrue(hands.canShowProblem)
-        XCTAssertEqual(hands.problem, .unavailable)
-    }
-
-    func testASheetOpenedAsAFormClosesIsKnownBeforeTheMessageIsReleased() async {
-        let (hands, _, _, _) = await makeSession()
-        hands.covered = true
-        hands.micStopped(.unavailable)
-        // A related record's form closes and the parent's details sheet opens in the same update.
-        hands.coverDismissed(stillCovered: false, sheetUp: true)
-        XCTAssertFalse(hands.canShowProblem, "the alert would be asked for in the update that presents the sheet")
-        XCTAssertEqual(hands.problem, .unavailable)
-        hands.sheetUp = false
-        XCTAssertTrue(hands.canShowProblem, "said once the details sheet is closed")
-    }
-
-    func testAStopStaysForAFormOpenForAsLongAsItTakes() async {
-        let (hands, _, _, _) = await makeSession()
-        hands.covered = true
-        hands.micStopped(.noLanguagePack)
-        XCTAssertFalse(hands.needsRecheck, "no timer runs under a form, so none can give up on the message")
-        XCTAssertEqual(hands.problem, .noLanguagePack, "still there however long the form stays open")
-        hands.coverDismissed(stillCovered: false)
-        XCTAssertTrue(hands.canShowProblem, "released by the form leaving")
-        XCTAssertEqual(hands.problem, .noLanguagePack, "and still there to say")
-        hands.otherAlertUp = true
-        XCTAssertTrue(hands.needsRecheck, "only the map's own alert needs the backstop")
-        hands.mapClosed()
-        XCTAssertFalse(hands.needsRecheck, "the map closing ends it")
-    }
-
     func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
         let (hands, _, _, _) = await makeSession()
         XCTAssertFalse(hands.mic.sessionOver)
@@ -235,13 +184,35 @@ final class HandsFreeTests: XCTestCase {
 
     func testClosingTheMapClearsWhatWasHeld() async {
         let (hands, _, _, _) = await makeSession()
-        hands.otherAlertUp = true
+        let alerts = MapAlertQueue(schedule: { _, _ in })
+        hands.alerts = alerts
+        alerts.setSheet(true)
+        alerts.add(.voice(.unavailable, stop: true))
         hands.micStopped(.unavailable)
         XCTAssertNotNil(hands.problem)
         hands.mapClosed()
-        XCTAssertNil(hands.problem, "nothing is left for a re-check to repeat")
+        XCTAssertNil(hands.problem, "nothing is left to say on a map that has gone")
+        XCTAssertTrue(alerts.pending.isEmpty, "and the queue is emptied with it")
         XCTAssertNil(hands.freshNotice())
         XCTAssertNil(hands.mic.stopped)
+    }
+
+    func testTheCoverFlagReachesTheAlertQueue() async {
+        let (hands, _, _, _) = await makeSession()
+        let alerts = MapAlertQueue(schedule: { _, _ in })
+        hands.alerts = alerts
+        hands.covered = true
+        XCTAssertTrue(alerts.busy, "a form being built holds every alert")
+        hands.coverDismissed(stillCovered: false)
+        XCTAssertFalse(hands.covered)
+    }
+
+    func testANewSessionMakesTheOldOnesEpochStale() async {
+        let (hands, _, _, _) = await makeSession()
+        let before = hands.epoch
+        hands.end()
+        hands.begin(layer)
+        XCTAssertEqual(hands.epoch, before + 1, "a stop message from the old session is no longer needed")
     }
 
     func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {
