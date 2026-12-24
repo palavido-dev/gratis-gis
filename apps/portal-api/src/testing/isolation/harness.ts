@@ -134,7 +134,9 @@ async function createManagedDatabase(rootUrl: string, name: string): Promise<str
   const hasPartman = async (url: string): Promise<boolean> => {
     const probe = new Pool({ connectionString: url, max: 1 });
     try {
-      const r = await probe.query("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'");
+      const r = await probe.query(
+        "SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'",
+      );
       return (r.rowCount ?? 0) > 0;
     } finally {
       await probe.end();
@@ -178,9 +180,9 @@ async function createManagedDatabase(rootUrl: string, name: string): Promise<str
       const tpl = new Pool({ connectionString: databaseUrl(rootUrl, templateDb), max: 1 });
       try {
         // The platform allows these extensions and installs them.
-        const names = [...setupSql.matchAll(/^CREATE EXTENSION IF NOT EXISTS\s+("?)([\w-]+)\1\s*;/gm)].map(
-          (m) => m[2]!,
-        );
+        const names = [
+          ...setupSql.matchAll(/^CREATE EXTENSION IF NOT EXISTS\s+("?)([\w-]+)\1\s*;/gm),
+        ].map((m) => m[2]!);
         for (const ext of names) await tpl.query(`CREATE EXTENSION IF NOT EXISTS "${ext}"`);
         // Azure's public schema belongs to an administrators' group and gives
         // everyone else only USAGE; the administrator is a member of the group.
@@ -252,7 +254,16 @@ async function createManagedDatabase(rootUrl: string, name: string): Promise<str
   const psqlFile = (loginUrl: string, file: string): void => {
     const r = spawnSync(
       'psql',
-      [loginUrl, '-v', 'ON_ERROR_STOP=1', '-q', '-v', `owner=${ownerRole}`, '-f', join(infraDir, file)],
+      [
+        loginUrl,
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-q',
+        '-v',
+        `owner=${ownerRole}`,
+        '-f',
+        join(infraDir, file),
+      ],
       { encoding: 'utf8' },
     );
     if (r.status !== 0) throw new Error(`${file} failed\n${r.stderr}`);
@@ -263,7 +274,8 @@ async function createManagedDatabase(rootUrl: string, name: string): Promise<str
   // applyTestMigrations replaces the partman calls there. Where it exists,
   // the platform installs it (the stand-in's superuser, as an extension
   // outside the allow-list would be).
-  if (await hasPartman(dbUrl)) psqlFile(template ? databaseUrl(rootUrl, name) : dbUrl, 'external-db-partman.sql');
+  if (await hasPartman(dbUrl))
+    psqlFile(template ? databaseUrl(rootUrl, name) : dbUrl, 'external-db-partman.sql');
   const ownerUrl = withLogin(rootUrl, name, ownerRole, ownerPw);
   // The migrations run from a guarded copy, as on a real external database.
   const guardDir = mkdtempSync(join(tmpdir(), 'gg-guarded-migrations-'));
