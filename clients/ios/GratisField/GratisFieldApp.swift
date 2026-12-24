@@ -19,6 +19,15 @@ struct GratisFieldApp: App {
         BackgroundSend.register(model: live)
     }
 
+    /// The page screenshot test pins the scheme; a normal launch (and every Release build) uses the setting.
+    private static func scheme(_ chosen: ColorScheme?) -> ColorScheme? {
+        #if DEBUG
+        return UITestSeam.collectionPageScheme ?? chosen
+        #else
+        return chosen
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -27,7 +36,7 @@ struct GratisFieldApp: App {
                 .environmentObject(model)
                 .environmentObject(list)
                 .task { await model.restore() }
-                .preferredColorScheme(settings.theme.colorScheme)
+                .preferredColorScheme(Self.scheme(settings.theme.colorScheme))
                 .tint(Contour.accent)
         }
     }

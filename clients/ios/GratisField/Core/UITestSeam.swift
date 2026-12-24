@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #if DEBUG
 import Foundation
+import SwiftUI
 
 /// What the simulator UI tests need from the app, and nothing else. Active only in a Debug build launched with
 /// the environment variable `GG_UITEST=1` (the XCUITest target sets it). The Release archive that goes to
@@ -19,6 +20,12 @@ enum UITestSeam {
     static var collectionPageKey: String? {
         guard isActive, let key = ProcessInfo.processInfo.environment["GG_UITEST_COLLECTION_PAGE"], !key.isEmpty else { return nil }
         return key
+    }
+
+    /// The colour scheme the collection page test asks for. The app's own theme setting would otherwise win.
+    static var collectionPageScheme: ColorScheme? {
+        guard collectionPageKey != nil else { return nil }
+        return ProcessInfo.processInfo.environment["GG_UITEST_DARK"] == "1" ? .dark : .light
     }
 
     @MainActor
