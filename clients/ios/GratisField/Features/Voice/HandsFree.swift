@@ -114,7 +114,7 @@ final class HandsFreeState: ObservableObject {
         didSet {
             if formOpen {
                 // UI tests: the microphone gives out while the point's form is open.
-                if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form" {
+                if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"]?.hasPrefix("stop_in_form") == true {
                     DispatchQueue.main.async { [weak self] in self?.micStopped(.unavailable) }
                 }
                 dropping = false
