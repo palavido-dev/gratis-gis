@@ -28,7 +28,7 @@ function legendBoundary(edge: string | number | undefined): string {
   const text = edge === undefined ? '' : String(edge);
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
   if (!m) return text;
-  return m[2] === '00' && m[3] === '00' ? m[1] : `${m[1]} ${m[2]}:${m[3]}`;
+  return m[2] === '00' && m[3] === '00' ? (m[1] ?? text) : `${m[1]} ${m[2]}:${m[3]}`;
 }
 
 export function layerLegend(layer: MapLayer, otherLabel: string): LayerLegend {
