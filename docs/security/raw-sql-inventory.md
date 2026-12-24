@@ -16,7 +16,7 @@ builds on it.
 
 ## Totals
 
-**439 sites** in 86 files. The guard counts the same 439.
+**439 sites** in 87 files. The guard counts the same 439.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
