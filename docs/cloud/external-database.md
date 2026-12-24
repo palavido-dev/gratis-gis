@@ -3,13 +3,14 @@
 > **Status.** Run against Azure Database for PostgreSQL Flexible Server
 > (PostgreSQL 17, private access, no high availability) in a trial: database
 > setup as the server administrator, all migrations as the plain owner login
-> over `sslmode=verify-full`, a moved install (dump and restore), partition
-> maintenance, a point-in-time restore, upgrades with a forced failure and
-> rollback, Key Vault re-seeding and a reboot, prints and map books, and the
-> organization isolation suite through the restricted logins. Not yet
-> measured: the round-trip time to the server over the private network, and
-> whether every server parameter takes effect without a restart. See "Limits"
-> for what still does not work.
+> over `sslmode=verify-full`, a moved install (dump and restore) and the way
+> back, partition maintenance, a point-in-time restore, upgrades with a forced
+> failure and rollback, Key Vault re-seeding and a reboot, and prints and map
+> books. **Not proven yet: several organizations on a managed database.** The
+> organization isolation suite, run through the restricted logins on the real
+> server, has not yet passed from an unmodified checkout; until it does, do not
+> run more than one organization on a managed database. See "Limits" for what
+> still does not work.
 
 By default the stack runs its own Postgres in a container on the same
 machine. Some IT teams want the database on a separate server: a managed
@@ -209,9 +210,10 @@ Then, on the VM (through Bastion), as the installation steps above:
    keeps them.
 3. `./infra/deploy.sh`. It sees the external host and uses the override.
 
-In the trial, all 20 server parameters the template sets were accepted and
-read back as set (`gg-pg-params.sh --check`). Not measured: whether each one
-takes effect without a restart where the template assumes it.
+In the trial, the server parameters the template sets were accepted, 19 of
+the 20 were read back by name (`gg-pg-params.sh --check`), and none needed a
+restart. Microsoft documents the two TLS settings, `ssl_min_protocol_version`
+and `require_secure_transport`, as dynamic too.
 
 ## Moving an existing install
 
@@ -293,30 +295,41 @@ for the first deploy.
 
 To go from a managed server back to the database in the stack (for example
 after a test), dump from the server and restore into a new bundled database.
-The dump from Azure carries grants to Azure's own administrator role
-(`azure_pg_admin`), which does not exist in the bundled database, so
-`pg_restore` stops with `role "azure_pg_admin" does not exist`. Restore
-without privileges, and put the grants the portal needs in place afterwards:
+This worked in the trial. The dump from Azure carries grants to Azure's own
+administrator role (`azure_pg_admin`), which does not exist in the bundled
+database, so `pg_restore` stops with `role "azure_pg_admin" does not exist`
+unless you restore with `--no-privileges`.
 
 1. Stop every service that writes (as in "Moving an existing install", step 2).
-2. Dump both databases as their own logins, in custom format, over the same
-   TLS settings the portal uses (`pg_dump -Fc -d gratisgis`, and `-d keycloak`
-   with its login).
+2. Dump both databases from the server over `sslmode=verify-full`, in custom
+   format, **with the tools from the stack's own postgres image** (an older
+   client fails with `unsupported version (1.16)`):
+   `pg_dump -h <server> -U <login> -d gratisgis -Fc -f gratisgis.dump`, and
+   the same for `-d keycloak`.
 3. Remove the external settings from `infra/.env.prod` (`POSTGRES_HOST` and
-   the other `POSTGRES_*` external settings), start only the bundled
-   `postgres` service on a fresh data volume, and restore into it with
-   `--no-owner --no-privileges --role=<owner login> --exit-on-error`
-   (`--role=keycloak` for the second one).
-4. If the install uses the multi-organization logins, now run the whole role
-   setup: `infra/postgres/create-db-roles.sh`. Because nothing was granted
-   during the restore, the order trap in "Moving an existing install" step 1
-   does not apply, but the restricted logins have no rights until this runs.
-   `doctor.sh` and `deploy.sh` fail or refuse while they are wide or missing.
-5. Compare counts as in step 5 of "Moving an existing install", then run
+   the other external `POSTGRES_*` settings), then start only the bundled
+   `postgres` service on a fresh data volume. As its superuser, drop and
+   recreate the `gratisgis` database with `OWNER gratisgis`, and create the
+   extensions in it (`postgis`, `postgis_topology`, `uuid-ossp`, `pgcrypto`,
+   `pg_trgm`, `btree_gin`, `pg_stat_statements`), then the `partman` schema
+   and `pg_partman` in it. The restore list leaves the extension entries out,
+   so they must exist first.
+4. Build the restore list and restore as the database's own login:
+   `infra/restore-list.sh gratisgis.dump gratisgis.toc && pg_restore -L gratisgis.toc --no-owner --no-privileges --role=gratisgis --exit-on-error -d gratisgis gratisgis.dump`
+   (in the trial the list kept 1,350 of 1,376 entries). Keycloak's database:
+   `pg_restore --no-owner --no-privileges --role=keycloak --clean --if-exists -d keycloak keycloak.dump`.
+5. `--no-privileges` also leaves out the grants the portal's own logins had.
+   On an install with the multi-organization logins, run the whole role setup
+   now, `infra/postgres/create-db-roles.sh` (the restricted logins have no
+   rights until it runs, and `deploy.sh` refuses and `doctor.sh` fails while
+   they are missing or too wide). A single-organization install has one login
+   that owns everything, so nothing more is needed.
+6. Compare counts as in step 5 of "Moving an existing install", then run
    `./infra/deploy.sh`.
 
 Keep the managed server until the bundled database has been through a
-backup and a restore of its own.
+backup and a restore of its own. A stopped server does not stay stopped: see
+"Cost" section of the Azure guide.
 
 ## Extensions and the migrations
 
@@ -445,5 +458,6 @@ Verified on Azure in the trial: `pg_partman` creates without
 `shared_preload_libraries`, which needs a restart, and leave
 `pg_partman_bgw.dbname` unset so the background worker does nothing), the
 migrations pass as a non-administrator owner, and partition maintenance runs
-unattended as that owner. Not measured: the latency of a round trip over the
-private network.
+unattended as that owner. From the VM in the same network, a query round trip
+to the server took a median 0.12 ms (99th percentile 0.47 ms), and opening a new
+connection about 50 ms.

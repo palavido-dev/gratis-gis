@@ -546,6 +546,12 @@ backups, Key Vault and the storage account keep billing. For a test,
 set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
 `budgetAmount`), and use `infra/azure/gg-azure.sh stop` and `start`.
 
+**What it costs to leave a managed database server stopped.** Azure starts a
+stopped Flexible Server again by itself after 7 days, and it then bills like
+a running one. To keep one off, stop it again every week, or delete it
+(after you have a backup you trust). The same applies to a server made by a
+point-in-time restore.
+
 ## Tearing down a test install
 
 Deleting the resource group does not remove everything on its own, and
