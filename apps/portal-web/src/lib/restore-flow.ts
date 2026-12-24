@@ -689,3 +689,42 @@ export function chooseRestoreLayer(
   if (layerIds.length === 1) return { kind: 'open', id: layerIds[0]! };
   return { kind: 'pick' };
 }
+
+export type RestoreEntry =
+  | { kind: 'notfound' }
+  | { kind: 'pick' }
+  | { kind: 'open'; id: string; maxRecords?: number; directRecords?: number };
+
+export interface RestoreProbe {
+  available: boolean;
+  maxRecords?: number;
+  directRecords?: number;
+}
+
+/**
+ * What the restore page shows. The access check runs first, with the chosen layer or, when none is chosen,
+ * any layer of the item (access is per item and the switch is global), so the picker is never shown to
+ * someone who would get "not found" on a layer. A link with a run but no layer opens the run's own layer.
+ */
+export async function resolveRestoreEntry(
+  layerIds: readonly string[],
+  wanted: string | undefined,
+  runId: string | null,
+  probe: (layerId: string) => Promise<RestoreProbe | null>,
+  runLayer: (layerId: string, runId: string) => Promise<boolean>,
+): Promise<RestoreEntry> {
+  const choice = chooseRestoreLayer(layerIds, wanted);
+  if (choice.kind === 'none') return { kind: 'notfound' };
+  const probed = await probe(choice.kind === 'open' ? choice.id : layerIds[0]!);
+  if (!probed || !probed.available) return { kind: 'notfound' };
+  const limits = {
+    ...(probed.maxRecords !== undefined ? { maxRecords: probed.maxRecords } : {}),
+    ...(probed.directRecords !== undefined ? { directRecords: probed.directRecords } : {}),
+  };
+  if (choice.kind === 'open') return { kind: 'open', id: choice.id, ...limits };
+  if (runId) {
+    for (const id of layerIds)
+      if (await runLayer(id, runId)) return { kind: 'open', id, ...limits };
+  }
+  return { kind: 'pick' };
+}

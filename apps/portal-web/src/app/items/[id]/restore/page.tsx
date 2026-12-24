@@ -2,7 +2,7 @@
 import { notFound } from 'next/navigation';
 import type { DataLayerData, DataLayerDataV3, Item } from '@gratis-gis/shared-types';
 import { apiFetch } from '@/lib/api';
-import { chooseRestoreLayer } from '@/lib/restore-flow';
+import { resolveRestoreEntry, type RestoreProbe } from '@/lib/restore-flow';
 import { RestoreFlow } from './restore-flow';
 
 export const metadata = { title: 'Restore to a time' };
@@ -35,12 +35,35 @@ export default async function RestorePage(props: Props) {
     label: l.label || l.id,
     fields: (l.fields ?? []).map((f) => ({ name: f.name, label: f.label || f.name })),
   }));
-  const choice = chooseRestoreLayer(
+  const runId = run && /^[0-9a-f-]{36}$/i.test(run) ? run : null;
+  const entry = await resolveRestoreEntry(
     layers.map((l) => l.id),
     layer,
+    runId,
+    async (layerId) => {
+      try {
+        return await apiFetch<RestoreProbe>(
+          `/api/items/${id}/layers/${encodeURIComponent(layerId)}/restore/available`,
+        );
+      } catch (err) {
+        if (err instanceof Error && /\b(403|404)\b/.test(err.message)) return null;
+        throw err;
+      }
+    },
+    async (layerId, rid) => {
+      try {
+        await apiFetch(
+          `/api/items/${id}/layers/${encodeURIComponent(layerId)}/restore/runs/${encodeURIComponent(rid)}`,
+        );
+        return true;
+      } catch (err) {
+        if (err instanceof Error && /\b(403|404)\b/.test(err.message)) return false;
+        throw err;
+      }
+    },
   );
-  if (choice.kind === 'none') notFound();
-  if (choice.kind === 'pick') {
+  if (entry.kind === 'notfound') notFound();
+  if (entry.kind === 'pick') {
     return (
       <main className="mx-auto max-w-xl p-6">
         <h1 className="text-xl font-semibold">Restore to a time</h1>
@@ -62,22 +85,8 @@ export default async function RestorePage(props: Props) {
       </main>
     );
   }
-  const first = layers.find((l) => l.id === choice.id)!;
-  let maxRecords: number | undefined;
-  let directRecords: number | undefined;
-  try {
-    const probe = await apiFetch<{
-      available: boolean;
-      maxRecords?: number;
-      directRecords?: number;
-    }>(`/api/items/${id}/layers/${encodeURIComponent(first.id)}/restore/available`);
-    if (!probe.available) notFound();
-    maxRecords = probe.maxRecords;
-    directRecords = probe.directRecords;
-  } catch (err) {
-    if (err instanceof Error && /\b(403|404)\b/.test(err.message)) notFound();
-    throw err;
-  }
+  const first = layers.find((l) => l.id === entry.id)!;
+  const { maxRecords, directRecords } = entry;
   return (
     <RestoreFlow
       itemId={item.id}
@@ -86,7 +95,7 @@ export default async function RestorePage(props: Props) {
       initialLayerId={first.id}
       {...(maxRecords !== undefined ? { maxRecords } : {})}
       {...(directRecords !== undefined ? { directRecords } : {})}
-      initialRunId={run && /^[0-9a-f-]{36}$/i.test(run) ? run : null}
+      initialRunId={runId}
     />
   );
 }
