@@ -59,6 +59,7 @@ export const AUDIT_ACTIONS = [
   'export.ago.consent',
   'export.ago.run',
   'layer.attachments_delete',
+  'layer.move_release',
   'assistant.connect',
   'assistant.disconnect',
   'assistant.setting',

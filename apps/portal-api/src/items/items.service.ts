@@ -3263,6 +3263,8 @@ export class ItemsService {
       where: { id, type: 'data_layer', deletedAt: null, orgId: user.orgId },
     });
     if (!layer || !(layer.tags ?? []).includes('form-paired')) return null;
+    // A layer in an open move is for its owner and the org admins only, on this fallback path too.
+    if (hasOpenMove(layer.data)) return null;
     const data = layer.data as { version?: number; layers?: Array<{ id: string; editingEnabled?: boolean }> } | null;
     if (data?.version !== 3) return null;
     const table = (data.layers ?? []).find((l) => isFormSubmissionsTable(layer, l));

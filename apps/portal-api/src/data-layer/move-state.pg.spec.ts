@@ -35,6 +35,7 @@ d('move state route', () => {
   let prismaClient: PrismaClient;
   let controller: MoveStateController;
   let allowed = true;
+  let audited: Array<Record<string, unknown>> = [];
   const dbUrl = (() => {
     const url = new URL(TEST_URL!);
     url.pathname = '/gg_move_state';
@@ -101,7 +102,12 @@ d('move state route', () => {
         if (!allowed) throw new ForbiddenException('no');
       },
     } as unknown as ItemsService;
-    controller = new MoveStateController(items, prismaClient as unknown as PrismaService);
+    audited = [];
+    controller = new MoveStateController(items, prismaClient as unknown as PrismaService, {
+      record: async (e: Record<string, unknown>) => {
+        audited.push(e);
+      },
+    } as never);
   });
 
   afterAll(async () => {
@@ -183,5 +189,65 @@ d('move state route', () => {
     allowed = true;
     await expect(controller.get(user, ITEM, 'nope')).rejects.toThrow(/not part of this item/);
     expect((await stored()).layers.find((l) => l.id === 'two')).not.toHaveProperty('moveState');
+  });
+
+  it('refuses to start a copy on a layer others can already reach, and checks it with the state write', async () => {
+    const MAP = '22000000-0000-4000-8000-0000000000c1';
+    const PRIVATE_MAP = '22000000-0000-4000-8000-0000000000c2';
+    const COLLECTION = '22000000-0000-4000-8000-0000000000c3';
+    const mk = (id: string, access: string, data: unknown) =>
+      pool.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, access, data_json, updated_at)
+         VALUES ($1, $2, $3, 'map', 't', $4::"ItemAccess", $5::jsonb, now())`,
+        [id, ORG, USER, access, JSON.stringify(data)],
+      );
+    const start = () => set('one', 'copying', 'abandoned');
+    const blocked = async () => {
+      await expect(start()).rejects.toThrow(/already shared/);
+    };
+    // The layer itself: public, org wide, or with a share.
+    for (const access of ['public', 'org']) {
+      await pool.query(`UPDATE item SET access = $2::"ItemAccess" WHERE id = $1`, [ITEM, access]);
+      await blocked();
+    }
+    await pool.query(`UPDATE item SET access = 'private' WHERE id = $1`, [ITEM]);
+    await pool.query(
+      `INSERT INTO item_share (item_id, principal_type, principal_id, permission) VALUES ($1, 'user', $2, 'view')`,
+      [ITEM, OTHER],
+    );
+    await blocked();
+    await pool.query(`DELETE FROM item_share WHERE item_id = $1`, [ITEM]);
+    // A shared map that holds the layer.
+    await mk(MAP, 'org', { layers: [{ source: { kind: 'data-layer', itemId: ITEM } }] });
+    await blocked();
+    await pool.query(`DELETE FROM item WHERE id = $1`, [MAP]);
+    // A private map holds it, and a shared collection points at that map (two hops).
+    await mk(PRIVATE_MAP, 'private', { layers: [{ source: { kind: 'data-layer', itemId: ITEM } }] });
+    await start().then(
+      (r) => expect(r.moveState!.state).toBe('copying'),
+    );
+    await set('one', 'abandoned', 'copying');
+    await mk(COLLECTION, 'org', { mapId: PRIVATE_MAP });
+    await blocked();
+    await pool.query(`DELETE FROM item WHERE id = ANY($1::uuid[])`, [[COLLECTION, PRIVATE_MAP]]);
+    // Nothing shared: a copy may start again.
+    expect((await start()).moveState!.state).toBe('copying');
+    await set('one', 'abandoned', 'copying');
+  });
+
+  it('releases an abandoned copy only on purpose, audits it, and lets a copy start again', async () => {
+    await expect(controller.release(user, ITEM, 'one', { confirm: false })).rejects.toThrow(/Confirm/);
+    expect(audited).toHaveLength(0);
+    const out = await controller.release(user, ITEM, 'one', { confirm: true });
+    expect(out).toEqual({ moveState: null, incomplete: false, next: ['copying'] });
+    expect((await stored()).layers.find((l) => l.id === 'one')).not.toHaveProperty('moveState');
+    expect(audited).toEqual([
+      expect.objectContaining({ action: 'layer.move_release', targetId: ITEM, outcome: 'succeeded', detail: { layerId: 'one', from: 'abandoned' } }),
+    ]);
+    // Nothing left to release, and only an abandoned copy can be released at all.
+    await expect(controller.release(user, ITEM, 'one', { confirm: true })).rejects.toThrow(/Only an abandoned copy/);
+    runId = undefined;
+    await set('one', 'copying', 'none');
+    await expect(controller.release(user, ITEM, 'one', { confirm: true })).rejects.toThrow(/Only an abandoned copy/);
   });
 });

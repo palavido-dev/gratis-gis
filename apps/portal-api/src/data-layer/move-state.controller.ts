@@ -22,6 +22,9 @@ import { ItemsService } from '../items/items.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { dataLayerScope } from '../engine/data-layer.js';
 import { withLockedItem } from '../items/item-data-lock.js';
+import { MOVE_START_SHARED_MESSAGE } from '../items/move-share-guard.js';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
+import { isOpenToOthers } from './move-start-check.js';
 import {
   MOVE_STATES,
   MoveStaleError,
@@ -50,6 +53,11 @@ class SetMoveStateDto {
   @IsOptional() @ValidateNested() @Type(() => SummaryDto) summary?: SummaryDto;
 }
 
+class ReleaseDto {
+  /** The person confirmed that the layer may be missing rows. */
+  @IsBoolean() confirm!: boolean;
+}
+
 interface LayerJson {
   id?: unknown;
   moveState?: DataLayerMoveState;
@@ -71,6 +79,7 @@ export class MoveStateController {
   constructor(
     private readonly items: ItemsService,
     private readonly prisma: PrismaService,
+    private readonly audit: AdminAuditService,
   ) {}
 
   private async layerOf(user: AuthUser, itemId: string, layerId: string): Promise<{ layer: LayerJson }> {
@@ -145,6 +154,14 @@ export class MoveStateController {
       const job = copyJobId
         ? await tx.importJob.findFirst({ where: { id: copyJobId, itemId, layerId }, select: { status: true, createdAt: true } })
         : null;
+      // A copy starts only on a layer nobody else can reach. The anonymous paths (public pages, OGC, WMS,
+      // WMTS, STAC, open data) never look at the move state, so this is what keeps them from serving a
+      // half-made copy. Checked in this transaction, under the item row lock.
+      if (dto.state === 'copying') {
+        const row = await tx.item.findFirst({ where: { id: itemId }, select: { id: true, orgId: true, access: true } });
+        if (!row) throw new NotFoundException('Item not found');
+        if (await isOpenToOthers(tx, row)) throw new ConflictException(MOVE_START_SHARED_MESSAGE);
+      }
       let moved: { state: DataLayerMoveState; changed: boolean };
       try {
         moved = stepMoveState(
@@ -182,5 +199,52 @@ export class MoveStateController {
       return moved.state;
     });
     return this.answer(next);
+  }
+
+  /**
+   * Let go of an abandoned copy on purpose. An abandoned copy may be missing rows, so it stays private to its
+   * owner and the admins until a person says otherwise here. Same right as the move itself, and written to the
+   * audit log. Clears the move state, which lifts the guard; a copy can be started again afterwards.
+   */
+  @Post('release')
+  async release(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: ReleaseDto,
+  ) {
+    const { layer } = await this.layerOf(user, itemId, layerId);
+    await this.items.assertCanImportAllRows(user, itemId, layer.editingPolicy);
+    if (dto.confirm !== true) {
+      throw new BadRequestException('Confirm that this layer may be missing rows.');
+    }
+    const from = await withLockedItem(this.prisma, itemId, async (tx, locked) => {
+      if (!locked) throw new NotFoundException('Item not found');
+      const data = locked.data as { layers?: LayerJson[] } | null;
+      const layers = Array.isArray(data?.layers) ? data!.layers!.slice() : [];
+      const at = layers.findIndex((l) => l.id === layerId);
+      if (at < 0) throw new NotFoundException(`Layer ${layerId} is not part of this item's schema.`);
+      const cur = layers[at]!;
+      if (cur.moveState?.state !== 'abandoned') {
+        throw new ConflictException('Only an abandoned copy can be released. Abandon the copy first.');
+      }
+      const { moveState: _gone, ...rest } = cur;
+      layers[at] = rest;
+      await tx.item.update({
+        where: { id: itemId },
+        data: { data: { ...(data as object), layers } as never },
+      });
+      return cur.moveState.state;
+    });
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'layer.move_release',
+      targetType: 'item',
+      targetId: itemId,
+      outcome: 'succeeded',
+      detail: { layerId, from },
+    });
+    return this.answer(undefined);
   }
 }

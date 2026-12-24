@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**440 sites** in 87 files. The guard counts the same 440.
+**442 sites** in 88 files. The guard counts the same 442.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 363 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 365 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 219 |
+| item-scoped | 221 |
 | system | 134 |
 | external | 9 |
 | org-scoped | 27 |
@@ -684,7 +684,9 @@ the statement they set up.
 | 368 | `data-layer/restore/restore-search.service.ts:612` | prisma | `sweep` | restore_search | none (no input) | **system** | Restore to a time, frozen search. Cron, leader only: deletes searches past expires_at. |
 | 369 | `data-layer/restore/restore-search.service.ts:616` | prisma | `sweep` | restore_search, item | none (no input) | **system** | Restore to a time, frozen search. Cron, leader only: finds searches whose layer is no longer in its item. |
 | 370 | `data-layer/restore/restore-search.service.ts:628` | prisma | `sweep` | restore_search | ids read by the previous statement, bound | **system** | Restore to a time, frozen search. Cron, leader only: deletes those searches. |
-| 371 | `data-layer/move-state.controller.ts:97` | prisma | `liveRows` | observation | item and layer of a move the caller may change in full (replace-import right), scope from `dataLayerScope` | **item-scoped** | Read only, inside the item row lock: counts the live features of the layer so a verified step must have compared exactly that many. All values bound. |
+| 371 | `data-layer/move-state.controller.ts:106` | prisma | `liveRows` | observation | item and layer of a move the caller may change in full (replace-import right), scope from `dataLayerScope` | **item-scoped** | Read only, inside the item row lock: counts the live features of the layer so a verified step must have compared exactly that many. All values bound. |
+| 371a | `data-layer/move-start-check.ts:23` | prisma | `isOpenToOthers` (one hop) | item, item_share | the layer's own id and org from the locked item row, in the transaction that starts a move the caller may change in full | **item-scoped** | Read only, inside the item row lock: finds items of the same org whose data mentions the layer, and whether each is shared, so a copy never starts on a layer others can reach. All values bound. |
+| 371b | `data-layer/move-start-check.ts:37` | prisma | `isOpenToOthers` (two hops) | item, item_share | ids found by the one hop query, same org | **item-scoped** | Read only: is any shared item mentioning one of those items (a shared collection pointing at a private map that holds the layer). All values bound. |
 
 ## Keeping this up to date
 
