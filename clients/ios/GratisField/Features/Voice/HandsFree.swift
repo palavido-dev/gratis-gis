@@ -178,6 +178,8 @@ final class HandsFreeState: ObservableObject {
                 formPending = false
                 mic.clearMapHandler()
             } else {
+                // Words still marked ready were never taken by the form: they go. Words waiting for the next point stay.
+                if mic.carryReady { mic.carry = nil }
                 installMapHandler()
             }
             checkNext()

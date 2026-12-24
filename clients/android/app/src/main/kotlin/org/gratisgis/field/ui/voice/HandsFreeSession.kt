@@ -163,6 +163,9 @@ class HandsFreeState(val mic: VoiceMic) {
   /** A point the session itself dropped is on its way to its form; the weak-fix and confirm steps are answered for it only. */
   var dropping by mutableStateOf(false)
 
+  /** The capture has placed a point and is handing it to its form: what was said after "point" is now that form's. */
+  fun pointHandedToForm() = mic.carried.handedToForm()
+
   fun begin(chosen: CaptureTemplate) {
     template = chosen
     awaitingPick = false
@@ -380,7 +383,9 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     }
   }
   // Its form is up: the point has been handed on.
-  LaunchedEffect(formOpen) { if (formOpen) state.dropping = false }
+  LaunchedEffect(formOpen) {
+    if (formOpen) state.dropping = false else state.mic.carried.formClosed()
+  }
   // The point never reached a form: the person cancelled it, or the layer had nothing to open. Judged from the capture's own
   // state, so no path has to remember to clear it. A short wait lets a form that is just being handed the point appear first.
   LaunchedEffect(ui.phase, ui.busy, ui.averaging != null, formOpen, state.dropping) {

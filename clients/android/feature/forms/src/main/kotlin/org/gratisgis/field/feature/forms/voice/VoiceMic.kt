@@ -33,8 +33,11 @@ class VoiceMic(private val context: Context) {
   /** False while the app is not on screen (the phone locked, or another app in front). Set by the session. */
   @Volatile var appVisible = true
 
-  /** Words said after "point", waiting for the new record's form to open and take them. */
-  @Volatile var carry: String? = null
+  /** Words said after "point", waiting for the new record's form to open and take them (see [CarriedWords]). */
+  val carried = CarriedWords()
+  var carry: String?
+    get() = carried.text
+    set(value) { carried.text = value }
 
   private var loop: SpeechLoop? = null
   private var hints: List<String> = emptyList()
@@ -95,5 +98,39 @@ class VoiceMic(private val context: Context) {
     stop()
     spoken?.release()
     spoken = null
+  }
+}
+
+/**
+ * The words said after "point" ("point, cover forty"). They belong to the form that point opens and to no other: they only
+ * become ready when the capture hands the point to its form, so a point that is cancelled leaves words no form will take,
+ * and a form that is closed without taking ready words drops them. Setting new words always starts not ready.
+ */
+class CarriedWords {
+  @Volatile var text: String? = null
+    set(value) {
+      field = value
+      ready = false
+    }
+
+  @Volatile var ready = false
+    private set
+
+  /** The point was handed to its form: the words are now that form's. */
+  fun handedToForm() {
+    if (text != null) ready = true
+  }
+
+  /** What a form that has just come up may take: the words only when they are ready, once. */
+  fun takeForForm(): String? {
+    if (!ready) return null
+    val words = text
+    text = null
+    return words
+  }
+
+  /** A form has closed: words still marked ready were never taken, so they go. Words waiting for the next point stay. */
+  fun formClosed() {
+    if (ready) text = null
   }
 }

@@ -195,6 +195,21 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertEqual(hands.mic.carry, "cover forty")
     }
 
+    func testAFormClosedWithoutTakingReadyWordsDropsThemButNotWordsForTheNextPoint() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.mic.carry = "cover forty"
+        hands.pointHandedToForm()
+        hands.formOpen = true
+        XCTAssertTrue(hands.mic.carryReady)
+        hands.formOpen = false
+        XCTAssertNil(hands.mic.carry, "the form never took them, so no later form may")
+        // Said inside a form for the next point: not ready, so closing the form keeps them.
+        hands.mic.carry = "height two"
+        hands.formOpen = true
+        hands.formOpen = false
+        XCTAssertEqual(hands.mic.carry, "height two", "waiting for the next point")
+    }
+
     func testAFormThatFailsToBuildDoesNotRefuseTheNextPoint() async {
         let (hands, capture, _, _) = await makeSession()
         hands.mic.appVisible = true
