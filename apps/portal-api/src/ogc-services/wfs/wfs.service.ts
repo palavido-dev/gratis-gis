@@ -273,7 +273,15 @@ export class WfsService {
     }
     const kind = type.query.geometryType;
     const e = kind === null ? null : geojsonToEsri(g.geojson as never, kind);
-    if (!e) throw new OgcServiceError('InvalidParameterValue', `The geometry of ${name} does not fit this layer's geometry type`, name);
+    if (!e) {
+      // geojsonToEsri answers null for a shape of the wrong kind and for one with no coordinates.
+      const empty = Array.isArray((g.geojson as { coordinates?: unknown }).coordinates) && !hasCoordinates((g.geojson as { coordinates: unknown }).coordinates);
+      throw new OgcServiceError(
+        'InvalidParameterValue',
+        empty ? `The geometry of ${name} has no coordinates` : `The geometry of ${name} does not fit this layer's geometry type`,
+        name,
+      );
+    }
     return { ...e, spatialReference: { wkid: g.srs.epsg } };
   }
 
@@ -386,4 +394,11 @@ export function wfsErrorFrom(e: unknown): OgcServiceError | null {
     return new OgcServiceError('InvalidParameterValue', Array.isArray(text) ? text.join(' ') : String(text));
   }
   return null;
+}
+
+/** True when a GeoJSON coordinates value holds at least one position. */
+function hasCoordinates(c: unknown): boolean {
+  if (!Array.isArray(c)) return false;
+  if (c.length > 0 && typeof c[0] === 'number') return c.length >= 2;
+  return c.some(hasCoordinates);
 }
