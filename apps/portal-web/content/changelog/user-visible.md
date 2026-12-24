@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.6.2] - 2026-12-24
+
+## 2026-12-24 - Photos from every form are accepted
+A photo, signature, audio clip or file that a form asks for, such as the photos on the Invasive Species Sighting form, is no longer refused when it reaches the portal after its record. Photos already stuck on a phone go through when you tap Retry once the portal is updated.
+
 ## [2.6.1] - 2026-12-24
 
 ## 2026-12-24 - Safer PostGIS Live connections

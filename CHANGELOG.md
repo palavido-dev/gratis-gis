@@ -6,6 +6,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-24
+
+Patch release. Fixes photos, signatures, audio and files that the portal refused for some forms. Nothing else in 2.6.1 changes.
+
 - Fixed: on the phones and in the web field app, a photo, signature, audio or file question that is not tied to a column of the layer (the Invasive Species Sighting form's photos, for example) was refused when it was sent after its record, with "\"photos\" is not a question on this layer." The record arrived, and the photo stayed on the phone under "Photos the portal refused". The portal now accepts the file questions of the forms that write to the layer. Photos already stuck on a phone go through when you tap Retry once the portal is updated; nothing needs to be re-taken.
 
 ## [2.6.1] - 2026-12-24
