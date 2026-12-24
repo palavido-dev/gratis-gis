@@ -88,7 +88,7 @@ export function CollectorAccessPanel({
       const res = await patchCollectionData(itemId, patch);
       if (!res.ok) {
         revert();
-        toast.error(t('collectorAccess.saveFailed', { status: res.status }));
+        toast.error(t('collectorAccess.saveFailed'));
         return;
       }
       toast.success(t('collectorAccess.saved'));
@@ -104,7 +104,8 @@ export function CollectorAccessPanel({
     const r = next.rows ?? rows;
     setActions(a);
     setRows(r);
-    void save({ collectorAccess: { actions: a, rows: r } }, () => {
+    // Send only the setting that changed, so a change someone else made to the other one is kept.
+    void save({ collectorAccess: next.actions !== undefined ? { actions: a } : { rows: r } }, () => {
       setActions(prevActions);
       setRows(prevRows);
     });

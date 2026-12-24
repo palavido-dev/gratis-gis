@@ -55,4 +55,25 @@ describe('patchCollectionData', () => {
     expect(await patchCollectionData('i1', {})).toEqual({ ok: false, status: 403 });
     expect((globalThis.fetch as jest.Mock).mock.calls.filter((c) => c[1]?.method === 'PATCH')).toHaveLength(1);
   });
+
+  it('keeps a collector setting someone else changed when only the other one is sent', async () => {
+    // Person A changes "actions"; B had already changed "rows" since A's page loaded.
+    const calls = mockFetch([{ updatedAt: 'v2', data: { collectorAccess: { actions: 'add-edit', rows: 'own' } } }], [200]);
+    expect(await patchCollectionData('i1', { collectorAccess: { actions: 'add-edit-delete' } })).toEqual({ ok: true });
+    const patch = calls.find((c) => c.method === 'PATCH')!;
+    expect(patch.body!.data.collectorAccess).toEqual({ actions: 'add-edit-delete', rows: 'own' });
+  });
+
+  it('keeps it on the retry too', async () => {
+    const calls = mockFetch(
+      [
+        { updatedAt: 'v1', data: { collectorAccess: { actions: 'add-edit', rows: 'all' } } },
+        { updatedAt: 'v2', data: { collectorAccess: { actions: 'add-edit', rows: 'own' } } },
+      ],
+      [409, 200],
+    );
+    expect(await patchCollectionData('i1', { collectorAccess: { actions: 'add' } })).toEqual({ ok: true });
+    const patches = calls.filter((c) => c.method === 'PATCH');
+    expect(patches[1]!.body!.data.collectorAccess).toEqual({ actions: 'add', rows: 'own' });
+  });
 });

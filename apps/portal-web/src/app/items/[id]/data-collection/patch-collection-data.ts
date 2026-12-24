@@ -17,6 +17,7 @@ const SAVE_ATTEMPTS = 3;
 export async function patchCollectionData(
   itemId: string,
   // A key given as undefined is removed from the saved data.
+  // `collectorAccess` may name just one of its settings; the other keeps what is saved now.
   patch: { [K in keyof DataCollectionData]?: DataCollectionData[K] | undefined },
 ): Promise<{ ok: true } | { ok: false; status: number }> {
   try {
@@ -26,11 +27,14 @@ export async function patchCollectionData(
       const cur = await fetch(`/api/portal/items/${itemId}`);
       if (!cur.ok) return { ok: false, status: cur.status };
       const item = (await cur.json()) as Item;
+      const saved = item.data as DataCollectionData;
+      const merged: DataCollectionData = { ...saved, ...patch } as DataCollectionData;
+      if (patch.collectorAccess) merged.collectorAccess = { ...saved.collectorAccess, ...patch.collectorAccess };
       const res = await fetch(`/api/portal/items/${itemId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(
-          withExpectedUpdatedAt({ data: { ...(item.data as DataCollectionData), ...patch } }, item.updatedAt),
+          withExpectedUpdatedAt({ data: merged }, item.updatedAt),
         ),
       });
       if (res.ok) return { ok: true };

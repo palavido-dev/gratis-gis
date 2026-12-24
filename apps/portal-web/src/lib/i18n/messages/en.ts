@@ -3958,7 +3958,7 @@ export const en = {
     rowsOwn: 'Only the records the person collected',
     windowLabel: 'Records can be changed for',
     windowHint: 'Counted from when the portal received the record, not the phone\'s clock. Owners and admins are not limited.',
-    saveFailed: 'Could not save (status {status}).',
+    saveFailed: 'Could not save this setting. Check your connection or reload the page, then try again.',
     saved: 'Saved.',
     needsEditHint: 'Only used when collectors can edit records. Choose “Add and edit records” above to change it.',
   },
