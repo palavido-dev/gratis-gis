@@ -64,6 +64,7 @@ final class VoiceInput: ObservableObject {
             mic.clearHandler(self)
             mic = session
         }
+        if session != nil { ownsMic = false }
     }
 
     /// The session this form borrowed its microphone from has stopped: the form moves to a microphone of its own,
