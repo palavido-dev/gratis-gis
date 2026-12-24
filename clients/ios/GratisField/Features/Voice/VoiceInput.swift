@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 final class VoiceInput: ObservableObject {
     @Published private(set) var mic: VoiceMic
-    private var ownsMic: Bool
+    private(set) var ownsMic: Bool
     private var pointStartsNext: Bool
     private var vocab = VoiceVocabulary.empty
     private var controller: VoiceFormController
@@ -33,10 +33,7 @@ final class VoiceInput: ObservableObject {
     /// listening carries on when it closes, and "point" saves the record and calls `onNextPoint`.
     func attach(form: FormController, session: VoiceMic? = nil, onNextPoint: (() -> Void)? = nil,
                 submit: @escaping () async -> Bool, close: @escaping () -> Void) {
-        if let session, session !== mic {
-            mic.clearHandler(self)
-            mic = session
-        }
+        useMic(session)
         let sameForm = self.form === form && pointStartsNext == (session != nil)
         ownsMic = session == nil
         pointStartsNext = session != nil
@@ -61,7 +58,31 @@ final class VoiceInput: ObservableObject {
         }
     }
 
+    /// Take the hands-free session's microphone (or, with none, keep the form's own).
+    func useMic(_ session: VoiceMic?) {
+        if let session, session !== mic {
+            mic.clearHandler(self)
+            mic = session
+        }
+    }
+
+    /// The session this form borrowed its microphone from has stopped: the form moves to a microphone of its own,
+    /// so tapping the mic button can never start (and leave open) a microphone nothing else is watching.
+    /// Returns true when it moved.
+    @discardableResult
+    func leaveEndedSession() -> Bool {
+        guard !ownsMic, mic.stopped != nil else { return false }
+        mic.clearHandler(self)
+        mic = VoiceMic()
+        ownsMic = true
+        pointStartsNext = false
+        mic.setHints(vocab.hints)
+        mic.setHandler(self) { [weak self] heard in self?.process(heard) }
+        return true
+    }
+
     func toggle() {
+        leaveEndedSession()
         if mic.active { mic.stop() } else { mic.start() }
     }
 

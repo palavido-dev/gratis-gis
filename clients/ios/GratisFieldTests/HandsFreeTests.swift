@@ -139,6 +139,21 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertEqual(hands.freshNotice(), .unavailable, "the stop goes to the form as a plain value")
     }
 
+    func testAFormCannotRestartAnEndedSessionsMicrophone() async {
+        let (hands, _, _, _) = await makeSession()
+        let input = VoiceInput()
+        input.useMic(hands.mic)
+        XCTAssertTrue(input.mic === hands.mic)
+        hands.micStopped(.unavailable)
+        // start, stop, tap, close: the tap moves the form to its own microphone, and closing stops that one.
+        XCTAssertTrue(input.leaveEndedSession(), "the form left the ended session")
+        XCTAssertFalse(input.mic === hands.mic, "the form no longer holds the session's microphone")
+        XCTAssertTrue(input.ownsMic, "the form owns the microphone it starts, so closing it stops it")
+        input.detach()
+        XCTAssertFalse(input.mic.active, "nothing is listening once the form is closed")
+        XCTAssertFalse(hands.mic.active, "and the session's microphone was never started")
+    }
+
     func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {
         let (hands, _, _, _) = await makeSession()
         hands.micStopped(.unavailable)
