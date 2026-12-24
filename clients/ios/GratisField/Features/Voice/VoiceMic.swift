@@ -47,6 +47,12 @@ final class VoiceMic: ObservableObject {
         handler = next
     }
 
+    #if DEBUG
+    /// UI tests only (never in a release build): say these words as the recognizer would, to whoever holds the handler now,
+    /// the map for "point" or the open form for its answers.
+    func hearForTest(_ text: String) { handler?(Heard(alternatives: [text], confidences: [])) }
+    #endif
+
     func clearMapHandler() {
         if handlerOwner == nil { handler = nil }
     }

@@ -1404,9 +1404,32 @@ struct MapScreen: View {
         }
     }
 
+    #if DEBUG
+    /// UI tests only, and not compiled into a release build: `GG_UITEST_SAY` is what the person "says" once the session is
+    /// on, phrases separated by `;`, the first after two seconds and each next one `GG_UITEST_SAY_GAP` seconds after the one
+    /// before (default 0.05). They go to the microphone's handler as the recognizer's words would, so a spoken "point" takes
+    /// the same path as a real one. `GG_UITEST_LOCATION=ask_at_start` also asks the location alert half a second in.
+    private func sayForTest() {
+        guard UITestSeam.isActive else { return }
+        let env = ProcessInfo.processInfo.environment
+        if env["GG_UITEST_LOCATION"] == "ask_at_start" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { askLocateDialog(.restricted) }
+        }
+        guard let say = env["GG_UITEST_SAY"] else { return }
+        let gap = Double(env["GG_UITEST_SAY_GAP"] ?? "") ?? 0.05
+        for (i, phrase) in say.split(separator: ";").enumerated() {
+            let text = String(phrase)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2 + gap * Double(i)) { handsFree.mic.hearForTest(text) }
+        }
+    }
+    #endif
+
     private func startVoicePoints() {
         guard let capture else { handsFree.problem = .noPointLayer; return }
         handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
+        #if DEBUG
+        sayForTest()
+        #endif
         // UI tests: the location alert is up when listening stops, to check the stop message waits behind it.
         if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_locate_dialog" {
             askLocateDialog(.restricted)

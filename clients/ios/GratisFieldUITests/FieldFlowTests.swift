@@ -282,6 +282,46 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
+    private func startHandsFreeSession() {
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+    }
+
+    /// A second spoken "point" while the first point's form is still opening is refused out loud, not dropped or doubled.
+    func testASecondSpokenPointWhileTheFormIsOpeningIsRefused() {
+        app.launchEnvironment["GG_UITEST_SAY"] = "point;point"
+        startHandsFreeSession()
+        XCTAssertTrue(waitFor(app.staticTexts["Last point not finished"], 30), "the second point was not refused")
+        XCTAssertTrue(waitFor(app.buttons["Submit"], 30), "the first point's form did not open")
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
+        app.buttons["Submit"].tap()
+        let formGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Submit"])
+        XCTAssertEqual(XCTWaiter().wait(for: [formGone], timeout: 30), .completed, "the form did not close after Submit")
+        app.terminate()
+    }
+
+    /// A spoken "point" while the map's location alert is up opens its form anyway, and the alert is said once the form has gone.
+    func testASpokenPointWhileTheLocationAlertIsUpOpensItsFormAndTheAlertComesAfter() {
+        app.launchEnvironment["GG_UITEST_SAY"] = "point"
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_at_start"
+        startHandsFreeSession()
+        XCTAssertTrue(waitFor(app.buttons["Submit"], 45), "the point's form did not open over the location alert")
+        let name = app.textFields.firstMatch
+        if name.exists { enter("UI test point", into: name) }
+        app.buttons["Submit"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 30), "the location alert was lost: it was never shown after the form closed")
+        app.terminate()
+    }
+
     /// A sample point's details offer to add a visit (a related record). Related records had no simulator coverage.
     func testASamplePointOffersToAddARelatedVisit() {
         openPoolADetails(photos: 0)
