@@ -423,11 +423,11 @@ final class FieldFlowTests: FieldUITestCase {
         launchAndSignIn()
         openMap()
         app.buttons["Layers"].tap()
-        let lines = app.switches["Sample lines"]
+        let lines = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        // The row's middle is its label; the knob is at the right end of the toggle, a fixed distance from its edge (a share of the
-        // width lands beside it on a wide iPad row). The frame is read once the sheet has stopped moving, right before the tap.
+        // Wait until the sheet has stopped moving, then tap the switch itself (the toggle inside the row), so the tap
+        // lands on the knob and not on the row's label.
         var frame = lines.frame
         for _ in 0..<10 {
             Thread.sleep(forTimeInterval: 0.3)
@@ -435,9 +435,21 @@ final class FieldFlowTests: FieldUITestCase {
             if now == frame { break }
             frame = now
         }
-        lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
+        let knob = lines.switches.firstMatch
         let off = NSPredicate(format: "value == '0'")
-        wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
+        func tapKnob() {
+            if knob.exists { knob.tap() } else {
+                // The row's middle is its label; the knob is at the right end, a fixed distance from the edge.
+                lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
+            }
+        }
+        tapKnob()
+        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5) != .completed {
+            // A tap that did nothing is said in the run's notes, not hidden by trying again.
+            note("Layer switch: the first tap did not turn Sample lines off, so it was tapped once more (inner switch found: \(knob.exists))")
+            tapKnob()
+            wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
+        }
         XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")
         shot("lines-off")
         app.buttons["OK"].tap()
@@ -452,7 +464,7 @@ final class FieldFlowTests: FieldUITestCase {
 
         XCTAssertTrue(waitFor(element("capture.add"), 15), "did not return to the map")
         app.buttons["Layers"].tap()
-        let after = app.switches["Sample lines"]
+        let after = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(after, 10))
         shot("lines-after-outbox")
         XCTAssertEqual(after.value as? String, "0", "Sample lines came back on after a trip to the Outbox")

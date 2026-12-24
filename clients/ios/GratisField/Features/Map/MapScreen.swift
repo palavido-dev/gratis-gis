@@ -1866,6 +1866,8 @@ struct LayersSheet: View {
                         Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
                             Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                         }
+                        // An identifier for the UI tests. VoiceOver is unaffected: it still reads the layer's name and its on or off value.
+                        .accessibilityIdentifier("layers.switch.\(spec.title)")
                         Button {
                             model.zoom(to: spec, content: content)
                             dismiss()
