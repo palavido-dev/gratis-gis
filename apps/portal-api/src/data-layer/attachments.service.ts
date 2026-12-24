@@ -850,13 +850,43 @@ export class DataLayerAttachmentsService {
     });
   }
 
+  /** One keyset page of the files the clean-up removed from this layer and that still wait in the trash. */
+  async moveTrashList(itemId: string, layerId: string, opts: { after?: string; limit: number }) {
+    const limit = Math.min(Math.max(Math.floor(opts.limit), 1), 1000);
+    const rows = await this.prisma.featureAttachmentTrash.findMany({
+      where: { itemId, layerId, ...(opts.after ? { id: { gt: opts.after } } : {}) },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        featureId: true,
+        fileName: true,
+        mime: true,
+        sizeBytes: true,
+        sha256: true,
+        copyJobId: true,
+        createdBy: true,
+        deletedAt: true,
+        deletedBy: true,
+      },
+    });
+    return { files: rows, nextCursor: rows.length === limit ? rows[rows.length - 1]!.id : null };
+  }
+
+  /** One trashed file, for a download: the row and who owns the object. */
+  async moveTrashFile(itemId: string, layerId: string, fileId: string) {
+    const row = await this.prisma.featureAttachmentTrash.findFirst({ where: { id: fileId, itemId, layerId } });
+    if (!row) throw new NotFoundException('That file is not in the trash.');
+    return { row, owner: orgOwner(row.orgId) };
+  }
+
   /**
-   * Put files the clean-up removed back, within 7 days. A file whose feature is gone is skipped (a file
-   * cannot hang on a feature that does not exist), and one that was already put back or purged is simply
-   * not found. Counted as the person's own change? No: it undoes the move's own removal.
+   * Put files the clean-up removed back, within 7 days. Anyone who may change every row of the layer can
+   * do it, for any trashed file of the layer. A file whose feature is gone is skipped (it cannot hang on a
+   * feature that does not exist; download it from the trash list instead). A file a person added by hand
+   * counts as an attachment edit again, like any file a person adds; one a copy uploaded does not.
    */
-  async moveRestore(itemId: string, layerId: string, userId: string, copyJobId: string, ids: string[]) {
-    await this.assertCopyJob(itemId, layerId, userId, copyJobId);
+  async moveRestore(itemId: string, layerId: string, ids: string[]) {
     if (ids.length > 1000) throw new BadRequestException('At most 1000 files per request.');
     const rows = await this.prisma.featureAttachmentTrash.findMany({ where: { id: { in: ids }, itemId, layerId } });
     const gone = await this.featuresWithoutRow(itemId, layerId, [...new Set(rows.map((r) => r.featureId))]);
@@ -887,6 +917,7 @@ export class DataLayerAttachmentsService {
             ...(r.sha256 ? { sha256: r.sha256 } : {}),
           },
         });
+        if (!r.copyJobId) await this.attachmentEditCount(itemId, layerId, tx);
         restored.push(r.id);
       });
     }

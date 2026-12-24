@@ -186,4 +186,10 @@ The copy job must be the caller's own finished, guarded replace job that wrote t
 
 #### Undo for a move's clean-up
 
-A file the clean-up removes is not deleted at once. Its row moves to `feature_attachment_trash` and the stored object stays for 7 days, so the removal can be undone with `POST move-attachments/restore {copyJobId, ids}` (a file whose feature is gone is skipped). After 7 days a nightly sweep (03:30 UTC) deletes the trash row and, when no other row names the key, the object. The orphan sweep and every other delete path count trash rows as still in use. The clean-up answers `removedIds`, every file it removed in that page. A file a form submission still names is not trashed: its row goes and the object stays, as before.
+A file the clean-up removes is not deleted at once. Its row moves to `feature_attachment_trash` (locked to the organization like every table with an org id) and the stored object stays for 7 days. Anyone who may change every row of the layer can:
+
+- list the trash with `GET move-attachments/trash?after&limit`,
+- download one trashed file with `GET move-attachments/trash/:fileId/download` (always as a download; written to the audit log as `layer.move_trash_download`), which is how a person's own file on a feature that is gone is recovered,
+- put files back with `POST move-attachments/restore {ids}` (audited as `layer.move_trash_restore`). A file whose feature is gone is skipped. A file a person added by hand counts as an attachment edit again; one a copy uploaded does not.
+
+After 7 days a nightly sweep (03:30 UTC) deletes the trash row and, when no other row names the key, the object. The orphan sweep and every other delete path count trash rows as still in use. The trash rows go with their item at once (deleting an item or its organization); the objects then follow the same path as any attachment of a deleted item. The clean-up answers `removedIds`. A file a form submission still names is not trashed: its row goes and the object stays, as before.

@@ -687,6 +687,12 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     );
   }
   for (const v of Object.values(fx.jobs)) fx.secrets.push(v);
+  // A file a move's clean-up removed, waiting for the 7-day sweep.
+  await pool.query(
+    `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by)
+     VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'trashed.txt', 'text/plain', 5, $4, 'u', now(), $5, $5)`,
+    [id, layer, LAYER_ID, `feature-attachment/${randomUUID()}`, admin.id],
+  );
   fx.attachmentKey = randomUUID();
   fx.secrets.push(fx.attachmentKey);
   // An attachment on the first private feature. The bytes live in the

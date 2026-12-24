@@ -233,7 +233,7 @@ d('move attachments clean-up', () => {
 
   it('puts removed files back within 7 days, skipping one whose feature is gone', async () => {
     // File 2 hangs on a live feature, file 4 and 5 on a gone one.
-    const res = await svc.moveRestore(ITEM, LAYER, ME, JOB_NOW, [file(2), file(4), file(9)]);
+    const res = await svc.moveRestore(ITEM, LAYER, [file(2), file(4), file(9)]);
     expect(res.restored).toEqual([file(2)]);
     expect(res.skipped.map((s) => s.id)).toEqual([file(4)]);
     expect(res.notInTrash).toEqual([file(9)]);
@@ -241,6 +241,45 @@ d('move attachments clean-up', () => {
     expect((await pool.query('SELECT id FROM feature_attachment_trash WHERE id = $1', [file(2)])).rowCount).toBe(0);
     // Take it away again for the sweep test.
     await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [] });
+  });
+
+  it('lists the trash a page at a time, with who removed each file', async () => {
+    const first = await svc.moveTrashList(ITEM, LAYER, { limit: 1 });
+    expect(first.files).toHaveLength(1);
+    expect(first.nextCursor).toBe(first.files[0]!.id);
+    const all = await svc.moveTrashList(ITEM, LAYER, { limit: 100 });
+    expect(all.files.map((f) => f.id)).toEqual([file(2), file(4), file(5)].sort());
+    expect(all.files[0]).toMatchObject({ deletedBy: ME });
+    const one = await svc.moveTrashFile(ITEM, LAYER, file(5));
+    expect(one.row.storageKey).toBe(`feature-attachment/${ORG}/k5`);
+    await expect(svc.moveTrashFile(ITEM, LAYER, file(1))).rejects.toThrow(/not in the trash/);
+    await expect(svc.moveTrashFile(ITEM, '[other layer]', file(5))).rejects.toThrow(/not in the trash/);
+  });
+
+  it('counts a restored file a person added by hand as an attachment edit, and a copy\'s own as none', async () => {
+    const edits = async () => Number((await pool.query<{ n: string | null }>(`SELECT data_json #>> '{layers,0,attachmentEdits}' AS n FROM item WHERE id = $1`, [ITEM])).rows[0]!.n ?? 0);
+    const before = await edits();
+    await pool.query(
+      `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by)
+       VALUES ($1, $2, $3, $4, $5, 'own.jpg', 'image/jpeg', 1, $6, 'u', now(), $7, $7)`,
+      [file(30), ORG, ITEM, LAYER, LIVE, `feature-attachment/${ORG}/k30`, OTHER],
+    );
+    const res = await svc.moveRestore(ITEM, LAYER, [file(30)]);
+    expect(res.restored).toEqual([file(30)]);
+    expect(await edits()).toBe(before + 1);
+    await pool.query('DELETE FROM feature_attachment WHERE id = $1', [file(30)]);
+  });
+
+  it('drops the trash rows with their item at once', async () => {
+    const item2 = '23000000-0000-4000-8000-000000000044';
+    await pool.query(`INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at) VALUES ($1, $2, $3, 'data-layer', 'Gone', '{}'::jsonb, now())`, [item2, ORG, ME]);
+    await pool.query(
+      `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by)
+       VALUES ($1, $2, $3, 'x', $4, 'f.jpg', 'image/jpeg', 1, 'k', 'u', now(), $5, $5)`,
+      [file(31), ORG, item2, LIVE, ME],
+    );
+    await pool.query('DELETE FROM item WHERE id = $1', [item2]);
+    expect((await pool.query('SELECT 1 FROM feature_attachment_trash WHERE id = $1', [file(31)])).rowCount).toBe(0);
   });
 
   it('sweeps trash older than 7 days: row and object go, younger ones stay', async () => {
