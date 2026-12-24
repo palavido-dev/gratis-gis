@@ -177,7 +177,7 @@ public static class MoveCheck
             if (fld.Kind is FieldKind.Date or FieldKind.TimestampOffset or FieldKind.DateOnly)
             {
                 if (fld.Kind == FieldKind.Date && fld.TimeZoneKnown != true)
-                    Stop("date-zone", $"No time zone is set for {fld.Name}", "The portal stores dates as moments in time. Without a zone, every value could be off by hours.", "Tell the add-in which time zone these values are in. It is written into the report.");
+                    Stop("date-zone", fld.TimeZoneKnown is null ? $"The time zone of {fld.Name} has not been read yet" : $"No time zone is set for {fld.Name}", "The portal stores dates as moments in time. Without a known zone, every value could be off by hours.", "Tell the add-in which time zone these values are in. It is written into the report.");
                 else if (fld.Kind == FieldKind.Date)
                     Info("date-ok", $"{fld.Name}: dates carry as moments, to the millisecond", "SQL Server datetime values are cut to whole milliseconds, not rounded.");
             }

@@ -120,6 +120,9 @@ public class MoveCheckTests
     {
         var r = Ev(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date, TimeZoneKnown: false) } });
         Assert.Contains("date-zone", Codes(r, Severity.Stop));
+        Assert.Equal("No time zone is set for SURVEYED", r.Stops.Single(x => x.Code == "date-zone").Title);
+        var unread = Ev(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date) } });
+        Assert.Equal("The time zone of SURVEYED has not been read yet", unread.Stops.Single(x => x.Code == "date-zone").Title);
         var ok = Ev(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date, TimeZoneKnown: true) } });
         Assert.True(ok.Ready);
         Assert.Contains(ok.Infos, i => i.Code == "date-ok");
