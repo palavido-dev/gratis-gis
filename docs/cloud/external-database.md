@@ -317,7 +317,7 @@ unless you restore with `--no-privileges`.
    `docker run --rm -v <project>_pgdata:/from:ro -v $PWD:/to alpine tar czf /to/pgdata-before-move.tgz -C /from .`,
    where `docker volume ls` shows the `<project>_pgdata` name), then remove
    the volume so that the next start creates an empty one
-   (run `docker compose -f infra/docker-compose.prod.yml rm -f postgres`
+   (run `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod rm -f postgres`
    first, because a stopped container still holds the volume, then
    `docker volume rm <project>_pgdata`), or point the `pgdata` volume at a new
    name instead. Delete the copy only after the
