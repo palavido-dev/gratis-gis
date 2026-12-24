@@ -13,6 +13,31 @@ describe('cleanImportedItemData', () => {
     expect(data).toEqual({ collectorAccess: { actions: 'add', rows: 'own' } });
   });
 
+  it('drops the copy point an archive carries on a layer, and the older source fields for it', () => {
+    const { data } = cleanImportedItemData(
+      {
+        type: 'data_layer',
+        data: {
+          version: 3,
+          layers: [
+            {
+              id: 'a',
+              syncVersion: 9,
+              attachmentEdits: 2,
+              copyPoint: { syncVersion: 9, copiedAt: '2026-12-01T00:00:00Z', attachmentEdits: 2, copyJobId: 'j' },
+              source: { format: 'fgdb', copySyncVersion: 9, copiedAt: '2026-12-01T00:00:00Z', fileName: 'x.zip' },
+            },
+          ],
+        },
+      },
+      new Set(),
+    );
+    const layer = (data as { layers: Array<Record<string, unknown>> }).layers[0]!;
+    expect(layer).not.toHaveProperty('copyPoint');
+    expect(layer.source).toEqual({ format: 'fgdb', fileName: 'x.zip' });
+    expect(layer.syncVersion).toBe(9);
+  });
+
   it('drops the rules author record an archive carries on a data layer', () => {
     const { data } = cleanImportedItemData(
       { type: 'data_layer', data: { version: 3, layers: [], rulesSetBy: 'user-from-elsewhere' } },

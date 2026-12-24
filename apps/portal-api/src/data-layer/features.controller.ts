@@ -147,6 +147,8 @@ import {
 } from './tile-settings.js';
 import { Throttle } from '@nestjs/throttler';
 import { TileThrottle } from '../common/tile-throttle.js';
+import { isUuidShape } from '../common/uuid-shape.js';
+import { answerHashPage, parseHashRequest } from './row-hash-page.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
@@ -1092,6 +1094,51 @@ export class DataLayerFeaturesController {
     }
     const page = await this.v3.pageFeatures(itemId, layerId, opts);
     return wantedFields ? pickPageFields(page, wantedFields) : page;
+  }
+
+  /**
+   * Row hashes for the whole layer, for a move to GratisGIS to check its copy (row hash spec, version 2).
+   * One keyset page of `{ id, attr, geom }` per call. The person must be able to read every row: a share
+   * with an own-rows limit or an area limit is refused, because a hash list of part of a layer would read
+   * as a complete answer. `limit=0` returns the field list alone. Pages echo `asOf` and `syncVersion`; the
+   * caller sends the same `asOf` back with `after` and stops when `syncVersion` changes.
+   */
+  // A full keyset query per page. A move of a million rows asks for a few hundred pages, so the limit sits
+  // well above that and well below a loop.
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  @Get('row-hashes')
+  async rowHashes(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    if (geoLimit !== null && geoLimit !== undefined) {
+      throw new ForbiddenException('Row hashes need access to the whole layer. Your access is limited to an area.');
+    }
+    if (rowScope !== 'all') {
+      throw new ForbiddenException('Row hashes need access to the whole layer. Your access is limited to your own rows.');
+    }
+    const request = parseHashRequest(layer as never, query, isUuidShape);
+    const asOf = request.asOf ?? new Date();
+    const page =
+      request.limit === 0
+        ? { rows: [], nextCursor: null }
+        : await this.v3.readHashPage(itemId, layerId, {
+            fieldNames: request.hashed.map((f) => f.name),
+            withGeometry: !isTable,
+            after: request.after,
+            pageSize: request.limit,
+            asOf,
+          });
+    return answerHashPage({
+      request,
+      hasGeometry: !isTable,
+      syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
+      asOf,
+      page,
+    });
   }
 
   /**
