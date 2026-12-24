@@ -167,6 +167,21 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.canShowProblem, "a cover holds it too")
     }
 
+    func testAStopStaysForAFormOpenForAsLongAsItTakes() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.covered = true
+        hands.micStopped(.noLanguagePack)
+        XCTAssertFalse(hands.needsRecheck, "no timer runs under a form, so none can give up on the message")
+        XCTAssertEqual(hands.problem, .noLanguagePack, "still there however long the form stays open")
+        hands.coverDismissed(stillCovered: false)
+        XCTAssertTrue(hands.canShowProblem, "released by the form leaving")
+        XCTAssertEqual(hands.problem, .noLanguagePack, "and still there to say")
+        hands.otherAlertUp = true
+        XCTAssertTrue(hands.needsRecheck, "only the map's own alert needs the backstop")
+        hands.mapClosed()
+        XCTAssertFalse(hands.needsRecheck, "the map closing ends it")
+    }
+
     func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
         let (hands, _, _, _) = await makeSession()
         XCTAssertFalse(hands.mic.sessionOver)

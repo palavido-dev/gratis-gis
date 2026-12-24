@@ -90,6 +90,9 @@ final class HandsFreeState: ObservableObject {
     var otherAlertUp = false
     /// Whether a stop message may be shown by the map right now.
     var canShowProblem: Bool { !covered && !otherAlertUp }
+    /// A held message needs a timed re-check only while the map's own alert is what holds it. Under a form or the scanner
+    /// it waits as long as that takes: the cover's own dismissal releases it, and no timer runs meanwhile.
+    var needsRecheck: Bool { problem != nil && !covered && otherAlertUp }
     /// The session stopped by itself and a form may be open: the form shows it (see `MapScreen`, which hands the session's
     /// microphone to a form while this is set, whichever came first, the stop or the form's screen).
     @Published private(set) var stoppedNotice: VoiceProblem?
@@ -470,14 +473,16 @@ struct HandsFreeHooks: ViewModifier {
     /// `p` is the problem just published: a published property sends its new value before it stores it, so reading
     /// `state.problem` in that callback would still give the old one. It is cleared on the next turn, once stored.
     /// While the form or the scanner covers the map the message waits: an alert cannot show from under a cover.
-    private func takeProblem(_ p: VoiceProblem?, tries: Int = 0) {
+    private func takeProblem(_ p: VoiceProblem?) {
         guard let p else { return }
         if !state.canShowProblem {
             MapOpenLog.note("voice: stop message held until the form, scanner or other alert has left")
             // Backstop: whatever releases it is missed, it is looked at again, until it is shown or the session restarts.
-            // It gives up after about a minute, so a map that went away under a cover cannot leave it running for good.
-            guard tries < 40 else { state.mapClosed(); return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if state.problem == p { takeProblem(p, tries: tries + 1) } }
+            // Never given up on by time: a person can stay in a form for minutes and must still be told. It ends when the
+            // message is shown or cleared (the map closing clears it), and does not run at all under a cover.
+            if state.needsRecheck {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if state.problem == p { takeProblem(p) } }
+            }
             return
         }
         MapOpenLog.note("voice: stop message shown")
