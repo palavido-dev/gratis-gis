@@ -16,7 +16,7 @@ export function stripEntryIds<T>(value: T): T {
     // fromEntries defines each key as an own property, so a key such as __proto__ stays plain data.
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .filter(([k]) => k !== ENTRY_ID)
+        .filter(([k]) => k !== ENTRY_ID_KEY)
         .map(([k, v]) => [k, stripEntryIds(v)]),
     ) as T;
   }
