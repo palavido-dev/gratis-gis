@@ -6,6 +6,7 @@ import type { ItemsService } from '../../items/items.service.js';
 import type { SharingService } from '../../items/sharing.service.js';
 import { RestoreController } from './restore.controller.js';
 import type { RestoreDiffService } from './restore-diff.service.js';
+import type { RestoreSearchService } from './restore-search.service.js';
 
 const ORG_A = 'a0000000-0000-4000-8000-00000000000a';
 const ORG_B = 'b0000000-0000-4000-8000-00000000000b';
@@ -24,6 +25,7 @@ function make(item: Record<string, unknown>, canAdmin: boolean) {
     items as unknown as ItemsService,
     sharing as unknown as SharingService,
     diff as unknown as RestoreDiffService,
+    {} as unknown as RestoreSearchService,
   );
   return { c, diff, sharing };
 }

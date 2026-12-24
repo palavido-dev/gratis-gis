@@ -958,6 +958,25 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:id/layers/:layerId/restore/sessions': read({
     body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
   }),
+  // Frozen searches: the seed holds one per org, owned by that org's admin.
+  'POST /api/items/:id/layers/:layerId/restore/searches': read({
+    body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/summary': read({
+    params: { sid: 'job:restoreSearch' },
+    body: () => ({}),
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/changes': read({
+    params: { sid: 'job:restoreSearch' },
+    body: () => ({}),
+  }),
+  'GET /api/items/:id/layers/:layerId/restore/searches/:sid/tiles/:z/:x/:y.mvt': read({
+    params: { sid: 'job:restoreSearch', z: '=2', x: '=1', y: '=1' },
+  }),
+  'DELETE /api/items/:id/layers/:layerId/restore/searches/:sid': write({
+    params: { sid: 'job:restoreSearch' },
+    ...NO_CONTROL('the control would delete the seeded search the other routes read'),
+  }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments/:attId/download': read({
@@ -1503,6 +1522,8 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/items/:id/layers/:layerId/restore/summary': READ,
   'POST /api/items/:id/layers/:layerId/restore/changes': READ,
   'POST /api/items/:id/layers/:layerId/restore/sessions': READ,
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/summary': READ,
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/changes': READ,
   'POST /api/admin/export-ago/oauth/start': SEND_OUT,
   'POST /api/admin/export-ago/oauth/callback': SEND_OUT,
   'POST /api/admin/export-ago/jobs/:id/plan': SEND_OUT,

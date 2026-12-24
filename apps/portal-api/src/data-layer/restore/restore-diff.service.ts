@@ -15,7 +15,7 @@ import {
   type RestoreKind,
 } from './restore-diff.js';
 
-type DiffRow = {
+export type DiffRow = {
   entity: string;
   kind: RestoreKind;
   changed_fields: string[];
@@ -92,6 +92,23 @@ export class RestoreDiffService {
    * answered with a plain "narrow it down" 422, not a 500. A bad area
    * (shape the database cannot read) is a 400.
    */
+  /** One statement with the statement limit; a timeout is the plain 422. */
+  private async withLimit<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(RESTORE_STATEMENT_TIMEOUT_MS)}, true)`;
+          return fn(tx);
+        },
+        { timeout: RESTORE_STATEMENT_TIMEOUT_MS + 5_000 },
+      );
+    } catch (e) {
+      const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''}`;
+      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)) throw tooMany();
+      throw e;
+    }
+  }
+
   private async limited<T>(
     scope: string,
     f: RestoreFilters,
@@ -105,12 +122,13 @@ export class RestoreDiffService {
           if ((r[0]?.n ?? 0) > RESTORE_CANDIDATE_CAP) throw tooMany();
           return fn(tx);
         },
-        { timeout: RESTORE_STATEMENT_TIMEOUT_MS + 5_000 },
+        // The count and the query each get the statement limit.
+        { timeout: RESTORE_STATEMENT_TIMEOUT_MS * 2 + 5_000 },
       );
     } catch (e) {
       if (e instanceof HttpException) throw e;
       const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''} ${JSON.stringify((e as { meta?: unknown }).meta ?? '')}`;
-      if (/57014|statement timeout|canceling statement/i.test(text)) throw tooMany();
+      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed|expired transaction/i.test(text)) throw tooMany();
       if (
         f.area !== undefined &&
         /22023|XX000|GEOS|geometry|GeoJSON|TopologyException/i.test(text)
@@ -124,7 +142,7 @@ export class RestoreDiffService {
     }
   }
 
-  private async people(orgId: string, subs: string[]): Promise<Map<string, RestorePerson>> {
+  async people(orgId: string, subs: string[]): Promise<Map<string, RestorePerson>> {
     const ids = [...new Set(subs.filter(isUuid))];
     const out = new Map<string, RestorePerson>();
     if (ids.length > 0) {
@@ -199,8 +217,8 @@ export class RestoreDiffService {
     const base = diffSql(scope, f);
     const after =
       page.after !== undefined ? Prisma.sql`WHERE q.entity > ${page.after}::uuid` : Prisma.empty;
-    const { rows, others } = await this.limited(scope, f, async (tx) => {
-      const rows = await tx.$queryRaw<DiffRow[]>(Prisma.sql`
+    const rows = await this.limited(scope, f, async (tx) =>
+      tx.$queryRaw<DiffRow[]>(Prisma.sql`
       SELECT q.entity::text AS entity, q.kind, q.changed_fields, q.geometry_changed,
              q.first_tx, q.last_tx, q.edit_count, q.editors,
              q.before_obs::text AS before_obs, q.last_obs::text AS last_obs,
@@ -213,31 +231,42 @@ export class RestoreDiffService {
       ${after}
       ORDER BY q.entity
       LIMIT ${limit + 1}
-    `);
-      const more = rows.length > limit;
-      const pageRows = more ? rows.slice(0, limit) : rows;
-      const entities = pageRows.map((r) => r.entity);
-      // Others who wrote a version of these records in the period.
-      const others =
-        entities.length === 0
-          ? []
-          : await tx.$queryRaw<Array<{ entity: string; editors: string[] }>>(Prisma.sql`
+    `),
+    );
+    const more = rows.length > limit;
+    const items = await this.present(orgId, scope, f, more ? rows.slice(0, limit) : rows);
+    const last = items[items.length - 1];
+    return { items, nextAfter: more && last ? last.id : null };
+  }
+
+  /**
+   * Turns diff rows into what the screen shows: names for the people, and
+   * who else wrote a version of each record in the period. Shared with the
+   * frozen search, which reads the same row shape from its own table.
+   */
+  async present(
+    orgId: string,
+    scope: string,
+    period: Pick<RestoreFilters, 'from' | 'to'>,
+    pageRows: DiffRow[],
+  ): Promise<RestoreChange[]> {
+    const entities = pageRows.map((r) => r.entity);
+    const others =
+      entities.length === 0
+        ? []
+        : await this.prisma.$queryRaw<Array<{ entity: string; editors: string[] }>>(Prisma.sql`
             SELECT o.entity::text AS entity, array_agg(DISTINCT o.author_sub) AS editors
             FROM observation o
             WHERE o.scope = ${scope} AND o.entity = ANY(${entities}::uuid[])
-              AND o.tx_time > ${f.from} AND o.tx_time <= ${f.to}
+              AND o.tx_time > ${period.from} AND o.tx_time <= ${period.to}
               AND o.kind IN ('create', 'update', 'delete')
             GROUP BY o.entity`);
-      return { rows, others };
-    });
-    const more = rows.length > limit;
-    const pageRows = more ? rows.slice(0, limit) : rows;
     const othersBy = new Map(others.map((o) => [o.entity, o.editors]));
     const names = await this.people(orgId, [
       ...pageRows.flatMap((r) => [...r.editors, ...(r.head_author ? [r.head_author] : [])]),
       ...others.flatMap((o) => o.editors),
     ]);
-    const items: RestoreChange[] = pageRows.map((r) => {
+    return pageRows.map((r) => {
       const mine = new Set(r.editors);
       const editedAfter = r.head_obs !== null && r.head_obs !== r.last_obs;
       return {
@@ -261,8 +290,6 @@ export class RestoreDiffService {
         previousLocation: r.prev_loc,
       };
     });
-    const last = items[items.length - 1];
-    return { items, nextAfter: more && last ? last.id : null };
   }
 
   /** Busy stretches in the period: one person's edits close together. */
@@ -272,7 +299,7 @@ export class RestoreDiffService {
     f: Pick<RestoreFilters, 'from' | 'to'>,
   ): Promise<RestoreSession[]> {
     checkFilters({ ...f });
-    const rows = await this.prisma.$queryRaw<
+    const rows = await this.withLimit(async (tx) => tx.$queryRaw<
       Array<{ author_sub: string; minute: Date; versions: number; records: number }>
     >(Prisma.sql`
       SELECT o.author_sub, date_trunc('minute', o.tx_time) AS minute,
@@ -281,7 +308,7 @@ export class RestoreDiffService {
       WHERE o.scope = ${scope} AND o.tx_time > ${f.from} AND o.tx_time <= ${f.to}
         AND o.kind IN ('create', 'update', 'delete')
       GROUP BY 1, 2 ORDER BY 1, 2
-    `);
+    `));
     // Minutes of one person that are within the gap join into one session.
     // `records` adds per-minute distinct counts, so a record edited in two
     // minutes of one session counts twice: it is a size hint, not a total.
