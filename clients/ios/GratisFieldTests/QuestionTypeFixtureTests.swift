@@ -38,8 +38,8 @@ final class QuestionTypeFixtureTests: XCTestCase {
             if isGap(q) || (group[type].map(isGap) ?? true) { found.insert(type) }
             else if rep[type].map(isGap) ?? true { found.insert("\(type)@repeat") }
         }
-        // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
         var situations = Set<String>()
+        // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
         for type in ["select-one", "select-many"] {
             let bare = FormModelParser.parse(object(#"{"title":"T","questions":[{"id":"q","type":"\#(type)","label":"Q","pickListId":"missing"}]}"#))
             if bare.questions.first?.kind == .unsupported { situations.insert("\(type)@picklist-offline") }

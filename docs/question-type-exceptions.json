@@ -1,5 +1,5 @@
 {
-  "_about": "Question types that cannot be answered yet, per surface (web, android, ios), and the pick-list situations (a select question whose list never reached the phone), under situations. type@repeat means inside a repeating group. scripts/check-question-type-parity.mjs fails when a gap is missing from this list, when a listed gap is answerable now, or when the two phones differ, and the form tests on each phone check the same list. Delete an entry the moment it works. The goal is an empty list.",
+  "_about": "Question types that cannot be answered yet, per surface (web, android, ios), and the pick-list situations (a select question whose list never reached the phone, and a file question inside a repeating group on the edit screen of an existing record), under situations. type@repeat means inside a repeating group. scripts/check-question-type-parity.mjs fails when a gap is missing from this list, when a listed gap is answerable now, or when the two phones differ, and the form tests on each phone check the same list. Delete an entry the moment it works. The goal is an empty list.",
   "web": [
     "area-buffer",
     "geoshape",
@@ -9,8 +9,6 @@
   ],
   "android": [
     "area-buffer",
-    "audio@repeat",
-    "file@repeat",
     "geoshape",
     "geotrace",
     "image-choice",
@@ -20,18 +18,14 @@
     "matrix-multi",
     "matrix-rating",
     "matrix-single",
-    "photo@repeat",
     "pick-feature",
     "ranking",
     "route",
-    "signature@repeat",
     "sketch",
     "video"
   ],
   "ios": [
     "area-buffer",
-    "audio@repeat",
-    "file@repeat",
     "geoshape",
     "geotrace",
     "image-choice",
@@ -41,11 +35,9 @@
     "matrix-multi",
     "matrix-rating",
     "matrix-single",
-    "photo@repeat",
     "pick-feature",
     "ranking",
     "route",
-    "signature@repeat",
     "sketch",
     "video"
   ],

@@ -341,9 +341,10 @@ final class AppModel: ObservableObject {
             scope: { [weak self] in await self?.accountScope() },
             api: { [weak self] in self?.client },
             previews: previews), previews: previews)
-        model.onLiveCatalogue = { [weak self] collections in
-            // A full page may be only part of the list: drop saved networks only when the list is clearly whole.
-            guard let self, collections.count < 200 else { return }
+        model.onLiveCatalogue = { [weak self] collections, whole in
+            // A list that may be missing collections (it stopped short, or moved while it was read) must not drop anything:
+            // saved networks go only when the list is known to be whole. A failed load never reaches here.
+            guard let self, whole else { return }
             await self.networks.keepOnly(Set(collections.compactMap { CollectionNetwork.id(dataJson: $0.dataJson) }))
         }
         return model
@@ -1368,15 +1369,47 @@ final class AppModel: ObservableObject {
         return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
     }
 
+    /// The collection's saved utility network, when there is one and no other collection downloaded on this phone links to
+    /// the same network (removing it would only mean downloading it again for that one).
+    func removalNetworkOffer(collectionId: String) async -> NetworkHost.SavedCopy? {
+        await removalNetwork(collectionId: collectionId).offer
+    }
+
+    /// The same, and whether the collection has a saved network that stays because another downloaded collection uses it.
+    func removalNetwork(collectionId: String) async -> (offer: NetworkHost.SavedCopy?, keptForOthers: Bool) {
+        guard let scope = await accountScope(), let rows = try? await database.allCollections(),
+              let own = rows.first(where: { $0.id == collectionId }),
+              let network = CollectionNetwork.id(dataJson: own.dataJson),
+              let copy = await networks.savedCopies().first(where: { $0.id == network }) else { return (nil, false) }
+        let usedElsewhere = rows.contains { $0.id != collectionId && $0.downloadedAt != nil && scope.ownsCollection($0)
+            && CollectionNetwork.id(dataJson: $0.dataJson) == network }
+        return usedElsewhere ? (nil, true) : (copy, false)
+    }
+
+    /// Whether any collection's download is running now (a saved network may be in use by it).
+    var anyDownloadRunning: Bool { downloadModels.values.contains { $0.running } }
+
+    /// The utility networks saved on this phone, for the Account screen.
+    func savedNetworks() async -> [NetworkHost.SavedCopy] { await networks.savedCopies() }
+
+    /// Delete one saved utility network by hand.
+    func removeSavedNetwork(_ id: String) async {
+        guard !anyDownloadRunning else { return }
+        await networks.removeCopy(id)
+    }
+
     /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
-    func removeCollection(collectionId: String) async throws -> Bool {
+    /// `alsoNetwork` is a saved utility network to remove with it, when the person chose that.
+    func removeCollection(collectionId: String, alsoNetwork: String? = nil) async throws -> Bool {
         guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         let supportDir = try FieldDatabase.supportDirectory()
         let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
         // Under the collection's lock, so a download of it is not mid-way through writing.
-        return try await collectionLocks.withLock(collectionId) {
+        let done = try await collectionLocks.withLock(collectionId) {
             try await removal.remove(scope: scope, collectionId: collectionId)
         }
+        if done, let alsoNetwork { await networks.removeCopy(alsoNetwork) }
+        return done
     }
 
     /// What the account holds on this device, for the Account screen's storage block.

@@ -19,6 +19,20 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CopyWriter } from '../engine/copy-writer.js';
 import { dataLayerScope } from '../engine/data-layer.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import {
+  ImportGuardError,
+  ImportIdError,
+  badIdMessage,
+  attachmentsCannotTellMessage,
+  attachmentsChangedMessage,
+  cannotTellMessage,
+  editedSinceCopyMessage,
+  globalIdFromValue,
+  idColumnKey,
+  missingColumnMessage,
+  notACopyMessage,
+  repeatedIdMessage,
+} from './import-id-column.js';
 
 /**
  * In-process worker for ImportJob rows (#115).
@@ -291,6 +305,8 @@ export class ImportJobsWorker implements OnModuleInit {
       // than per-row, immediate enough that a user clicking Cancel
       // sees the import stop within seconds.
       let cancelled = false;
+      // Rows read so far, for naming the row that has no usable id.
+      let rowsSeen = 0;
 
       // Open one COPY transaction for the whole import. PostgreSQL's
       // COPY FROM STDIN is the bulk-load wire protocol -- 5-10x
@@ -315,6 +331,9 @@ export class ImportJobsWorker implements OnModuleInit {
       let copyClosed = false;
       const scope = dataLayerScope(job.itemId, job.layerId);
       let removedEntityIds: string[] = [];
+      // For a guarded replace: the layer's syncVersion when it began, checked again under the item lock.
+      let expectSyncVersion: number | undefined;
+      let expectAttachmentEdits: number | undefined;
       let meta: Awaited<
         ReturnType<IngestService['streamLayerFromPath']>
       >;
@@ -330,6 +349,11 @@ export class ImportJobsWorker implements OnModuleInit {
         await writer.begin();
         if (job.mode === 'replace') {
           removedEntityIds = await writer.liveEntityIds(scope);
+          if (job.guardEdits) {
+            const seen = await assertUneditedSinceCopy(writer, job, scope, removedEntityIds.length);
+            expectSyncVersion = seen.syncVersion;
+            expectAttachmentEdits = seen.attachmentEdits;
+          }
           await writer.deleteScope(scope);
         }
         writer.beginCopy();
@@ -347,10 +371,33 @@ export class ImportJobsWorker implements OnModuleInit {
                 // transaction) for the whole file.
                 throw new ImportCancelled();
               }
-              const filtered = batch.map((b) => ({
-                geometry: b.geometry,
-                properties: filterProps(b.properties),
-              }));
+              // Rows are numbered from the start of the file, not the start of this batch, so a message that
+              // names a row names one the person can find.
+              const rowOffset = rowsSeen;
+              const filtered = batch.map((b) => {
+                const row = {
+                  geometry: b.geometry,
+                  properties: filterProps(b.properties),
+                } as {
+                  geometry: typeof b.geometry;
+                  properties: Record<string, unknown>;
+                  globalId?: string;
+                };
+                rowsSeen += 1;
+                if (job.idColumn) {
+                  const key = idColumnKey(b.properties, job.idColumn);
+                  if (key === undefined) {
+                    throw new ImportIdError(missingColumnMessage(job.idColumn, Object.keys(b.properties)));
+                  }
+                  const value = b.properties[key];
+                  const id = globalIdFromValue(value);
+                  if (id === null) {
+                    throw new ImportIdError(badIdMessage(job.idColumn, rowsSeen, value));
+                  }
+                  row.globalId = id;
+                }
+                return row;
+              });
               const { inserted } =
                 await this.dataLayerFeatures.bulkInsertFeatures(
                   job.itemId,
@@ -359,6 +406,7 @@ export class ImportJobsWorker implements OnModuleInit {
                   author,
                   writer,
                   schema,
+                  rowOffset,
                 );
               totalInserted += inserted;
               await this.jobs.updateProgress(
@@ -405,6 +453,29 @@ export class ImportJobsWorker implements OnModuleInit {
           // a load whose rows were all duplicates leaves the cursor
           // alone. Abort before commit leaves it unchanged too.
           await writer.sealCopy();
+          if (job.idColumn) {
+            // Two rows of the file with one id would be one feature, silently. Say so instead.
+            const repeated = await writer.query<{ entity: string }>(
+              `SELECT entity::text AS entity
+               FROM observation
+               WHERE scope = $1
+                 AND kind = 'create'
+                 AND xmin = pg_current_xact_id()::xid
+               GROUP BY entity
+               HAVING count(*) > 1
+               LIMIT 4`,
+              [scope],
+            );
+            if (repeated.rows.length > 0) {
+              throw new ImportIdError(
+                repeatedIdMessage(
+                  job.idColumn,
+                  repeated.rows.slice(0, 3).map((r) => r.entity),
+                  repeated.rows.length > 3,
+                ),
+              );
+            }
+          }
           if (job.mode === 'append') {
             // Only rows this transaction inserted. Committed history
             // is not deleted. See CopyWriter.dropDuplicateAppendCreates.
@@ -416,12 +487,18 @@ export class ImportJobsWorker implements OnModuleInit {
             );
             totalInserted = Math.max(0, totalInserted - skippedDuplicates);
           }
-          await this.dataLayerFeatures.commitCopiedLayer(writer, {
+          const committed = await this.dataLayerFeatures.commitCopiedLayer(writer, {
             itemId: job.itemId,
             layerId: job.layerId,
             removedEntityIds,
             authorSub: job.createdBy,
             replace: job.mode === 'replace',
+            ...(expectSyncVersion !== undefined ? { expectSyncVersion } : {}),
+            ...(expectAttachmentEdits !== undefined ? { expectAttachmentEdits } : {}),
+            copyJobId: job.id,
+            // Only a replace or first copy defines what "unedited" means; an append is itself an edit.
+            // The copy point is written in this same transaction, so it exists whenever the copy does.
+            recordCopyPoint: job.mode === 'replace',
           });
           await writer.commit();
           copyClosed = true;
@@ -538,6 +615,83 @@ export class ImportJobsWorker implements OnModuleInit {
       }
     }
   }
+}
+
+/** The shape of the layer read inside the copy transaction for the edit guard. */
+type GuardLayer = {
+  id: string;
+  syncVersion?: number;
+  attachmentEdits?: number;
+  copyPoint?: { syncVersion?: number; copiedAt?: string; attachmentEdits?: number };
+  // Older copies recorded the point here, after the commit.
+  source?: { importedAt?: string; fileName?: string; copySyncVersion?: number; copiedAt?: string };
+};
+
+/**
+ * A replace asked to keep edits. Refuse when the layer holds work an earlier copy did not make, or has
+ * been edited since the last copy. Read inside the copy transaction before anything is deleted, so the
+ * numbers are the ones the replace would destroy. Returns the layer's syncVersion, which the commit
+ * checks again under the item lock so an edit made while the copy runs is not lost either.
+ */
+async function assertUneditedSinceCopy(
+  writer: CopyWriter,
+  job: ImportJob,
+  scope: string,
+  liveFeatures: number,
+): Promise<{ syncVersion: number; attachmentEdits: number }> {
+  const r = await writer.query<{ data_json: unknown }>('SELECT data_json FROM item WHERE id = $1::uuid', [job.itemId]);
+  const data = r.rows[0]?.data_json as { layers?: GuardLayer[] } | null | undefined;
+  const layer = data?.layers?.find((l) => l.id === job.layerId);
+  const now = typeof layer?.syncVersion === 'number' ? layer.syncVersion : 0;
+  const editsNow = typeof layer?.attachmentEdits === 'number' ? layer.attachmentEdits : 0;
+  const point = layer?.copyPoint;
+  const copied = point?.syncVersion ?? layer?.source?.copySyncVersion;
+  if (copied === undefined) {
+    if (liveFeatures === 0) return { syncVersion: now, attachmentEdits: editsNow };
+    // A layer with an import recorded on it was copied before copy points existed: its edits cannot be told.
+    // A layer with no import at all holds work no copy made.
+    const imported = layer?.source?.importedAt !== undefined || layer?.source?.fileName !== undefined;
+    throw new ImportGuardError(imported ? cannotTellMessage(liveFeatures) : notACopyMessage(liveFeatures));
+  }
+  if (now === copied) {
+    // No feature edit since. Attachments leave no feature edit behind, so compare the layer's count of them.
+    if (point?.attachmentEdits !== undefined) {
+      if (editsNow !== point.attachmentEdits) {
+        throw new ImportGuardError(attachmentsChangedMessage(editsNow - point.attachmentEdits));
+      }
+    } else {
+      // Copied before attachment edits were counted: a change to its files cannot be seen.
+      const files = await writer.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM feature_attachment WHERE item_id = $1::uuid AND layer_id = $2',
+        [job.itemId, job.layerId],
+      );
+      if ((files.rows[0]?.n ?? 0) > 0) throw new ImportGuardError(attachmentsCannotTellMessage(files.rows[0]!.n));
+    }
+    return { syncVersion: now, attachmentEdits: editsNow };
+  }
+  const importedAt = point?.copiedAt
+    ? new Date(point.copiedAt)
+    : layer?.source?.copiedAt
+      ? new Date(layer.source.copiedAt)
+      : null;
+  const since = importedAt && !Number.isNaN(importedAt.getTime()) ? importedAt : null;
+  const detail = await writer.query<{ n: number; first: Date | null; last: Date | null; people: string[] | null }>(
+    `SELECT count(*)::int AS n, min(tx_time) AS first, max(tx_time) AS last, array_agg(DISTINCT author_sub) AS people
+     FROM observation
+     WHERE scope = $1 AND ($2::timestamptz IS NULL OR tx_time > $2::timestamptz)`,
+    [scope, since],
+  );
+  const row = detail.rows[0];
+  const ids = (row?.people ?? []).filter((x): x is string => typeof x === 'string');
+  const named = ids.length
+    ? await writer.query<{ username: string }>(
+        `SELECT username FROM "user" WHERE id::text = ANY($1::text[]) ORDER BY username`,
+        [ids],
+      )
+    : { rows: [] as Array<{ username: string }> };
+  const people = named.rows.map((u) => u.username);
+  if (people.length < ids.length) people.push(people.length === 0 ? 'another user' : 'another user');
+  throw new ImportGuardError(editedSinceCopyMessage(row?.n ?? 0, people, row?.first ?? null, row?.last ?? null));
 }
 
 function sleep(ms: number): Promise<void> {

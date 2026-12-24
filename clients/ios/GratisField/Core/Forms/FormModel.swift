@@ -218,12 +218,12 @@ enum FormModelParser {
         case "note": return .note
         case "divider": return .divider
         case "calculated": return .calculated
-        // Files are kept on the device and uploaded with the record, which is one record: an entry of a
-        // repeating group has no record of its own to hang them on, so those stay web rows.
-        case "photo": return insideRepeat ? .unsupported : .photo
-        case "signature": return insideRepeat ? .unsupported : .signature
-        case "audio": return insideRepeat ? .unsupported : .audio
-        case "file": return insideRepeat ? .unsupported : .file
+        // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is named in
+        // the entry's answer by a placeholder and put in place when the record is sent.
+        case "photo": return .photo
+        case "signature": return .signature
+        case "audio": return .audio
+        case "file": return .file
         case "geopoint": return .geopoint
         case "barcode": return .barcode
         case "acknowledge": return .acknowledge

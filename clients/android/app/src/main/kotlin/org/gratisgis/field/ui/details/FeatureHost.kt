@@ -214,6 +214,8 @@ fun FeatureHost(
               onSaveSignature = vm::saveSignature,
               storedFiles = { question -> st.storedFiles[question].orEmpty() },
               onRemoveStored = vm::removeStored,
+              onAddEntry = vm::addEntry,
+              onRemoveEntry = vm::removeEntry,
               onRecordAudio = { question -> audioFor = question },
               onPickFile = { question, accept ->
                 fileFor = question

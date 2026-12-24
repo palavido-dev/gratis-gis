@@ -16,6 +16,7 @@ import { DataLayerFeaturesService } from '../features.service.js';
 import { DerivedLayerCacheRefreshService } from '../../derived-layers/cache-refresh.service.js';
 import { ItemBboxRefreshService } from '../../items/item-bbox-refresh.service.js';
 import { RestoreDiffService } from './restore-diff.service.js';
+import { RESTORE_CANDIDATE_CAP } from './restore-diff.js';
 import { analyseMistakes, type Mistakes } from './restore-history.js';
 import {
   RESTORE_REASONS,
@@ -43,9 +44,24 @@ import {
  * proxy) even when the database is badly loaded.
  */
 export const RESTORE_APPLY_MAX = 500;
+/**
+ * Most records one restore takes in all. Above RESTORE_APPLY_MAX it is queued
+ * and the background worker does it. It equals the most records a search holds.
+ */
+export const RESTORE_JOB_MAX = RESTORE_CANDIDATE_CAP;
+/** A worker's restore or undo nobody has touched for this long is taken over by another worker. */
+export const RESTORE_JOB_STALE_MS = 2 * 60 * 1000;
 /** Records written in one transaction. */
 const CHUNK = 250;
 /** A run still "applying" after this long was cut short (a restart, a crash). */
+const emptyNotice = (): WriteNotice => ({
+  properties: [],
+  inserted: [],
+  updatedBefore: [],
+  updatedAfter: [],
+  removed: [],
+});
+
 export const RESTORE_RUN_STALE_MS = 10 * 60 * 1000;
 /** A chunk's transaction, and each statement in it, may run this long. */
 const CHUNK_TX_MS = 30_000;
@@ -77,6 +93,12 @@ export type RestoreRunView = {
   /** Who ran it, and who undid it. */
   by: { id: string; name: string };
   undoneBy: { id: string; name: string } | null;
+  /** True while the background worker owns it (a restore or undo of more than 500 records). */
+  background: boolean;
+  /** Why it stopped early, in words for the person. */
+  note: string | null;
+  /** How far an undo has got, while one is running. */
+  undoProgress: { done: number; total: number } | null;
 };
 
 export type RestoreRunListItem = RestoreRunView & {
@@ -84,6 +106,29 @@ export type RestoreRunListItem = RestoreRunView & {
   mine: boolean;
   searchId: string | null;
 };
+
+/** A restore or undo the background worker has taken up. */
+export type RestoreJob = {
+  id: string;
+  orgId: string;
+  itemId: string;
+  layerKey: string;
+  /** Who it runs as: the person who ran the restore, or who started the undo. */
+  userId: string;
+  work: 'apply' | 'undo';
+  searchId: string | null;
+  to: Date;
+  options: RestoreOptions;
+  /** Names this worker's hold on the run; every step checks it. */
+  claim: string;
+};
+
+/** Thrown inside a job when the person it runs as may no longer restore the layer. */
+export class JobAccessLost extends Error {
+  constructor() {
+    super('The person this job runs as no longer has access to the layer.');
+  }
+}
 
 export type RestoreRunRowView = {
   id: string;
@@ -96,6 +141,8 @@ export type RestoreRunRowView = {
   leftBy: string | null;
   undoStatus: string | null;
   undoReason: string | null;
+  /** What the record is called, when the layer has a name-like field. */
+  name: string | null;
 };
 
 type RawVersion = {
@@ -128,7 +175,7 @@ function tooMany(n: number): HttpException {
   return new HttpException(
     {
       code: 'RESTORE_SELECTION_TOO_LARGE',
-      message: `That is more than can be restored at once (${RESTORE_APPLY_MAX.toLocaleString('en-US')} records). Select fewer records, or narrow the search.`,
+      message: `That is more than can be restored in one go (${RESTORE_JOB_MAX.toLocaleString('en-US')} records). Select fewer records, or narrow the search.`,
       selected: n,
     },
     HttpStatus.UNPROCESSABLE_ENTITY,
@@ -313,76 +360,120 @@ export class RestoreApplyService {
     if (sel.entities !== undefined && sel.entities.length === 0) {
       throw new HttpException({ message: 'Nothing is selected.' }, 400);
     }
-    const picked = await this.searches.pick(s, sel, RESTORE_APPLY_MAX);
-    if (picked.length > RESTORE_APPLY_MAX) throw tooMany(picked.length);
+    const picked = await this.searches.pick(s, sel, RESTORE_JOB_MAX);
+    if (picked.length > RESTORE_JOB_MAX) throw tooMany(picked.length);
     if (picked.length === 0) throw new HttpException({ message: 'Nothing is selected.' }, 400);
     if (sel.entities !== undefined && picked.length !== new Set(sel.entities).size) {
       throw new HttpException({ message: 'Some of those records are not in this search.' }, 400);
     }
 
-    const scope = dataLayerScope(itemId, layerKey);
-    const schema = await this.features.loadLayerSchema(itemId, layerKey);
-    const check = fieldCheck(schema.fields);
-    const principal = { sub: user.id, displayName: user.username ?? '' };
-    const run = (
-      await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        INSERT INTO restore_run (org_id, item_id, layer_key, user_id, search_id, from_time, to_time, mode,
-                                 remove_added, include_edited_after)
-        VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${s.id}::uuid, ${s.from}, ${s.to},
-                ${options.mode}, ${options.removeAdded}, ${options.includeEditedAfter})
-        RETURNING id::text AS id`)
-    )[0]!.id;
+    // More than one request can do: keep the chosen records with the run and
+    // let the background worker write them.
+    const queued = picked.length > RESTORE_APPLY_MAX;
+    const counts = JSON.stringify({ selected: picked.length, restored: 0, partly: 0, skipped: 0 });
+    // A queued run and its chosen records are saved together: a worker must never
+    // find the run without them, and a failure must leave neither behind.
+    const run = await this.prisma.$transaction(async (tx) => {
+      const made = (
+        await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          INSERT INTO restore_run (org_id, item_id, layer_key, user_id, search_id, from_time, to_time, mode,
+                                   remove_added, include_edited_after, counts, status, work)
+          VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${s.id}::uuid, ${s.from}, ${s.to},
+                  ${options.mode}, ${options.removeAdded}, ${options.includeEditedAfter},
+                  ${counts}::jsonb, ${queued ? 'queued' : 'applying'}, ${queued ? 'apply' : null})
+          RETURNING id::text AS id`)
+      )[0]!.id;
+      if (queued) {
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO restore_run_pick (run_id, org_id, picked)
+          VALUES (${made}::uuid, ${user.orgId}::uuid, ${JSON.stringify(picked)}::jsonb)`);
+      }
+      return made;
+    });
+    if (queued) return { run: await this.getRun(user.id, run, itemId, layerKey) };
 
-    const counts: Record<string, number> = {
-      selected: picked.length,
-      restored: 0,
-      partly: 0,
-      skipped: 0,
-    };
     try {
-      for (let i = 0; i < picked.length; i += CHUNK) {
-        const chunk = picked.slice(i, i + CHUNK);
-        const done = await this.dataLayer.commitLayerSync(
-          itemId,
-          layerKey,
-          (ctx) =>
-            this.applyChunk({
-              ...ctx,
-              user,
-              itemId,
-              layerKey,
-              scope,
-              searchId: s.id,
-              to: s.to,
-              runId: run,
-              chunk,
-              options,
-              schema,
-              check,
-              principal,
-            }),
-          { timeoutMs: CHUNK_TX_MS },
-        );
-        if (done.value.stopped) {
-          // Somebody undid this restore while it was running. Leave the run as that left it.
-          this.log.warn(`Restore run ${run} was stopped by an undo`);
-          return { run: await this.getRun(user.id, run, itemId, layerKey) };
-        }
-        // Counted and announced only once the chunk has committed.
-        for (const [k, n] of Object.entries(done.value.counts)) counts[k] = (counts[k] ?? 0) + n;
-        this.announce(itemId, layerKey, done.value.notice);
+      const stopped = await this.applyLoop({
+        user,
+        itemId,
+        layerKey,
+        searchId: s.id,
+        to: s.to,
+        runId: run,
+        picked,
+        options,
+      });
+      if (stopped) {
+        // Somebody undid this restore while it was running. Leave the run as that left it.
+        this.log.warn(`Restore run ${run} was stopped by an undo`);
+        return { run: await this.getRun(user.id, run, itemId, layerKey) };
       }
     } catch (e) {
       await this.prisma.$executeRaw(Prisma.sql`
-        UPDATE restore_run SET status = 'partial', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
+        UPDATE restore_run SET status = 'partial', finished_at = now()
         WHERE id = ${run}::uuid AND status = 'applying'`);
       this.log.warn(`Restore run ${run} stopped: ${e instanceof Error ? e.message : e}`);
       throw e;
     }
     await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE restore_run SET status = 'applied', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
+      UPDATE restore_run SET status = 'applied', finished_at = now()
       WHERE id = ${run}::uuid AND status = 'applying'`);
     return { run: await this.getRun(user.id, run, itemId, layerKey) };
+  }
+
+  /**
+   * Writes the records chunk by chunk, each under the layer's lock. Returns
+   * true when the run was stopped by someone else (an undo or a cancel). A
+   * `claim` names the worker that owns the run, checked in every chunk.
+   */
+  private async applyLoop(a: {
+    user: AuthUser;
+    itemId: string;
+    layerKey: string;
+    searchId: string;
+    to: Date;
+    runId: string;
+    picked: PickedCandidate[];
+    options: RestoreOptions;
+    claim?: string;
+    /** Asked before each chunk of a background job; false ends the job. */
+    stillAllowed?: () => Promise<boolean>;
+  }): Promise<boolean> {
+    const { user, itemId, layerKey, picked, options } = a;
+    const scope = dataLayerScope(itemId, layerKey);
+    const schema = await this.features.loadLayerSchema(itemId, layerKey);
+    const check = fieldCheck(schema.fields);
+    const principal = { sub: user.id, displayName: user.username ?? '' };
+    for (let i = 0; i < picked.length; i += CHUNK) {
+      if (a.stillAllowed && !(await a.stillAllowed())) throw new JobAccessLost();
+      const chunk = picked.slice(i, i + CHUNK);
+      const done = await this.dataLayer.commitLayerSync(
+        itemId,
+        layerKey,
+        (ctx) =>
+          this.applyChunk({
+            ...ctx,
+            user,
+            itemId,
+            layerKey,
+            scope,
+            searchId: a.searchId,
+            to: a.to,
+            runId: a.runId,
+            chunk,
+            options,
+            schema,
+            check,
+            principal,
+            ...(a.claim !== undefined ? { claim: a.claim } : {}),
+          }),
+        { timeoutMs: CHUNK_TX_MS },
+      );
+      if (done.value.stopped) return true;
+      // Announced only once the chunk has committed (its counts went in with it).
+      this.announce(itemId, layerKey, done.value.notice);
+    }
+    return false;
   }
 
   /** Tells derived layers and the layer's extent about writes, as every normal write does. */
@@ -478,6 +569,8 @@ export class RestoreApplyService {
     searchId: string;
     to: Date;
     runId: string;
+    /** The worker that owns the run, when a worker is running it. */
+    claim?: string;
     chunk: PickedCandidate[];
     options: RestoreOptions;
     schema: Awaited<ReturnType<DataLayerFeaturesService['loadLayerSchema']>>;
@@ -503,7 +596,10 @@ export class RestoreApplyService {
     // last chunk stops this one. Checked inside the layer's lock, which an
     // undo's chunks also take, so the two can never both write.
     const live = await tx.$queryRaw<Array<{ status: string }>>(Prisma.sql`
-      SELECT status FROM restore_run WHERE id = ${a.runId}::uuid FOR UPDATE`);
+      UPDATE restore_run SET last_progress_at = now()
+      WHERE id = ${a.runId}::uuid
+        ${a.claim !== undefined ? Prisma.sql`AND work_claimed_at::text = ${a.claim}` : Prisma.empty}
+      RETURNING status`);
     if (live[0]?.status !== 'applying') {
       return { wrote: false, value: { counts: {}, notice, stopped: true } };
     }
@@ -740,6 +836,14 @@ export class RestoreApplyService {
     }
 
     await this.insertRows(tx, user.orgId, a.runId, out);
+    // The run's counts move in the same transaction as its records, so they
+    // can never be behind what was written, whatever happens next.
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE restore_run r
+      SET counts = r.counts || COALESCE((
+        SELECT jsonb_object_agg(e.key, COALESCE((r.counts ->> e.key)::int, 0) + e.value::int)
+        FROM jsonb_each_text(${JSON.stringify(counts)}::jsonb) e), '{}'::jsonb)
+      WHERE r.id = ${a.runId}::uuid`);
     return {
       wrote: out.some((r) => r.writtenObs !== null),
       value: { counts, notice, stopped: false },
@@ -785,7 +889,9 @@ export class RestoreApplyService {
       items: rows.map((r) => ({
         id: r.id,
         status:
-          r.status === 'applying' && Date.now() - r.createdAt.getTime() > RESTORE_RUN_STALE_MS
+          r.status === 'applying' &&
+          r.work === null &&
+          Date.now() - r.lastProgressAt.getTime() > RESTORE_RUN_STALE_MS
             ? 'partial'
             : r.status,
         from: r.fromTime,
@@ -802,6 +908,9 @@ export class RestoreApplyService {
         undoneBy: r.undoneBy
           ? { id: r.undoneBy, name: undoerNames.get(r.undoneBy) ?? 'Someone' }
           : null,
+        background: r.work !== null,
+        note: r.note,
+        undoProgress: null,
         mine: r.userId === user.id,
         searchId: r.searchId,
       })),
@@ -835,14 +944,23 @@ export class RestoreApplyService {
         created_at: Date;
         finished_at: Date | null;
         undone_at: Date | null;
+        last_progress_at: Date;
         user_id: string;
         by_name: string | null;
         undone_by: string | null;
         undone_by_name: string | null;
+        work: string | null;
+        note: string | null;
+        undo_done: number | null;
+        undo_total: number | null;
       }>
     >(Prisma.sql`
-      SELECT ru.id::text AS id, ru.status, ru.from_time, ru.to_time, ru.mode, ru.remove_added, ru.include_edited_after,
-             ru.counts, ru.undo_counts, ru.created_at, ru.finished_at, ru.undone_at,
+      SELECT ru.id::text AS id, ru.status, ru.work, ru.note,
+             CASE WHEN ru.status = 'undoing' THEN
+               (SELECT count(*)::int FROM restore_run_row x WHERE x.run_id = ru.id AND x.written_obs IS NOT NULL AND x.undo_status IS NOT NULL) END AS undo_done,
+             CASE WHEN ru.status = 'undoing' THEN
+               (SELECT count(*)::int FROM restore_run_row x WHERE x.run_id = ru.id AND x.written_obs IS NOT NULL) END AS undo_total, ru.from_time, ru.to_time, ru.mode, ru.remove_added, ru.include_edited_after,
+             ru.counts, ru.undo_counts, ru.created_at, ru.finished_at, ru.undone_at, ru.last_progress_at,
              ru.user_id::text AS user_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS by_name,
              ru.undone_by::text AS undone_by, COALESCE(NULLIF(ub.full_name, ''), ub.username) AS undone_by_name
       FROM restore_run ru
@@ -856,7 +974,8 @@ export class RestoreApplyService {
       // A run still applying long after it began was cut short; it counts as partial.
       status:
         r.status === 'applying' &&
-        Date.now() - new Date(r.created_at).getTime() > RESTORE_RUN_STALE_MS
+        r.work === null &&
+        Date.now() - new Date(r.last_progress_at).getTime() > RESTORE_RUN_STALE_MS
           ? 'partial'
           : r.status,
       from: r.from_time,
@@ -871,6 +990,9 @@ export class RestoreApplyService {
       undoneAt: r.undone_at,
       by: { id: r.user_id, name: r.by_name ?? 'Someone' },
       undoneBy: r.undone_by ? { id: r.undone_by, name: r.undone_by_name ?? 'Someone' } : null,
+      background: r.work !== null,
+      note: r.note,
+      undoProgress: r.undo_total !== null ? { done: r.undo_done ?? 0, total: r.undo_total } : null,
     };
   }
 
@@ -880,7 +1002,7 @@ export class RestoreApplyService {
     runId: string,
     itemId: string,
     layerKey: string,
-    page: { limit: number; after?: string; onlySkipped?: boolean },
+    page: { limit: number; after?: string; onlySkipped?: boolean; orgId?: string },
   ): Promise<{ items: RestoreRunRowView[]; nextAfter: string | null }> {
     await this.getRun(userId, runId, itemId, layerKey);
     const limit = Math.min(Math.max(1, Math.trunc(page.limit)), 500);
@@ -906,8 +1028,17 @@ export class RestoreApplyService {
         ${page.onlySkipped ? Prisma.sql`AND (action = 'none' OR cardinality(left_fields) > 0)` : Prisma.empty}
       ORDER BY entity LIMIT ${limit + 1}`);
     const more = rows.length > limit;
-    const items = (more ? rows.slice(0, limit) : rows).map((r) => ({
+    const pageRows = more ? rows.slice(0, limit) : rows;
+    const names = page.orgId
+      ? await this.diff.recordNames(
+          page.orgId,
+          dataLayerScope(itemId, layerKey),
+          pageRows.map((r) => r.entity),
+        )
+      : new Map<string, string>();
+    const items = pageRows.map((r) => ({
       id: r.entity,
+      name: names.get(r.entity) ?? null,
       action: r.action,
       reason: r.reason,
       message:
@@ -937,19 +1068,19 @@ export class RestoreApplyService {
     if (run.status === 'undone') {
       throw new HttpException({ message: 'This restore was already undone.' }, HttpStatus.CONFLICT);
     }
-    if (run.status === 'applying') {
+    if (run.status === 'applying' || run.status === 'queued') {
       throw new HttpException({ message: 'This restore is still running.' }, HttpStatus.CONFLICT);
     }
     // One undo at a time: take the claim or refuse. An undo that began long ago and
     // never finished (the server stopped) can be taken over and resumed.
     const claimed = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      UPDATE restore_run SET status = 'undoing', undo_started_at = now(), undone_by = ${user.id}::uuid
+      UPDATE restore_run SET status = 'undoing', undo_started_at = now(), last_progress_at = now(), undone_by = ${user.id}::uuid
       WHERE id = ${runId}::uuid AND item_id = ${itemId}::uuid AND layer_key = ${layerKey}
         AND (status IN ('applied', 'partial')
-             OR (status = 'applying'
-                 AND created_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))
-             OR (status = 'undoing' AND (undo_started_at IS NULL
-                 OR undo_started_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))))
+             OR (status = 'applying' AND work IS NULL
+                 AND last_progress_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))
+             OR (status = 'undoing' AND work IS NULL
+                 AND last_progress_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond')))
       RETURNING id::text AS id`);
     if (claimed.length === 0) {
       throw new HttpException(
@@ -958,6 +1089,29 @@ export class RestoreApplyService {
       );
     }
 
+    // A big undo is left to the background worker; a small one is done now.
+    const size = await this.prisma.$queryRaw<Array<{ n: number }>>(Prisma.sql`
+      SELECT count(*)::int AS n FROM restore_run_row
+      WHERE run_id = ${runId}::uuid AND written_obs IS NOT NULL AND undo_status IS NULL`);
+    if ((size[0]?.n ?? 0) > RESTORE_APPLY_MAX) {
+      await this.prisma.$executeRaw(Prisma.sql`
+        UPDATE restore_run SET work = 'undo', work_claimed_at = NULL
+        WHERE id = ${runId}::uuid AND status = 'undoing' AND undone_by = ${user.id}::uuid`);
+      return { run: await this.getRun(user.id, runId, itemId, layerKey) };
+    }
+    await this.undoLoop(user, runId, itemId, layerKey);
+    return { run: await this.getRun(user.id, runId, itemId, layerKey) };
+  }
+
+  /** The chunks of an undo, after its claim was taken. Resumes where an earlier try stopped. */
+  private async undoLoop(
+    user: AuthUser,
+    runId: string,
+    itemId: string,
+    layerKey: string,
+    claim?: string,
+    stillAllowed?: () => Promise<boolean>,
+  ): Promise<void> {
     const scope = dataLayerScope(itemId, layerKey);
     const schema = await this.features.loadLayerSchema(itemId, layerKey);
     const check = fieldCheck(schema.fields);
@@ -971,10 +1125,23 @@ export class RestoreApplyService {
       written_obs: string;
     };
     for (;;) {
+      if (stillAllowed && !(await stillAllowed())) throw new JobAccessLost();
       const more = await this.dataLayer.commitLayerSync(
         itemId,
         layerKey,
         async ({ tx, source }) => {
+          // Still ours? Checked inside the layer's lock in every step, and stamped as progress.
+          const mine = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            UPDATE restore_run SET last_progress_at = now()
+            WHERE id = ${runId}::uuid AND status = 'undoing' AND undone_by = ${user.id}::uuid
+              ${claim !== undefined ? Prisma.sql`AND work_claimed_at::text = ${claim}` : Prisma.empty}
+            RETURNING id::text AS id`);
+          if (mine.length === 0) {
+            return {
+              wrote: false,
+              value: { more: false, lost: true, notice: emptyNotice() },
+            };
+          }
           const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
             SELECT entity::text AS entity, action, fields, geometry, prev_obs::text AS prev_obs, written_obs::text AS written_obs
             FROM restore_run_row
@@ -987,7 +1154,8 @@ export class RestoreApplyService {
             updatedAfter: [],
             removed: [],
           };
-          if (rows.length === 0) return { wrote: false, value: { more: false, notice } };
+          if (rows.length === 0)
+            return { wrote: false, value: { more: false, lost: false, notice } };
           const stamped = {
             ...source,
             details: { ...(source.details ?? {}), restoreRun: runId, restoreUndo: true },
@@ -1128,11 +1296,21 @@ export class RestoreApplyService {
             UPDATE restore_run_row r SET undo_status = v.st, undo_reason = v.rs
             FROM (VALUES ${Prisma.join(values)}) AS v(entity, st, rs)
             WHERE r.run_id = ${runId}::uuid AND r.entity = v.entity`);
-          return { wrote: done.some((d) => d.status === 'undone'), value: { more: true, notice } };
+          return {
+            wrote: done.some((d) => d.status === 'undone'),
+            value: { more: true, lost: false, notice },
+          };
         },
         { timeoutMs: CHUNK_TX_MS },
       );
       this.announce(itemId, layerKey, more.value.notice);
+      if (more.value.lost) {
+        // Another undo took over (this one looked stuck). Leave the run to it.
+        throw new HttpException(
+          { message: 'This restore is already being undone.' },
+          HttpStatus.CONFLICT,
+        );
+      }
       if (!more.value.more) break;
     }
     // Counted from the rows, so a resumed undo reports the whole of it.
@@ -1142,8 +1320,195 @@ export class RestoreApplyService {
     const counts: Record<string, number> = { undone: 0, skipped: 0 };
     for (const t of tally) if (t.st === 'undone' || t.st === 'skipped') counts[t.st] = t.n;
     await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE restore_run SET status = 'undone', undo_counts = ${JSON.stringify(counts)}::jsonb, undone_at = now()
-      WHERE id = ${runId}::uuid AND status = 'undoing' AND undone_by = ${user.id}::uuid`);
+      UPDATE restore_run SET status = 'undone', undo_counts = ${JSON.stringify(counts)}::jsonb, undone_at = now(),
+                             work = NULL
+      WHERE id = ${runId}::uuid AND status = 'undoing' AND undone_by = ${user.id}::uuid
+        ${claim !== undefined ? Prisma.sql`AND work_claimed_at::text = ${claim}` : Prisma.empty}`);
+  }
+
+  // --- Background jobs (restores and undos of more than 500 records) -----
+
+  /**
+   * Stops a restore or an undo that is queued or running in the background.
+   * Records already written stay as they are (the run becomes "partial", which
+   * can be undone, or undone again); a restore that never started becomes
+   * "cancelled".
+   */
+  async cancel(
+    user: AuthUser,
+    runId: string,
+    itemId: string,
+    layerKey: string,
+  ): Promise<{ run: RestoreRunView }> {
+    await this.getRun(user.id, runId, itemId, layerKey);
+    const name = (await this.nameOf(user.orgId, user.id)) ?? 'Someone';
+    const stopped = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      UPDATE restore_run
+      SET status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'partial' END,
+          finished_at = now(), work = NULL,
+          note = CASE WHEN work = 'undo'
+                      THEN ${`The undo was stopped by ${name}. What was undone stays undone; undo it again to finish.`}
+                      ELSE ${`Stopped by ${name}.`} END
+      WHERE id = ${runId}::uuid AND item_id = ${itemId}::uuid AND layer_key = ${layerKey}
+        AND work IS NOT NULL AND status IN ('queued', 'applying', 'undoing')
+      RETURNING id::text AS id`);
+    if (stopped.length === 0) {
+      throw new HttpException(
+        {
+          message:
+            'Only a restore or undo that is waiting or running in the background can be stopped.',
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
+    await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${runId}::uuid`,
+    );
     return { run: await this.getRun(user.id, runId, itemId, layerKey) };
+  }
+
+  /**
+   * Takes the oldest background restore or undo that waits, or one whose worker
+   * stopped reporting. Called by the worker with no organization set.
+   */
+  async claimJob(): Promise<RestoreJob | null> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        org_id: string;
+        item_id: string;
+        layer_key: string;
+        user_id: string;
+        undone_by: string | null;
+        work: 'apply' | 'undo';
+        search_id: string | null;
+        to_time: Date;
+        mode: 'fields' | 'whole';
+        remove_added: boolean;
+        include_edited_after: boolean;
+        claim: string;
+      }>
+    >(Prisma.sql`
+      UPDATE restore_run SET
+        work_claimed_at = now(), last_progress_at = now(),
+        status = CASE WHEN status = 'queued' THEN 'applying' ELSE status END
+      WHERE id = (
+        SELECT id FROM restore_run
+        WHERE work IS NOT NULL
+          AND ((work_claimed_at IS NULL AND status IN ('queued', 'undoing'))
+               OR (status IN ('applying', 'undoing')
+                   AND last_progress_at < now() - (${RESTORE_JOB_STALE_MS} * interval '1 millisecond')))
+        ORDER BY created_at
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED)
+      RETURNING id::text AS id, org_id::text AS org_id, item_id::text AS item_id, layer_key, user_id::text AS user_id,
+                undone_by::text AS undone_by, work, search_id::text AS search_id, to_time, mode, remove_added,
+                include_edited_after, work_claimed_at::text AS claim`);
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      orgId: r.org_id,
+      itemId: r.item_id,
+      layerKey: r.layer_key,
+      userId: r.work === 'undo' ? (r.undone_by ?? r.user_id) : r.user_id,
+      work: r.work,
+      searchId: r.search_id,
+      to: r.to_time,
+      options: {
+        mode: r.mode,
+        removeAdded: r.remove_added,
+        includeEditedAfter: r.include_edited_after,
+      },
+      claim: r.claim,
+    };
+  }
+
+  /** Says the worker is still on a job, so another worker does not take it over. */
+  async beat(job: RestoreJob): Promise<void> {
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE restore_run SET last_progress_at = now()
+      WHERE id = ${job.id}::uuid AND work_claimed_at::text = ${job.claim}`);
+  }
+
+  /** Ends a job that cannot go on (for example the person lost access), leaving what was done as it is. */
+  async failJob(job: RestoreJob, note: string): Promise<void> {
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE restore_run
+      SET status = 'partial', finished_at = now(), work = NULL, note = ${note}
+      WHERE id = ${job.id}::uuid AND work_claimed_at::text = ${job.claim}
+        AND status IN ('applying', 'undoing')`);
+    await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${job.id}::uuid`,
+    );
+  }
+
+  /** Does a claimed job, as the person who ran it (or undid it). */
+  async runJob(
+    job: RestoreJob,
+    user: AuthUser,
+    stillAllowed?: () => Promise<boolean>,
+  ): Promise<void> {
+    if (job.work === 'undo') {
+      try {
+        await this.undoLoop(user, job.id, job.itemId, job.layerKey, job.claim, stillAllowed);
+      } catch (e) {
+        if (e instanceof HttpException && e.getStatus() === HttpStatus.CONFLICT) {
+          this.log.warn(`Undo of restore ${job.id} was taken over; leaving it to the other worker`);
+          return;
+        }
+        throw e;
+      }
+      return;
+    }
+    if (job.searchId === null) {
+      await this.failJob(job, 'This restore lost its search and could not go on.');
+      return;
+    }
+    // The records still to write: the frozen choice, less those an earlier try already handled.
+    const stored = await this.prisma.$queryRaw<Array<{ picked: unknown }>>(Prisma.sql`
+      SELECT picked FROM restore_run_pick WHERE run_id = ${job.id}::uuid`);
+    if (!stored[0]) {
+      // Never "applied" with nothing written: say what happened.
+      await this.failJob(
+        job,
+        'This restore lost its chosen records and could not start. Nothing was changed. Run the search again.',
+      );
+      return;
+    }
+    const all = stored[0].picked as Array<
+      Omit<PickedCandidate, 'firstTx' | 'lastTx'> & { firstTx: string; lastTx: string }
+    >;
+    const handled = new Set(
+      (
+        await this.prisma.$queryRaw<Array<{ entity: string }>>(Prisma.sql`
+          SELECT entity::text AS entity FROM restore_run_row WHERE run_id = ${job.id}::uuid`)
+      ).map((r) => r.entity),
+    );
+    const pending: PickedCandidate[] = all
+      .filter((c) => !handled.has(c.entity))
+      .map((c) => ({ ...c, firstTx: new Date(c.firstTx), lastTx: new Date(c.lastTx) }));
+    const stopped = await this.applyLoop({
+      user,
+      itemId: job.itemId,
+      layerKey: job.layerKey,
+      searchId: job.searchId,
+      to: job.to,
+      runId: job.id,
+      picked: pending,
+      options: job.options,
+      claim: job.claim,
+      ...(stillAllowed ? { stillAllowed } : {}),
+    });
+    if (stopped) {
+      this.log.warn(`Restore run ${job.id} was stopped`);
+      return;
+    }
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE restore_run SET status = 'applied', finished_at = now(), work = NULL
+      WHERE id = ${job.id}::uuid AND status = 'applying' AND work_claimed_at::text = ${job.claim}`);
+    await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${job.id}::uuid`,
+    );
   }
 }

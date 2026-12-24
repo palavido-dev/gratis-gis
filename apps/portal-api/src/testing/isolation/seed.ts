@@ -606,10 +606,12 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     [id, layer, fx.layerId, admin.id],
   );
   fx.jobs.restoreSearch = restoreSearch;
+  const restoreEntity = randomUUID();
+  fx.jobs.restoreEntity = restoreEntity;
   await pool.query(
     `INSERT INTO restore_candidate (search_id, org_id, entity, kind, first_tx, last_tx, edit_count, editors, last_obs, loc)
      VALUES ($1, $2, $3, 'changed', now() - interval '90 minutes', now() - interval '80 minutes', 1, ARRAY[$4::text], $5, ST_SetSRID(ST_MakePoint(1, 1), 4326))`,
-    [restoreSearch, id, randomUUID(), admin.id, randomUUID()],
+    [restoreSearch, id, restoreEntity, admin.id, randomUUID()],
   );
   // A finished restore of the org's admin, with one record in it.
   const restoreRun = await ins(
@@ -621,6 +623,10 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
   await pool.query(
     `INSERT INTO restore_run_row (run_id, org_id, entity, action, written_obs) VALUES ($1, $2, $3, 'update', $4)`,
     [restoreRun, id, randomUUID(), randomUUID()],
+  );
+  await pool.query(
+    `INSERT INTO restore_run_pick (run_id, org_id, picked) VALUES ($1, $2, '[]'::jsonb)`,
+    [restoreRun, id],
   );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.

@@ -3,12 +3,14 @@ package org.gratisgis.field.feature.forms
 
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.core.engine.PendingFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -215,5 +217,90 @@ class FormSessionTest {
     s.submit(snap)
     val seen = e.validated.last()["sig"] as kotlinx.serialization.json.JsonArray
     assertEquals(1, seen.size)
+  }
+
+  private val entryFilesSchema = Json.parseToJsonElement(
+    """{"title":"T","questions":[
+      {"id":"visits","type":"group","label":"Visits","repeat":{"min":0},"children":[
+        {"id":"note","type":"text","label":"Note"},
+        {"id":"photo","type":"photo","label":"Photo"}]},
+      {"id":"p","type":"photo","label":"P"}
+    ]}""",
+  ).jsonObject
+
+  @Test
+  fun theFilesOfARemovedEntryAreNamedForDeleting() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.addEntry(snap, "visits")
+    snap = s.addEntry(snap, "visits")
+    snap = s.set(snap, "visits[0].photo", AnswerCodec.fromBlobIds(listOf("a1", "a2")))
+    snap = s.set(snap, "visits[1].photo", AnswerCodec.fromBlobIds(listOf("b1")))
+    assertEquals(listOf("a1", "a2"), s.entryBlobIds(snap.response, "visits", 0))
+    assertEquals(listOf("b1"), s.entryBlobIds(snap.response, "visits", 1))
+  }
+
+  @Test
+  fun aFileOnThePhoneIsNamedByAPlaceholderWhereThePersonLeftItAndNoIdAnywhere() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.addEntry(snap, "visits")
+    snap = s.set(snap, "visits[0].note", JsonPrimitive("x"), "x")
+    snap = s.set(snap, "visits[0].photo", AnswerCodec.fromBlobIds(listOf("b1")))
+    snap = s.set(snap, "p", AnswerCodec.fromBlobIds(listOf("t1")))
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    val entry = ((out.properties["visits"] as JsonArray)[0]) as JsonObject
+    assertEquals("x", (entry["note"] as JsonPrimitive).content)
+    assertEquals(JsonArray(listOf(PendingFiles.placeholder("b1"))), entry["photo"])
+    assertFalse(out.properties.toString().contains("_eid"))
+    assertFalse(out.properties.containsKey("p"))
+    assertEquals(mapOf("visits[0].photo" to listOf("b1"), "p" to listOf("t1")), out.blobs)
+  }
+
+  @Test
+  fun storedFilesStayAndTheNewOnesComeAfterThem() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    val stored = Json.parseToJsonElement("""{"visits":[{"note":"a","photo":[{"name":"x.jpg","key":"k"}]}]}""").jsonObject
+    var snap = s.open(stored)
+    snap = s.set(snap, "visits[0].photo", JsonArray(listOf(Json.parseToJsonElement("""{"name":"x.jpg","key":"k"}"""), JsonPrimitive("n1"))), null)
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    val photo = (((out.properties["visits"] as JsonArray)[0]) as JsonObject)["photo"] as JsonArray
+    assertEquals(2, photo.size)
+    assertEquals(PendingFiles.placeholder("n1"), photo[1])
+  }
+
+  @Test
+  fun anOpenAndSaveWithNoChangeSendsTheAnswersAsTheyWere() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    val stored = Json.parseToJsonElement("""{"visits":[{"note":"a"},{"note":"b"}]}""").jsonObject
+    val out = s.submit(s.open(stored)) as SubmitOutcome.Valid
+    assertEquals(stored, out.properties)
+  }
+
+  @Test
+  fun aPlaceholderInAWaitingWriteOpensAsAFileOnThePhoneAndIsKeptWhenSavedAgain() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    val waiting = Json.parseToJsonElement("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}""").jsonObject
+    val snap = s.open(waiting)
+    assertEquals(listOf("f1"), s.entryBlobIds(snap.response, "visits", 0))
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    assertEquals(waiting, out.properties)
+  }
+
+  @Test
+  fun theEngineIsNeverShownAPlaceholderOrAnEntryId() = runTest {
+    val e = FakeEngine()
+    val s = FormSession(entryFilesSchema, e)
+    val snap = s.open(Json.parseToJsonElement("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}""").jsonObject)
+    s.submit(snap)
+    assertFalse(e.validated.joinToString().contains("pendingFile"))
+  }
+
+  @Test
+  fun keepEntryFilesPutsBackFilesARulesPassDropped() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    val from = Json.parseToJsonElement("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}""").jsonObject
+    val rebuilt = Json.parseToJsonElement("""{"visits":[{"note":"a"}]}""").jsonObject
+    assertEquals(from, s.keepEntryFiles(from, rebuilt))
   }
 }

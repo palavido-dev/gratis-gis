@@ -143,6 +143,18 @@ export async function readRecoveredWork(
         leftOut += 1;
         continue;
       }
+      // A file taken for an entry of a repeating group is keyed to that entry's id (`visits[~3f9a].photo`).
+      if (fieldKey.includes('[~')) {
+        const placed = addToEntry(record.properties ?? {}, fieldKey.split('.'), {
+          name: fileName,
+          mimeType,
+          sizeBytes: bytes.byteLength,
+          dataUrl: toDataUrl(bytes, mimeType),
+        });
+        if (placed) record.properties = placed;
+        else leftOut += 1;
+        continue;
+      }
       const answer = Array.isArray(record.properties?.[fieldKey])
         ? (record.properties![fieldKey] as unknown[])
         : [];
@@ -162,5 +174,48 @@ export async function readRecoveredWork(
       blob: new Blob([copy], { type: mimeType }),
     });
   }
+  // The ids that tied files to entries were the phone's own.
+  for (const e of edits) if (e.properties) e.properties = stripEntryIds(e.properties) as Record<string, unknown>;
   return { edits, files, skipped, leftOut };
+}
+
+const ENTRY_ID = '_eid';
+
+function stripEntryIds(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stripEntryIds);
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>)
+        .filter(([k]) => k !== ENTRY_ID)
+        .map(([k, x]) => [k, stripEntryIds(x)]),
+    );
+  }
+  return v;
+}
+
+/** Put `item` in the answer at an entry key such as `['visits[~3f9a]', 'photo']`; null when no entry carries that id. */
+function addToEntry(
+  node: Record<string, unknown>,
+  parts: string[],
+  item: unknown,
+): Record<string, unknown> | null {
+  const m = /^([^[\].]+)(?:\[~([^\]]+)\])?$/.exec(parts[0] ?? '');
+  if (!m) return null;
+  const id = m[1]!;
+  const eid = m[2];
+  if (eid === undefined) {
+    if (parts.length !== 1) return null;
+    const answer = Array.isArray(node[id]) ? [...(node[id] as unknown[])] : [];
+    answer.push(item);
+    return { ...node, [id]: answer };
+  }
+  if (parts.length === 1) return null;
+  const list = Array.isArray(node[id]) ? (node[id] as unknown[]) : null;
+  const at = list ? list.findIndex((x) => (x as Record<string, unknown> | null)?.[ENTRY_ID] === eid) : -1;
+  if (!list || at < 0) return null;
+  const inner = addToEntry(list[at] as Record<string, unknown>, parts.slice(1), item);
+  if (!inner) return null;
+  const next = [...list];
+  next[at] = inner;
+  return { ...node, [id]: next };
 }

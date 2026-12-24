@@ -163,6 +163,9 @@ class HandsFreeState(val mic: VoiceMic) {
   /** A point the session itself dropped is on its way to its form; the weak-fix and confirm steps are answered for it only. */
   var dropping by mutableStateOf(false)
 
+  /** The capture has placed a point and is handing it to its form: what was said after "point" is now that form's. */
+  fun pointHandedToForm() = mic.carried.handedToForm(byVoice = on && dropping)
+
   fun begin(chosen: CaptureTemplate) {
     template = chosen
     awaitingPick = false
@@ -259,14 +262,10 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
 
   fun dropPoint() {
     val t = state.template ?: return
-    if (!state.visible) {
+    // A point cannot be taken now: it is refused out loud, never dropped or doubled in silence.
+    pointRefusal(visible = state.visible, busy = ui.busy, dropping = state.dropping)?.let { (spoken, line) ->
       state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "the screen is off, open the app, then say it again", "Screen is off"))
-      return
-    }
-    if (ui.busy) {
-      state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "one moment, then say it again", "Busy, say it again"))
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, spoken, line))
       return
     }
     state.dropping = true
@@ -384,7 +383,18 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     }
   }
   // Its form is up: the point has been handed on.
-  LaunchedEffect(formOpen) { if (formOpen) state.dropping = false }
+  LaunchedEffect(formOpen) {
+    if (formOpen) state.dropping = false else state.mic.carried.formClosed()
+  }
+  // The point never reached a form: the person cancelled it, or the layer had nothing to open. Judged from the capture's own
+  // state, so no path has to remember to clear it. A short wait lets a form that is just being handed the point appear first.
+  LaunchedEffect(ui.phase, ui.busy, ui.averaging != null, formOpen, state.dropping) {
+    if (!state.dropping) return@LaunchedEffect
+    if (!pointIsOver(ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle, ui.busy, ui.averaging != null, formOpen)) return@LaunchedEffect
+    kotlinx.coroutines.delay(600)
+    state.dropping = false
+    state.mic.carry = null
+  }
   // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
   LaunchedEffect(ui.phase) {
     if (state.awaitingPick && ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle) state.awaitingPick = false
@@ -465,3 +475,22 @@ fun HandsFreeProblemDialog(state: HandsFreeState) {
     },
   )
 }
+
+/**
+ * What a spoken "point" is answered with when it cannot be taken now, as (spoken, shown), or null when it can. A point
+ * said while the last one is still being placed or its form is still opening would replace it or place a second one;
+ * it is refused out loud instead. The iPhone says the same words.
+ */
+internal fun pointRefusal(visible: Boolean, busy: Boolean, dropping: Boolean): Pair<String, String>? = when {
+  !visible -> "the screen is off, open the app, then say it again" to "Screen is off"
+  busy -> "one moment, then say it again" to "Busy, say it again"
+  dropping -> "the last point is not finished, say it again" to "Last point not finished"
+  else -> null
+}
+
+/**
+ * Whether a point that was started is over without a form: the capture is idle (nothing placing, averaging or being
+ * checked) and no form is up. A form that is on its way keeps the capture busy or already open, so it never counts.
+ */
+internal fun pointIsOver(captureIdle: Boolean, busy: Boolean, averaging: Boolean, formOpen: Boolean): Boolean =
+  captureIdle && !busy && !averaging && !formOpen

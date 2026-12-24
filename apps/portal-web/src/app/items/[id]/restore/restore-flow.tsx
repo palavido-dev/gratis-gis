@@ -7,6 +7,9 @@ import { AlertTriangle, ArrowLeft, Check, Loader2, RotateCcw, Undo2 } from 'luci
 
 import {
   DEFAULT_MAX_RECORDS,
+  DIRECT_RECORDS,
+  runIsActive,
+  runProgress,
   KIND_LABEL,
   KIND_ORDER,
   changeSummary,
@@ -14,11 +17,12 @@ import {
   filterBody,
   fromLocalInput,
   periodAround,
+  MAX_AREA_CORNERS,
+  areaFromCorners,
   chosenCounts,
   leftAloneLines,
   planLines,
   periodZoneLabel,
-  utcOffset,
   quickPeriods,
   representativePoint,
   reviewSelection,
@@ -36,6 +40,7 @@ import {
 import { useFormat } from '@/lib/i18n/format';
 import { profileUnitSystem } from '@/lib/profile-units';
 import type { MeasureSystem } from '@gratis-gis/shared-types';
+import { CompareDialog } from './compare-dialog';
 import { KindGlyph } from './kind-glyph';
 import { RestoreMap } from './restore-map';
 
@@ -45,6 +50,8 @@ type Step = 'when' | 'find' | 'decide' | 'review' | 'done';
 export interface RestoreLayer {
   id: string;
   label: string;
+  /** The layer's fields, for the Field filter. */
+  fields?: Array<{ name: string; label: string }>;
 }
 
 interface Props {
@@ -53,6 +60,8 @@ interface Props {
   layers: RestoreLayer[];
   initialLayerId: string;
   maxRecords?: number;
+  /** Up to this many records are restored while the person waits; more run in the background. */
+  directRecords?: number;
   /** A restore to open on the Done screen, from the address (survives a reload). */
   initialRunId?: string | null;
 }
@@ -120,9 +129,11 @@ export function RestoreFlow({
   layers,
   initialLayerId,
   maxRecords,
+  directRecords,
   initialRunId,
 }: Props) {
   const max = maxRecords ?? DEFAULT_MAX_RECORDS;
+  const direct = directRecords ?? DIRECT_RECORDS;
   const fmt = useFormat();
   // Units and time zone are the browser's, so they are read after the first paint.
   const [system, setSystem] = useState<MeasureSystem>('metric');
@@ -135,6 +146,7 @@ export function RestoreFlow({
   const base = `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerId)}`;
   const api = `${base}/restore`;
   const layerLabel = layers.find((l) => l.id === layerId)?.label ?? layerId;
+  const layerFields = layers.find((l) => l.id === layerId)?.fields ?? [];
 
   // When
   const now = useMemo(() => new Date(), []);
@@ -155,7 +167,6 @@ export function RestoreFlow({
   const [search, setSearch] = useState<{ id: string; candidates: number } | null>(null);
   const [baseSummary, setBaseSummary] = useState<Summary | null>(null);
   const [filters, setFilters] = useState<SearchFilters>({});
-  const [fieldText, setFieldText] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [rows, setRows] = useState<Change[]>([]);
   const [nextAfter, setNextAfter] = useState<string | null>(null);
@@ -189,6 +200,9 @@ export function RestoreFlow({
   const [earlier, setEarlier] = useState<EarlierRun[] | null>(null);
   const [openingRun, setOpeningRun] = useState<string | null>(null);
   const [openErr, setOpenErr] = useState<string | null>(null);
+  const [comparing, setComparing] = useState<Change | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [corners, setCorners] = useState<Array<[number, number]>>([]);
 
   const chosenList = useMemo(() => [...chosen.values()], [chosen]);
   const review = useMemo(
@@ -325,7 +339,6 @@ export function RestoreFlow({
       setBaseSummary(first);
       setSummary(first);
       setFilters({});
-      setFieldText('');
       setChosen(new Map());
       setSearch({ id: made.id, candidates: made.candidates });
       setStep('find');
@@ -366,6 +379,9 @@ export function RestoreFlow({
     if (!search || !summary || summary.total > max) return;
     setSelectAllBusy(true);
     setFindErr(null);
+    // If the filters change while this pages, the list it is building is the
+    // old one: stop, and choose nothing from it.
+    const gen = generation.current;
     try {
       let all = rows;
       let after = nextAfter;
@@ -375,9 +391,11 @@ export function RestoreFlow({
           `${api}/searches/${search.id}/changes`,
           { ...filterBody(filters), limit: 100, after },
         );
+        if (gen !== generation.current) return;
         all = [...all, ...r.items];
         after = r.nextAfter;
       }
+      if (gen !== generation.current) return;
       setChosen((prev) => {
         const next = new Map(prev);
         for (const c of all) if (next.size < max || next.has(c.id)) next.set(c.id, c);
@@ -407,22 +425,68 @@ export function RestoreFlow({
     window.history.replaceState(null, '', u);
   };
 
+  const loadRunRows = async (id: string) => {
+    try {
+      const rr = await call<{ items: RunRow[] }>(
+        'GET',
+        `${api}/runs/${id}/rows?onlySkipped=true&limit=200`,
+      );
+      setRunRows(rr.items);
+    } catch {
+      setRunRows([]);
+    }
+  };
+
   /** Show a run on the Done screen, with the records it left alone. */
   const showRun = async (r: RunView) => {
     setRun(r);
     setConfirmUndo(false);
     setUndoErr(null);
     setRunInUrl(r.id);
-    try {
-      const rr = await call<{ items: RunRow[] }>(
-        'GET',
-        `${api}/runs/${r.id}/rows?onlySkipped=true&limit=200`,
-      );
-      setRunRows(rr.items);
-    } catch {
-      setRunRows([]);
-    }
+    await loadRunRows(r.id);
     setStep('done');
+  };
+
+  // A restore or undo that runs in the background is looked at every few seconds
+  // until it ends. The person may leave; it carries on without the page.
+  const runActive = run ? runIsActive(run) : false;
+  useEffect(() => {
+    if (step !== 'done' || !run || !runActive) return;
+    const id = run.id;
+    let live = true;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const r = await call<{ run: RunView }>('GET', `${api}/runs/${id}`);
+          if (!live) return;
+          setRun(r.run);
+          if (!runIsActive(r.run)) await loadRunRows(id);
+        } catch {
+          // The next look tries again.
+        }
+      })();
+    }, 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [step, run?.id, runActive]);
+
+  const doStop = async () => {
+    if (!run || undoingRef.current) return;
+    undoingRef.current = true;
+    setUndoing(true);
+    setUndoErr(null);
+    try {
+      const r = await call<{ run: RunView }>('POST', `${api}/runs/${run.id}/cancel`);
+      setRun(r.run);
+      await loadRunRows(run.id);
+    } catch (e) {
+      setUndoErr(e instanceof Error ? e.message : 'Could not stop it.');
+    } finally {
+      undoingRef.current = false;
+      setUndoing(false);
+    }
   };
 
   const openRun = async (id: string, askUndo = false) => {
@@ -536,7 +600,7 @@ export function RestoreFlow({
           if (i > 0) await sleep(3000);
           try {
             const r = await call<{ run: RunView }>('GET', `${api}/runs/${run.id}`);
-            if (r.run.status !== 'undoing') {
+            if (r.run.status !== 'undoing' || r.run.background) {
               setRun(r.run);
               setConfirmUndo(false);
               if (r.run.status === 'undone') return;
@@ -686,13 +750,7 @@ export function RestoreFlow({
             </button>
           </div>
 
-          {zone ? (
-            <p className="text-xs text-muted">
-              Times are in your time zone: {zone}. From is sent as{' '}
-              {fromLocalInput(fromStr) ? utcOffset(fromLocalInput(fromStr)!) : '?'}, To as{' '}
-              {fromLocalInput(toStr) ? utcOffset(fromLocalInput(toStr)!) : '?'}.
-            </p>
-          ) : null}
+          {zone ? <p className="text-xs text-muted">{zone}</p> : null}
           {sessionsErr ? <p className="text-sm text-danger">{sessionsErr}</p> : null}
           {sessions ? (
             sessions.length === 0 ? (
@@ -777,11 +835,7 @@ export function RestoreFlow({
               <ul className="divide-y divide-border rounded-md border border-border bg-surface-0 text-sm">
                 {earlier.map((r) => {
                   const done = (r.counts.restored ?? 0) + (r.counts.partly ?? 0);
-                  const canUndo =
-                    r.status !== 'undone' &&
-                    r.status !== 'undoing' &&
-                    r.status !== 'applying' &&
-                    done > 0;
+                  const canUndo = r.status === 'applied' || r.status === 'partial';
                   return (
                     <li
                       key={r.id}
@@ -799,6 +853,11 @@ export function RestoreFlow({
                           : ''}
                         {r.status === 'undoing' ? ' (being undone)' : ''}
                         {r.status === 'partial' ? ' (stopped part of the way)' : ''}
+                        {r.status === 'queued' ? ' (waiting to start in the background)' : ''}
+                        {r.status === 'applying' && r.background
+                          ? ' (running in the background)'
+                          : ''}
+                        {r.status === 'cancelled' ? ' (stopped before it started)' : ''}
                       </span>
                       {
                         <span className="flex gap-2">
@@ -883,23 +942,25 @@ export function RestoreFlow({
                 </select>
               </label>
             ) : null}
-            <label className="inline-flex items-center gap-1 text-xs">
-              <span className="text-muted">Field</span>
-              <input
-                className={`${input} w-32`}
-                value={fieldText}
-                placeholder="any"
-                onChange={(e) => setFieldText(e.target.value)}
-                onBlur={() =>
-                  fieldText.trim()
-                    ? setFilter({ field: fieldText.trim() })
-                    : setFilter({}, ['field'])
-                }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                }}
-              />
-            </label>
+            {layerFields.length > 0 ? (
+              <label className="inline-flex items-center gap-1 text-xs">
+                <span className="text-muted">Field</span>
+                <select
+                  className={`${input} max-w-[10rem]`}
+                  value={filters.field ?? ''}
+                  onChange={(e) =>
+                    e.target.value ? setFilter({ field: e.target.value }) : setFilter({}, ['field'])
+                  }
+                >
+                  <option value="">Any field</option>
+                  {layerFields.map((f) => (
+                    <option key={f.name} value={f.name}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {baseSummary && baseSummary.withoutLocation > 0 ? (
               <label className="inline-flex items-center gap-1 text-xs">
                 <input
@@ -921,30 +982,88 @@ export function RestoreFlow({
           </div>
 
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-            {filters.bbox ? (
+            {drawing ? (
+              <>
+                <span className="rounded-full border border-accent bg-accent/10 px-2.5 py-0.5">
+                  Click the map to add corners ({corners.length} of {MAX_AREA_CORNERS})
+                </span>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={corners.length < 3}
+                  onClick={() => {
+                    const area = areaFromCorners(corners);
+                    if (area) {
+                      setFilter({ area }, ['bbox']);
+                      setFindErr(null);
+                    } else {
+                      setFindErr(
+                        'That shape is too wide to draw in one go (it would cross the date line). Draw it in two parts.',
+                      );
+                    }
+                    setDrawing(false);
+                    setCorners([]);
+                  }}
+                >
+                  Finish the area
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={corners.length === 0}
+                  onClick={() => setCorners((c) => c.slice(0, -1))}
+                >
+                  Undo last corner
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    setDrawing(false);
+                    setCorners([]);
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : filters.area || filters.bbox ? (
               <>
                 <span className="rounded-full border border-border bg-surface-2 px-2.5 py-0.5">
-                  Area: map view
+                  Area: {filters.area ? 'drawn shape' : 'map view'}
                 </span>
                 <button
                   type="button"
                   className="text-accent hover:underline"
-                  onClick={() => setFilter({}, ['bbox'])}
+                  onClick={() => setFilter({}, ['bbox', 'area'])}
                 >
                   Clear area
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className={btn}
-                onClick={() =>
-                  view.current &&
-                  setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox })
-                }
-              >
-                Use this map view as the area
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    setCorners([]);
+                    setDrawing(true);
+                  }}
+                >
+                  Draw an area
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() =>
+                    view.current &&
+                    setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox }, [
+                      'area',
+                    ])
+                  }
+                >
+                  Use this map view as the area
+                </button>
+              </>
             )}
             <span className="text-muted">
               Click a row to find it on the map. Zoomed out, dots become counted groups.
@@ -958,7 +1077,7 @@ export function RestoreFlow({
             </p>
           ) : null}
 
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <div className="min-w-0">
               <div className="max-h-[640px] overflow-auto rounded-md border border-border">
                 <table className="w-full text-sm">
@@ -967,7 +1086,7 @@ export function RestoreFlow({
                       <th className="w-8 px-2 py-1.5" />
                       <th className="px-2 py-1.5">Record</th>
                       <th className="px-2 py-1.5">Change</th>
-                      <th className="px-2 py-1.5">Who</th>
+                      <th className="min-w-[7rem] px-2 py-1.5">Who</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-surface-0">
@@ -988,17 +1107,33 @@ export function RestoreFlow({
                               onChange={() => toggleRow(c)}
                             />
                           </td>
-                          <td className="px-2 py-1.5 font-mono text-xs">
+                          <td className="px-2 py-1.5 text-xs">
+                            {c.name ? (
+                              <span className="block max-w-[12rem] truncate font-medium text-ink-0">
+                                {c.name}
+                              </span>
+                            ) : null}
                             <button
                               type="button"
-                              className="font-mono text-xs underline decoration-dotted hover:text-accent"
-                              aria-label={`Show record ${shortId(c.id)} on the map`}
+                              className="font-mono text-2xs text-muted underline decoration-dotted hover:text-accent"
+                              aria-label={`Show ${c.name ?? `record ${shortId(c.id)}`} on the map`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 flyTo(c);
                               }}
                             >
                               {shortId(c.id)}
+                            </button>
+                            <button
+                              type="button"
+                              className="ml-2 text-2xs text-accent hover:underline"
+                              aria-label={`Compare ${c.name ?? `record ${shortId(c.id)}`}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setComparing(c);
+                              }}
+                            >
+                              Compare
                             </button>
                           </td>
                           <td className="px-2 py-1.5">
@@ -1013,7 +1148,7 @@ export function RestoreFlow({
                               <span className="text-xs">to a new place</span>
                             ) : null}
                             {chip ? (
-                              <span className="ml-1.5 rounded bg-warn/15 px-1.5 py-0.5 text-2xs text-ink-0">
+                              <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-warn/15 px-1.5 py-0.5 text-2xs text-ink-0">
                                 {chip}
                               </span>
                             ) : null}
@@ -1052,10 +1187,12 @@ export function RestoreFlow({
                     Show 100 more
                   </button>
                 ) : null}
-                <span>
-                  The list has no names yet, only the start of each record&apos;s id. Use the map
-                  and the Who column to tell them apart.
-                </span>
+                {rows.length > 0 && rows.every((r) => !r.name) ? (
+                  <span>
+                    This layer has no name field, so records show the start of their id. Use the map
+                    and the Who column to tell them apart.
+                  </span>
+                ) : null}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
@@ -1097,6 +1234,10 @@ export function RestoreFlow({
                 chosen={chosenList}
                 fit={fit}
                 focus={focus}
+                drawing={drawing}
+                corners={corners}
+                area={filters.area ?? null}
+                onCorner={(p) => setCorners((c) => (c.length < MAX_AREA_CORNERS ? [...c, p] : c))}
                 height={560}
                 onView={(b) => {
                   view.current = b;
@@ -1304,6 +1445,13 @@ export function RestoreFlow({
               Nothing is overwritten that someone changed since. You can undo this restore
               afterwards.
             </p>
+            {review.count > direct ? (
+              <p className="rounded-md border border-border bg-surface-0 p-3 text-sm">
+                This is a big restore ({review.count.toLocaleString()} records). It runs in the
+                background, a few hundred records at a time. You can leave this page and come back
+                to it from Earlier restores.
+              </p>
+            ) : null}
             {checking ? (
               <p role="status" className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1361,6 +1509,17 @@ export function RestoreFlow({
         </section>
       ) : null}
 
+      {comparing && search ? (
+        <CompareDialog
+          system={system}
+          url={`${api}/searches/${search.id}/records/${comparing.id}`}
+          recordId={comparing.id}
+          recordName={comparing.name ?? null}
+          locale={fmt.locale}
+          onClose={() => setComparing(null)}
+        />
+      ) : null}
+
       {step === 'done' && run ? (
         <DoneStep
           run={run}
@@ -1372,6 +1531,7 @@ export function RestoreFlow({
           undoing={undoing}
           undoErr={undoErr}
           onUndo={() => void doUndo()}
+          onStop={() => void doStop()}
           onAgain={restart}
         />
       ) : null}
@@ -1395,9 +1555,12 @@ function DoneStep(props: {
   undoing: boolean;
   undoErr: string | null;
   onUndo: () => void;
+  onStop: () => void;
   onAgain: () => void;
 }) {
   const { run, rows } = props;
+  const active = runIsActive(run);
+  const progress = runProgress(run);
   const undone = run.status === 'undone';
   const more = Math.max(0, (run.counts.skipped ?? 0) + (run.counts.partly ?? 0) - rows.length);
   const partial = run.status === 'partial';
@@ -1405,12 +1568,56 @@ function DoneStep(props: {
     <section className="max-w-3xl space-y-4">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
         {undone ? <Undo2 className="h-5 w-5" /> : <Check className="h-5 w-5 text-success" />}
-        {undone
-          ? 'The restore was undone'
-          : partial
-            ? 'The restore stopped part of the way'
-            : 'The restore is done'}
+        {run.status === 'queued'
+          ? 'The restore is waiting to start'
+          : run.status === 'applying'
+            ? 'The restore is running'
+            : run.status === 'undoing'
+              ? 'The restore is being undone'
+              : run.status === 'cancelled'
+                ? 'The restore was stopped before it started'
+                : undone
+                  ? 'The restore was undone'
+                  : partial
+                    ? 'The restore stopped part of the way'
+                    : 'The restore is done'}
       </h2>
+      {active ? (
+        <div className="space-y-1" role="status">
+          {progress ? (
+            <>
+              <div
+                className="h-2 w-full overflow-hidden rounded-full bg-surface-2"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.done}
+              >
+                <div
+                  className="h-full bg-accent"
+                  style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+                />
+              </div>
+              <p className="text-sm">
+                {progress.done.toLocaleString()} of {progress.total.toLocaleString()} records
+                {run.status === 'undoing' ? ' undone' : ' done'}
+              </p>
+            </>
+          ) : null}
+          <p className="text-sm text-muted">
+            {run.status === 'queued'
+              ? 'It starts in a moment and runs in the background. '
+              : 'It is running in the background. '}
+            You can leave this page. Come back to it from Earlier restores.
+          </p>
+        </div>
+      ) : null}
+      {run.note ? (
+        <p role="alert" className="flex items-start gap-2 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+          {run.note}
+        </p>
+      ) : null}
       {partial ? (
         <p className="text-sm text-muted">
           Some records were restored before it stopped. You can undo what was done, or run the
@@ -1443,7 +1650,8 @@ function DoneStep(props: {
           <ul className="max-h-72 divide-y divide-border overflow-auto rounded-md border border-border bg-surface-0 text-sm">
             {rows.map((r) => (
               <li key={r.id} className="px-3 py-1.5">
-                <span className="mr-2 font-mono text-xs">{shortId(r.id)}</span>
+                {r.name ? <strong className="mr-2 font-medium">{r.name}</strong> : null}
+                <span className="mr-2 font-mono text-xs text-muted">{shortId(r.id)}</span>
                 {r.message ??
                   (r.leftFields.length > 0
                     ? `${r.leftFields.join(', ')} ${r.leftFields.length === 1 ? 'was' : 'were'} changed again${r.leftBy ? ` by ${r.leftBy}` : ''}, so left as it is.`
@@ -1466,7 +1674,12 @@ function DoneStep(props: {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {!undone ? (
+        {active ? (
+          <button type="button" className={btn} disabled={props.undoing} onClick={props.onStop}>
+            {run.status === 'undoing' ? 'Stop the undo' : 'Stop it'}
+          </button>
+        ) : null}
+        {!undone && !active && run.status !== 'cancelled' ? (
           props.confirmUndo ? (
             <>
               <span className="text-sm">

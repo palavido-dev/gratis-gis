@@ -49,6 +49,11 @@ change nothing for a deployment that ignores them. It is always a safe
 upgrade: no configuration change, no behavior change you did not ask
 for.
 
+The same exception applies to a patch: a security fix may change behavior
+in a patch release when waiting for the next minor would leave deployments
+exposed. Each such change is called out in the changelog with `Breaking:`,
+says what to do, and is limited to closing the hole.
+
 ## Before v1.0.0 (historical)
 
 Versions were `0.MINOR.PATCH`, starting at v0.9.0. Through the 0.9.x

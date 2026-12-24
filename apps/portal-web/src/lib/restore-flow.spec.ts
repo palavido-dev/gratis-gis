@@ -1,12 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  MAX_AREA_CORNERS,
+  areaFromCorners,
   centerPoint,
+  chooseRestoreLayer,
+  resolveRestoreEntry,
+  cornersOf,
   filterBody,
   filterQuery,
   formatDistance,
   fromLocalInput,
   leftAloneLines,
   periodZoneLabel,
+  moveSummary,
+  runIsActive,
+  runProgress,
+  wrapLongitude,
+  showPlace,
+  showValue,
   planLines,
   periodAround,
   quickPeriods,
@@ -280,10 +291,197 @@ describe('limits, others and zones', () => {
     expect(whole.leftAlone[0]?.why).toBe('others_edited');
   });
 
-  it('names the offset and the zone of the period itself', () => {
-    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC[+-]\d\d:\d\d$/);
+  it('says the zone once, and both only when the clocks changed', () => {
+    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC([+-]\d+(:\d\d)?)?$/);
+    const one = periodZoneLabel(
+      new Date('2026-12-01T12:00:00Z'),
+      new Date('2026-12-02T12:00:00Z'),
+      'en-US',
+    );
+    expect(one).toMatch(/^Times are in your time zone \(.+\)\.$/);
+    expect(one).not.toMatch(/From|To as|UTC\+00:00/);
+    expect(one.match(/UTC/g)).toHaveLength(1);
+    // A period across a clock change (or any two offsets) names both.
+    const spans = periodZoneLabel(
+      new Date('2026-01-15T12:00:00Z'),
+      new Date('2026-07-15T12:00:00Z'),
+      'en-US',
+    );
+    const jan = utcOffset(new Date('2026-01-15T12:00:00Z'));
+    const jul = utcOffset(new Date('2026-07-15T12:00:00Z'));
+    expect(spans.match(/UTC/g)).toHaveLength(jan === jul ? 1 : 2);
+  });
+
+  it('describes a move by distance and direction', () => {
+    const a = { type: 'Point', coordinates: [-117.0, 33.0] };
+    const north = { type: 'Point', coordinates: [-117.0, 33.003] };
+    expect(moveSummary(a, north, 'metric')).toBe('about 330 m north');
+    expect(moveSummary(a, { type: 'Point', coordinates: [-116.9, 33.0] }, 'metric')).toMatch(
+      /km east$/,
+    );
+    expect(moveSummary(a, a, 'metric')).toBeNull();
+    expect(moveSummary(a, null, 'metric')).toBeNull();
+  });
+});
+
+describe('background restores', () => {
+  it('knows which runs are still going and how far they are', () => {
+    const counts = { selected: 600, restored: 250, partly: 0, skipped: 10 };
+    expect(runIsActive({ status: 'queued' })).toBe(true);
+    expect(runIsActive({ status: 'undoing' })).toBe(true);
+    expect(runIsActive({ status: 'applied' })).toBe(false);
+    expect(runIsActive({ status: 'cancelled' })).toBe(false);
+    expect(runProgress({ status: 'applying', counts, undoProgress: null })).toEqual({
+      done: 260,
+      total: 600,
+    });
     expect(
-      periodZoneLabel(new Date('2026-07-01T12:00:00Z'), new Date('2026-07-02T12:00:00Z')),
-    ).toMatch(/\S/);
+      runProgress({ status: 'queued', counts: { selected: 600 }, undoProgress: null }),
+    ).toEqual({
+      done: 0,
+      total: 600,
+    });
+    expect(
+      runProgress({ status: 'undoing', counts, undoProgress: { done: 100, total: 590 } }),
+    ).toEqual({ done: 100, total: 590 });
+    expect(runProgress({ status: 'applied', counts, undoProgress: null })).toBeNull();
+  });
+});
+
+describe('drawn areas and compare values', () => {
+  it('brings corners from a repeated world copy back, and refuses a shape wider than half the world', () => {
+    expect(wrapLongitude(190)).toBe(-170);
+    expect(wrapLongitude(-190)).toBe(170);
+    expect(wrapLongitude(45)).toBe(45);
+    const copy = areaFromCorners([
+      [-117 + 360, 33],
+      [-116 + 360, 33],
+      [-116.5 + 360, 34],
+    ]);
+    expect(copy?.coordinates[0]![0]).toEqual([-117, 33]);
+    expect(
+      areaFromCorners([
+        [-170, 0],
+        [170, 0],
+        [0, 10],
+      ]),
+    ).toBeNull();
+  });
+
+  it('closes the corners into a polygon, rounds them and caps their number', () => {
+    expect(
+      areaFromCorners([
+        [1, 2],
+        [3, 4],
+      ]),
+    ).toBeNull();
+    const a = areaFromCorners([
+      [-117.123456789, 32.7],
+      [-117.1, 32.7],
+      [-117.1, 32.72],
+    ])!;
+    expect(a.coordinates[0]).toHaveLength(4);
+    expect(a.coordinates[0]![0]).toEqual([-117.12346, 32.7]);
+    expect(a.coordinates[0]![3]).toEqual(a.coordinates[0]![0]);
+    expect(cornersOf(a)).toHaveLength(3);
+    const many = Array.from({ length: 90 }, (_, i): [number, number] => [i / 100, (i % 7) / 10]);
+    expect(cornersOf(areaFromCorners(many)!)).toHaveLength(MAX_AREA_CORNERS);
+  });
+
+  it('sends a drawn area instead of a map view, in the list body and the tile address', () => {
+    const area = areaFromCorners([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ])!;
+    const both = { area, bbox: [0, 0, 1, 1] as [number, number, number, number] };
+    expect(filterBody(both)).toEqual({ area });
+    expect(filterBody(both)).not.toHaveProperty('bbox');
+    expect(new URLSearchParams(filterQuery(both)).get('area')).toBe(JSON.stringify(area));
+    expect(filterQuery(both)).not.toMatch(/bbox/);
+  });
+
+  it('writes values and places as short text', () => {
+    expect(showValue(null)).toBe('empty');
+    expect(showValue('')).toBe('empty');
+    expect(showValue(4)).toBe('4');
+    expect(showValue(false)).toBe('false');
+    expect(showValue(['a', 'b'])).toBe('["a","b"]');
+    expect(showPlace(null)).toBe('no location');
+    expect(showPlace({ type: 'Point', coordinates: [-117.1, 32.7] })).toBe('32.70000, -117.10000');
+  });
+});
+
+describe('chooseRestoreLayer', () => {
+  it('opens the only layer of a one-layer item, named or not', () => {
+    expect(chooseRestoreLayer(['a'], undefined)).toEqual({ kind: 'open', id: 'a' });
+    expect(chooseRestoreLayer(['a'], 'gone')).toEqual({ kind: 'open', id: 'a' });
+  });
+  it('opens the named layer of a several-layer item', () => {
+    expect(chooseRestoreLayer(['a', 'b'], 'b')).toEqual({ kind: 'open', id: 'b' });
+  });
+  it('asks the person to pick when a several-layer item has no layer, or an unknown one', () => {
+    expect(chooseRestoreLayer(['a', 'b'], undefined)).toEqual({ kind: 'pick' });
+    expect(chooseRestoreLayer(['a', 'b'], '')).toEqual({ kind: 'pick' });
+    expect(chooseRestoreLayer(['a', 'b'], 'gone')).toEqual({ kind: 'pick' });
+  });
+  it('has nothing to open for an item with no layers', () => {
+    expect(chooseRestoreLayer([], 'a')).toEqual({ kind: 'none' });
+  });
+});
+
+describe('resolveRestoreEntry', () => {
+  const yes = async () => ({ available: true, maxRecords: 20000, directRecords: 500 });
+  const no = async () => ({ available: false });
+  const denied = async () => null;
+  const never = async () => false;
+
+  it('shows no picker to someone who may not restore, or when the feature is off', async () => {
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, null, no, never)).toEqual({
+      kind: 'notfound',
+    });
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, null, denied, never)).toEqual({
+      kind: 'notfound',
+    });
+    expect(await resolveRestoreEntry(['a', 'b'], 'zzz', null, denied, never)).toEqual({
+      kind: 'notfound',
+    });
+  });
+  it('shows the picker only after the check passes', async () => {
+    const probed: string[] = [];
+    const probe = async (id: string) => {
+      probed.push(id);
+      return yes();
+    };
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, null, probe, never)).toEqual({
+      kind: 'pick',
+    });
+    expect(probed).toEqual(['a']);
+  });
+  it('opens the named layer with its limits', async () => {
+    expect(await resolveRestoreEntry(['a', 'b'], 'b', null, yes, never)).toEqual({
+      kind: 'open',
+      id: 'b',
+      maxRecords: 20000,
+      directRecords: 500,
+    });
+  });
+  it('opens the layer of a run when the link has a run and no layer', async () => {
+    const runLayer = async (id: string, rid: string) => id === 'b' && rid === 'r1';
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, 'r1', yes, runLayer)).toMatchObject({
+      kind: 'open',
+      id: 'b',
+    });
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, 'other', yes, runLayer)).toEqual({
+      kind: 'pick',
+    });
+  });
+  it('does not look for a run once the access check fails', async () => {
+    let looked = false;
+    await resolveRestoreEntry(['a', 'b'], undefined, 'r1', no, async () => {
+      looked = true;
+      return true;
+    });
+    expect(looked).toBe(false);
   });
 });

@@ -34,6 +34,8 @@ const IDS = {
   form: '00000000-0000-4000-8000-0000000000f1',
 };
 const LAYER_KEYS = ['points', 'lines', 'polygons'];
+// A related table (visits to a sample point): added to the data layer here, not in the fixtures shared with Android.
+const TABLE_KEY = 'visits';
 const issuer = `${base}/auth/realms/gratis-gis`;
 
 const text = (name) => readFileSync(join(fixtures, name), 'utf8').replaceAll('{{BASE}}', base);
@@ -205,6 +207,21 @@ function itemsRoute(req, res, url, body, parts) {
       if (withSlider) form.data.questions.push({ id: 'ratio', type: 'slider', label: 'Ground cover (percent)', min: 0, max: 100, step: 5 });
       return ok(res, JSON.stringify(form));
     }
+    if (id === IDS.dataLayer) {
+      // The shared data layer has no related table; the iOS tests add one (Visits, many to one Sample points), so a
+      // sample point's details offer "Add visit" and the related-record flow can be driven in the simulator.
+      const layer = JSON.parse(text(files[id]));
+      layer.data.layers.push({
+        id: TABLE_KEY, label: 'Visits', name: TABLE_KEY, recordName: 'Visit',
+        fields: [
+          { name: 'point_id', type: 'string', label: 'Point', nullable: true },
+          { name: 'note', type: 'string', label: 'Note', nullable: true },
+        ],
+        parentFkColumn: 'point_id', parentLayerId: 'points', onParentDelete: 'delete',
+        editingEnabled: true, attachmentsEnabled: false, editingPolicy: 'all-rows', featureCount: 0,
+      });
+      return ok(res, JSON.stringify(layer));
+    }
     return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);
   }
   if (method === 'GET' && parts.length === 2 && second === 'offline-areas' && id === IDS.collection) return ok(res, text('offline-areas.json'));
@@ -213,7 +230,12 @@ function itemsRoute(req, res, url, body, parts) {
     return res.end(bytes('basemap.pmtiles'));
   }
   if (id === IDS.dataLayer && second === 'layers' && parts.length >= 4) {
-    if (!LAYER_KEYS.includes(key)) return refuse(res, 404, `No layer ${key}`);
+    if (!LAYER_KEYS.includes(key) && key !== TABLE_KEY) return refuse(res, 404, `No layer ${key}`);
+    // The related table has no shape and no records: every read of it is an empty collection.
+    const empty = JSON.stringify({ type: 'FeatureCollection', features: [] });
+    if (key === TABLE_KEY && method === 'GET' && (tail.join('/') === 'geojson' || tail.join('/') === 'features')) return ok(res, empty);
+    if (key === TABLE_KEY && method === 'GET' && tail[0] === 'tile') { res.writeHead(200, { 'content-type': 'application/vnd.mapbox-vector-tile' }); return res.end(Buffer.alloc(0)); }
+    if (key === TABLE_KEY && method === 'GET' && tail.join('/') === 'delta') return ok(res, text('layer-delta.json'));
     if (method === 'GET' && tail.join('/') === 'geojson') return ok(res, text(`layer-${key}-geojson.json`));
     if (method === 'GET' && tail[0] === 'tile' && tail.length === 4) {
       const [z, x, yMvt] = [Number(tail[1]), Number(tail[2]), Number(tail[3].replace('.mvt', ''))];

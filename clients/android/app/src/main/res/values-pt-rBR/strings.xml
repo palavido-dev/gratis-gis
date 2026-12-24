@@ -96,6 +96,10 @@
         <item quantity="one">%1$d edição ainda não foi enviada. Ela fica neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
         <item quantity="other">%1$d edições ainda não foram enviadas. Elas ficam neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
     </plurals>
+    <plurals name="signout_drafts">
+        <item quantity="one">%1$d rascunho não está concluído. Ele fica neste celular, nesta conta.</item>
+        <item quantity="other">%1$d rascunhos não estão concluídos. Eles ficam neste celular, nesta conta.</item>
+    </plurals>
     <string name="collection_offline_areas">Áreas offline</string>
     <string name="collections_account">Conta</string>
     <string name="details_not_set">Não informado</string>
@@ -213,6 +217,10 @@
     <string name="collection_remove_title">Remover deste dispositivo?</string>
     <string name="collection_remove_body">Os recursos baixados, as áreas de mapa offline e as fotos desta coleção são apagados deste celular. Ela continua no servidor e você pode baixá-la de novo.</string>
     <string name="collection_remove_frees">Libera cerca de %1$s.</string>
+    <string name="collection_remove_network">Remover também a rede de utilidades salva (%1$s)</string>
+    <string name="collection_remove_with_network">Remover com a rede de utilidades (%1$s)</string>
+    <string name="collection_remove_keep_network">Remover, manter a rede de utilidades</string>
+    <string name="collection_remove_network_kept">A rede de utilidades continua no celular, porque outra coleção baixada a usa.</string>
     <string name="collection_remove_unsent">Ainda não enviado: edições %1$d, rascunhos %2$d, fotos %3$d. Serão perdidos se você remover.</string>
     <string name="collection_remove_confirm">Remover</string>
     <string name="collection_remove_next">Continuar</string>

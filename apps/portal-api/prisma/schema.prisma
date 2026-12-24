@@ -125,6 +125,9 @@ enum NotificationType {
   feed_refresh_failing            @map("feed-refresh-failing")
   /// An AI assistant was connected to the recipient's account.
   assistant_connected             @map("assistant-connected")
+  /// A sign-in method's address now answers a private address, could not
+  /// be checked for days, or is back to normal. Sent to admins.
+  sign_in_address                 @map("sign-in-address")
 }
 
 /// Channel a notification is delivered through. Phase 1 ships email
@@ -1550,6 +1553,10 @@ model FeatureAttachment {
   storageUrl String   @map("storage_url")
   createdAt  DateTime @default(now()) @map("created_at")
   createdBy  String   @map("created_by") @db.Uuid
+  /// Set when a copy job (a guarded replace import, such as a move to the portal) uploaded this file as
+  /// part of the copy. The guard that refuses a replace after edits ignores these, and only these.
+  /// Only the job's own creator can set it, on a job for this layer. Not a foreign key: job rows are pruned.
+  copyJobId  String?  @map("copy_job_id") @db.Uuid
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
@@ -1931,6 +1938,11 @@ model ImportJob {
   /// Wizard always creates jobs with mode='replace'; direct API
   /// callers can pass either.
   mode              String
+  /// Source column that holds each feature's own id (a geodatabase GlobalID). When set, the import keeps
+  /// those ids as the portal's feature ids. Null: the portal makes new ones.
+  idColumn          String?         @map("id_column")
+  /// A replace that refuses to run when the layer was edited since the last copy (see the worker).
+  guardEdits        Boolean         @default(false) @map("guard_edits")
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
   createdBy         String          @map("created_by") @db.Uuid
@@ -3322,16 +3334,37 @@ model RestoreRun {
   /// Who undid it (not a foreign key: shown only), and when the undo began.
   undoneBy           String?   @map("undone_by") @db.Uuid
   undoStartedAt      DateTime? @map("undo_started_at") @db.Timestamptz(6)
+  /// Stamped by every chunk of a restore or an undo; "stuck" counts from here.
+  lastProgressAt     DateTime  @default(now()) @map("last_progress_at") @db.Timestamptz(6)
+  /// "apply" or "undo" while the background worker owns the run; null otherwise.
+  work               String?
+  /// When a worker took the run up (null while it waits in the queue).
+  workClaimedAt      DateTime? @map("work_claimed_at") @db.Timestamptz(6)
+  /// Why a run stopped early, in words for the person.
+  note               String?
 
   org  Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_run_org_id_fkey")
   item Item            @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_run_item_id_fkey")
   user User            @relation(fields: [userId], references: [id], onDelete: Cascade, map: "restore_run_user_id_fkey")
   rows RestoreRunRow[]
+  pick RestoreRunPick?
 
   @@index([itemId, layerKey, createdAt(sort: Desc)], map: "restore_run_item_layer_idx")
   @@index([userId], map: "restore_run_user_idx")
   @@index([orgId], map: "restore_run_org_idx")
   @@map("restore_run")
+}
+
+/// The records a queued restore will write, frozen from its search. One row per run.
+model RestoreRunPick {
+  runId  String @id @map("run_id") @db.Uuid
+  orgId  String @map("org_id") @db.Uuid
+  picked Json
+
+  run RestoreRun @relation(fields: [runId], references: [id], onDelete: Cascade, map: "restore_run_pick_run_id_fkey")
+
+  @@index([orgId], map: "restore_run_pick_org_id_idx")
+  @@map("restore_run_pick")
 }
 
 model RestoreRunRow {

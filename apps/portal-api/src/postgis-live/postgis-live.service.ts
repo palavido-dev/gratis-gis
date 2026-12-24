@@ -761,6 +761,8 @@ export function safeConnectionError(err: unknown): string {
       return 'That database does not have PostGIS available.';
     case 'EHOSTREFUSED':
       return 'That host is not allowed.';
+    case 'ESTACKPENDING':
+      return "Checking this portal's own addresses. Try again in a moment.";
     case 'ENOTFOUND':
     case 'EAI_AGAIN':
       return 'That host could not be resolved.';

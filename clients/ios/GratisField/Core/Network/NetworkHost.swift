@@ -78,9 +78,47 @@ final class NetworkHost {
     /// keep tens of megabytes on the phone. Pass every network id the person's collections link to.
     func keepOnly(_ linked: Set<String>) async {
         guard let s = await scope() else { return }
-        let stale = savedIds(Self.key(userId: s.userId, portal: s.portal)).filter { !linked.contains($0) }
+        let stale = await portalSaysGone(Array(savedIds(Self.key(userId: s.userId, portal: s.portal)).filter { !linked.contains($0) }))
         // Only start the engine when there is something to delete.
         if !stale.isEmpty, let loader = try? await loader() { for id in stale { await loader.forget(id) } }
+    }
+
+    /// Of these saved networks, the ones the portal itself says are gone (404 or 403 for that one item). Nothing said (no
+    /// connection, a 401, a timeout, any other answer) keeps the copy, so a list that was wrong never deletes one.
+    private func portalSaysGone(_ ids: [String]) async -> [String] {
+        guard let c = client() else { return [] }
+        var gone: [String] = []
+        for id in ids where await c.itemIsGone(id: id) { gone.append(id) }
+        return gone
+    }
+
+    /// A network saved on the phone: its id, the name the portal last gave it (the id when none was kept), and the file's size.
+    struct SavedCopy: Equatable, Identifiable {
+        let id: String
+        let title: String
+        let bytes: Int64
+    }
+
+    /// Every network saved for the signed-in account, largest first, without starting the engine.
+    func savedCopies() async -> [SavedCopy] {
+        guard let s = await scope() else { return [] }
+        let key = Self.key(userId: s.userId, portal: s.portal)
+        var titles: [String: String] = [:]
+        if let data = try? Data(contentsOf: listFile(key)),
+           let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: String]] {
+            for row in rows { if let id = row["id"], let title = row["title"] { titles[id] = title } }
+        }
+        let copies = savedIds(key).map { id -> SavedCopy in
+            let file = directory(key).appendingPathComponent("network-\(id).ndjson")
+            let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
+            return SavedCopy(id: id, title: titles[id] ?? id, bytes: size)
+        }
+        return copies.sorted { $0.bytes > $1.bytes }
+    }
+
+    /// Delete one saved copy by hand (the person asked). Nothing else is touched.
+    func removeCopy(_ id: String) async {
+        if let loader = try? await loader() { await loader.forget(id) }
     }
 
     /// The networks this person can open. Kept for a minute so going back to the list does not ask again.
@@ -105,7 +143,7 @@ final class NetworkHost {
             // may be only part of the list, so the sweep waits for a list that is clearly whole.
             if answer.whole {
                 let live = Set(items.map(\.id))
-                let stale = saved.filter { !live.contains($0) }
+                let stale = await portalSaysGone(Array(saved.filter { !live.contains($0) }))
                 // Only start the engine when there is something to delete.
                 if !stale.isEmpty, let loader = try? await loader() { for id in stale { await loader.forget(id) } }
             }

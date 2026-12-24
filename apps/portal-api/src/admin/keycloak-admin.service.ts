@@ -1224,6 +1224,80 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Every sign-in method with the addresses Keycloak calls for it, for the
+   * scheduled address re-check.
+   */
+  async listProviderAddresses(): Promise<
+    Array<{ alias: string; enabled: boolean; urls: string[]; owner: ProviderOwner }>
+  > {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const res = await fetch(this.adminUrl('/identity-provider/instances'), {
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in methods (${res.status}).`);
+    const rows = (await res.json()) as Array<{
+      alias?: string;
+      enabled?: boolean;
+      config?: Record<string, string>;
+    }>;
+    const keys = ['authorizationUrl', 'tokenUrl', 'jwksUrl', 'userInfoUrl', 'logoutUrl'];
+    const out: Array<{ alias: string; enabled: boolean; urls: string[]; owner: ProviderOwner }> = [];
+    for (const row of rows) {
+      if (typeof row.alias !== 'string' || row.alias.length === 0) continue;
+      // The organization a method belongs to is the one its "org" mapper
+      // assigns. Anything but a clear answer is "unknown", never "none".
+      let owner: ProviderOwner = { state: 'unknown' };
+      try {
+        const m = await fetch(
+          this.adminUrl(`/identity-provider/instances/${encodeURIComponent(row.alias)}/mappers`),
+          { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
+        );
+        if (m.ok) {
+          const mappers: unknown = await m.json();
+          if (Array.isArray(mappers)) {
+            const org = (mappers as Array<{ config?: Record<string, string> } | null>).find(
+              (x) => x?.config?.attribute === 'org',
+            );
+            if (!org) owner = { state: 'none' };
+            else {
+              const slug = org.config?.['attribute.value'];
+              if (typeof slug === 'string' && slug.trim() !== '') owner = { state: 'bound', slug: slug.trim() };
+            }
+          }
+        }
+      } catch {
+        owner = { state: 'unknown' };
+      }
+      out.push({
+        alias: row.alias,
+        enabled: row.enabled !== false,
+        urls: keys.map((k) => row.config?.[k]?.trim() ?? '').filter(Boolean),
+        owner,
+      });
+    }
+    return out;
+  }
+
+  /** Turn one sign-in method off, leaving the rest of it as it is. */
+  async disableIdentityProvider(alias: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const rep = (await got.json()) as Record<string, unknown>;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      body: JSON.stringify({ ...rep, enabled: false }),
+    });
+    if (!put.ok) throw new BadGatewayException(`Could not turn off the sign-in method (${put.status}).`);
+  }
+
+  /**
    * Add one OpenID Connect sign-in method. New accounts receive the
    * caller's organization and the viewer role, so a first login can
    * enter the portal without an invite. The client secret is sent
@@ -1871,6 +1945,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Which organization a sign-in method belongs to, as far as Keycloak could tell. */
+export type ProviderOwner = { state: 'bound'; slug: string } | { state: 'none' } | { state: 'unknown' };
 
 /** Rules for portal passwords: length, and not the username or email. */
 export const DEFAULT_PASSWORD_POLICY = 'length(12) and maxLength(128) and notUsername and notEmail';

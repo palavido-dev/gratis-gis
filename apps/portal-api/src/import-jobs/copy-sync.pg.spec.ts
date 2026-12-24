@@ -71,6 +71,8 @@ d('COPY syncVersion through the import worker', () => {
       sourceFileName: 'notes.geojson',
       sourceLayerName: 'notes',
       mode,
+      idColumn: null,
+      guardEdits: false,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

@@ -36,7 +36,7 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("insp")?.kind, .repeatGroup)
         XCTAssertEqual(model.find("insp")?.minEntries, 1)
         XCTAssertEqual(model.find("insp")?.addLabel, "Add one")
-        XCTAssertEqual(model.find("pic")?.kind, .unsupported, "files inside a repeating group stay web rows")
+        XCTAssertEqual(model.find("pic")?.kind, .photo, "a photo in an entry is answered: its files are keyed to the entry's own id")
         XCTAssertEqual(model.find("photos")?.maxCount, 3)
         XCTAssertEqual(model.find("pl")?.kind, .unsupported, "a pick list not resolved yet stays a web row")
         XCTAssertEqual(model.find("odd")?.kind, .unsupported)
@@ -203,6 +203,36 @@ final class FormsTests: XCTestCase {
         guard case .valid(_, let properties, let blobs) = try await s.submit(snap) else { return XCTFail("expected valid") }
         XCTAssertEqual(blobs, ["photos": ["b1", "b2"]])
         XCTAssertNil(properties["photos"])
+    }
+
+    func testAFileOnThePhoneInAnEntryIsNamedByAPlaceholderWhereThePersonLeftIt() async throws {
+        let s = try session()
+        var snap = try await s.open([:])
+        snap = try await s.set(snap, path: "kind", value: .string("b"))
+        snap = try await s.addEntry(snap, groupPath: "insp")
+        snap = try await s.set(snap, path: "insp[0].note", value: .string("n"))
+        snap = try await s.set(snap, path: "insp[0].pic", value: AnswerCodec.fromBlobIds(["b1"]))
+        guard case .valid(_, let properties, let blobs) = try await s.submit(snap) else { return XCTFail("expected valid") }
+        XCTAssertEqual(blobs, ["insp[0].pic": ["b1"]])
+        guard case .array(let list)? = properties["insp"], case .object(let entry) = list[0] else { return XCTFail("the entry is there") }
+        XCTAssertEqual(entry["pic"], .array([PendingFiles.placeholder("b1")]))
+        XCTAssertFalse(JSONValue.object(properties).jsonString.contains("_eid"))
+    }
+
+    func testAPlaceholderInAWaitingWriteOpensAsAFileOnThePhoneAndIsKeptWhenSavedAgain() async throws {
+        let s = try session()
+        let waiting = obj(#"{"kind":"b","insp":[{"note":"n","pic":[{"pendingFile":"f1"}]}]}"#)
+        let snap = try await s.open(waiting)
+        XCTAssertEqual(s.entryBlobIds(snap.response, groupPath: "insp", index: 0), ["f1"])
+        guard case .valid(_, let properties, _) = try await s.submit(snap) else { return XCTFail("expected valid") }
+        XCTAssertEqual(properties["insp"], waiting["insp"])
+    }
+
+    func testFilesARulesPassDroppedAreKept() async throws {
+        let s = try session()
+        let from = obj(#"{"insp":[{"note":"n","pic":[{"pendingFile":"f1"}]}]}"#)
+        let rebuilt = obj(#"{"insp":[{"note":"n"}]}"#)
+        XCTAssertEqual(s.keepEntryFiles(from: from, to: rebuilt), from)
     }
 
     func testRemovingAnEntryDropsTheTypedTextOfTheGroup() async throws {

@@ -42,9 +42,11 @@ final class FormSession {
     private let engine: FormEngine
 
     /// The ids of the questions whose answer is files kept on the device (photo, signature, audio, file): their
-    /// answers are blob ids. Only top-level and plain-group questions can be one: inside a repeating group they
-    /// are web rows.
+    /// answers are blob ids. Only top-level and plain-group questions are listed here; those inside a repeating
+    /// group's entries have a path of their own, see `blobSlots`.
     let blobIds: [String]
+    /// The ids of the file questions inside repeating groups (answered in an entry, not at the top).
+    let entryBlobQuestionIds: Set<String>
     /// The photo questions among `blobIds`, for a screen that only handles photos (editing an existing feature).
     let photoIds: [String]
     /// Blob questions whose engine check needs an attachment object, not an id.
@@ -63,6 +65,7 @@ final class FormSession {
         engineSchema = keepGeometryQuestion ? schema : FormModelParser.withoutQuestion(schema, id: geometryId)
         model = FormModelParser.parse(schema, keepGeometryQuestion: keepGeometryQuestion)
         blobIds = Self.collect(model.questions) { Self.blobKinds.contains($0.kind) }
+        entryBlobQuestionIds = Set(Self.collectInRepeats(model.questions, inside: false) { Self.blobKinds.contains($0.kind) })
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
         standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })
     }
@@ -80,9 +83,53 @@ final class FormSession {
         return String(format: String(localized: "form_needs_update"), shown, have)
     }
 
-    /// Start from `initial` (a restored draft or empty).
+    /// Start from `initial` (a restored draft, a record being edited, or empty). A file of an entry that a waiting write
+    /// of the record names (a placeholder) opens as the plain id of the file on the phone, as a draft's does.
     func open(_ initial: JSONObject) async throws -> FormSnapshot {
-        try await refresh(FormSnapshot(response: initial))
+        try await refresh(FormSnapshot(response: PendingFiles.toIds(initial)))
+    }
+
+    /// One place a file answer can sit: the answer path and the question.
+    struct BlobSlot: Equatable {
+        var path: String
+        var question: FormQuestion
+    }
+
+    /// Every place in `response` where a file question is answered, including each entry of a repeating group.
+    func blobSlots(_ response: JSONObject) -> [BlobSlot] {
+        var out: [BlobSlot] = []
+        func walk(_ qs: [FormQuestion], _ node: JSONObject, _ prefix: String) {
+            for q in qs {
+                if Self.blobKinds.contains(q.kind) {
+                    out.append(BlobSlot(path: prefix + q.id, question: q))
+                } else if q.kind == .group {
+                    walk(q.children, node, prefix)
+                } else if q.kind == .repeatGroup, case .array(let list)? = node[q.id] {
+                    for (i, el) in list.enumerated() {
+                        if case .object(let entry) = el { walk(q.children, entry, "\(prefix)\(q.id)[\(i)].") }
+                    }
+                }
+            }
+        }
+        walk(model.questions, response, "")
+        return out
+    }
+
+    /// The files held by entry `index` of the group at `groupPath` (and any group inside it), for deleting with the entry.
+    func entryBlobIds(_ response: JSONObject, groupPath: String, index: Int) -> [String] {
+        let prefix = "\(groupPath)[\(index)]."
+        return blobSlots(response).filter { $0.path.hasPrefix(prefix) }.flatMap { AnswerCodec.toBlobIds(ResponsePath.get(response, $0.path)) }
+    }
+
+    /// `to` with the answers to file questions inside entries put back from `from`, for a result that was rebuilt by
+    /// rules or pruning (which keep only what they know): a file an entry holds, stored or still on the phone, stays.
+    func keepEntryFiles(from: JSONObject, to: JSONObject) -> JSONObject {
+        var out = to
+        for slot in blobSlots(from) where slot.path.contains("[") {
+            guard let v = ResponsePath.get(from, slot.path), ResponsePath.get(out, slot.path) != v else { continue }
+            out = ResponsePath.set(out, slot.path, v)
+        }
+        return out
     }
 
     /// Store one answer (nil clears it), then let the engine recalculate. `path` is the question id, or
@@ -137,12 +184,22 @@ final class FormSession {
             return .invalid(invalid)
         }
         let pruned = try await engine.pruneHidden(form: engineSchema, response: settled.response)
+        let slots = blobSlots(pruned)
         var blobs: [String: [String]] = [:]
-        for id in blobIds {
-            let ids = AnswerCodec.toBlobIds(pruned[id])
-            if !ids.isEmpty { blobs[id] = ids }
+        for slot in slots {
+            let ids = AnswerCodec.toBlobIds(ResponsePath.get(pruned, slot.path))
+            if !ids.isEmpty { blobs[slot.path] = ids }
         }
-        let properties = pruned.filter { !blobIds.contains($0.key) }
+        // The files travel as attachments, not as an answer: out of the record, in an entry as at the top.
+        var properties = pruned.filter { !blobIds.contains($0.key) }
+        // What an entry already holds on the portal (descriptors) stays in its answer, and each file still on the phone is
+        // named by a placeholder where the person left it. The file is uploaded at send and the placeholder becomes its
+        // descriptor.
+        for slot in slots where slot.path.contains("[") {
+            let stored = AnswerCodec.storedDescriptors(ResponsePath.get(pruned, slot.path))
+            let held = AnswerCodec.toBlobIds(ResponsePath.get(pruned, slot.path)).map(PendingFiles.placeholder)
+            properties = ResponsePath.set(properties, slot.path, stored.isEmpty && held.isEmpty ? nil : .array(stored + held))
+        }
         var done = settled
         done.submitAttempted = true
         done.errors = [:]
@@ -156,11 +213,14 @@ final class FormSession {
     private func engineView(_ response: JSONObject) -> JSONObject {
         if standInIds.isEmpty { return response }
         var out = response
-        for id in standInIds {
-            guard let current = response[id] else { continue }
+        for slot in blobSlots(out) {
+            let kind = slot.question.kind
+            guard kind == .signature || kind == .audio || kind == .file, let current = ResponsePath.get(out, slot.path) else { continue }
             var items: [JSONValue] = []
             if case .array(let ids) = current {
                 for el in ids {
+                    // A file the portal already holds is shown to the engine as it is.
+                    if case .object = el { items.append(el); continue }
                     let text = el.stringValue ?? ""
                     let facts = blobFacts[text]
                     items.append(.object([
@@ -171,7 +231,7 @@ final class FormSession {
                     ]))
                 }
             }
-            out[id] = .array(items)
+            out = ResponsePath.set(out, slot.path, .array(items))
         }
         return out
     }
@@ -182,11 +242,22 @@ final class FormSession {
         return grouped.mapValues { $0.joined(separator: " ") }
     }
 
+    /// The ids of `qs` that `pick` takes, through plain groups; a repeating group's entries are not walked.
     private static func collect(_ qs: [FormQuestion], _ pick: (FormQuestion) -> Bool) -> [String] {
         var out: [String] = []
         for q in qs {
             if pick(q) { out.append(q.id) }
-            out.append(contentsOf: collect(q.children, pick))
+            if q.kind != .repeatGroup { out.append(contentsOf: collect(q.children, pick)) }
+        }
+        return out
+    }
+
+    /// The ids of the questions `pick` takes that sit inside a repeating group.
+    private static func collectInRepeats(_ qs: [FormQuestion], inside: Bool, _ pick: (FormQuestion) -> Bool) -> [String] {
+        var out: [String] = []
+        for q in qs {
+            if inside, pick(q) { out.append(q.id) }
+            out.append(contentsOf: collectInRepeats(q.children, inside: inside || q.kind == .repeatGroup, pick))
         }
         return out
     }

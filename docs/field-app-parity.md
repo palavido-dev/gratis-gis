@@ -131,6 +131,9 @@ comment and not a failure.
 | Forms with all question types, repeats and signature | yes | yes | |
 | Slider, star rating, likert and NPS questions answered on the phone | yes | yes | |
 | Consent, name and address questions answered on the phone | yes | yes | |
+| Saved utility networks listed with size and Remove on the Account screen; removing a collection takes its network along unless told not to (and says when another collection keeps it) | yes | yes | |
+| Photos, signatures, audio and files answered inside a repeating group's entries | yes | yes | |
+| Collections and utility network lists read to the end, a page at a time, with nothing tidied up after a partial list | yes | yes | |
 | A form says up front which required question the phone cannot answer, and after Submit which optional ones were left blank | yes | yes | |
 | A wrong or unknown portal address gets a plain sentence, not the system's error text | yes | yes | |
 | Date and time questions that name the question to a screen reader and store nothing until picked | yes | yes | |
@@ -174,6 +177,7 @@ comment and not a failure.
 | Tap the map while placing to bring that spot under the cross | yes | yes | |
 | Switch collection from the map title menu | yes | yes | |
 | Sign-out dialog and Account say how many edits are unsent | yes | yes | |
+| Sign-out dialog also says how many unfinished drafts stay on the phone | yes | yes | |
 | GPS chip names the receiver after the accuracy and word | yes | yes | |
 | Related cards say "None yet." and mark unsent rows "Not sent", with translated Add and For words | yes | yes | |
 | Related records of a collection that is not downloaded, read from the portal | yes | yes | |

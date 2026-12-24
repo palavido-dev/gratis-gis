@@ -994,6 +994,9 @@ export const ROUTES: Record<string, RouteEntry> = {
     ...NO_CONTROL('the control would rewrite the seeded layer'),
   }),
   'GET /api/items/:id/layers/:layerId/restore/runs': read(),
+  'GET /api/items/:id/layers/:layerId/restore/searches/:sid/records/:entity': read({
+    params: { sid: 'job:restoreSearch', entity: 'job:restoreEntity' },
+  }),
   'GET /api/items/:id/layers/:layerId/restore/runs/:rid': read({
     params: { rid: 'job:restoreRun' },
   }),
@@ -1003,6 +1006,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:id/layers/:layerId/restore/runs/:rid/undo': write({
     params: { rid: 'job:restoreRun' },
     ...NO_CONTROL('the control would rewrite the seeded layer'),
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/runs/:rid/cancel': write({
+    params: { rid: 'job:restoreRun' },
+    ...NO_CONTROL('the control would stop the seeded run'),
   }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),

@@ -106,3 +106,59 @@ describe('readRecoveredWork with the copy a phone writes', () => {
     expect(work.skipped).toBe(0);
   });
 });
+
+describe('readRecoveredWork with files taken for the entries of a repeating group', () => {
+  const GID2 = '22222222-2222-2222-2222-222222222222';
+  const copy = (zipFiles: Array<Record<string, unknown>>) =>
+    zipStore([
+      {
+        name: 'pending-edits.json',
+        data: new TextEncoder().encode(
+          JSON.stringify({
+            kind: 'gratisgis-offline-recovery',
+            version: 1,
+            dataCollectionId: 'dc-1',
+            records: [
+              {
+                id: 'q1',
+                op: 'insert',
+                dataLayerId: 'dl-1',
+                layerKey: 'points',
+                globalId: GID2,
+                geometry: null,
+                properties: { visits: [{ _eid: 'aaa', note: 'one' }, { _eid: 'bbb', note: 'two' }] },
+                schemaHash: 'abc',
+              },
+            ],
+            files: zipFiles,
+          }),
+        ),
+      },
+      { name: 'files/b1/a.jpg', data: Uint8Array.from([1, 2, 3]) },
+      { name: 'files/b2/b.jpg', data: Uint8Array.from([4, 5, 6]) },
+    ]);
+  const file = (blobId: string, name: string, fieldKey: string) => ({
+    blobId,
+    dataLayerId: 'dl-1',
+    layerKey: 'points',
+    globalId: GID2,
+    fileName: name,
+    mimeType: 'image/jpeg',
+    fieldKey,
+    path: `files/${blobId}/${name}`,
+  });
+
+  it('puts each file in the entry its id names and leaves no entry id in the record', async () => {
+    const work = await readRecoveredWork(
+      copy([file('b1', 'a.jpg', 'visits[~bbb].photo'), file('b2', 'b.jpg', 'visits[~zzz].photo')]),
+      'dc-1',
+    );
+    const visits = work.edits[0]!.properties?.visits as Array<Record<string, unknown>>;
+    expect(visits).toHaveLength(2);
+    expect(visits[0]).toEqual({ note: 'one' });
+    expect(visits[1]).toMatchObject({ note: 'two' });
+    expect((visits[1]!.photo as unknown[])).toHaveLength(1);
+    expect(JSON.stringify(work.edits[0]!.properties)).not.toContain('_eid');
+    expect(work.leftOut).toBe(1);
+  });
+});

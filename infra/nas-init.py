@@ -1515,6 +1515,16 @@ def saved_secrets(previous: dict[str, str]) -> dict[str, str]:
     return secret
 
 
+def smtp_require_encryption_setting(env: dict, previous: dict[str, str] | None) -> str:
+    """The value for SMTP_REQUIRE_ENCRYPTION in /boot/env, or '' for none."""
+    chosen = str(env.get("SMTP_REQUIRE_ENCRYPTION", "")).strip()
+    if chosen:
+        return chosen
+    if previous is None:
+        return "true"
+    return previous.get("SMTP_REQUIRE_ENCRYPTION", "")
+
+
 def assemble(urls: dict[str, str], secret: dict[str, str]) -> dict[str, str]:
     public = urls["public"]
     auth = urls["auth"]
@@ -2125,6 +2135,14 @@ def main() -> None:
         write_boot_status("setting-up" if previous is None else "starting")
         urls = resolve_urls(None)
     values = assemble(urls, secret)
+    # The operator's own SMTP_REQUIRE_ENCRYPTION (set on this service) always
+    # wins, so a relay without TLS can be allowed by setting it to false. When
+    # it is unset: a new install refuses unencrypted mail; an existing one
+    # keeps whatever it had (nothing, so it keeps sending, with a warning in
+    # the log) and carries the setting forward once present.
+    mail_setting = smtp_require_encryption_setting(os.environ, previous)
+    if mail_setting:
+        values["SMTP_REQUIRE_ENCRYPTION"] = mail_setting
     # First start only: let the person choose the admin password on the
     # status page instead of copying a random one out of a log.
     chosen_password = ""

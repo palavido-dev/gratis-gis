@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.sync
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.engine.PendingFiles
 import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
@@ -241,20 +243,25 @@ internal class BlobDrain(
     // Mark them before anything goes out, so an insert whose answer is lost can name exactly its photos.
     if (row.op == "insert") for (photo in photos) if (photo.state != BlobStates.INSERT_SENT) db.blobs().upsert(photo.copy(state = BlobStates.INSERT_SENT))
     val byQuestion = linkedMapOf<String, MutableList<JsonObject>>()
+    val ofEntries = linkedMapOf<String, JsonObject>()
     for (photo in photos) {
       onProgress()
+      // The stored key is written to the file's row before anything is sent, so a kill cannot cause a second upload.
       val (key, url) = storeBytes(photo)
-      byQuestion.getOrPut(photo.fieldKey!!) { mutableListOf() } += buildJsonObject {
+      val descriptor = buildJsonObject {
         put("name", JsonPrimitive(photo.fileName))
         put("mimeType", JsonPrimitive(photo.mimeType))
         put("sizeBytes", JsonPrimitive(photo.sizeBytes))
         put("url", JsonPrimitive(url))
         put("key", JsonPrimitive(key))
       }
+      // A file of an entry is named by a placeholder in the answer; the others by their question.
+      if (isEntryFile(photo)) ofEntries[photo.id] = descriptor else byQuestion.getOrPut(photo.fieldKey!!) { mutableListOf() } += descriptor
     }
     return UploadedPhotos(
       JsonObject(byQuestion.mapValues { (_, list) -> kotlinx.serialization.json.JsonArray(list) }),
       photos.map { it.id },
+      ofEntries,
     )
   }
 
@@ -267,6 +274,8 @@ internal class BlobDrain(
    * access this phone never learned keeps the old order: photos, then record.
    */
   suspend fun recordFirst(row: QueueEntity): Boolean {
+    // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
+    if (db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).any { isEntryFile(it) }) return false
     val access = CollectionFieldAccess.load(db, row.collectionId) ?: return false
     if (!access.photosAfterRecord) {
       if (access.hasOwnEditWindow) return false
@@ -288,12 +297,93 @@ internal class BlobDrain(
     for (id in ids) blobs.delete(id)
   }
 
-  /** An update never takes a photo an insert already carried; an insert takes it again when it is retried. */
-  private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> =
-    db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
+  /** A file taken for an entry of a repeating group: its key names the answer path with positions, a question's does not. */
+  private fun isEntryFile(b: BlobEntity): Boolean = b.fieldKey?.contains('[') == true
+
+  /**
+   * An update never takes a photo an insert already carried; an insert takes it again when it is retried. A file of an
+   * entry goes with the writes whose answer names it with a placeholder, and with no other.
+   */
+  private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> {
+    val named = namedBy(row)
+    return db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
       it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD &&
-        (row.op == "insert" || it.state != BlobStates.INSERT_SENT)
+        it.state != BlobStates.REMOVED && !BlobStates.isStranded(it.state, it.failureJson) &&
+        if (isEntryFile(it)) it.id in named else (row.op == "insert" || it.state != BlobStates.INSERT_SENT)
     }
+  }
+
+  /** The ids of the files this write's answer names with a placeholder. */
+  private fun namedBy(row: QueueEntity): Set<String> =
+    row.propertiesJson?.let { runCatching { PendingFiles.all(Json.parseToJsonElement(it)) }.getOrNull() }.orEmpty()
+
+  /**
+   * A write that has landed: in one transaction, put each uploaded entry file's descriptor in place of its placeholder
+   * in the record's other unsent writes, and drop the file's row. Then the files themselves go. A file of the question
+   * (not of an entry) is simply deleted, as before.
+   */
+  suspend fun landed(row: QueueEntity, ids: List<String>) {
+    if (ids.isEmpty()) return
+    val rows = ids.mapNotNull { db.blobs().get(it) }
+    val entryRows = rows.filter { isEntryFile(it) && it.storageKey != null && it.storageUrl != null }
+    if (entryRows.isNotEmpty()) {
+      db.withTransaction {
+        val others = db.queue().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter { it.id != row.id }
+        for (other in others) {
+          val text = other.propertiesJson ?: continue
+          var props = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: continue
+          val before = props
+          for (b in entryRows) props = PendingFiles.resolve(props, b.id, descriptorOf(b))
+          if (props != before) db.queue().upsert(other.copy(propertiesJson = props.toString()))
+        }
+        for (b in entryRows) db.blobs().delete(b.id)
+      }
+    }
+    // The rows of entry files went with the transaction above, so their files are removed from the rows read before it.
+    for (b in rows) if (b in entryRows) blobs.removeFileOf(b) else blobs.delete(b.id)
+  }
+
+  private fun descriptorOf(b: BlobEntity): JsonObject = buildJsonObject {
+    put("name", JsonPrimitive(b.fileName))
+    put("mimeType", JsonPrimitive(b.mimeType))
+    put("sizeBytes", JsonPrimitive(b.sizeBytes))
+    put("url", JsonPrimitive(b.storageUrl))
+    put("key", JsonPrimitive(b.storageKey))
+  }
+
+  /**
+   * The sweep: files of entries that no write of the record names. One the person removed (and could not be deleted
+   * then) goes. One whose descriptor the live record shows goes too: the write that named it landed. Any other that
+   * never went up is flagged as having no place, for a person to keep a copy of or discard. A file still held by an
+   * edit on screen, or being uploaded, is never touched. A record the portal cannot be asked about now is left alone.
+   */
+  suspend fun sweepEntryFiles(collectionId: String, scope: AccountScope) {
+    val mine = db.blobs().forCollection(collectionId).filter { isEntryFile(it) && scope.ownsBlob(it) && scope.samePortal(it.portal) }
+    val byFeature = mine.groupBy { Triple(it.dataLayerId, it.layerKey, it.globalId) }
+    for ((feature, files) in byFeature) {
+      val (dataLayerId, layerKey, globalId) = feature
+      val named = db.queue().forFeature(collectionId, dataLayerId, layerKey, globalId).flatMap { namedBy(it) }.toSet()
+      var live: String? = null
+      var asked = false
+      for (b in files) {
+        if (b.id in named || b.state == BlobStates.HELD || b.state == BlobStates.UPLOADING) continue
+        if (b.state == BlobStates.REMOVED) { blobs.delete(b.id); continue }
+        if (BlobStates.isStranded(b.state, b.failureJson)) continue
+        if (b.storageKey == null) {
+          db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message(BlobStates.ENTRY_GONE, "error" to JsonPrimitive("No write on this phone names this file any more.")).toString())
+          continue
+        }
+        // It went up, but only the portal can say whether the write that named it landed.
+        if (!asked) {
+          asked = true
+          live = portal.getFeaturesByEntityChecked(dataLayerId, layerKey, globalId, collectionId)
+        }
+        if (live == null) continue
+        if (live.contains("\"${b.storageKey}\"")) blobs.delete(b.id)
+        else db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message(BlobStates.ENTRY_GONE, "error" to JsonPrimitive("No write on this phone names this file any more.")).toString())
+      }
+    }
+  }
 
   /** The form photos an earlier attempt of this insert took with it: they went up with the feature that is now on the server. */
   suspend fun insertSentPhotoIds(row: QueueEntity, scope: AccountScope): List<String> =
@@ -308,7 +398,7 @@ internal class BlobDrain(
 }
 
 /** The answers a form's photos became, and the files behind them. */
-internal class UploadedPhotos(val answers: JsonObject, val blobIds: List<String>)
+internal class UploadedPhotos(val answers: JsonObject, val blobIds: List<String>, val ofEntries: Map<String, JsonObject> = emptyMap())
 
 /** Joins the photo descriptors a record has with ones just uploaded. */
 internal object PhotoDescriptors {

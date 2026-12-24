@@ -35,6 +35,11 @@ private struct CollectionContent: View {
     /// Remove from device: the first question, then (only when unsent work would be lost) a sharper second one.
     @State private var removeAsk: RemovalPreview?
     @State private var removeFinal = false
+    /// The collection's saved utility network, offered for removal too when no other collection on the phone uses it.
+    @State private var removeNetwork: NetworkHost.SavedCopy?
+    @State private var removeNetworkKept = false
+    /// The network chosen in the first question, carried through the sharper second one.
+    @State private var removeChosenNetwork: String?
     @State private var removeBusy = false
     @State private var removeError: String?
 
@@ -72,11 +77,19 @@ private struct CollectionContent: View {
             if !running { Task { await loadStart() } }
         }
         .alert(Text(removeFinal ? "collection_remove_final_title" : "collection_remove_title"), isPresented: removeShown, presenting: removeAsk) { p in
-            Button(removeFinal ? "collection_remove_final_confirm" : (p.losesWork ? "collection_remove_next" : "collection_remove_confirm"),
-                   role: .destructive) { confirmRemove(p) }
-            Button("collection_remove_keep", role: .cancel) { removeAsk = nil; removeFinal = false }
+            if let net = removeNetwork, !removeFinal {
+                // The network goes too unless the person says otherwise (Android has it as a box ticked by default), also when
+                // unsent work follows with a second question.
+                Button(String(format: String(localized: "collection_remove_with_network"), ByteCountFormatter.string(fromByteCount: net.bytes, countStyle: .file)),
+                       role: .destructive) { confirmRemove(p, alsoNetwork: net.id) }
+                Button("collection_remove_keep_network", role: .destructive) { confirmRemove(p, alsoNetwork: nil) }
+            } else {
+                Button(removeFinal ? "collection_remove_final_confirm" : (p.losesWork ? "collection_remove_next" : "collection_remove_confirm"),
+                       role: .destructive) { confirmRemove(p, alsoNetwork: removeFinal ? removeChosenNetwork : nil) }
+            }
+            Button("collection_remove_keep", role: .cancel) { removeAsk = nil; removeFinal = false; removeChosenNetwork = nil }
         } message: { p in
-            Text(verbatim: Self.removeMessage(p, final: removeFinal))
+            Text(verbatim: Self.removeMessage(p, final: removeFinal, networkKept: removeNetworkKept))
         }
         .fullScreenCover(item: $form) { f in
             if let support {
@@ -167,13 +180,20 @@ private struct CollectionContent: View {
 
     private func askRemove() {
         removeError = nil
-        Task { removeAsk = await app.removalPreview(collectionId: collectionId) }
+        Task {
+            let answer = await app.removalNetwork(collectionId: collectionId)
+            removeNetwork = answer.offer
+            removeNetworkKept = answer.keptForOthers
+            removeChosenNetwork = nil
+            removeAsk = await app.removalPreview(collectionId: collectionId)
+        }
     }
 
     /// The first Continue moves on to the sharper question when work would be lost; otherwise (or on the second) it removes.
-    private func confirmRemove(_ preview: RemovalPreview) {
+    private func confirmRemove(_ preview: RemovalPreview, alsoNetwork: String? = nil) {
         if preview.losesWork && !removeFinal {
             // The alert closes itself when a button is pressed: show the second question on the next turn.
+            removeChosenNetwork = alsoNetwork
             Task { @MainActor in
                 removeAsk = preview
                 removeFinal = true
@@ -181,10 +201,11 @@ private struct CollectionContent: View {
             return
         }
         removeFinal = false
+        removeChosenNetwork = nil
         removeBusy = true
         Task {
             do {
-                if try await app.removeCollection(collectionId: collectionId) == false {
+                if try await app.removeCollection(collectionId: collectionId, alsoNetwork: alsoNetwork) == false {
                     removeError = String(localized: "collection_remove_sending")
                 }
             } catch { removeError = AppModel.describe(error) }
@@ -195,16 +216,8 @@ private struct CollectionContent: View {
         }
     }
 
-    private static func removeMessage(_ p: RemovalPreview, final: Bool) -> String {
-        if final { return String(format: String(localized: "collection_remove_final_body"), p.unsentEdits, p.drafts, p.photos) }
-        var text = String(localized: "collection_remove_body")
-        if p.bytes > 0 {
-            text += "\n" + String(format: String(localized: "collection_remove_frees"), ByteCountFormatter.string(fromByteCount: p.bytes, countStyle: .file))
-        }
-        if p.losesWork {
-            text += "\n" + String(format: String(localized: "collection_remove_unsent"), p.unsentEdits, p.drafts, p.photos)
-        }
-        return text
+    private static func removeMessage(_ p: RemovalPreview, final: Bool, networkKept: Bool = false) -> String {
+        RemovalCopy.message(p, final: final, networkKept: networkKept)
     }
 
     private static func statusText(_ status: OutboxStatus) -> String {

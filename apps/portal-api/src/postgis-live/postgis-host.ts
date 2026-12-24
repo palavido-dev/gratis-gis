@@ -20,11 +20,11 @@
  * is left alone when its host does not change, so an upgrade does
  * not drop a database that was already working.
  */
-import { lookup as dnsLookup } from 'node:dns/promises';
+import { Resolver, lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
 import { networkInterfaces } from 'node:os';
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 
 /** Service names this compose stack uses. A short LAN hostname that
  *  is not in this set is still allowed. */
@@ -182,7 +182,7 @@ export async function assertPostgisHost(
   host: string,
   lookup: HostLookup = defaultLookup,
   denials: HostDenials = currentHostDenials(),
-  stack: StackAddresses = stackServiceAddresses,
+  stack: StackAddresses = defaultStack,
 ): Promise<void> {
   const reason = postgisHostBlockReason(host, denials);
   if (reason) throw new BadRequestException(REFUSAL);
@@ -201,17 +201,31 @@ export async function assertPostgisHost(
       throw new BadRequestException('That host could not be resolved.');
     }
   }
-  if (!answersAllowed(trimmed, answers, denials, 'new', await stack())) {
+  const known = await stack();
+  if (known === null) throw new BadRequestException(STACK_PENDING);
+  if (!answersAllowed(trimmed, answers, denials, 'new', known)) {
     throw new BadRequestException(REFUSAL);
   }
 }
 
-/** The addresses the stack's own services answer with right now. */
-export type StackAddresses = () => Promise<ReadonlySet<string>>;
+/**
+ * The addresses the stack's own services answer with right now, or
+ * null while no complete answer has been found yet.
+ */
+export type StackAddresses = () => Promise<ReadonlySet<string> | null>;
+
+const STACK_PENDING = "Checking this portal's own addresses. Try again in a moment.";
 
 const STACK_CACHE_MS = 30_000;
 const STACK_RETRY_MS = 5_000;
 const STACK_LOOKUP_MS = 1_000;
+/** A late IPv6 answer is waited for this long once the IPv4 answer is in. */
+const STACK_AAAA_GRACE_MS = 250;
+/** After this many unfinished refreshes in a row, or this long, stop waiting. */
+const STACK_SETTLE_RUNS = 3;
+const STACK_SETTLE_MS = 10_000;
+/** How often the unfinished-list warning repeats. */
+const STACK_WARN_EVERY_MS = 600_000;
 
 interface StackDeps {
   /** All addresses a name answers with. Rejects with the resolver's error. */
@@ -219,6 +233,10 @@ interface StackDeps {
   /** The API's own interface addresses. */
   own: () => ReadonlySet<string>;
   now: () => number;
+  /** Called when a refresh could not finish (repeated now and then) and when the wait is given up. */
+  warn?: (message: string) => void;
+  /** Called when a list first settles, with its size. */
+  info?: (message: string) => void;
 }
 
 const NOT_HERE = new Set(['ENOTFOUND', 'ENODATA']);
@@ -230,14 +248,26 @@ const NOT_HERE = new Set(['ENOTFOUND', 'ENODATA']);
  * does on the Compose network. On a host-network, NAS or no-Docker
  * install, single-label names go to the site's DNS, where "postgres"
  * may be a real database server on the LAN, so the set stays empty.
- * A name that does not exist is skipped. A refresh that times out or
- * fails any other way keeps the last good set. A query never waits on
- * a refresh once there is a set to serve.
+ * (The lookups use the nameservers in resolv.conf and not /etc/hosts.)
+ *
+ * A name that does not exist is skipped. A refresh that fails any
+ * other way keeps the last good set. A query never waits on a refresh
+ * once there is a set to serve. Until a first set exists the answer is
+ * null and callers refuse new connections, but only for a bounded
+ * time: after a few unfinished refreshes in a row, the question is
+ * settled with what is known. If `portal-api` itself cannot be looked
+ * up, the stack is taken as not beside the API (an empty set); if it
+ * was found, a stack name that keeps failing is taken as absent. The
+ * fixed rules (loopback, link-local, the deny list) apply either way,
+ * and refreshes carry on in the background.
  */
 export function createStackResolver(deps: StackDeps): StackAddresses {
   let value: ReadonlySet<string> | null = null;
   let freshUntil = 0;
   let inFlight: Promise<void> | null = null;
+  let unfinishedRuns = 0;
+  let firstUnfinishedAt = 0;
+  let lastWarnAt = -Infinity;
 
   const lookup = async (name: string) =>
     Promise.race([
@@ -250,15 +280,27 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
       ),
     ]);
 
+  const settled = (set: ReadonlySet<string>, why: string) => {
+    const first = value === null;
+    value = set;
+    unfinishedRuns = 0;
+    freshUntil = deps.now() + STACK_CACHE_MS;
+    if (first) deps.info?.(`Stack addresses known: ${set.size} (${why}).`);
+  };
+
   const refresh = async (): Promise<void> => {
     let incomplete = false;
+    let selfFailed = false;
     const found = new Set<string>();
     const outcome = async (name: string) => {
       try {
         return await lookup(name);
       } catch (err) {
         const code = (err as { code?: string } | null)?.code ?? '';
-        if (!NOT_HERE.has(code)) incomplete = true;
+        if (!NOT_HERE.has(code)) {
+          incomplete = true;
+          if (name === 'portal-api') selfFailed = true;
+        }
         return [];
       }
     };
@@ -268,12 +310,8 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
       const ip = unwrapIp(a.address.toLowerCase());
       return ip !== null && own.has(ip);
     });
-    if (!incomplete && !beside) {
-      value = new Set();
-      freshUntil = deps.now() + STACK_CACHE_MS;
-      return;
-    }
-    if (!incomplete) {
+    if (!incomplete && !beside) return settled(new Set(), 'not beside the stack');
+    if (!selfFailed) {
       await Promise.all(
         [...STACK_HOSTS].map(async (name) => {
           for (const answer of await outcome(name)) {
@@ -283,14 +321,33 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
         }),
       );
     }
-    if (incomplete) {
-      // Keep the last good set; try again soon.
-      if (value === null) value = new Set();
-      freshUntil = deps.now() + STACK_RETRY_MS;
-      return;
+    if (!incomplete) return settled(found, 'beside the stack');
+
+    // Unfinished: keep the last good set; with none, wait a bounded time.
+    const now = deps.now();
+    freshUntil = now + STACK_RETRY_MS;
+    const warn = (message: string) => {
+      if (now - lastWarnAt < STACK_WARN_EVERY_MS) return;
+      lastWarnAt = now;
+      deps.warn?.(message);
+    };
+    if (value === null) {
+      if (unfinishedRuns === 0) firstUnfinishedAt = now;
+      unfinishedRuns += 1;
+      if (unfinishedRuns >= STACK_SETTLE_RUNS || now - firstUnfinishedAt >= STACK_SETTLE_MS) {
+        value = selfFailed ? new Set() : found;
+        lastWarnAt = -Infinity;
+        warn(
+          selfFailed
+            ? "Could not look up this stack's service names; taking this install as not beside the stack. Lookups carry on in the background."
+            : "Some of this stack's service names keep failing to look up; taking them as absent. Lookups carry on in the background.",
+        );
+        return;
+      }
     }
-    value = found;
-    freshUntil = deps.now() + STACK_CACHE_MS;
+    if (value !== null) {
+      warn("Some of this stack's service names could not be looked up. Lookups carry on in the background.");
+    }
   };
 
   const start = () => {
@@ -302,18 +359,85 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
 
   return async () => {
     if (value === null) {
-      await start();
+      // Retry at most every few seconds; in between, answer "not yet".
+      if (freshUntil === 0 || deps.now() >= freshUntil) await start();
     } else if (deps.now() >= freshUntil) {
       void start();
     }
-    return value ?? new Set();
+    return value;
   };
 }
 
+let stackOverride: StackAddresses | null = null;
+/** Tests only: a fixed answer, so they do not reach real DNS. */
+export function setStackAddressesForTests(fn: StackAddresses | null): void {
+  stackOverride = fn;
+}
+const defaultStack: StackAddresses = () => (stackOverride ?? stackServiceAddresses)();
+
+type NameResolver = {
+  resolve4(name: string): Promise<string[]>;
+  resolve6(name: string): Promise<string[]>;
+};
+
+/**
+ * Look a name up with c-ares and the container's own resolver, off
+ * libuv's thread pool, so a slow lookup of a name an author typed
+ * cannot delay this one. The IPv4 answer counts as soon as it is in;
+ * IPv6 gets a short grace; if it is late or fails, the name's last
+ * IPv6 addresses (kept in `lastV6`) stand in for it, and a name with
+ * no IPv6 records forgets them.
+ */
+export async function resolveStackName(
+  resolver: NameResolver,
+  name: string,
+  graceMs: number = STACK_AAAA_GRACE_MS,
+  lastV6: Map<string, string[]> = new Map(),
+): Promise<Array<{ address: string }>> {
+  type Outcome = { ok: true; v: string[] } | { ok: false; e: unknown };
+  const wrap = (p: Promise<string[]>): Promise<Outcome> =>
+    p.then(
+      (v): Outcome => ({ ok: true, v }),
+      (e: unknown): Outcome => ({ ok: false, e }),
+    );
+  const p4 = wrap(resolver.resolve4(name));
+  const p6 = wrap(resolver.resolve6(name));
+  const r4 = await p4;
+  const r6 = r4.ok
+    ? await Promise.race([
+        p6,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), graceMs).unref()),
+      ])
+    : await p6;
+  const out: Array<{ address: string }> = [];
+  for (const r of [r4, r6]) {
+    if (r && r.ok) out.push(...r.v.map((address) => ({ address })));
+  }
+  if (r6 && r6.ok) lastV6.set(name, r6.v);
+  else if (r6 && !r6.ok && NOT_HERE.has((r6.e as { code?: string } | null)?.code ?? '')) lastV6.delete(name);
+  else if (r4.ok) out.push(...(lastV6.get(name) ?? []).map((address) => ({ address })));
+  if (out.length > 0) return out;
+  const failure = [r4, r6].find(
+    (r) => r && !r.ok && !NOT_HERE.has((r.e as { code?: string } | null)?.code ?? ''),
+  );
+  if (failure && !failure.ok) throw failure.e;
+  throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+}
+
+const lastStackV6 = new Map<string, string[]>();
+
+async function resolveWithResolver(name: string): Promise<Array<{ address: string }>> {
+  return resolveStackName(new Resolver({ timeout: STACK_LOOKUP_MS, tries: 1 }), name, undefined, lastStackV6);
+}
+
+const stackLog = new Logger('PostgisHost');
+
 export const stackServiceAddresses: StackAddresses = createStackResolver({
-  resolve: (name) => dnsLookup(name, { all: true, verbatim: true }),
+  resolve: resolveWithResolver,
   own: () => currentHostDenials().own,
   now: () => Date.now(),
+  warn: (message) => stackLog.warn(message),
+  info: (message) => stackLog.log(message),
 });
 
 /**
@@ -373,7 +497,7 @@ export function guardedPostgisLookup(
   mode: HostCheckMode,
   lookup: HostLookup = defaultLookup,
   getDenials: () => HostDenials = currentHostDenials,
-  stack: StackAddresses = stackServiceAddresses,
+  stack: StackAddresses = defaultStack,
 ): GuardedLookup {
   return (rawHostname, options, callback) => {
     const hostname = normalizePostgisHost(rawHostname);
@@ -399,7 +523,9 @@ export function guardedPostgisLookup(
       if (answers.length === 0) {
         return fail('ENOTFOUND', 'That host could not be resolved.');
       }
-      if (!answersAllowed(hostname, answers, denials, mode, await stack())) {
+      const known = await stack();
+      if (known === null && mode === 'new') return fail('ESTACKPENDING', STACK_PENDING);
+      if (!answersAllowed(hostname, answers, denials, mode, known ?? new Set())) {
         return fail('EHOSTREFUSED', REFUSAL);
       }
       const list = answers.map((a) => ({
@@ -463,8 +589,13 @@ export function postgisGuardedStream(
           }
           void (async () => {
             const denials = (getDenials ?? currentHostDenials)();
-            const set = await (stack ?? stackServiceAddresses)();
-            if (!answersAllowed(host, [{ address: ip }], denials, mode, set)) return refuse();
+            const set = await (stack ?? defaultStack)();
+            if (set === null && mode === 'new') {
+              const err = new Error(STACK_PENDING) as NodeJS.ErrnoException;
+              err.code = 'ESTACKPENDING';
+              return void socket.destroy(err);
+            }
+            if (!answersAllowed(host, [{ address: ip }], denials, mode, set ?? new Set())) return refuse();
             connect(port, dialHost);
           })();
           return socket;

@@ -55,6 +55,43 @@ import each chosen source layer via
 `gdal-async` (Node bindings, prebuilt binaries; no system GDAL in
 dev) reads the upload via `/vsizip/` when the path ends in `.zip`.
 
+**Keeping the source's own ids.** An import job may carry `idColumn`
+(for a geodatabase, `GlobalID`). Each row's value, with braces and
+capitals removed, becomes the feature id, so a later copy of the same
+file gives the same ids and attachments stay on their features. A row
+with no usable id, a column that is not in the file, or an id used
+twice fails the whole job with a message naming the row or column, and
+nothing is written. A replace keeps ids but not history: it deletes the
+layer's whole change history, and an id that leaves the file is deleted
+once and keeps its attachments, which are there again if the id comes
+back. Set `replaceOnlyIfUnedited: true` on a replace to refuse when the
+portal copy was edited after the last copy; the error says how many
+edits, by whom and when. The server checks this when the replace starts
+and again under the layer lock when it commits, so an edit made while
+the copy runs is not lost.
+
+What counts as an edit: any change to a feature, and any attachment a
+person adds or removes. The layer keeps a count of attachment changes
+(`attachmentEdits`), counted in the same transaction as the file row (a delete of all files is counted before the first file goes), kept by the server on every item save, and a replace records where it left the layer (its
+version, the time, that count and the job that made it) in the same
+transaction as the copy itself, so a copy always has that record. The
+count is also checked again under the layer lock at commit, so a file
+added while a long copy runs is not lost. A layer copied before this
+existed holds features but no record, and a guarded replace says the
+portal cannot tell whether anyone has edited it; replace without the
+guard only when you are sure. Files that a copy job uploads as part of
+the copy are not edits. The upload names the job with `copyJobId`, and
+the server accepts that only from the caller who ran that job, once it
+has succeeded, and only while it is the job that wrote the layer's
+current copy point. The same id on `DELETE` lets the copy remove a file
+it uploaded; a person removing that file is an edit like any other. Row numbers in an import error are rows of
+the file, not of a batch.
+
+**Upgrading.** Upgrade every portal instance before using `idColumn`.
+A worker from before this change does not know the column, would claim
+the job, and would quietly make new ids. A move to GratisGIS compares
+ids afterwards, so such an import cannot pass its verification.
+
 Legacy v1/v2 items can still flatten through
 `POST /api/items/:id/ingest`. Prefer the stage + per-layer path for
 v3. Browser helpers that only return GeoJSON (`spatial-import`)

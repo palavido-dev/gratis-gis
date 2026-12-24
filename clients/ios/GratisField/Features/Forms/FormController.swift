@@ -68,14 +68,17 @@ final class FormController: ObservableObject {
     /// first, because the engine checks its size and type when it validates.
     func setBlobs(_ path: String, ids: [String], facts: [String: BlobFacts]) {
         for (id, f) in facts { session.blobFacts[id] = f }
-        answer(path, AnswerCodec.blobAnswer(keepingStoredFrom: snapshot.response[path], ids: ids))
+        let current = ResponsePath.get(snapshot.response, path)
+        // A signature drawn again replaces the one the record holds; any other file question keeps what is stored.
+        let replaces = !ids.isEmpty && path.contains("[") && session.model.find(String(path.split(separator: ".").last ?? ""))?.kind == .signature
+        answer(path, AnswerCodec.blobAnswer(keepingStoredFrom: replaces ? nil : current, ids: ids))
     }
 
     /// Take the `index`th file the record already holds off a file question's answer. It leaves the record when the edit is
     /// saved; the files added in this edit stay.
     func removeStored(_ path: String, at index: Int) {
         removedStored.insert(path)
-        answer(path, AnswerCodec.removingStored(snapshot.response[path], at: index))
+        answer(path, AnswerCodec.removingStored(ResponsePath.get(snapshot.response, path), at: index))
     }
 
     func addEntry(_ groupPath: String) {
@@ -84,8 +87,14 @@ final class FormController: ObservableObject {
         recalculate()
     }
 
+    /// Called with the files of an entry that was just removed, so the screen can take them off the device.
+    var onFilesDropped: (([String]) -> Void)?
+
     func removeEntry(_ groupPath: String, index: Int) {
         touched = true
+        // The entry's files go with it.
+        let gone = session.entryBlobIds(snapshot.response, groupPath: groupPath, index: index)
+        if !gone.isEmpty { onFilesDropped?(gone) }
         snapshot.response = ResponsePath.removeEntry(snapshot.response, groupPath, index)
         snapshot.raw = snapshot.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         recalculate()

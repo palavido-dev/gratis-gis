@@ -57,6 +57,6 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     CollectionFieldAccessController,
     RestoreController,
   ],
-  exports: [DataLayerFeaturesService, DataLayerAttachmentsService],
+  exports: [DataLayerFeaturesService, DataLayerAttachmentsService, RestoreApplyService],
 })
 export class DataLayerFeaturesModule {}

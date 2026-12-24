@@ -62,6 +62,10 @@
     <string name="account_signed_out">Déconnecté</string>
     <string name="account_session_ok">Connecté</string>
     <string name="account_storage_title">Stockage sur cet appareil</string>
+    <string name="account_networks_title">Réseaux de services publics enregistrés</string>
+    <string name="account_networks_hint">Réseaux de services publics enregistrés sur ce téléphone pour tracer sans connexion. En supprimer un libère de l\'espace; il se télécharge de nouveau la prochaine fois que vous l\'ouvrez en ligne.</string>
+    <string name="account_network_remove_title">Supprimer ce réseau ?</string>
+    <string name="account_network_remove_body">%1$s est enregistré sur ce téléphone et occupe %2$s. Le supprimer libère l\'espace. Il se télécharge de nouveau la prochaine fois que vous l\'ouvrez en ligne.</string>
     <string name="account_storage_loading">Calcul en cours…</string>
     <string name="account_storage_total">%1$s utilisés</string>
     <string name="account_storage_empty">Rien n\'est encore stocké sur cet appareil.</string>

@@ -33,8 +33,11 @@ final class BlobStore {
     func data(_ id: String) -> Data? { try? Data(contentsOf: url(id)) }
 
     /// Remove every file kept for one feature (it was discarded, or its record was thrown away).
-    func deleteAll(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async {
+    /// `keepingEntryFiles`: a file of an entry in a repeating group may still be named by another unsent write of the
+    /// record, so it is left for the sweep, which deletes it once no write names it.
+    func deleteAll(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, keepingEntryFiles: Bool = false) async {
         for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)) ?? [] {
+            if keepingEntryFiles, (b.fieldKey ?? "").contains("[") { continue }
             await delete(b.id)
         }
     }
@@ -64,7 +67,8 @@ final class BlobStore {
 
     /// Remove the row and the file. Never throws: a file already gone is the outcome wanted.
     func delete(_ id: String) async {
-        try? await db.deleteBlobRow(id: id)
+        // The file goes only once its row has: a failed row delete leaves both, for the next try.
+        do { try await db.deleteBlobRow(id: id) } catch { return }
         try? FileManager.default.removeItem(at: url(id))
     }
 }

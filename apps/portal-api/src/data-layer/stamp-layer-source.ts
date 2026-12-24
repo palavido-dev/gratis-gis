@@ -10,11 +10,26 @@ export interface V3LayerSourceStamp {
   importedBy: string;
   note?: string;
   sourceSrs?: string | null;
+  /** The layer's syncVersion right after the import committed. */
+  copySyncVersion?: number;
+  /** When that copy committed. Both copy fields are kept as they were by a stamp that leaves them out (an append). */
+  copiedAt?: string;
 }
+
+/**
+ * The stamp waits for the row lock a sync commit holds, which can be a while for a big layer, and
+ * it may start while an import has the connection pool busy. Prisma's defaults (2 s to get a
+ * connection, 5 s for the whole transaction, lock wait included) would fail an import that has
+ * already loaded all its data, only to record where it came from.
+ */
+export const STAMP_TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 } as const;
 
 /** The slice of PrismaClient this helper needs. */
 export interface StampLayerSourcePrisma {
-  $transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
+  $transaction<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number },
+  ): Promise<T>;
 }
 
 /**
@@ -55,7 +70,13 @@ export async function stampV3LayerSource(
     const nextLayers = current.layers.map((layer) => {
       if ((layer as { id?: unknown }).id !== layerId) return layer;
       changed = true;
-      return { ...layer, source };
+      const old = (layer as { source?: { copySyncVersion?: number; copiedAt?: string } }).source;
+      const keep: Partial<V3LayerSourceStamp> = {};
+      if (source.copySyncVersion === undefined && old?.copySyncVersion !== undefined) {
+        keep.copySyncVersion = old.copySyncVersion;
+        if (old.copiedAt !== undefined) keep.copiedAt = old.copiedAt;
+      }
+      return { ...layer, source: { ...source, ...keep } };
     });
     if (!changed) return false;
     await tx.item.update({
@@ -68,5 +89,5 @@ export async function stampV3LayerSource(
       },
     });
     return true;
-  });
+  }, STAMP_TX_OPTIONS);
 }

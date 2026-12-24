@@ -28,6 +28,9 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     removeFile(row)
   }
 
+  /** Remove a file whose row is already gone (a transaction deleted the row; the file still has to go). */
+  fun removeFileOf(row: BlobEntity) = removeFile(row)
+
   /**
    * Remove one file the person chose to delete, unless a drain has claimed it for upload in the meantime
    * (the row and the file then stay: it is going to the portal) or sent it already. True when it was removed.
@@ -64,6 +67,19 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   suspend fun deleteHeldFormPhotos(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
       if (row.fieldKey != null && row.state == BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
+   * The person took files off a form or took an entry out. Only a file taken in this edit (held) goes now: it is theirs
+   * alone, so leaving without saving has nothing to undo. Any other file may still be named by an unsent write, so it is
+   * left for the sweep, which deletes it once no write names it. A held file a drain is sending right now is marked removed.
+   */
+  suspend fun removeEntryFiles(scope: AccountScope, ids: Collection<String>) {
+    for (id in ids) {
+      val row = db.blobs().get(id) ?: continue
+      if (!scope.ownsBlob(row) || row.state != BlobStates.HELD) continue
+      if (!deleteUnlessSending(id)) db.blobs().settle(id, BlobStates.REMOVED, row.retryCount, null)
     }
   }
 

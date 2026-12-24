@@ -13,6 +13,7 @@ import type {
 } from '@gratis-gis/shared-types';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import { labelForStoredFile } from './image-label.js';
 import {
   assertKeysAttachable,
   deleteIfUnreferenced,
@@ -256,6 +257,12 @@ export class DataLayerAttachmentsService {
        *  repair re-registering a saved submission). Accepted without
        *  a presign grant, which is pruned after two days. */
       storedKeys?: readonly string[];
+      /**
+       * The copy job this file is part of. Refused unless it is the guarded replace import of the caller's
+       * own that wrote the layer's current copy point, and it has succeeded. So nobody can hide their own
+       * edits as part of a copy, and a failed or older job's id marks nothing.
+       */
+      copyJobId?: string;
     } = {},
   ): Promise<FeatureAttachment> {
     if (
@@ -266,6 +273,7 @@ export class DataLayerAttachmentsService {
         'storageKey is not an attachment upload',
       );
     }
+    if (opts.copyJobId !== undefined) await this.assertCopyJob(itemId, layerId, userId, opts.copyJobId);
     // The prefix alone does not make the key this caller's: attachment
     // URLs carry the key to every download-tier reader, and remove()
     // deletes the object.
@@ -321,24 +329,45 @@ export class DataLayerAttachmentsService {
       );
     }
 
+    // A file labelled as a picture should start like one. When it does not,
+    // the file is kept and recorded as a plain file (see labelForStoredFile).
+    const mime = await labelForStoredFile(
+      this.storage,
+      input.storageKey,
+      owner,
+      input.mime,
+      (m) => this.log.warn(m),
+    );
+
     // The real size against the org's storage limit. A refused upload
     // is deleted here and nothing is attached to it.
     await this.storage.settleUpload(input.storageKey, owner, realSize);
 
-    const row = await this.prisma.featureAttachment.create({
+    const createArgs = {
       data: {
         itemId,
         layerId,
         featureId,
         fileName: input.fileName,
-        mime: input.mime,
+        mime,
         sizeBytes: realSize,
         storageKey: input.storageKey,
         storageUrl: StorageService.privateApiUrl('feature-attachment', input.storageKey),
         createdBy: userId,
+        ...(opts.copyJobId !== undefined ? { copyJobId: opts.copyJobId } : {}),
       },
       select: ATTACHMENT_PUBLIC_SELECT,
-    });
+    };
+    // A person's file is an edit of the copy (the copy job's own are not), counted in the same transaction
+    // as the row, so a crash between the two cannot lose the count.
+    const row =
+      opts.copyJobId === undefined
+        ? await this.prisma.$transaction(async (tx) => {
+            const created = await tx.featureAttachment.create(createArgs);
+            await this.attachmentEditCount(itemId, layerId, tx);
+            return created;
+          })
+        : await this.prisma.featureAttachment.create(createArgs);
     await this.storage.recordStoredSize(input.storageKey, owner, realSize, itemId);
     return toPublicAttachment(row);
   }
@@ -381,6 +410,7 @@ export class DataLayerAttachmentsService {
     let added = 0;
     let removed = 0;
     let owner: { orgId: string } | undefined;
+    const checkUntil = Date.now() + 5000;
     for (const f of args.features) {
       try {
         const cur = new Map(photoDescriptors(f.properties).map((d) => [d.key, d]));
@@ -426,13 +456,18 @@ export class DataLayerAttachmentsService {
           }
           const size = await this.storage.headObjectSize(d.key, owner);
           if (size === null || size > FEATURE_ATTACHMENT_MAX_BYTES) continue;
+          // New rows only, so saving a record never re-reads its existing
+          // photos. A few seconds in total at most, then the rest keep their label.
+          const mime = Date.now() < checkUntil
+            ? await labelForStoredFile(this.storage, d.key, owner, d.mime.slice(0, 127), (m) => this.log.warn(m))
+            : d.mime.slice(0, 127);
           await this.prisma.featureAttachment.create({
             data: {
               itemId,
               layerId,
               featureId: f.featureId,
               fileName: d.name.slice(0, 255),
-              mime: d.mime.slice(0, 127),
+              mime,
               sizeBytes: size,
               storageKey: d.key,
               storageUrl: StorageService.privateApiUrl('feature-attachment', d.key),
@@ -461,13 +496,13 @@ export class DataLayerAttachmentsService {
     layerId: string,
     featureId: string,
     attachmentId: string,
-  ): Promise<{ storageKey: string; fileName: string; owner: ObjectOwner }> {
+  ): Promise<{ storageKey: string; fileName: string; mime: string; owner: ObjectOwner }> {
     const found = await this.prisma.featureAttachment.findFirst({
       where: { id: attachmentId, itemId, layerId, featureId },
-      select: { storageKey: true, fileName: true, item: { select: { orgId: true } } },
+      select: { storageKey: true, fileName: true, mime: true, item: { select: { orgId: true } } },
     });
     const row = found
-      ? { storageKey: found.storageKey, fileName: found.fileName, owner: orgOwner(found.item.orgId) }
+      ? { storageKey: found.storageKey, fileName: found.fileName, mime: found.mime, owner: orgOwner(found.item.orgId) }
       : null;
     if (!row) throw new NotFoundException('Attachment not found');
     if (!isKeyOfKind(row.storageKey, 'feature-attachment')) {
@@ -489,12 +524,35 @@ export class DataLayerAttachmentsService {
     layerId: string,
     featureId: string,
     attachmentId: string,
+    opts: { userId?: string; copyJobId?: string } = {},
   ): Promise<void> {
     const row = await this.prisma.featureAttachment.findFirst({
       where: { id: attachmentId, itemId, layerId, featureId },
-      select: { id: true, storageKey: true },
+      select: { id: true, storageKey: true, copyJobId: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
+    // The copy job's own clean-up of a file it uploaded is not an edit. Anyone else's removal is, a file
+    // the move uploaded included.
+    let ownCleanUp = false;
+    if (opts.copyJobId !== undefined) {
+      if (opts.userId === undefined) throw new BadRequestException('copyJobId needs a signed-in caller.');
+      await this.assertCopyJob(itemId, layerId, opts.userId, opts.copyJobId);
+      // The copy may remove a file that it, or an earlier finished copy of this layer by the same person, uploaded
+      // (a rehearsal's files, when the final copy runs). It can never remove a file that carries no copy tag.
+      if (row.copyJobId === null || row.copyJobId === undefined) {
+        throw new BadRequestException('That attachment was not uploaded by a copy, so a copy cannot remove it.');
+      }
+      if (row.copyJobId !== opts.copyJobId) {
+        const earlier = await this.prisma.importJob.findFirst({
+          where: { id: row.copyJobId, itemId, layerId, createdBy: opts.userId, mode: 'replace', guardEdits: true, status: 'succeeded' },
+          select: { id: true },
+        });
+        if (!earlier) {
+          throw new BadRequestException('That attachment was not uploaded by a finished copy of this layer that you ran, so the copy cannot remove it.');
+        }
+      }
+      ownCleanUp = true;
+    }
     // A map-path form photo is an answer on the record. A row-only
     // delete would not stick (the next save registers it again) and the
     // object has to stay for the answer, so refuse and say how.
@@ -513,7 +571,54 @@ export class DataLayerAttachmentsService {
       this.ownerOnce(itemId),
       row,
       kept.has(row.storageKey),
+      ownCleanUp ? undefined : { itemId, layerId },
     );
+  }
+
+  /**
+   * Accept a copy job's id only when it is the guarded replace import of the caller's own that wrote this
+   * layer's current copy point, and it has succeeded.
+   */
+  private async assertCopyJob(itemId: string, layerId: string, userId: string, copyJobId: string): Promise<void> {
+    const refuse = (): never => {
+      throw new BadRequestException(
+        'copyJobId is not the finished copy of this layer that you ran, so these attachments cannot be marked as part of a copy.',
+      );
+    };
+    const job = await this.prisma.importJob.findFirst({
+      where: { id: copyJobId, itemId, layerId, createdBy: userId, mode: 'replace', guardEdits: true, status: 'succeeded' },
+      select: { id: true },
+    });
+    if (!job) return refuse();
+    const item = await this.prisma.item.findFirst({ where: { id: itemId }, select: { data: true } });
+    const layers = (item?.data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string } }> } | null)?.layers;
+    const point = layers?.find((l) => l.id === layerId)?.copyPoint;
+    if (point?.copyJobId !== copyJobId) return refuse();
+  }
+
+  /**
+   * Build the statement that counts one person's change to a layer's attachments on the layer. A replace import with the edit guard
+   * compares the count with the one its last copy recorded, because a file added or removed leaves no
+   * feature edit behind. Taken under the item's row lock, so two changes never count as one.
+   */
+  private attachmentEditCount(
+    itemId: string,
+    layerId: string,
+    db: Pick<PrismaService, '$executeRaw'> = this.prisma,
+  ) {
+    return db.$executeRaw`
+      UPDATE item
+      SET data_json = jsonb_set(
+        data_json,
+        '{layers}',
+        (SELECT jsonb_agg(
+           CASE WHEN t.l->>'id' = ${layerId}
+             THEN jsonb_set(t.l, '{attachmentEdits}', to_jsonb(COALESCE((t.l->>'attachmentEdits')::int, 0) + 1))
+             ELSE t.l END
+           ORDER BY t.ord)
+         FROM jsonb_array_elements(data_json->'layers') WITH ORDINALITY AS t(l, ord))
+      )
+      WHERE id = ${itemId}::uuid AND jsonb_typeof(data_json->'layers') = 'array'`;
   }
 
   /**
@@ -535,8 +640,17 @@ export class DataLayerAttachmentsService {
     getOwner: () => Promise<{ orgId: string }>,
     row: { id: string; storageKey: string },
     keepObject: boolean,
+    /** Count the removal as an edit of the layer, in the same transaction as the delete. */
+    countOn?: { itemId: string; layerId: string },
   ): Promise<void> {
-    await this.prisma.featureAttachment.delete({ where: { id: row.id } });
+    if (countOn) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.featureAttachment.delete({ where: { id: row.id } });
+        await this.attachmentEditCount(countOn.itemId, countOn.layerId, tx);
+      });
+    } else {
+      await this.prisma.featureAttachment.delete({ where: { id: row.id } });
+    }
     // A form submission keeps its own reference to the file: its
     // response carries the descriptor, and the layer row is a mirror
     // of it (the feature id is the submission id). Removing the
@@ -669,6 +783,7 @@ export class DataLayerAttachmentsService {
   ): Promise<{ deleted: number; keptFormPhotos: number }> {
     let deleted = 0;
     let keptFormPhotos = 0;
+    let counted = false;
     let after: string | undefined;
     const getOwner = this.ownerOnce(itemId);
     for (;;) {
@@ -686,6 +801,12 @@ export class DataLayerAttachmentsService {
         if (formKeys.has(row.storageKey)) {
           keptFormPhotos += 1;
           continue;
+        }
+        // Counted once, before the first file goes, so a failure part way cannot leave files deleted and the
+        // count unchanged.
+        if (!counted) {
+          await this.attachmentEditCount(itemId, layerId);
+          counted = true;
         }
         await this.deleteRowAndObject(getOwner, row, kept.has(row.storageKey));
         deleted += 1;

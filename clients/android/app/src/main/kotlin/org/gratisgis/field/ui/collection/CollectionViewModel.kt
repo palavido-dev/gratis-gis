@@ -63,7 +63,16 @@ data class DiscardAsk(val draft: DraftEntity, val photos: Int)
  * Taking the collection off the device, waiting on the person. [final] is the second step, asked only
  * when work that was never sent would be lost.
  */
-data class RemoveAsk(val preview: RemovalPreview, val final: Boolean = false)
+data class RemoveAsk(
+  val preview: RemovalPreview,
+  val final: Boolean = false,
+  /** The collection's saved utility network, offered for removal too, when no other collection on the phone uses it. */
+  val network: org.gratisgis.field.ui.network.NetworkHost.SavedCopy? = null,
+  /** The person's choice for [network]; on until they turn it off. */
+  val alsoNetwork: Boolean = true,
+  /** The collection has a saved network that stays, because another downloaded collection uses it. */
+  val networkKept: Boolean = false,
+)
 
 /**
  * One collection's page: take it offline (or refresh the copy) and the
@@ -219,9 +228,34 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     val scope = app.accountScope() ?: return fail("Signed out")
     viewModelScope.launch {
       val preview = CollectionRemoval(app.db, app.blobStore).preview(scope, _state.value.collection.id)
-      _state.update { it.copy(removeAsk = RemoveAsk(preview), error = null) }
+      val offer = networkOffer(scope)
+      _state.update { it.copy(removeAsk = RemoveAsk(preview, network = offer.first, networkKept = offer.second), error = null) }
     }
   }
+
+  /** Whether to also remove the saved network along with the collection. */
+  fun setAlsoNetwork(on: Boolean) {
+    _state.update { s -> s.removeAsk?.let { s.copy(removeAsk = it.copy(alsoNetwork = on)) } ?: s }
+  }
+
+  /**
+   * The saved copy of this collection's network, when there is one and no other collection downloaded on this phone
+   * links to the same network (removing it would only mean downloading it again for that one).
+   */
+  private suspend fun networkOffer(scope: org.gratisgis.field.core.database.AccountScope): Pair<org.gratisgis.field.ui.network.NetworkHost.SavedCopy?, Boolean> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val own = _state.value.collection
+      val id = networkIdOf(own.data) ?: return@withContext null to false
+      val copy = app.networks.savedCopies().firstOrNull { it.id == id } ?: return@withContext null to false
+      val others = app.db.collections().all().filter { it.id != own.id && it.downloadedAt != null && scope.ownsCollection(it) }
+      val usedElsewhere = others.any { row ->
+        networkIdOf(runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.dataJson) as? kotlinx.serialization.json.JsonObject }.getOrNull()) == id
+      }
+      if (usedElsewhere) null to true else copy to false
+    }
+
+  private fun networkIdOf(data: kotlinx.serialization.json.JsonObject?): String? =
+    (data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
 
   fun cancelRemove() {
     _state.update { it.copy(removeAsk = null) }
@@ -240,6 +274,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       try {
         val done = CollectionRemoval(app.db, app.blobStore).remove(scope, _state.value.collection.id)
         if (!done) fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
+        else if (ask.alsoNetwork) ask.network?.let { runCatching { app.networks.removeCopy(it.id) } }
       } catch (t: Throwable) {
         fail(t.message ?: t.toString())
       } finally {

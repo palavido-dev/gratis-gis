@@ -73,9 +73,34 @@ class NetworkHost(private val app: FieldApplication) {
    * keep tens of megabytes on the phone. Pass every network id the person's collections link to.
    */
   suspend fun keepOnly(linked: Set<String>) {
-    val stale = savedIds().filter { it !in linked }
+    val stale = savedIds().filter { it !in linked }.filter { portalSaysGone(it) }
     // Only start the engine when there is something to delete.
     if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
+  }
+
+  /**
+   * Asked of the portal for that one network before its saved copy goes: only a 404 or 403 says it is gone. Nothing
+   * said (no connection, a 401, a timeout, any other answer) keeps the copy, so a list that was wrong never deletes one.
+   */
+  private suspend fun portalSaysGone(id: String): Boolean = app.portal?.itemIsGone(id) == true
+
+  /** A network saved on the phone: its id, the name the portal last gave it (the id when none was kept), and the file's size. */
+  data class SavedCopy(val id: String, val title: String, val bytes: Long)
+
+  /** Every network saved for the signed-in account, largest first, without starting the engine. */
+  fun savedCopies(): List<SavedCopy> {
+    val scope = app.accountScope() ?: return emptyList()
+    val dir = File(app.filesDir, "networks/${keyFor(scope.userId, scope.portal)}")
+    val titles = runCatching {
+      File(dir, "list.json").takeIf { it.isFile }?.readText()?.let { Json.parseToJsonElement(it).jsonArray }
+        ?.associate { it.jsonObject["id"]!!.jsonPrimitive.content to it.jsonObject["title"]!!.jsonPrimitive.content }
+    }.getOrNull().orEmpty()
+    return savedIds().map { id -> SavedCopy(id, titles[id] ?: id, File(dir, "network-$id.ndjson").length()) }.sortedByDescending { it.bytes }
+  }
+
+  /** Delete one saved copy by hand (the person asked). Nothing else is touched. */
+  suspend fun removeCopy(id: String) {
+    loader().forget(id)
   }
 
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
@@ -110,14 +135,15 @@ class NetworkHost(private val app: FieldApplication) {
 
   private suspend fun listUncached(): Listing {
     val file = listFile()
-    val online = runCatching { app.portal?.listNetworks()?.map { Entry(it.id, it.title) } }.getOrNull()
+    val answer = runCatching { app.portal?.listNetworksPaged() }.getOrNull()
+    val online = answer?.items?.map { Entry(it.id, it.title) }
     if (online != null) {
       // A network that is gone from the portal's list is gone for this person: its saved copy goes too.
       runCatching {
-        // A full page may be only part of the list: sweep only when the portal clearly sent everything.
-        if (online.size >= 200) return@runCatching
+        // A list that may be missing networks must not sweep: only a list known to be whole does.
+        if (answer?.complete != true) return@runCatching
         val ids = online.map { it.id }.toSet()
-        val stale = savedIds().filter { it !in ids }
+        val stale = savedIds().filter { it !in ids }.filter { portalSaysGone(it) }
         // Only start the engine when there is something to delete.
         if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
       }

@@ -62,7 +62,7 @@ internal class FormPhotoFollowUp(
     queuedFeatures: Set<Triple<String, String, String>>,
   ): BlobDrainResult {
     val waiting = db.blobs().forCollection(collectionId).filter {
-      it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
+      it.fieldKey != null && !it.fieldKey!!.contains('[') && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
     }
     if (waiting.isEmpty()) return BlobDrainResult()
     var uploaded = 0

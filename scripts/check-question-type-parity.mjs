@@ -319,7 +319,7 @@ function main() {
   const types = new Set([...found.web, ...found.android, ...found.ios].filter((g) => !isSituation(g)));
   const situations = new Set([...found.android, ...found.ios].filter(isSituation));
   const entries = [listed.web, listed.android, listed.ios].reduce((n, l) => n + (l?.length ?? 0), 0);
-  console.log(`question types ok: ${types.size} distinct gaps, ${entries} entries in all (web, Android, iPhone), ${situations.size} pick-list situation${situations.size === 1 ? '' : 's'}`);
+  console.log(`question types ok: ${types.size} distinct gaps, ${entries} entries in all (web, Android, iPhone), ${situations.size} situation${situations.size === 1 ? "" : "s"}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

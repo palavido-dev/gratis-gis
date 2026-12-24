@@ -137,10 +137,8 @@ fun rememberVoiceInput(
   }
   // Words said right after "point" were carried from the last record: they are for this one, once its form is up.
   LaunchedEffect(mic, controller, vocab.fields.isNotEmpty()) {
-    val carried = mic.carry
-    if (carried != null && vocab.fields.isNotEmpty()) {
-      mic.carry = null
-      process(Heard(listOf(carried), emptyList()))
+    if (vocab.fields.isNotEmpty()) {
+      mic.carried.takeForForm()?.let { process(Heard(listOf(it), emptyList())) }
     }
   }
 

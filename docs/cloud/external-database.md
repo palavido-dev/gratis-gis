@@ -6,11 +6,13 @@
 > over `sslmode=verify-full`, a moved install (dump and restore) and the way
 > back, partition maintenance, a point-in-time restore, upgrades with a forced
 > failure and rollback, Key Vault re-seeding and a reboot, and prints and map
-> books. **Not proven yet: several organizations on a managed database.** The
-> organization isolation suite, run through the restricted logins on the real
-> server, has not yet passed from an unmodified checkout; until it does, do not
-> run more than one organization on a managed database. See "Limits" for what
-> still does not work.
+> books. The organization isolation suite, which probes every route through
+> the restricted logins of a multi-organization install, passed on the real
+> server on 2026-12-24 (575 of 575 tests, from an unmodified checkout of
+> commit `3dfeb1f6`). That shows our own suite holds on one managed server. It
+> is not the same as a multi-organization install run by real users: no
+> second organization has been run there for any length of time. See "Running
+> the isolation suite yourself" and "Limits" for what is and is not covered.
 
 By default the stack runs its own Postgres in a container on the same
 machine. Some IT teams want the database on a separate server: a managed
@@ -409,6 +411,37 @@ maintenance must not run as that role. The setup script therefore creates
 the owner itself and the migrations create everything as it. Continuous
 integration runs all migrations and partition maintenance this way
 (`infra/init-external-db.pg.test.sh`).
+
+## Running the isolation suite yourself
+
+The suite builds a database the way a managed server hands it over, creates
+the owner, administrator and restricted logins in it, and checks that each
+organization sees only its own rows through every route. Run it against your
+own server before putting a second organization on it. It needs the
+repository, Node, `pnpm` and the `psql` client, and the server's
+administrator login. It creates and drops databases and logins whose names
+begin with `gg_isolation`, so use a server you can spare it on.
+
+```
+pnpm install --frozen-lockfile
+pnpm --filter "@gratis-gis/portal-api^..." build
+cd apps/portal-api
+NODE_OPTIONS=--experimental-vm-modules ISOLATION_MANAGED_ADMIN=1 REQUIRE_PG_SPECS=1 \
+  TEST_DATABASE_URL='postgresql://<administrator>:<password>@<server>:5432/postgres?sslmode=verify-full&sslrootcert=<CA file>' \
+  pnpm exec jest isolation.multi.pg
+```
+
+Without the build step every test fails with `Cannot find module
+'@gratis-gis/engine'`. Afterwards, check that nothing was left behind:
+`SELECT datname FROM pg_database WHERE datname LIKE 'gg_isolation%'` and
+`SELECT rolname FROM pg_roles WHERE rolname LIKE 'gg_isolation%'` should both
+return no rows.
+
+What a pass shows: the setup file works for an administrator that is not a
+superuser, the migrations run as the plain owner, the restricted logins hold
+no more than they should, and no route the suite probes returns another organization's rows.
+What it does not show: how the server behaves under several organizations'
+real load, or settings you changed outside this guide.
 
 ## Limits (this part)
 

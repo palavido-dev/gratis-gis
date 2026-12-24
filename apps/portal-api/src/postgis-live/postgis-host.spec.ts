@@ -13,7 +13,13 @@ import {
   normalizePostgisHost,
   postgisGuardedStream,
   postgisHostBlockReason,
+  resolveStackName,
+  setStackAddressesForTests,
 } from './postgis-host.js';
+
+// Nothing here reaches real DNS: the stack's addresses are fixed.
+beforeAll(() => setStackAddressesForTests(async () => new Set<string>()));
+afterAll(() => setStackAddressesForTests(null));
 
 describe('postgisHostBlockReason', () => {
   it('allows a LAN address and a normal hostname', () => {
@@ -311,7 +317,8 @@ describe('postgisGuardedStream', () => {
   });
 
   it('does not look up a literal address', async () => {
-    const out = await dial('new', '192.0.2.1', '10.0.0.1', 1);
+    // A saved loopback literal dials this machine only, and nothing is looked up.
+    const out = await dial('saved', '127.0.0.1', '10.0.0.1', 1);
     expect(out.lookedUp).toEqual([]);
   });
 });
@@ -399,6 +406,8 @@ describe('operator denials on saved connections', () => {
   });
 });
 
+const flush = () => new Promise((r) => setTimeout(r, 30));
+
 describe('createStackResolver', () => {
   const dns = (table: Record<string, string[] | string>) => async (name: string) => {
     const hit = table[name];
@@ -419,7 +428,7 @@ describe('createStackResolver', () => {
       own,
       now,
     });
-    expect([...(await get())].sort()).toEqual(['172.18.0.3', '172.18.0.4', '172.18.0.5']);
+    expect([...(await get())!].sort()).toEqual(['172.18.0.3', '172.18.0.4', '172.18.0.5']);
   });
 
   it('is empty on a host-network or NAS install where a LAN server is called postgres', async () => {
@@ -428,18 +437,18 @@ describe('createStackResolver', () => {
       own,
       now,
     });
-    expect((await get()).size).toBe(0);
+    expect((await get())!.size).toBe(0);
     const lanDb = createStackResolver({
       resolve: dns({ 'portal-api': ['192.168.1.9'], postgres: ['192.168.1.50'] }),
       own,
       now,
     });
-    expect((await lanDb()).size).toBe(0);
+    expect((await lanDb())!.size).toBe(0);
   });
 
   it('is empty outside Docker where no stack name exists', async () => {
     const get = createStackResolver({ resolve: dns({}), own, now });
-    expect((await get()).size).toBe(0);
+    expect((await get())!.size).toBe(0);
   });
 
   it('keeps the last good set when a refresh times out, and refreshes in the background', async () => {
@@ -448,21 +457,214 @@ describe('createStackResolver', () => {
       postgres: ['172.18.0.3'],
     };
     const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
-    expect((await get()).has('172.18.0.3')).toBe(true);
+    expect((await get())!.has('172.18.0.3')).toBe(true);
     clock += 31_000;
     table = { 'portal-api': ['172.18.0.5'], postgres: 'ETIMEOUT' };
     // Stale: served at once, refresh runs behind it.
-    expect((await get()).has('172.18.0.3')).toBe(true);
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-    expect((await get()).has('172.18.0.3')).toBe(true);
+    expect((await get())!.has('172.18.0.3')).toBe(true);
+    await flush();
+    expect((await get())!.has('172.18.0.3')).toBe(true);
     // Later, with the network answering again, the set follows it.
     clock += 31_000;
     table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.8'] };
     await get();
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-    expect([...(await get())]).toContain('172.18.0.8');
+    await flush();
+    expect([...(await get())!]).toContain('172.18.0.8');
+  });
+
+  it('settles as empty when portal-api cannot be looked up, after a bounded number of tries', async () => {
+    for (const code of ['ESERVFAIL', 'EREFUSED', 'ECONNREFUSED', 'ETIMEOUT']) {
+      clock = 1_000;
+      const warn = jest.fn();
+      const get = createStackResolver({
+        resolve: (n) => dns({ 'portal-api': code, postgres: ['192.168.1.50'] })(n),
+        own,
+        now,
+        warn,
+      });
+      expect(await get()).toBeNull();
+      clock += 5_000;
+      expect(await get()).toBeNull();
+      clock += 5_000;
+      const third = await get();
+      expect(third).not.toBeNull();
+      expect(third!.size).toBe(0);
+      expect(warn).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('lets a list that finishes later replace the settled one', async () => {
+    let table: Record<string, string[] | string> = { 'portal-api': 'ESERVFAIL' };
+    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
+    for (let i = 0; i < 3; i += 1) {
+      await get();
+      clock += 5_000;
+    }
+    expect((await get())!.size).toBe(0);
+    await flush();
+    table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'] };
+    clock += 31_000;
+    await get();
+    await flush();
+    expect((await get())!.has('172.18.0.3')).toBe(true);
+  });
+
+  it('completes when the list finishes before the bound', async () => {
+    let table: Record<string, string[] | string> = { 'portal-api': 'ETIMEOUT' };
+    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
+    expect(await get()).toBeNull();
+    table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'] };
+    clock += 5_000;
+    expect((await get())!.has('172.18.0.3')).toBe(true);
+  });
+
+  it('takes a stack name that keeps failing as absent, after the same bound', async () => {
+    const get = createStackResolver({
+      resolve: (n) =>
+        dns({ 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'], nominatim: 'ESERVFAIL' })(n),
+      own,
+      now,
+    });
+    expect(await get()).toBeNull();
+    clock += 5_000;
+    expect(await get()).toBeNull();
+    clock += 5_000;
+    const set = await get();
+    expect([...set!].sort()).toEqual(['172.18.0.3', '172.18.0.5']);
+  });
+
+  it('repeats the warning every 10 minutes while the list is unfinished', async () => {
+    const warn = jest.fn();
+    const get = createStackResolver({
+      resolve: (n) => dns({ 'portal-api': ['172.18.0.5'], nominatim: 'ESERVFAIL' })(n),
+      own,
+      now,
+      warn,
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await get();
+      clock += 5_000;
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 3; i += 1) {
+      clock += 31_000;
+      await get();
+      await flush();
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    clock += 600_000;
+    await get();
+    await flush();
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('resolveStackName', () => {
+  const nx = Object.assign(new Error('nx'), { code: 'ENOTFOUND' });
+  const servfail = Object.assign(new Error('sf'), { code: 'ESERVFAIL' });
+
+  it('uses the IPv4 answer when the IPv6 one is late', async () => {
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: () => new Promise(() => undefined) },
+      'postgres',
+      20,
+    );
+    expect(out).toEqual([{ address: '172.18.0.3' }]);
+  });
+
+  it('uses the IPv4 answer when the IPv6 one fails', async () => {
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => Promise.reject(servfail) },
+      'postgres',
+      20,
+    );
+    expect(out).toEqual([{ address: '172.18.0.3' }]);
+  });
+
+  it('keeps the last IPv6 addresses when a later IPv6 answer is late or fails', async () => {
+    const memory = new Map<string, string[]>();
+    await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => ['fd00::3'] },
+      'postgres',
+      20,
+      memory,
+    );
+    const late = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: () => new Promise(() => undefined) },
+      'postgres',
+      20,
+      memory,
+    );
+    expect(late.map((a) => a.address)).toEqual(['172.18.0.3', 'fd00::3']);
+    const failed = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => Promise.reject(servfail) },
+      'postgres',
+      20,
+      memory,
+    );
+    expect(failed.map((a) => a.address)).toEqual(['172.18.0.3', 'fd00::3']);
+  });
+
+  it('forgets IPv6 addresses once the name has none', async () => {
+    const memory = new Map<string, string[]>([['postgres', ['fd00::3']]]);
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => Promise.reject(nx) },
+      'postgres',
+      20,
+      memory,
+    );
+    expect(out).toEqual([{ address: '172.18.0.3' }]);
+    expect(memory.has('postgres')).toBe(false);
+  });
+
+  it('keeps an IPv6 answer that arrives within the grace', async () => {
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => ['fd00::3'] },
+      'postgres',
+      20,
+    );
+    expect(out.map((a) => a.address)).toEqual(['172.18.0.3', 'fd00::3']);
+  });
+
+  it('reports not found only when both lookups say so, and an error otherwise', async () => {
+    await expect(
+      resolveStackName(
+        { resolve4: async () => Promise.reject(nx), resolve6: async () => Promise.reject(nx) },
+        'x',
+        20,
+      ),
+    ).rejects.toMatchObject({ code: 'ENOTFOUND' });
+    await expect(
+      resolveStackName(
+        { resolve4: async () => Promise.reject(nx), resolve6: async () => Promise.reject(servfail) },
+        'x',
+        20,
+      ),
+    ).rejects.toMatchObject({ code: 'ESERVFAIL' });
+  });
+});
+
+describe('before the stack addresses are known', () => {
+  const none = currentHostDenials({}, {});
+  const unknown = async () => null;
+
+  it('refuses a new connection with a plain message', async () => {
+    await expect(
+      assertPostgisHost('db.example.org', async () => [{ address: '10.1.2.3' }], none, unknown),
+    ).rejects.toThrow(/Try again in a moment/);
+  });
+
+  it('lets a saved connection carry on', async () => {
+    const ask = (mode: 'new' | 'saved') =>
+      new Promise<NodeJS.ErrnoException | null>((r) =>
+        guardedPostgisLookup(mode, async () => [{ address: '10.1.2.3' }], () => none, unknown)(
+          'db.example.org',
+          {},
+          (e) => r(e),
+        ),
+      );
+    expect((await ask('new'))?.code).toBe('ESTACKPENDING');
+    expect(await ask('saved')).toBeNull();
   });
 });
 

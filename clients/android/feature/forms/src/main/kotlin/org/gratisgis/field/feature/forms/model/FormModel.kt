@@ -192,7 +192,10 @@ data class FormModel(
  */
 object FormModelParser {
 
-  fun parse(schema: JsonObject, withoutQuestionId: String? = schema.str("geometryQuestionId")): FormModel =
+  fun parse(
+    schema: JsonObject,
+    withoutQuestionId: String? = schema.str("geometryQuestionId"),
+  ): FormModel =
     FormModel(
       title = schema.str("title").orEmpty(),
       questions = parseList(schema["questions"], withoutQuestionId, insideRepeat = false),
@@ -282,13 +285,12 @@ object FormModelParser {
       "note" -> QuestionKind.NOTE
       "divider" -> QuestionKind.DIVIDER
       "calculated" -> QuestionKind.CALCULATED
-      // Files are kept on the device and uploaded with the record, which
-      // is one record: an entry of a repeating group has no record of its
-      // own to hang them on, so those stay web rows.
-      "photo" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.PHOTO
-      "signature" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.SIGNATURE
-      "audio" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.AUDIO
-      "file" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.FILE
+      // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is
+      // named in the entry's answer by a placeholder and put in place when the record is sent.
+      "photo" -> QuestionKind.PHOTO
+      "signature" -> QuestionKind.SIGNATURE
+      "audio" -> QuestionKind.AUDIO
+      "file" -> QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE

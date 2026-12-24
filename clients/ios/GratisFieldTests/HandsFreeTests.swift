@@ -154,32 +154,102 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.active, "and the session's microphone was never started")
     }
 
-    func testAStopWaitsBehindTheLocationAlertAndIsReleasedWhenItIsGone() async {
-        let (hands, _, _, _) = await makeSession()
-        hands.otherAlertUp = true
-        hands.micStopped(.unavailable)
-        XCTAssertEqual(hands.problem, .unavailable, "kept while the location alert is up")
-        XCTAssertFalse(hands.canShowProblem, "not shown over the other alert")
-        hands.otherAlertUp = false
-        XCTAssertTrue(hands.canShowProblem, "released once the alert has really gone")
-        XCTAssertEqual(hands.problem, .unavailable, "and still there to say")
-        hands.covered = true
-        XCTAssertFalse(hands.canShowProblem, "a cover holds it too")
+    func testAPointThatNeverReachesAFormDoesNotRefuseTheNextOne() async {
+        // Averaging holds the point while fixes are collected; the person cancels it by hand before any form opens.
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point"))
+        await wait(0.2)
+        XCTAssertTrue(hands.dropping, "a point is being collected")
+        capture.cancel()
+        await wait(0.2)
+        XCTAssertFalse(hands.dropping, "a point cancelled before its form is over")
+        hands.mapHeard(heard("point"))
+        XCTAssertFalse(hands.mic.lines.contains("Last point not finished"), "the next point is taken, not refused")
     }
 
-    func testAStopStaysForAFormOpenForAsLongAsItTakes() async {
+    func testWordsFromACancelledPointAreNotTakenByAFormOpenedByHand() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point cover forty"))
+        await wait(0.2)
+        capture.cancel()
+        await wait(0.2)
+        // A form opened by hand now would take the words only if they were ready (VoiceInput.attach asks `carryReady`).
+        XCTAssertEqual(hands.mic.carry, "cover forty", "kept until a new point replaces it")
+        XCTAssertFalse(hands.mic.carryReady, "but a cancelled point's words are for no form")
+        hands.mapHeard(heard("point"))
+        XCTAssertNil(hands.mic.carry, "a new point with no words replaces them")
+    }
+
+    func testWordsAfterAPointAreReadyOnlyOnceItsFormIsHandedTheMap() async {
         let (hands, _, _, _) = await makeSession()
-        hands.covered = true
-        hands.micStopped(.noLanguagePack)
-        XCTAssertFalse(hands.needsRecheck, "no timer runs under a form, so none can give up on the message")
-        XCTAssertEqual(hands.problem, .noLanguagePack, "still there however long the form stays open")
-        hands.coverDismissed(stillCovered: false)
-        XCTAssertTrue(hands.canShowProblem, "released by the form leaving")
-        XCTAssertEqual(hands.problem, .noLanguagePack, "and still there to say")
-        hands.otherAlertUp = true
-        XCTAssertTrue(hands.needsRecheck, "only the map's own alert needs the backstop")
-        hands.mapClosed()
-        XCTAssertFalse(hands.needsRecheck, "the map closing ends it")
+        hands.mic.appVisible = true
+        hands.mapHeard(heard("point cover forty"))
+        XCTAssertFalse(hands.mic.carryReady, "placed, but not handed to a form yet")
+        // The capture hands the point over in the same step it places it, before the session looks again.
+        hands.pointHandedToForm()
+        XCTAssertTrue(hands.mic.carryReady, "its form may take them now")
+        XCTAssertEqual(hands.mic.carry, "cover forty")
+    }
+
+    func testAPointPlacedByHandTakesNoWords() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point cover forty"))
+        await wait(0.2)
+        capture.cancel()
+        await wait(0.2)
+        XCTAssertFalse(hands.dropping)
+        // A point placed by hand now is handed to its form: it is not the spoken point, so no words are ready.
+        hands.pointHandedToForm()
+        XCTAssertFalse(hands.mic.carryReady, "the cancelled point's words are not for a point placed by hand")
+    }
+
+    func testAFormClosedWithoutTakingReadyWordsDropsThemButNotWordsForTheNextPoint() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        hands.mapHeard(heard("point cover forty"))
+        hands.pointHandedToForm()
+        hands.formOpen = true
+        XCTAssertTrue(hands.mic.carryReady)
+        hands.formOpen = false
+        XCTAssertNil(hands.mic.carry, "the form never took them, so no later form may")
+        // Said inside a form for the next point: not ready, so closing the form keeps them.
+        hands.mic.carry = "height two"
+        hands.formOpen = true
+        hands.formOpen = false
+        XCTAssertEqual(hands.mic.carry, "height two", "waiting for the next point")
+    }
+
+    func testAFormThatFailsToBuildDoesNotRefuseTheNextPoint() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point"))
+        await wait(0.2)
+        // The point was handed to a form that is being built, then the capture is idle with nothing showing.
+        hands.formPending = true
+        capture.cancel()
+        await wait(0.2)
+        XCTAssertTrue(hands.dropping, "still a point on its way while its form is being built")
+        hands.formPending = false
+        XCTAssertFalse(hands.dropping, "the failed form frees the next point")
+        hands.mapHeard(heard("point"))
+        XCTAssertFalse(hands.mic.lines.contains("Last point not finished"))
+    }
+
+    func testASecondPointWhileAFormIsOpeningIsRefusedAndSaid() async {
+        let (hands, _, _, box) = await makeSession()
+        hands.mic.appVisible = true
+        hands.formsBuilding = 1
+        hands.mapHeard(Heard(alternatives: ["point"], confidences: []))
+        XCTAssertEqual(hands.mic.lines.first, "Last point not finished", "the person is told the second point was not taken")
+        XCTAssertFalse(hands.dropping, "and nothing was started that would replace the first form")
+        XCTAssertTrue(box.placed.isEmpty)
     }
 
     func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
@@ -212,13 +282,35 @@ final class HandsFreeTests: XCTestCase {
 
     func testClosingTheMapClearsWhatWasHeld() async {
         let (hands, _, _, _) = await makeSession()
-        hands.otherAlertUp = true
+        let alerts = MapAlertQueue(schedule: { _, _ in })
+        hands.alerts = alerts
+        alerts.setSheet(true)
+        alerts.add(.voice(.unavailable, stop: true))
         hands.micStopped(.unavailable)
         XCTAssertNotNil(hands.problem)
         hands.mapClosed()
-        XCTAssertNil(hands.problem, "nothing is left for a re-check to repeat")
+        XCTAssertNil(hands.problem, "nothing is left to say on a map that has gone")
+        XCTAssertTrue(alerts.pending.isEmpty, "and the queue is emptied with it")
         XCTAssertNil(hands.freshNotice())
         XCTAssertNil(hands.mic.stopped)
+    }
+
+    func testTheCoverFlagReachesTheAlertQueue() async {
+        let (hands, _, _, _) = await makeSession()
+        let alerts = MapAlertQueue(schedule: { _, _ in })
+        hands.alerts = alerts
+        hands.covered = true
+        XCTAssertTrue(alerts.busy, "a form being built holds every alert")
+        hands.coverDismissed(stillCovered: false)
+        XCTAssertFalse(hands.covered)
+    }
+
+    func testANewSessionMakesTheOldOnesEpochStale() async {
+        let (hands, _, _, _) = await makeSession()
+        let before = hands.epoch
+        hands.end()
+        hands.begin(layer)
+        XCTAssertEqual(hands.epoch, before + 1, "a stop message from the old session is no longer needed")
     }
 
     func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {

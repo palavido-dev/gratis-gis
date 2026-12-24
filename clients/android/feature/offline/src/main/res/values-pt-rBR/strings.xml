@@ -62,6 +62,10 @@
     <string name="account_signed_out">Sem sessão</string>
     <string name="account_session_ok">Conectado</string>
     <string name="account_storage_title">Armazenamento neste dispositivo</string>
+    <string name="account_networks_title">Redes de utilidades salvas</string>
+    <string name="account_networks_hint">Redes de utilidades salvas neste celular para rastrear sem conexão. Remover uma libera o espaço; ela é baixada de novo na próxima vez que você abrir com conexão.</string>
+    <string name="account_network_remove_title">Remover esta rede?</string>
+    <string name="account_network_remove_body">%1$s está salva neste celular e ocupa %2$s. Remover libera o espaço. Ela é baixada de novo na próxima vez que você abrir com conexão.</string>
     <string name="account_storage_loading">Calculando…</string>
     <string name="account_storage_total">%1$s em uso</string>
     <string name="account_storage_empty">Ainda não há nada guardado neste dispositivo.</string>

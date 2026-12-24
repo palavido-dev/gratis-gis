@@ -215,7 +215,8 @@ struct MapScreen: View {
     @State private var pendingDetails: (layerId: String, globalId: String)?
     @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
-    @State private var locateDialog: LocateDialog?
+    /// Every alert the map shows goes through this queue (see `MapAlertQueue`), so two never collide and none is dropped.
+    @StateObject private var alerts = MapAlertQueue()
     /// What waits to send and what was refused, for the header chips.
     @State private var unsentCounts = UnsentCounts()
     @StateObject private var battery = BatteryMonitor()
@@ -402,14 +403,16 @@ struct MapScreen: View {
             assistiveTechOn = Self.assistiveTechIsOn
         }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
-        .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
-            if locateDialog == .settings {
+        .alert(alertTitle, isPresented: Binding(get: { alerts.current != nil }, set: { _ in })) {
+            // Only a tapped button is an answer: SwiftUI may reset the binding itself when it drops an alert.
+            if alertOpensSettings {
                 Button(String(localized: "capture_settings_open")) {
+                    alerts.answered()
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             }
-            Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
-        } message: { Text("capture_settings_body") }
+            Button(String(localized: alertCloseKey), role: .cancel) { alerts.answered() }
+        } message: { alertMessage }
         .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }, choices: titleMenuShown ? titleChoices : [], onChoose: switchCollection) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             HeaderQueueChips(waiting: unsentCounts.waiting, refused: unsentCounts.refused, online: connectivity.online,
@@ -447,7 +450,7 @@ struct MapScreen: View {
             }
             .presentationDetents([.height(400 + (collectionNetworkId != nil ? 56 : 0) + (canStartVoicePoints ? 56 : 0))])
         }
-        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) {
+        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); coverLeft() }) {
             if case .ready(let content) = model.state {
                 ScanToFindView(
                     lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
@@ -494,7 +497,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); coverLeft() }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
                                   voiceSession: handsFree.on ? handsFree.mic : nil,
@@ -556,7 +559,9 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
-            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil))
+            .onChange(of: anySheetUp) { alerts.setSheet($0) }
+            .onAppear { handsFree.alerts = alerts; alerts.setSheet(anySheetUp) }
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, alerts: alerts))
     }
 
     /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
@@ -567,6 +572,22 @@ struct MapScreen: View {
                 .frame(minHeight: Spacing.touchTarget)
         }
         .accessibilityLabel(Text("collection_drafts_title"))
+    }
+
+    /// A form or the scanner has finished leaving. The sheet state is passed along, because what the cover's closing opened
+    /// (the parent's details) is not yet in what the hands-free session knows.
+    private func coverLeft() {
+        let still = formModel != nil || showScan
+        // What the cover's closing opened (a related record's form reopens the parent's details) is told first, so the
+        // map is never seen as quiet in between.
+        alerts.setSheet(anySheetUp)
+        handsFree.coverDismissed(stillCovered: still)
+    }
+
+    /// Any sheet of the map is on screen. A stop message waits for them all: an alert from under a sheet is dropped.
+    private var anySheetUp: Bool {
+        showMore || !tapChoices.isEmpty || showRecent || showDrafts || previewDraft != nil || showList || showDownload
+            || shown != nil || showLayers || showTrace
     }
 
     private var withDetails: some View {
@@ -588,6 +609,15 @@ struct MapScreen: View {
                 LayersSheet(content: content, model: model, online: connectivity.online, previews: previews,
                             onOfflineMaps: { choice in moreChoice = choice; showLayers = false })
                     .presentationDetents([.medium, .large])
+            }
+        }
+        .onChange(of: anySheetUp) { open in
+            // UI tests: listening stops while a sheet is up, to check the stop message waits for it.
+            if open, UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "ask_with_sheet" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { askLocateDialog(.restricted) }
+            }
+            if open, UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_sheet" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { handsFree.micStopped(.unavailable) }
             }
         }
         .task {
@@ -1160,6 +1190,52 @@ struct MapScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
+    /// The location alert goes through the queue like every other: it is shown when nothing covers the map, and dropped
+    /// if location has been turned on by then.
+    private func askLocateDialog(_ d: LocationAlert) {
+        alerts.add(.location(d), stillNeeded: { [self] in
+            guard let support else { return false }
+            // UI tests: location is off (or about to be said so) whatever the simulator's permission is.
+            if UITestSeam.isActive {
+                let env = ProcessInfo.processInfo.environment
+                if env["GG_UITEST_LOCATION"] != nil || env["GG_UITEST_VOICE"] == "stop_with_locate_dialog" { return true }
+            }
+            switch support.location.permission {
+            case .denied, .approximateOnly, .restricted: return true
+            default: return false
+            }
+        })
+    }
+
+    private var alertTitle: String {
+        switch alerts.current {
+        case .location?: return String(localized: "capture_settings_title")
+        case .voice(_, let stop)?: return String(localized: stop ? "voice_problem_stopped_title" : "voice_problem_title")
+        case nil: return ""
+        }
+    }
+
+    private var alertOpensSettings: Bool {
+        switch alerts.current {
+        case .location(let d)?: return d == .settings
+        case .voice(let p, _)?: return p.opensSettings
+        case nil: return false
+        }
+    }
+
+    private var alertCloseKey: String.LocalizationValue {
+        if case .location? = alerts.current { return "capture_permission_not_now" }
+        return "voice_problem_close"
+    }
+
+    @ViewBuilder private var alertMessage: some View {
+        switch alerts.current {
+        case .location?: Text("capture_settings_body")
+        case .voice(let p, _)?: Text(p.message)
+        case nil: EmptyView()
+        }
+    }
+
     /// Centre the map on the phone. With no fresh fix yet it waits for the next one (a tap right after the map opens
     /// still works). A permission to ask for is asked for; a refused or coarse one is explained before Settings.
     private func locate() {
@@ -1168,8 +1244,11 @@ struct MapScreen: View {
         case .notDetermined:
             support.location.requestPermission()
             pendingLocate = true
-        case .denied, .approximateOnly: locateDialog = .settings
-        case .restricted: locateDialog = .restricted
+        case .denied, .approximateOnly: askLocateDialog(.settings)
+        case .restricted: askLocateDialog(.restricted)
+        // UI tests: location is off, whatever the simulator says.
+        case .granted where UITestSeam.isActive && ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "restricted":
+            askLocateDialog(.restricted)
         case .granted:
             if let fix = PhotoSupport.usableFix(support.location.fix, permission: .granted) {
                 model.send(.center(LatLon(lat: fix.lat, lon: fix.lon)))
@@ -1252,9 +1331,16 @@ struct MapScreen: View {
             // A placed feature opens its form, with its draft already written. A code scanned for it goes in once.
             let scanned = scanForNew
             scanForNew = nil
+            // Hands-free: the point is on its way to a form from now until the form is up or has failed.
+            handsFree.pointHandedToForm()
             Task {
                 captureError = nil
-                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch { captureError = error.localizedDescription }
+                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch {
+                    captureError = error.localizedDescription
+                    // No form is coming: the point is over, and what was said after it has nowhere to go.
+                    handsFree.formPending = false
+                    handsFree.mic.carry = nil
+                }
                 await loadDrafts()
             }
         }
@@ -1295,10 +1381,23 @@ struct MapScreen: View {
     /// A form is being built: the map counts as covered from now, so a voice stop that arrives meanwhile waits for the
     /// form to leave instead of colliding with its cover. It stays on once the cover is up (its dismissal turns it off).
     private func building<T>(_ make: () async throws -> T) async throws -> T {
+        // An alert is on screen as hands-free opens a form (the person said "point" with the alert up): the form's cover
+        // would be dropped over it. Going covered puts the alert back in the queue (nothing is lost, it is said after the
+        // form), and the form waits for the alert's dismissal to finish before it presents. With the screen off, the
+        // person is told something is waiting.
+        let alertWasUp = alerts.current != nil
+        if alertWasUp, !handsFree.visible {
+            handsFree.mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "a message is waiting, open the app", line: "Message waiting"))
+        }
+        defer { if alertWasUp { handsFree.noteAlertWait() } }
         handsFree.covered = true
         handsFree.formsBuilding += 1
         defer { handsFree.formsBuilding -= 1 }
-        do { return try await make() } catch {
+        do {
+            let made = try await make()
+            if alertWasUp { try? await Task.sleep(nanoseconds: 700_000_000) }
+            return made
+        } catch {
             // Another form (or the scanner) may be up: only turn it off when nothing is.
             handsFree.coverDismissed(stillCovered: formModel != nil || showScan)
             throw error
@@ -1310,7 +1409,7 @@ struct MapScreen: View {
         handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
         // UI tests: the location alert is up when listening stops, to check the stop message waits behind it.
         if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_locate_dialog" {
-            locateDialog = .restricted
+            askLocateDialog(.restricted)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handsFree.micStopped(.unavailable) }
         }
     }
@@ -1839,7 +1938,7 @@ struct LayersSheet: View {
             .navigationTitle(hasBasemaps ? Text(verbatim: "") : Text("map_layers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() }.accessibilityIdentifier("layers.close") }
             }
             .background(Contour.surface1)
         }
@@ -2120,7 +2219,6 @@ extension DraftSummary {
 }
 
 /// What Locate says when it cannot centre the map.
-private enum LocateDialog { case settings, restricted }
 
 /// The compass, in its own view so only it redraws as the map turns.
 private struct CompassControl: View {

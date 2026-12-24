@@ -911,6 +911,146 @@
         }
       }
     },
+    "account_network_remove_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is saved on this phone and takes %2$@. Removing it frees the space. It downloads again the next time you open it while online."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ est enregistré sur ce téléphone et occupe %2$@. Le supprimer libère l'espace. Il se télécharge de nouveau la prochaine fois que vous l'ouvrez en ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ está guardada en este teléfono y ocupa %2$@. Quitarla libera el espacio. Se descarga de nuevo la próxima vez que la abras con conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ist auf diesem Telefon gespeichert und belegt %2$@. Das Entfernen gibt den Speicher frei. Es wird beim nächsten Öffnen mit Verbindung erneut geladen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ está salva neste celular e ocupa %2$@. Remover libera o espaço. Ela é baixada de novo na próxima vez que você abrir com conexão."
+          }
+        }
+      }
+    },
+    "account_network_remove_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this network?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer ce réseau ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quitar esta red?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Netz entfernen?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover esta rede?"
+          }
+        }
+      }
+    },
+    "account_networks_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utility networks saved on this phone for tracing without a connection. Removing one frees its space; it downloads again the next time you open it while online."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réseaux de services publics enregistrés sur ce téléphone pour tracer sans connexion. En supprimer un libère de l'espace; il se télécharge de nouveau la prochaine fois que vous l'ouvrez en ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redes de servicios públicos guardadas en este teléfono para trazar sin conexión. Quitar una libera su espacio; se descarga de nuevo la próxima vez que la abras con conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versorgungsnetze, die auf diesem Telefon für das Verfolgen ohne Verbindung gespeichert sind. Das Entfernen gibt Speicher frei; das Netz wird beim nächsten Öffnen mit Verbindung erneut geladen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redes de utilidades salvas neste celular para rastrear sem conexão. Remover uma libera o espaço; ela é baixada de novo na próxima vez que você abrir com conexão."
+          }
+        }
+      }
+    },
+    "account_networks_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved utility networks"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réseaux de services publics enregistrés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redes de servicios públicos guardadas"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Versorgungsnetze"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redes de utilidades salvas"
+          }
+        }
+      }
+    },
     "account_policy_title": {
       "extractionState": "manual",
       "localizations": {
@@ -7741,6 +7881,111 @@
         }
       }
     },
+    "collection_remove_keep_network": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove, keep its utility network"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer, garder son réseau de services publics"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar, conservar su red de servicios públicos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen, Versorgungsnetz behalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover, manter a rede de utilidades"
+          }
+        }
+      }
+    },
+    "collection_remove_network": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also remove its saved utility network (%1$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer aussi son réseau de services publics enregistré (%1$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar también su red de servicios públicos guardada (%1$@)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch das gespeicherte Versorgungsnetz entfernen (%1$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover também a rede de utilidades salva (%1$@)"
+          }
+        }
+      }
+    },
+    "collection_remove_network_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its utility network stays on the phone, because another downloaded collection uses it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son réseau de services publics reste sur le téléphone, car une autre collection téléchargée l’utilise."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su red de servicios públicos se queda en el teléfono, porque otra colección descargada la usa."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Versorgungsnetz bleibt auf dem Telefon, weil eine andere heruntergeladene Sammlung es nutzt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A rede de utilidades continua no celular, porque outra coleção baixada a usa."
+          }
+        }
+      }
+    },
     "collection_remove_next": {
       "extractionState": "manual",
       "localizations": {
@@ -7877,6 +8122,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ainda não enviado: edições %1$lld, rascunhos %2$lld, fotos %3$lld. Serão perdidos se você remover."
+          }
+        }
+      }
+    },
+    "collection_remove_with_network": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove and its utility network (%1$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer avec son réseau de services publics (%1$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar con su red de servicios públicos (%1$@)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen, mit seinem Versorgungsnetz (%1$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover com a rede de utilidades (%1$@)"
           }
         }
       }
@@ -27868,6 +28148,41 @@
         }
       }
     },
+    "outbox_keep_copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep a copy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder une copie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar copia"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie sichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cópia"
+          }
+        }
+      }
+    },
     "outbox_mode_every": {
       "extractionState": "manual",
       "localizations": {
@@ -28509,6 +28824,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O envio demorou demais e foi interrompido. Ele tentará de novo."
+          }
+        }
+      }
+    },
+    "outbox_photo_unplaced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file has no place left in its record, so it was not sent: %1$@ on %2$@ %3$@. Keep a copy off the phone, then discard it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$@ dans %2$@ %3$@. Gardez une copie hors du téléphone, puis supprimez-le."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo ya no tiene lugar en su registro, así que no se envió: %1$@ en %2$@ %3$@. Guarde una copia fuera del teléfono y luego descártelo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei hat in ihrem Datensatz keinen Platz mehr und wurde nicht gesendet: %1$@ bei %2$@ %3$@. Sichern Sie eine Kopie außerhalb des Telefons und verwerfen Sie sie dann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não tem mais lugar no registro e não foi enviado: %1$@ em %2$@ %3$@. Guarde uma cópia fora do telefone e depois descarte."
           }
         }
       }
@@ -29559,6 +29909,111 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "outbox_send_without": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send without the missing file"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer sans le fichier manquant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar sin el archivo que falta"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne die fehlende Datei senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar sem o arquivo ausente"
+          }
+        }
+      }
+    },
+    "outbox_send_without_go": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        }
+      }
+    },
+    "outbox_send_without_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These questions lose their file: %1$@. The rest of the record is sent."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces questions perdent leur fichier : %1$@. Le reste de l'enregistrement est envoyé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas preguntas pierden su archivo: %1$@. El resto del registro se envía."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Fragen verlieren ihre Datei: %1$@. Der Rest des Datensatzes wird gesendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas perguntas perdem o arquivo: %1$@. O restante do registro é enviado."
           }
         }
       }
@@ -32766,6 +33221,101 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%1$lld edições ainda não foram enviadas. Elas ficam neste aparelho, mas para entrar de novo é preciso ter conexão com o portal."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "signout_drafts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld draft is not finished. It stays on this phone, under this account."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld drafts are not finished. They stay on this phone, under this account."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld brouillon n’est pas terminé. Il reste sur ce téléphone, sous ce compte."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld brouillons ne sont pas terminés. Ils restent sur ce téléphone, sous ce compte."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld borrador no está terminado. Se queda en este teléfono, bajo esta cuenta."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld borradores no están terminados. Se quedan en este teléfono, bajo esta cuenta."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Entwurf ist nicht fertig. Er bleibt auf diesem Telefon, unter diesem Konto."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Entwürfe sind nicht fertig. Sie bleiben auf diesem Telefon, unter diesem Konto."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld rascunho não está concluído. Ele fica neste celular, nesta conta."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld rascunhos não estão concluídos. Eles ficam neste celular, nesta conta."
                 }
               }
             }
