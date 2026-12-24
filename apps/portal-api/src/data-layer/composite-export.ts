@@ -326,6 +326,7 @@ async function collectionWritesLayer(
 ): Promise<boolean> {
   const d = data as { mapId?: unknown; targets?: unknown } | null;
   if (typeof d?.mapId === 'string' && d.mapId.length > 0) {
+    // A map in the trash still counts: the collection's records were written through it and keep their answers.
     const map = await prisma.item.findFirst({
       where: { id: d.mapId, orgId, type: 'map' },
       select: { data: true },
@@ -447,7 +448,12 @@ export async function resolveExtraColumns(args: {
     const id = (q as { id?: unknown } | null)?.id;
     if (typeof id === 'string') known.add(id);
   }
-  const orphans = await scanOrphanQuestions(args.batches(), known, args.declared);
+  // Name, address and consent shapes are specific. A grid or hotspot is only a guess from the shape, so it is
+  // taken only on a layer that has (or had) a form: any other layer's nested properties (imported data, a barcode
+  // object) must export exactly as they did before.
+  const orphans = (await scanOrphanQuestions(args.batches(), known, args.declared)).filter(
+    (o) => o['type'] !== 'orphan-json' || questions.length > 0,
+  );
   return compositeExportColumns([...questions, ...orphans], args.declared, args.reservedHeaders);
 }
 

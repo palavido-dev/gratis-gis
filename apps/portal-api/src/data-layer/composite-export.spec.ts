@@ -7,6 +7,7 @@ import {
   linkedFormQuestions,
   extraProperties,
   orphanAnswerQuestions,
+  resolveExtraColumns,
   scanOrphanQuestions,
 } from './composite-export.js';
 import { featuresToCsv } from './csv-export.js';
@@ -185,5 +186,49 @@ describe('composite answer export columns', () => {
     expect(out['Name']).toBe('Smith, Jane');
     expect(out['who']).toEqual(props.who);
     expect(props).not.toHaveProperty('Name');
+  });
+
+  it('adds no column for nested properties on a layer that has no form', async () => {
+    const prisma = { item: { findMany: async () => [], findFirst: async () => null } };
+    async function* rows() {
+      yield [{ properties: { barcode: { value: 'x', format: 'qr' }, meta: { a: 'b' }, spots: [{ x: 1, y: 2 }] } }];
+    }
+    const extra = await resolveExtraColumns({
+      prisma,
+      orgId: 'o',
+      itemId: 'i',
+      layerKey: 'l',
+      declared: [],
+      reservedHeaders: [],
+      mapItemIds: () => [],
+      batches: rows,
+    });
+    expect(extra).toEqual([]);
+  });
+
+  it('keeps a removed question\'s grid answer as JSON text on a layer that has a form', async () => {
+    const prisma = {
+      item: {
+        findMany: async (a: unknown) =>
+          (a as { where: { type: string } }).where.type === 'form'
+            ? [{ id: 'f1', data: { linkedLayerId: 'i', questions: [{ id: 'who', type: 'name', label: 'Name' }] } }]
+            : [],
+        findFirst: async () => null,
+      },
+    };
+    async function* rows() {
+      yield [{ properties: { gone_grid: { r1: 'yes' } } }];
+    }
+    const extra = await resolveExtraColumns({
+      prisma,
+      orgId: 'o',
+      itemId: 'i',
+      layerKey: 'l',
+      declared: [],
+      reservedHeaders: [],
+      mapItemIds: () => [],
+      batches: rows,
+    });
+    expect(extra.map((c) => c.questionId)).toContain('gone_grid');
   });
 });

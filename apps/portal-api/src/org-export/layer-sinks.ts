@@ -478,7 +478,14 @@ class GdalSink implements FormatSink {
     // Shared datasets name the table; GeoPackage and File Geodatabase
     // table names keep letters, digits and underscores, and start with a letter.
     const table = this.spec.shared ? tableName(layer.name) : layer.name;
-    const gdalLayer = ds.layers.create(table, layer.geometryType === null ? null : srs, geomType);
+    // A shapefile's text is written in Latin-1 unless told otherwise, which turns Cyrillic, Greek, Chinese,
+    // emoji and the euro sign into "?". UTF-8 also writes the .cpg file that QGIS and ArcGIS Pro read.
+    const gdalLayer = ds.layers.create(
+      table,
+      layer.geometryType === null ? null : srs,
+      geomType,
+      this.spec.format === 'shapefile' ? ['ENCODING=UTF-8'] : [],
+    );
 
     const { idColumn, columns } = columnNames(layer.fields, this.spec.maxColumn);
     gdalLayer.fields.add(new gdal.FieldDefn(idColumn, gdal.OFTString));
