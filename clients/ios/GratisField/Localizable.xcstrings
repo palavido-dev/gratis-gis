@@ -14895,31 +14895,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This list has not been downloaded. Connect and open this collection again."
+            "value": "This list is not on the phone. Connect, then open the form again. If it still does not show, ask the form's owner."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cette liste n'a pas été téléchargée. Connectez-vous et rouvrez cette collection."
+            "value": "Cette liste n'est pas sur le téléphone. Connectez-vous, puis rouvrez le formulaire. Si elle ne s'affiche toujours pas, demandez au propriétaire du formulaire."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta lista no se ha descargado. Conéctese y vuelva a abrir esta colección."
+            "value": "Esta lista no está en el teléfono. Conéctese y vuelva a abrir el formulario. Si sigue sin aparecer, pregunte al propietario del formulario."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Liste wurde nicht heruntergeladen. Stellen Sie eine Verbindung her und öffnen Sie diese Sammlung erneut."
+            "value": "Diese Liste ist nicht auf dem Telefon. Stellen Sie eine Verbindung her und öffnen Sie das Formular erneut. Wenn sie weiterhin fehlt, fragen Sie den Eigentümer des Formulars."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta lista não foi baixada. Conecte-se e abra esta coleção novamente."
+            "value": "Esta lista não está no telefone. Conecte-se e abra o formulário novamente. Se ainda não aparecer, pergunte ao proprietário do formulário."
           }
         }
       }
@@ -16040,6 +16040,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salvar rascunho"
+          }
+        }
+      }
+    },
+    "form_saved_draft_list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved as a draft. This question needs a list that is not on this phone. Connect, then open the draft to finish. If it still does not show, ask the form's owner."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistré comme brouillon. Cette question a besoin d'une liste qui n'est pas sur ce téléphone. Connectez-vous, puis ouvrez le brouillon pour terminer. Si elle ne s'affiche toujours pas, demandez au propriétaire du formulaire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardado como borrador. Esta pregunta necesita una lista que no está en este teléfono. Conéctese y abra el borrador para terminar. Si sigue sin aparecer, pregunte al propietario del formulario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Entwurf gespeichert. Diese Frage braucht eine Liste, die nicht auf diesem Telefon ist. Stellen Sie eine Verbindung her und öffnen Sie den Entwurf, um fertig zu werden. Wenn sie weiterhin fehlt, fragen Sie den Eigentümer des Formulars."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvo como rascunho. Esta pergunta precisa de uma lista que não está neste telefone. Conecte-se e abra o rascunho para terminar. Se ainda não aparecer, pergunte ao proprietário do formulário."
           }
         }
       }

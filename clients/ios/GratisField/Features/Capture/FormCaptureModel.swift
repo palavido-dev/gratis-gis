@@ -84,6 +84,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     var ruleLists: RuleListAPI?
     private let db: FieldDatabase
     private let engine: FieldEngine
+    /// Asks the portal for a pick list the phone does not hold; nil with no portal.
+    private var fetchPickList: ((String) async -> PickListRefs.Fetched?)?
     private let gps: GpsRuling
     private let userRequiredM: () -> Double?
     private var capturedHash: String?
@@ -119,7 +121,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
-                        fetchPickList: ((String) async -> JSONValue?)? = nil,
+                        fetchPickList: ((String) async -> PickListRefs.Fetched?)? = nil,
                         existingAttachments: (() async -> ExistingAttachments?)? = nil,
                         deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
                         classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
@@ -165,6 +167,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
+        model.fetchPickList = fetchPickList
         if placedByForm {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
@@ -305,7 +308,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// A select question's choices come from its pick list: put them in before the engine or the screen sees the form.
-    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase, fetch: ((String) async -> JSONValue?)? = nil) async throws -> JSONObject {
+    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase, fetch: ((String) async -> PickListRefs.Fetched?)? = nil) async throws -> JSONObject {
         let ids = PickListResolver.referencedIds(schema)
         if ids.isEmpty { return schema }
         // A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now.
@@ -322,6 +325,37 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             lists[id] = PickListResolver.choicesOf(data)
         }
         return PickListResolver.resolve(schema, lists: lists)
+    }
+
+    /// Submit was pressed on a form held up only by pick lists the phone lacks. Ask for them first: if they arrive the
+    /// form takes their choices (the answers so far kept, saved as a draft) and the person answers as usual. If not, the
+    /// record is kept as a draft and the person is told so, in plain words. Returns true when it handled the press.
+    /// Android `FormCaptureViewModel.healBeforeSubmit`.
+    private func healBeforeSubmit() async -> Bool {
+        let waiting = WebOnlyQuestions.waitingForList(WebOnlyQuestions.of(controller.model, controller.snapshot))
+        if waiting.isEmpty { return false }
+        var healed = 0
+        if let fetch = fetchPickList {
+            let db = self.db
+            healed = await PickListRefs.healMissing(ids: Set(controller.session.pendingPickListIds), have: { (try? await db.form(id: PickListRefs.key($0))) != nil },
+                                                    fetch: fetch, store: { id, data in
+                try? await db.upsert(FormRecord(id: PickListRefs.key(id), schemaJson: data.jsonString, requiredEngineVersion: nil,
+                                                cachedAt: ISO8601DateFormatter().string(from: Date())))
+            })
+        }
+        await persist()
+        if healed > 0 {
+            var lists: [String: [FormChoice]] = [:]
+            for id in controller.session.pendingPickListIds {
+                guard let row = try? await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+                lists[id] = PickListResolver.choicesOf(data)
+            }
+            controller.session.fillPickLists(lists)
+            controller.choicesChanged()
+            return true
+        }
+        message = String(localized: "form_saved_draft_list")
+        return true
     }
 
     // MARK: the draft
@@ -498,6 +532,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         saving = true
         message = nil
         defer { saving = false }
+        if await healBeforeSubmit() { return false }
         guard let outcome = await controller.submit() else { return false }
         guard case .valid(_, var properties, var blobs) = outcome else { return false }
         if let editing = setup.editing {

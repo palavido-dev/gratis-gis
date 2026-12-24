@@ -95,9 +95,14 @@ final class AppModel: ObservableObject {
     private(set) var client: PortalClient?
 
     /// Asks the portal for a pick list a form needs and the phone does not hold. nil answer: it could not be had now.
-    var pickListFetcher: (String) async -> JSONValue? {
-        { [weak self] id in try? await self?.client?.getItem(id: id).data }
+    /// Not asked at all when the phone knows it has no route.
+    var pickListFetcher: (String) async -> PickListRefs.Fetched? {
+        { [weak self] id in
+            guard let self, self.pickListNet.online, let item = try? await self.client?.getItem(id: id) else { return nil }
+            return PickListRefs.Fetched(type: item.type, data: item.data)
+        }
     }
+    private let pickListNet = ConnectivityMonitor()
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }

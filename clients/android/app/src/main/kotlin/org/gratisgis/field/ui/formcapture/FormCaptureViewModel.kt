@@ -327,6 +327,7 @@ class FormCaptureViewModel(
         val earlyAnswers = early?.let { runCatching { json.parseToJsonElement(it.responseJson).jsonObject }.getOrNull() }
         if (earlyAnswers != null && RelatedParent.read(earlyAnswers) != null) placeByForm = false
       }
+      pickListSchema = rawSchema
       val resolved = resolvePickLists(rawSchema)
       val schema = if (placeByForm) {
         FormPlacement.withLocationQuestion(resolved, getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_question))
@@ -455,21 +456,54 @@ class FormCaptureViewModel(
   private suspend fun resolvePickLists(schema: JsonObject): JsonObject {
     val ids = PickListResolver.referencedIds(schema)
     if (ids.isEmpty()) return schema
-    // A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now.
-    PickListRefs.healMissing(
-      ids,
-      have = { app.db.forms().get(PickListRefs.key(it)) != null },
-      fetch = { app.portal.getItem(it).data },
-      store = { id, data ->
-        app.db.forms().upsert(FormEntity(id = PickListRefs.key(id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
-      },
-    )
+    healPickLists(ids)
     val lists = ids.mapNotNull { id ->
       val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
       val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
       id to PickListResolver.choicesOf(data)
     }.toMap()
     return PickListResolver.resolve(schema, lists)
+  }
+
+  /** The unresolved form, kept so a list that arrives later can be put in. */
+  private var pickListSchema: JsonObject? = null
+
+  /**
+   * A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now,
+   * all at once under one cap, and not at all when the phone knows it is offline. Returns how many arrived.
+   */
+  private suspend fun healPickLists(ids: Set<String>): Int = PickListRefs.healMissing(
+    ids,
+    have = { app.db.forms().get(PickListRefs.key(it)) != null },
+    fetch = { id -> app.portal.getItem(id).let { PickListRefs.Fetched(it.type, it.data) } },
+    store = { id, data ->
+      app.db.forms().upsert(FormEntity(id = PickListRefs.key(id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+    },
+    online = { app.connectivity.online.value },
+  )
+
+  /**
+   * Submit was pressed on a form held up only by pick lists the phone lacks. Ask for them first: if they arrive the form
+   * is rebuilt with its choices (the answers so far kept, as a draft) and the person answers as usual. If not, the
+   * record is kept as a draft and the person is told so, in plain words. Returns true when it handled the press.
+   */
+  private suspend fun healBeforeSubmit(onRefused: (Map<String, String>, String?) -> Unit): Boolean {
+    val model = _state.value.model ?: return false
+    val waiting = WebOnlyQuestions.waitingForList(WebOnlyQuestions.of(model, _state.value.snapshot))
+    if (waiting.isEmpty()) return false
+    val raw = pickListSchema ?: return false
+    val healed = healPickLists(PickListResolver.referencedIds(raw))
+    persist()
+    if (healed > 0) {
+      photoWatch?.cancel()
+      blobWatch?.cancel()
+      load(_state.value.draftId)
+      return true
+    }
+    val m = getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_saved_draft_list)
+    _state.update { it.copy(message = m) }
+    onRefused(emptyMap(), m)
+    return true
   }
 
   /** Keep [FormCaptureState.blobs] in step with the files the answers name. */
@@ -893,6 +927,7 @@ class FormCaptureViewModel(
       _state.update { it.copy(busy = true, message = null) }
       try {
         val owner = scope ?: error("Signed out")
+        if (healBeforeSubmit(onRefused)) return@launch
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> {
             _state.update { it.copy(snapshot = out.snapshot) }
