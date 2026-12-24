@@ -581,6 +581,42 @@ describe('resolveStackName', () => {
     expect(out).toEqual([{ address: '172.18.0.3' }]);
   });
 
+  it('keeps the last IPv6 addresses when a later IPv6 answer is late or fails', async () => {
+    const memory = new Map<string, string[]>();
+    await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => ['fd00::3'] },
+      'postgres',
+      20,
+      memory,
+    );
+    const late = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: () => new Promise(() => undefined) },
+      'postgres',
+      20,
+      memory,
+    );
+    expect(late.map((a) => a.address)).toEqual(['172.18.0.3', 'fd00::3']);
+    const failed = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => Promise.reject(servfail) },
+      'postgres',
+      20,
+      memory,
+    );
+    expect(failed.map((a) => a.address)).toEqual(['172.18.0.3', 'fd00::3']);
+  });
+
+  it('forgets IPv6 addresses once the name has none', async () => {
+    const memory = new Map<string, string[]>([['postgres', ['fd00::3']]]);
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => Promise.reject(nx) },
+      'postgres',
+      20,
+      memory,
+    );
+    expect(out).toEqual([{ address: '172.18.0.3' }]);
+    expect(memory.has('postgres')).toBe(false);
+  });
+
   it('keeps an IPv6 answer that arrives within the grace', async () => {
     const out = await resolveStackName(
       { resolve4: async () => ['172.18.0.3'], resolve6: async () => ['fd00::3'] },

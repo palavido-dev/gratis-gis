@@ -384,12 +384,15 @@ type NameResolver = {
  * Look a name up with c-ares and the container's own resolver, off
  * libuv's thread pool, so a slow lookup of a name an author typed
  * cannot delay this one. The IPv4 answer counts as soon as it is in;
- * IPv6 gets a short grace and is dropped if it is late or fails.
+ * IPv6 gets a short grace; if it is late or fails, the name's last
+ * IPv6 addresses (kept in `lastV6`) stand in for it, and a name with
+ * no IPv6 records forgets them.
  */
 export async function resolveStackName(
   resolver: NameResolver,
   name: string,
   graceMs: number = STACK_AAAA_GRACE_MS,
+  lastV6: Map<string, string[]> = new Map(),
 ): Promise<Array<{ address: string }>> {
   type Outcome = { ok: true; v: string[] } | { ok: false; e: unknown };
   const wrap = (p: Promise<string[]>): Promise<Outcome> =>
@@ -410,6 +413,9 @@ export async function resolveStackName(
   for (const r of [r4, r6]) {
     if (r && r.ok) out.push(...r.v.map((address) => ({ address })));
   }
+  if (r6 && r6.ok) lastV6.set(name, r6.v);
+  else if (r6 && !r6.ok && NOT_HERE.has((r6.e as { code?: string } | null)?.code ?? '')) lastV6.delete(name);
+  else if (r4.ok) out.push(...(lastV6.get(name) ?? []).map((address) => ({ address })));
   if (out.length > 0) return out;
   const failure = [r4, r6].find(
     (r) => r && !r.ok && !NOT_HERE.has((r.e as { code?: string } | null)?.code ?? ''),
@@ -418,8 +424,10 @@ export async function resolveStackName(
   throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
 }
 
+const lastStackV6 = new Map<string, string[]>();
+
 async function resolveWithResolver(name: string): Promise<Array<{ address: string }>> {
-  return resolveStackName(new Resolver({ timeout: STACK_LOOKUP_MS, tries: 1 }), name);
+  return resolveStackName(new Resolver({ timeout: STACK_LOOKUP_MS, tries: 1 }), name, undefined, lastStackV6);
 }
 
 const stackLog = new Logger('PostgisHost');
