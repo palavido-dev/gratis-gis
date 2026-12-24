@@ -9,7 +9,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   MAX_IDENTITY_LENGTH,
   MAX_LOOKUP_CANDIDATES,
-  MAX_LOOKUP_ROWS,
   MAX_LOOKUP_ROWS_PER_SOURCE,
   MAX_VISIBILITY_CHECKS,
   MAX_LOOKUP_SOURCES,
@@ -122,14 +121,19 @@ export class SourceFingerprintService {
       owner: { select: { username: true, fullName: true } },
     } as const;
 
-    // 1. The caller's own copies. The owner can always see them, so no visibility call and no per-source cap
-    //    is needed, and nobody else's layers can push one out of the answer.
-    const own = await this.prisma.itemSourceFingerprint.findMany({
-      where: { orgId: user.orgId, fingerprint: { in: distinct }, item: { ownerId: user.id, ...live } },
-      select: { fingerprint: true, copiedAt: true, item: { select: itemSelect } },
-      orderBy: { copiedAt: 'desc' },
-      take: MAX_LOOKUP_ROWS,
-    });
+    // 1. The caller's own copies. The owner can always see them, so no visibility call is needed, and
+    //    nobody else's layers can push one out of the answer. A few rows per source, from an indexed
+    //    query for each, so reading each layer's data (to count its layers) stays small.
+    const own = new Map<string, { copiedAt: Date; item: ItemRow }[]>();
+    for (const print of distinct) {
+      const rows = await this.prisma.itemSourceFingerprint.findMany({
+        where: { orgId: user.orgId, fingerprint: print, item: { ownerId: user.id, ...live } },
+        select: { copiedAt: true, item: { select: itemSelect } },
+        orderBy: { copiedAt: 'desc' },
+        take: MAX_LOOKUP_CANDIDATES,
+      });
+      own.set(print, rows as { copiedAt: Date; item: ItemRow }[]);
+    }
 
     // 2. Other people's copies, newest first, a few rows per source from an indexed query for each source.
     const others = new Map<string, { itemId: string; copiedAt: Date }[]>();
@@ -149,15 +153,15 @@ export class SourceFingerprintService {
     for (const print of distinct) {
       found.set(
         print,
-        own.filter((r) => r.fingerprint === print).slice(0, MAX_LOOKUP_CANDIDATES).map((r) => forMatch(r.item as ItemRow, r.copiedAt, true)),
+        own.get(print)!.map((r) => forMatch(r.item, r.copiedAt, true)),
       );
     }
     const seen = new Map<string, Awaited<ReturnType<ItemsService['get']>> | null>();
     let checks = 0;
     for (let depth = 0; depth < MAX_LOOKUP_ROWS_PER_SOURCE && checks < MAX_VISIBILITY_CHECKS; depth++) {
       for (const print of distinct) {
-        const mine = found.get(print)!;
-        if (mine.length >= MAX_LOOKUP_CANDIDATES) continue;
+        const list = found.get(print)!;
+        if (list.length >= MAX_LOOKUP_CANDIDATES) continue;
         const row = others.get(print)![depth];
         if (!row) continue;
         if (!seen.has(row.itemId)) {
@@ -166,7 +170,7 @@ export class SourceFingerprintService {
           seen.set(row.itemId, await this.items.get(user, row.itemId).catch(() => null));
         }
         const item = seen.get(row.itemId);
-        if (item && item.type === 'data_layer') mine.push(forMatch(item as unknown as ItemRow, row.copiedAt, false));
+        if (item && item.type === 'data_layer') list.push(forMatch(item as unknown as ItemRow, row.copiedAt, false));
       }
     }
     const answers: SourceMatch[][] = prints.map((print) =>
