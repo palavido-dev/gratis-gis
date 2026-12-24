@@ -13,6 +13,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 Help pages
 
 - Docs: the question types page now covers sliders, ratings, likert and NPS scales, name, address and consent questions, grids and ranking, and which question types work on the web and on the phones. The phone forms page says consent, name and address can be answered on the phone.
+- Docs, for the next release: exports of consent, name, address and grid answers, files inside repeating groups, "Send without the missing file" in the Outbox, drafts at sign-out, saved utility networks on the phone, and a new Restore to a time page for layer owners and admins (it is off until the person who runs the portal turns it on, see `PORTAL_RESTORE_TO_A_TIME`).
 
 Self-hosted installs on Azure and on company networks
 
