@@ -37,14 +37,14 @@ enum ChoiceLabels {
     }
 
     /// For each layer drawn by unique values and bound to a saved form: its class field's labels, keyed `dataLayerId/layerKey`.
-    static func forLayers(_ specs: [String: MapLayerSpec], layers: [LayerRecord], db: FieldDatabase) async -> [String: [String: String]] {
+    static func forLayers(_ specs: [String: MapLayerSpec], layers: [LayerRecord], db: FieldDatabase, scope: AccountScope?) async -> [String: [String: String]] {
         var out: [String: [String: String]] = [:]
         for (id, spec) in specs {
             guard case .uniqueValues(let field, _) = spec.paint.renderer,
                   let layer = layers.first(where: { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }),
                   let formId = layer.boundFormItemId,
                   let row = try? await db.form(id: formId), case .object(let schema)? = JSONValue.parse(row.schemaJson),
-                  let resolved = try? await FormCaptureModel.resolvePickLists(schema, db: db) else { continue }
+                  let resolved = try? await FormCaptureModel.resolvePickLists(schema, db: db, scope: scope) else { continue }
             let labels = labelsOf(resolved, field: field)
             if !labels.isEmpty { out[id] = labels }
         }

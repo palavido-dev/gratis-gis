@@ -133,10 +133,40 @@ struct LayerRef: Hashable {
 /// at one with `domain: { type: "coded-value-ref", pickListItemId }`, and a
 /// hand-built form's select question carries `pickListId`.
 enum PickListRefs {
-    /// The `form` table key a downloaded pick list is kept under.
+    /// The key older builds kept a pick list under, the same for everyone who used the phone. Only `migrate` reads it.
     static let keyPrefix = "picklist:"
 
-    static func key(_ pickListId: String) -> String { keyPrefix + pickListId }
+    /// The `form` table key a pick list is kept under: apart for each portal and each signed-in person.
+    static func key(_ scope: AccountScope, _ pickListId: String) -> String { "plist/\(scope.portal)/\(scope.userId)/\(pickListId)" }
+
+    /// Give the pick lists older builds kept under one shared key to the people who downloaded the collections that use
+    /// them, then drop the shared copies. A list a collection's layers or bound form name goes to that collection's owner
+    /// on that portal; a collection nobody owns gets none (it reads as not downloaded anyway), and the list is asked for
+    /// again when the form opens with a signal. Safe to run again: it only writes scoped rows and removes the old ones last.
+    /// Android `PickListRefs.migrate`.
+    static func migrate(db: FieldDatabase) async throws {
+        let old = try await db.forms(idPrefix: keyPrefix)
+        if old.isEmpty { return }
+        var byId: [String: FormRecord] = [:]
+        for row in old { byId[String(row.id.dropFirst(keyPrefix.count))] = row }
+        for collection in try await db.allCollections() {
+            guard let owner = collection.ownerUserId, let portal = collection.portal else { continue }
+            let scope = AccountScope(userId: owner, portal: portal)
+            var ids: [String] = []
+            for layer in try await db.layers(collectionId: collection.id) {
+                ids += fromFields(layer.fieldsJson)
+                guard let formId = layer.boundFormItemId, let form = try await db.form(id: formId),
+                      case .object(let schema)? = JSONValue.parse(form.schemaJson) else { continue }
+                ids += fromQuestions(schema["questions"])
+            }
+            for id in ids {
+                guard var row = byId[id] else { continue }
+                row.id = key(scope, id)
+                try await db.upsert(row)
+            }
+        }
+        for row in old { try await db.deleteForm(id: row.id) }
+    }
 
     /// Pick lists named by the layer's fields (the cached `fieldsJson` array).
     static func fromFields(_ fieldsJson: String) -> [String] {

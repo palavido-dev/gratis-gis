@@ -125,7 +125,7 @@ class FeatureEditTest {
   private fun holdPickList() = runBlocking(Dispatchers.IO) {
     app.db.forms().upsert(
       org.gratisgis.field.core.database.FormEntity(
-        org.gratisgis.field.feature.sync.PickListRefs.key("pl1"),
+        org.gratisgis.field.feature.sync.PickListRefs.key(scope, "pl1"),
         """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
         null,
         java.time.Instant.now().toString(),

@@ -177,8 +177,8 @@ final class DownloadTests: XCTestCase {
 
         let form = try await db.form(id: "f1")
         XCTAssertEqual(form?.requiredEngineVersion, 3)
-        let pl1 = try await db.form(id: "picklist:pl1")
-        let pl2 = try await db.form(id: "picklist:pl2")
+        let pl1 = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        let pl2 = try await db.form(id: PickListRefs.key(scope, "pl2"))
         XCTAssertNotNil(pl1, "named by a layer field")
         XCTAssertNotNil(pl2, "named by a form question inside a group")
 
@@ -221,7 +221,7 @@ final class DownloadTests: XCTestCase {
         XCTAssertTrue(layers[0].addable)
         let form = try await db.form(id: "f1")
         XCTAssertNotNil(form)
-        let pl1 = try await db.form(id: "picklist:pl1")
+        let pl1 = try await db.form(id: PickListRefs.key(scope, "pl1"))
         XCTAssertNotNil(pl1)
         let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
         XCTAssertTrue(features.isEmpty)
@@ -538,7 +538,10 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(PickListRefs.fromFields("not json"), [])
         let qs = JSONValue.parse(#"[{"pickListId":"p2"},{"children":[{"pickListId":"p3"}]}]"#)
         XCTAssertEqual(PickListRefs.fromQuestions(qs), ["p2", "p3"])
-        XCTAssertEqual(PickListRefs.key("p1"), "picklist:p1")
+        let me = AccountScope(userId: "u1", portal: "https://p/api")
+        XCTAssertEqual(PickListRefs.key(me, "p1"), "plist/\(me.portal)/u1/p1")
+        XCTAssertNotEqual(PickListRefs.key(me, "p1"), PickListRefs.key(AccountScope(userId: "u2", portal: "https://p/api"), "p1"), "another person")
+        XCTAssertNotEqual(PickListRefs.key(me, "p1"), PickListRefs.key(AccountScope(userId: "u1", portal: "https://q/api"), "p1"), "another portal")
     }
 
     func testSchemaHashComesFromTheEngine() async throws {

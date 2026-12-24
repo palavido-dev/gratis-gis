@@ -256,7 +256,7 @@ class OfflineDownloader(
     }
 
     // Bound forms and the pick lists they use.
-    fetchFormsAndPickLists(layersAfter, now, shortfalls, progress, ::report)
+    fetchFormsAndPickLists(layersAfter, now, scope, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -375,7 +375,7 @@ class OfflineDownloader(
     LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
-    fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
+    fetchFormsAndPickLists(layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
   }
 
   /**
@@ -385,6 +385,7 @@ class OfflineDownloader(
   private suspend fun fetchFormsAndPickLists(
     layersAfter: List<LayerEntity>,
     now: String,
+    scope: AccountScope,
     shortfalls: MutableList<String>,
     start: DownloadProgress,
     emit: (DownloadProgress) -> Unit,
@@ -426,7 +427,7 @@ class OfflineDownloader(
         val list = portal.getItem(listId)
         val listData = list.data ?: error("pick list has no data")
         db.forms().upsert(
-          FormEntity(id = PickListRefs.key(listId), schemaJson = listData.toString(), requiredEngineVersion = null, cachedAt = now),
+          FormEntity(id = PickListRefs.key(scope, listId), schemaJson = listData.toString(), requiredEngineVersion = null, cachedAt = now),
         )
       } catch (t: Throwable) {
         rethrowIfCancelled()

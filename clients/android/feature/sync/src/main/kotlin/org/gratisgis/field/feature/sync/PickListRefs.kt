@@ -6,6 +6,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.FieldDatabase
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -21,10 +23,40 @@ import kotlinx.serialization.json.contentOrNull
  */
 object PickListRefs {
 
-  /** The `form` table key a downloaded pick list is kept under. */
+  /** The key older builds kept a pick list under, the same for everyone who used the phone. Only [migrate] reads it. */
   const val KEY_PREFIX = "picklist:"
 
-  fun key(pickListId: String): String = KEY_PREFIX + pickListId
+  /** The `form` table key a pick list is kept under: apart for each portal and each signed-in person. */
+  fun key(scope: AccountScope, pickListId: String): String = "plist/${scope.portal}/${scope.userId}/$pickListId"
+
+  /**
+   * Give the pick lists older builds kept under one shared key to the people who downloaded the collections that use
+   * them, then drop the shared copies. A list a collection's layers or bound form name goes to that collection's owner
+   * on that portal; a collection nobody owns gets none (it reads as not downloaded anyway), and the list is asked for
+   * again when the form opens with a signal. Safe to run again: it only writes scoped rows and removes the old ones last.
+   */
+  suspend fun migrate(db: FieldDatabase) {
+    val old = db.forms().withPrefix(KEY_PREFIX)
+    if (old.isEmpty()) return
+    val byId = old.associateBy { it.id.removePrefix(KEY_PREFIX) }
+    for (collection in db.collections().all()) {
+      val owner = collection.ownerUserId ?: continue
+      val portal = collection.portal ?: continue
+      val scope = AccountScope(owner, portal)
+      val ids = linkedSetOf<String>()
+      for (layer in db.layers().forCollection(collection.id)) {
+        ids += fromFields(layer.fieldsJson)
+        val form = layer.boundFormItemId?.let { db.forms().get(it) } ?: continue
+        val schema = runCatching { Json.parseToJsonElement(form.schemaJson) as? JsonObject }.getOrNull() ?: continue
+        ids += fromQuestions(schema["questions"])
+      }
+      for (id in ids) {
+        val row = byId[id] ?: continue
+        db.forms().upsert(row.copy(id = key(scope, id)))
+      }
+    }
+    db.forms().deleteWithPrefix(KEY_PREFIX)
+  }
 
   /** Pick lists named by the layer's fields (the cached `fieldsJson` array). */
   fun fromFields(fieldsJson: String): Set<String> {

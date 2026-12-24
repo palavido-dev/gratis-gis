@@ -207,6 +207,8 @@ class FieldApplication : Application() {
       onRevoked = ::onAccountRevoked,
     )
     db = FieldDatabase.open(this)
+    // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+    appScope.launch { runCatching { org.gratisgis.field.feature.sync.PickListRefs.migrate(db) } }
     startTrackLog()
     applyFieldPolicy()
     watchFieldPolicy()

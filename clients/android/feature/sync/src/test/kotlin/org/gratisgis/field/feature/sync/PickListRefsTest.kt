@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PickListRefsTest {
@@ -36,7 +37,12 @@ class PickListRefsTest {
           {"id":"c","type":"text"}]""",
     )
     assertEquals(setOf("p1", "p2"), PickListRefs.fromQuestions(q))
-    assertEquals("picklist:p1", PickListRefs.key("p1"))
+    val a = org.gratisgis.field.core.database.AccountScope("u1", "https://portal.test/api")
+    val b = org.gratisgis.field.core.database.AccountScope("u2", "https://portal.test/api")
+    val other = org.gratisgis.field.core.database.AccountScope("u1", "https://other.test/api")
+    assertEquals("plist/https://portal.test/api/u1/p1", PickListRefs.key(a, "p1"))
+    assertTrue("another person", PickListRefs.key(a, "p1") != PickListRefs.key(b, "p1"))
+    assertTrue("another portal", PickListRefs.key(a, "p1") != PickListRefs.key(other, "p1"))
   }
 
   private fun list(vararg codes: String) = buildJsonObject {
