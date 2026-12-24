@@ -434,5 +434,13 @@ for the addresses your firewall should allow.
 
 The QGIS plugin signs in through the same page and keeps its session for
 up to 30 days of inactivity. That long session is held by Keycloak, not by
-your provider, so a brokered account works the same way. The Android field
-app will use the same mechanism.
+your provider, so a brokered account works the same way. The Android and
+iPhone field apps use the same mechanism.
+
+When your organization requires its identity provider (see below), the
+field apps go straight to it and show no password form. A person who still
+ends up with a password account is told in plain words to sign out and sign
+in again. The one emergency local admin signs in from the phone with
+**Emergency admin sign-in** on the sign-in screen, which appears after the
+phone has first seen the portal. A portal that does not send the setting
+(an older portal) signs in exactly as before.

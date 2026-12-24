@@ -57,6 +57,12 @@ struct SignInScreen: View {
                     .disabled(model.busy)
                     .accessibilityIdentifier("signin.scan")
             }
+            // Shown once this phone has seen a portal that requires its identity provider: the way in for the emergency local admin.
+            if model.portal?.auth.providerOnly != nil {
+                Button { Task { await model.signIn(local: true) } } label: { Text("signin_local") }
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("signin.local")
+            }
             if let error = model.error {
                 Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     .accessibilityIdentifier("signin.error")

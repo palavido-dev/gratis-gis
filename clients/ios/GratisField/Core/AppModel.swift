@@ -1620,7 +1620,7 @@ final class AppModel: ObservableObject {
     @Published var confirmIssuer: IssuerConfirm?
 
     /// What was discovered for a sign-in waiting on the person. Continue uses exactly this, never a second answer.
-    private struct HeldSignIn { let url: String; let info: PortalInfo; let config: OidcConfig }
+    private struct HeldSignIn { let url: String; let info: PortalInfo; let config: OidcConfig; let local: Bool }
     private var held: HeldSignIn?
 
     private func trustedIssuerKey(_ url: String) -> String { "app.trustedIssuer." + SavedPortals.key(url) }
@@ -1634,12 +1634,13 @@ final class AppModel: ObservableObject {
         guard let h = held, !busy else { return }
         held = nil
         confirmIssuer = nil
-        await run(url: h.url, info: h.info, config: h.config)
+        await run(url: h.url, info: h.info, config: h.config, local: h.local)
     }
 
     /// Discover the portal, open the sign-in sheet, and finish the exchange. A sign-in server not seen before for this
-    /// portal is confirmed first.
-    func signIn() async {
+    /// portal is confirmed first. When the portal requires its identity provider the page opens straight at it. `local`
+    /// skips that, for the emergency local admin (the same way in as `/signin?local=1` on the web).
+    func signIn(local: Bool = false) async {
         applyManagedConfig(reopen: false)
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
@@ -1667,16 +1668,16 @@ final class AppModel: ObservableObject {
         busy = false
         if SignInTrust.needsConfirm(portalUrl: url, issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl,
                                     trusted: defaults.string(forKey: trustedIssuerKey(url))) {
-            held = HeldSignIn(url: url, info: info, config: config)
+            held = HeldSignIn(url: url, info: info, config: config, local: local)
             let apiHost = SignInTrust.host(info.api.baseUrl)
             confirmIssuer = IssuerConfirm(portalHost: SignInTrust.host(url), issuerHost: SignInTrust.host(info.auth.issuer),
                                           apiHost: apiHost == SignInTrust.host(url) ? nil : apiHost)
             return
         }
-        await run(url: url, info: info, config: config)
+        await run(url: url, info: info, config: config, local: local)
     }
 
-    private func run(url: String, info: PortalInfo, config: OidcConfig) async {
+    private func run(url: String, info: PortalInfo, config: OidcConfig, local: Bool) async {
         busy = true
         error = nil
         defer { busy = false }
@@ -1687,7 +1688,7 @@ final class AppModel: ObservableObject {
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
             rememberFieldPolicy(info)
-            let authorization = try await auth.beginSignIn(config: config)
+            let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
             let tokens = try await auth.completeSignIn(redirect: redirect)
             signedInAs = tokens.username ?? tokens.subject
@@ -1727,6 +1728,8 @@ final class AppModel: ObservableObject {
     /// Everything else keeps `describe`'s text, which the download notes and the logs rely on.
     nonisolated static func friendly(_ error: Error) -> String {
         switch error {
+        case PortalError.auth(let status, let message, _) where ProviderOnly.isRefusal(status: status, message: message):
+            return String(localized: "error_provider_only")
         case PortalError.auth(let status, _, _) where status == 401: return String(localized: "error_session_expired")
         case PortalError.notFound: return String(localized: "error_not_found")
         case let e as PortalError where e.status == 429 || e.status >= 500: return String(localized: "error_server_busy")

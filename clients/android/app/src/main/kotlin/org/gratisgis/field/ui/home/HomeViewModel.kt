@@ -390,12 +390,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   /** What was discovered for a sign-in waiting on the person's confirmation. Continue uses exactly this, never a second answer. */
-  private class HeldSignIn(val url: String, val info: PortalInfo, val config: org.gratisgis.field.feature.auth.OidcConfig)
+  private class HeldSignIn(
+    val url: String,
+    val info: PortalInfo,
+    val config: org.gratisgis.field.feature.auth.OidcConfig,
+    val local: Boolean,
+  )
 
   private var held: HeldSignIn? = null
 
-  /** Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first. */
-  fun signIn() {
+  /**
+   * Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first.
+   * When the portal requires its identity provider the page opens straight at it. [local] skips that, for the emergency local
+   * admin (the same way in as `/signin?local=1` on the web).
+   */
+  fun signIn(local: Boolean = false) {
     applyManagedConfig(reopen = false)
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
@@ -413,11 +422,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val info = app.discover(url)
         val config = app.auth.discover(info.auth.issuer)
         if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url))) {
-          held = HeldSignIn(url, info, config)
+          held = HeldSignIn(url, info, config, local)
           val apiHost = SignInTrust.host(info.api.baseUrl).takeIf { it != SignInTrust.host(url) }
           _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer), apiHost)) }
         } else {
-          open(url, info, config)
+          open(url, info, config, local)
         }
       } catch (t: Throwable) {
         // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
@@ -439,7 +448,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(confirmIssuer = null, busy = true, error = null) }
     viewModelScope.launch {
       try {
-        open(h.url, h.info, h.config)
+        open(h.url, h.info, h.config, h.local)
       } catch (t: Throwable) {
         _state.update { it.copy(error = describe(t)) }
       } finally {
@@ -453,13 +462,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(confirmIssuer = null) }
   }
 
-  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig) {
+  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
     app.settings.portalUrl = url
     app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
     app.rememberFieldPolicy(info)
     app.connect(info)
     _state.update { it.copy(portal = info, portalUrl = url) }
-    AuthLauncher.open(app, app.auth.beginSignIn(config))
+    AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly))
   }
 
   fun completeSignIn(redirect: String) {
@@ -773,6 +782,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   /** What the person is told: plain words for the usual refusals and a lost connection, the server's own message otherwise. */
   private fun describe(t: Throwable): String {
     return when {
+      t is PortalError.Auth && org.gratisgis.field.feature.auth.ProviderOnly.isRefusal(t.status, t.message) ->
+        app.getString(org.gratisgis.field.R.string.error_provider_only)
       t is PortalError.Auth && t.status == 401 -> app.getString(org.gratisgis.field.R.string.error_session_expired)
       t is PortalError.Auth -> t.message?.takeIf { it.isNotBlank() } ?: app.getString(org.gratisgis.field.R.string.error_not_allowed)
       t is PortalError.NotFound -> app.getString(org.gratisgis.field.R.string.error_not_found)

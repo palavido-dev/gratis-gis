@@ -99,9 +99,11 @@ class AuthSession(
   /**
    * Build the URL to open in the browser and persist what the redirect
    * will need. Requests `offline_access` so the refresh token is a
-   * Keycloak offline session (30 days idle, per infra/keycloak).
+   * Keycloak offline session (30 days idle, per infra/keycloak). [providerHint] is the alias the portal
+   * requires (`auth.providerOnly` in its info); null for a portal that does not require one, and for the
+   * emergency local sign-in.
    */
-  fun beginSignIn(config: OidcConfig): Url {
+  fun beginSignIn(config: OidcConfig, providerHint: String? = null): Url {
     val verifier = Pkce.newVerifier()
     val state = Pkce.newState()
     store.savePending(PendingSignIn(verifier = verifier, state = state, issuer = config.issuer))
@@ -113,6 +115,8 @@ class AuthSession(
       parameters.append("state", state)
       parameters.append("code_challenge", Pkce.challenge(verifier))
       parameters.append("code_challenge_method", "S256")
+      // The organization requires its identity provider: go straight there instead of showing a password form.
+      providerHint?.trim()?.takeIf { it.isNotEmpty() }?.let { parameters.append("kc_idp_hint", it) }
     }.build()
   }
 
