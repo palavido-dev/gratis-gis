@@ -15,6 +15,12 @@ import Foundation
 enum UITestSeam {
     static var isActive: Bool { ProcessInfo.processInfo.environment["GG_UITEST"] == "1" }
 
+    /// Set by the collection page screenshot test: which state of the page to draw, in place of the app.
+    static var collectionPageKey: String? {
+        guard isActive, let key = ProcessInfo.processInfo.environment["GG_UITEST_COLLECTION_PAGE"], !key.isEmpty else { return nil }
+        return key
+    }
+
     @MainActor
     static func makeModel() -> AppModel {
         // The app's own requests to the fixture portal must not depend on the simulator's trust store (see below).

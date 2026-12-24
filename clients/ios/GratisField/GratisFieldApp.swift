@@ -44,6 +44,15 @@ struct RootView: View {
     @EnvironmentObject private var list: CollectionsViewModel
 
     var body: some View {
+        #if DEBUG
+        // The UI test gallery draws one page of the collection screen from plain values, with no portal (see CollectionPageGallery).
+        if let key = UITestSeam.collectionPageKey { CollectionPageGallery(key: key) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         Group {
             if let problem = model.storageError {
                 StorageErrorView(problem: problem)
