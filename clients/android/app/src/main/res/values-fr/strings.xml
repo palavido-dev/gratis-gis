@@ -96,6 +96,10 @@
         <item quantity="one">%1$d modification n’est pas encore envoyée. Elle reste sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
         <item quantity="other">%1$d modifications ne sont pas encore envoyées. Elles restent sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
     </plurals>
+    <plurals name="signout_drafts">
+        <item quantity="one">%1$d brouillon n’est pas terminé. Il reste sur ce téléphone, sous ce compte.</item>
+        <item quantity="other">%1$d brouillons ne sont pas terminés. Ils restent sur ce téléphone, sous ce compte.</item>
+    </plurals>
     <string name="collection_offline_areas">Zones hors ligne</string>
     <string name="collections_account">Compte</string>
     <string name="details_not_set">Non renseigné</string>

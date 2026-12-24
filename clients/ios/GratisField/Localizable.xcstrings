@@ -32398,6 +32398,101 @@
         }
       }
     },
+    "signout_drafts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld draft is not finished. It stays on this phone, under this account."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld drafts are not finished. They stay on this phone, under this account."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld brouillon n’est pas terminé. Il reste sur ce téléphone, sous ce compte."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld brouillons ne sont pas terminés. Ils restent sur ce téléphone, sous ce compte."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld borrador no está terminado. Se queda en este teléfono, bajo esta cuenta."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld borradores no están terminados. Se quedan en este teléfono, bajo esta cuenta."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Entwurf ist nicht fertig. Er bleibt auf diesem Telefon, unter diesem Konto."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Entwürfe sind nicht fertig. Sie bleiben auf diesem Telefon, unter diesem Konto."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld rascunho não está concluído. Ele fica neste celular, nesta conta."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld rascunhos não estão concluídos. Eles ficam neste celular, nesta conta."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "signout_title": {
       "extractionState": "manual",
       "localizations": {

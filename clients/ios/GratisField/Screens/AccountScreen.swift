@@ -11,6 +11,7 @@ struct AccountScreen: View {
     @State private var confirmSignOut = false
     /// Edits of this account still on the phone, for the sign-out words and the hint above the button.
     @State private var unsentEdits = 0
+    @State private var unfinishedDrafts = 0
     @State private var switchTarget: SavedPortal?
     @State private var gpsText = ""
     @State private var gpsInvalid = false
@@ -280,6 +281,7 @@ struct AccountScreen: View {
             }
         }
         .task { for await total in await model.unsentTotalStream() { unsentEdits = total } }
+        .task { for await counts in await model.draftCountsStream() { unfinishedDrafts = counts.values.reduce(0, +) } }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
                 Task {
@@ -289,7 +291,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) {}
         } message: {
-            Text(verbatim: SignOutCopy.body(unsent: unsentEdits))
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts))
         }
         .confirmationDialog("signout_title", isPresented: Binding(get: { switchTarget != nil }, set: { if !$0 { switchTarget = nil } }), titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
@@ -303,7 +305,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) { switchTarget = nil }
         } message: {
-            Text(verbatim: SignOutCopy.body(unsent: unsentEdits))
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts))
         }
         .sheet(isPresented: Binding(get: { !diagnosticsFiles.isEmpty }, set: { if !$0 { diagnosticsFiles = [] } })) {
             ShareSheet(items: diagnosticsFiles)

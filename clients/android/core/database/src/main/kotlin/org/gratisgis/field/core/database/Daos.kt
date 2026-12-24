@@ -149,6 +149,7 @@ interface DraftDao {
   @Query("SELECT * FROM draft WHERE collectionId = :collectionId ORDER BY updatedAt DESC")
   suspend fun forCollection(collectionId: String): List<DraftEntity>
   @Query("SELECT * FROM draft") suspend fun all(): List<DraftEntity>
+  @Query("SELECT * FROM draft") fun observeAll(): kotlinx.coroutines.flow.Flow<List<DraftEntity>>
   @Query("DELETE FROM draft WHERE id = :id") suspend fun delete(id: String)
 }
 
