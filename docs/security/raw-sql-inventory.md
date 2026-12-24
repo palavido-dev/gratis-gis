@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**412 sites** in 85 files. The guard counts the same 412.
+**416 sites** in 86 files. The guard counts the same 416.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
 | `prisma` | 342 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
-| `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
+| `pg` | 51 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 192 |
+| item-scoped | 196 |
 | system | 133 |
 | external | 9 |
 | org-scoped | 27 |
@@ -340,6 +340,10 @@ the statement they set up.
 | 48 | `engine/copy-writer.ts:479` | pg | `dropDuplicateAppendCreates` | item (FOR UPDATE), advisory locks, observation | `itemId` and scope from caller | **item-scoped** | CH-IMP append mode. |
 | 49 | `engine/copy-writer.ts:495` | pg | `dropDuplicateAppendCreates` | item (FOR UPDATE), advisory locks, observation | `itemId` and scope from caller | **item-scoped** | CH-IMP append mode. |
 | 50 | `engine/copy-writer.ts:535` | pg | `commit` | none (COMMIT) | none | **item-scoped** | CH-IMP. |
+| 50a | `import-jobs/import-jobs.worker.ts:449` | pg | `runJob` | observation | scope from the job (item and layer the caller may edit) | **item-scoped** | Finds ids used by more than one row of the file, in the copy transaction, before commit. |
+| 50b | `import-jobs/import-jobs.worker.ts:624` | pg | `assertUneditedSinceCopy` | item | job item id | **item-scoped** | Reads the layer's syncVersion and copy point for a replace that must not overwrite edits. |
+| 50c | `import-jobs/import-jobs.worker.ts:636` | pg | `assertUneditedSinceCopy` | observation | scope from the job | **item-scoped** | Counts, dates and authors of edits since the last copy, to put in the refusal message. |
+| 50d | `import-jobs/import-jobs.worker.ts:645` | pg | `assertUneditedSinceCopy` | user | author ids read from this layer's observations | **item-scoped** | Turns author ids into usernames for that message. |
 | 51 | `engine/data-layer.ts:77` | raw | `expressionSqlFragment` | n/a (fragment) | n/a | **item-scoped** | `Prisma.raw` over SQL text from the expression compiler; values stay in params. Used by ExpressionsService.tileComputed for CH-V3R tiles. Compiler output is trusted, not re-audited here. |
 | 52 | `engine/data-layer.ts:679` | prisma | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |
 | 53 | `engine/data-layer.ts:715` | raw | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |

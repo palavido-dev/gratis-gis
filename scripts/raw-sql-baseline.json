@@ -251,6 +251,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/import-jobs/import-jobs.worker.ts": {
+      "prisma": 0,
+      "pg": 4,
+      "raw": 0
+    },
     "apps/portal-api/src/items/credential-rekey.ts": {
       "prisma": 0,
       "pg": 2,
