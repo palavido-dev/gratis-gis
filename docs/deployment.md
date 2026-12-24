@@ -67,7 +67,12 @@ reads both even when you do not print maps and do not enable user
 scripts. `GRATIS_SIGNING_SECRET` signs ArcGIS Pro and QGIS sign-ins.
 `deploy.sh` adds it to an older `infra/.env.prod` that has none, so
 an upgrade needs no manual step. Changing it signs those apps out once;
-they ask to sign in again. It prints the initial credentials once: the portal sign-in
+they ask to sign in again. It also keys the fingerprints that let the
+ArcGIS Pro add-in recognise a layer it published before, so after a
+change those layers no longer match and the add-in offers to publish
+them again as new copies (never matches the wrong layer). The admin
+diagnostics bundle shows how many saved sources were made under an
+earlier secret (`sourceMatching.madeUnderEarlierKey`). It prints the initial credentials once: the portal sign-in
 (`admin` plus a generated password that Keycloak forces you to change
 on first login) and the Keycloak admin console password. Save them.
 

@@ -3300,7 +3300,11 @@ model ItemSourceFingerprint {
   itemId      String   @id @map("item_id") @db.Uuid
   orgId       String   @map("org_id") @db.Uuid
   fingerprint String
+  /// Short id of the key it was made with, so a changed server secret can be told from a record that was never matched.
+  keyId       String   @default("") @map("key_id")
   setBy       String?  @map("set_by") @db.Uuid
+  /// When the data was copied from its source (set again by each later copy), not when the item was last edited.
+  copiedAt    DateTime @default(now()) @map("copied_at") @db.Timestamptz(6)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   item Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)

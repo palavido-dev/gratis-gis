@@ -727,7 +727,7 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ identity: 'sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels' }),
   }),
   'POST /api/source-fingerprints/lookup': own({
-    body: () => ({ identity: 'sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels' }),
+    body: () => ({ identities: ['sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels'] }),
     expect: [200],
   }),
   'POST /api/items/:id/report': write({

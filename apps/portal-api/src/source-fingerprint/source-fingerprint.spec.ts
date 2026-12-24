@@ -5,7 +5,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { fingerprintOf, normalizeIdentity, orgFingerprintKey } from './source-fingerprint.js';
+import { fingerprintOf, keyIdOf, normalizeIdentity, orgFingerprintKey } from './source-fingerprint.js';
 import { SourceFingerprintService } from './source-fingerprint.service.js';
 
 const ID = 'sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels';
@@ -27,7 +27,7 @@ describe('fingerprints', () => {
   });
 });
 
-type Row = { itemId: string; orgId: string; fingerprint: string; setBy: string | null };
+type Row = { itemId: string; orgId: string; fingerprint: string; setBy: string | null; copiedAt: Date };
 
 function setup(items: Record<string, Record<string, unknown>>, canEdit = true) {
   const rows: Row[] = [];
@@ -36,10 +36,10 @@ function setup(items: Record<string, Record<string, unknown>>, canEdit = true) {
       upsert: jest.fn(async (a: { where: { itemId: string }; create: Row; update: Partial<Row> }) => {
         const i = rows.findIndex((r) => r.itemId === a.where.itemId);
         if (i >= 0) rows[i] = { ...rows[i]!, ...a.update };
-        else rows.push(a.create);
+        else rows.push({ ...a.create, copiedAt: new Date('2026-03-01T00:00:00Z') });
       }),
-      findMany: jest.fn(async (a: { where: { orgId: string; fingerprint: string } }) =>
-        rows.filter((r) => r.orgId === a.where.orgId && r.fingerprint === a.where.fingerprint).map((r) => ({ itemId: r.itemId })),
+      findMany: jest.fn(async (a: { where: { orgId: string; fingerprint: { in: string[] } } }) =>
+        rows.filter((r) => r.orgId === a.where.orgId && a.where.fingerprint.in.includes(r.fingerprint)),
       ),
     },
   } as unknown as PrismaService;
@@ -55,14 +55,25 @@ function setup(items: Record<string, Record<string, unknown>>, canEdit = true) {
     }),
   } as unknown as ItemsService;
   const cfg = { get: (k: string) => (k === 'GRATIS_SIGNING_SECRET' ? 'test-secret-value' : undefined) } as unknown as ConfigService;
-  return { svc: new SourceFingerprintService(prisma, itemsSvc, cfg), rows, prisma };
+  const svc = new SourceFingerprintService(prisma, itemsSvc, cfg);
+  // One source asked about, as the single-source tests below do.
+  return { svc: Object.assign(svc, { lookup1: async (u: AuthUser, id: string) => (await svc.lookup(u, [id]))[0]! }), rows, prisma };
 }
 
 const item = (id: string, over: Record<string, unknown> = {}) => ({
   id, type: 'data_layer', title: `T${id}`, access: 'org', ownerId: 'u-other', owner: { username: 'other', fullName: 'O Ther' },
-  updatedAt: new Date('2026-06-01T00:00:00Z'), data: { layers: [{ id: 'l' }] }, ...over,
+  createdAt: new Date('2026-06-01T00:00:00Z'), data: { layers: [{ id: 'l' }] }, ...over,
 });
 const me = { id: 'u-me', orgId: 'org-a' } as unknown as AuthUser;
+
+describe('key ids', () => {
+  it('are short, public, and change with the secret or the organization', () => {
+    const id = keyIdOf(orgFingerprintKey('secret', 'org-a'));
+    expect(id).toMatch(/^[0-9a-f]{8}$/);
+    expect(id).not.toBe(keyIdOf(orgFingerprintKey('other', 'org-a')));
+    expect(id).not.toBe(keyIdOf(orgFingerprintKey('secret', 'org-b')));
+  });
+});
 
 describe('SourceFingerprintService', () => {
   it('stores only the keyed fingerprint, never the source', async () => {
@@ -71,18 +82,22 @@ describe('SourceFingerprintService', () => {
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain('gisdb01');
     expect(rows[0]!.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect((rows[0] as Row & { keyId: string }).keyId).toMatch(/^[0-9a-f]{8}$/);
   });
 
   it('answers with items the caller can see, their own first, then the newest', async () => {
-    const { svc } = setup({
+    const { svc, rows } = setup({
       a: item('a'),
-      b: item('b', { ownerId: 'u-me', owner: { username: 'me', fullName: 'Me' }, updatedAt: new Date('2026-01-01T00:00:00Z') }),
-      c: item('c', { updatedAt: new Date('2026-09-01T00:00:00Z') }),
+      b: item('b', { ownerId: 'u-me', owner: { username: 'me', fullName: 'Me' }, createdAt: new Date('2026-01-01T00:00:00Z') }),
+      c: item('c', { createdAt: new Date('2026-09-01T00:00:00Z') }),
     });
     for (const id of ['a', 'b', 'c']) await svc.set(me, id, ID);
-    const r = await svc.lookup(me, ID);
+    // The date shown is when the data was copied, which is set apart from the item's own dates.
+    const when: Record<string, string> = { a: '2026-09-01', b: '2026-01-01', c: '2026-11-01' };
+    for (const row of rows) row.copiedAt = new Date(when[row.itemId]!);
+    const r = await svc.lookup1(me, ID);
     expect(r.map((m) => m.id)).toEqual(['b', 'c', 'a']);
-    expect(r[0]).toMatchObject({ mine: true, ownerUsername: 'me', layerCount: 1, access: 'org' });
+    expect(r[0]).toMatchObject({ mine: true, ownerUsername: 'me', layerCount: 1, access: 'org', copiedAt: '2026-01-01T00:00:00.000Z' });
     expect(r[1]).toMatchObject({ mine: false, ownerUsername: 'other' });
   });
 
@@ -90,20 +105,42 @@ describe('SourceFingerprintService', () => {
     const { svc } = setup({ a: item('a', { hiddenFrom: ['u-me'] }), b: item('b') });
     await svc.set({ ...me, id: 'u-admin' } as AuthUser, 'a', ID);
     await svc.set({ ...me, id: 'u-admin' } as AuthUser, 'b', ID);
-    expect((await svc.lookup(me, ID)).map((m) => m.id)).toEqual(['b']);
+    expect((await svc.lookup1(me, ID)).map((m) => m.id)).toEqual(['b']);
   });
 
   it('never matches across organizations', async () => {
     const { svc } = setup({ a: item('a') });
     await svc.set(me, 'a', ID);
-    expect(await svc.lookup({ ...me, orgId: 'org-b' } as AuthUser, ID)).toEqual([]);
+    expect(await svc.lookup1({ ...me, orgId: 'org-b' } as AuthUser, ID)).toEqual([]);
   });
 
   it('refuses a person who cannot edit the layer, a layer that is not a data layer, and bad text', async () => {
     await expect(setup({ a: item('a') }, false).svc.set(me, 'a', ID)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(setup({ m: item('m', { type: 'map' }) }).svc.set(me, 'm', ID)).rejects.toBeInstanceOf(BadRequestException);
     await expect(setup({ a: item('a') }).svc.set(me, 'a', '   ')).rejects.toBeInstanceOf(BadRequestException);
-    await expect(setup({ a: item('a') }).svc.lookup(me, 'x'.repeat(1001))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(setup({ a: item('a') }).svc.lookup(me, ['x'.repeat(1001)])).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('answers several sources in one call, one answer for each in the order asked', async () => {
+    const { svc } = setup({ a: item('a'), b: item('b') });
+    await svc.set(me, 'a', ID);
+    await svc.set(me, 'b', ID + '2');
+    const r = await svc.lookup(me, [ID + '2', 'nothing like it', ID]);
+    expect(r.map((m) => m.map((x) => x.id))).toEqual([['b'], [], ['a']]);
+  });
+
+  it('refuses an empty list and a list over the cap', async () => {
+    const { svc } = setup({});
+    await expect(svc.lookup(me, [])).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.lookup(me, Array.from({ length: 101 }, (_, i) => `s${i}`))).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('records a newer copy time when the source is set again', async () => {
+    const { svc, rows } = setup({ a: item('a') });
+    await svc.set(me, 'a', ID);
+    rows[0]!.copiedAt = new Date('2020-01-01T00:00:00Z');
+    await svc.set(me, 'a', ID);
+    expect(rows[0]!.copiedAt.getFullYear()).toBeGreaterThan(2020);
   });
 
   it('replaces the source when it is set again', async () => {
@@ -111,7 +148,7 @@ describe('SourceFingerprintService', () => {
     await svc.set(me, 'a', ID);
     await svc.set(me, 'a', ID + '2');
     expect(rows).toHaveLength(1);
-    expect(await svc.lookup(me, ID)).toEqual([]);
-    expect((await svc.lookup(me, ID + '2')).map((m) => m.id)).toEqual(['a']);
+    expect(await svc.lookup1(me, ID)).toEqual([]);
+    expect((await svc.lookup1(me, ID + '2')).map((m) => m.id)).toEqual(['a']);
   });
 });

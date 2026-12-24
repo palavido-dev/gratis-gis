@@ -6,7 +6,10 @@ import { deriveServerSigningKey } from '../storage/signing-key.js';
 /** The longest source description the portal accepts. Real ones are a few hundred characters. */
 export const MAX_IDENTITY_LENGTH = 1000;
 
-/** The most items one lookup considers. */
+/** The most sources one lookup may ask about: a big map's layers in one call. */
+export const MAX_LOOKUP_SOURCES = 100;
+
+/** The most items one lookup considers for each source. */
 export const MAX_LOOKUP_CANDIDATES = 25;
 
 /**
@@ -26,4 +29,13 @@ export function orgFingerprintKey(secret: string, orgId: string): Buffer {
 /** The fingerprint of a source in one organization. Two organizations never share one. */
 export function fingerprintOf(key: Buffer, identity: string): string {
   return createHmac('sha256', key).update(normalizeIdentity(identity)).digest('hex');
+}
+
+/**
+ * A short public id for a key (not the key): the start of an HMAC of a fixed word under it. Stored with
+ * each fingerprint, so after the signing secret changes, the old records can be recognised as made under
+ * an earlier key. They then simply never match, and the layer is published again as a duplicate.
+ */
+export function keyIdOf(key: Buffer): string {
+  return createHmac('sha256', key).update('key-id').digest('hex').slice(0, 8);
 }

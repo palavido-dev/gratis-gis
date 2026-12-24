@@ -11,7 +11,10 @@ CREATE TABLE IF NOT EXISTS "item_source_fingerprint" (
   "item_id"     UUID           NOT NULL,
   "org_id"      UUID           NOT NULL,
   "fingerprint" TEXT           NOT NULL,
+  "key_id"      TEXT           NOT NULL DEFAULT '',
   "set_by"      UUID,
+  -- When the data was copied from its source: the moment the add-in recorded it, right after the import finished.
+  "copied_at"   TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "created_at"  TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "item_source_fingerprint_pkey" PRIMARY KEY ("item_id"),
   CONSTRAINT "item_source_fingerprint_item_id_fkey" FOREIGN KEY ("item_id")
