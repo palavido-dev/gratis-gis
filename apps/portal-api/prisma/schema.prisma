@@ -3324,16 +3324,35 @@ model RestoreRun {
   undoStartedAt      DateTime? @map("undo_started_at") @db.Timestamptz(6)
   /// Stamped by every chunk of a restore or an undo; "stuck" counts from here.
   lastProgressAt     DateTime  @default(now()) @map("last_progress_at") @db.Timestamptz(6)
+  /// "apply" or "undo" while the background worker owns the run; null otherwise.
+  work               String?
+  /// When a worker took the run up (null while it waits in the queue).
+  workClaimedAt      DateTime? @map("work_claimed_at") @db.Timestamptz(6)
+  /// Why a run stopped early, in words for the person.
+  note               String?
 
   org  Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_run_org_id_fkey")
   item Item            @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_run_item_id_fkey")
   user User            @relation(fields: [userId], references: [id], onDelete: Cascade, map: "restore_run_user_id_fkey")
   rows RestoreRunRow[]
+  pick RestoreRunPick?
 
   @@index([itemId, layerKey, createdAt(sort: Desc)], map: "restore_run_item_layer_idx")
   @@index([userId], map: "restore_run_user_idx")
   @@index([orgId], map: "restore_run_org_idx")
   @@map("restore_run")
+}
+
+/// The records a queued restore will write, frozen from its search. One row per run.
+model RestoreRunPick {
+  runId  String @id @map("run_id") @db.Uuid
+  orgId  String @map("org_id") @db.Uuid
+  picked Json
+
+  run RestoreRun @relation(fields: [runId], references: [id], onDelete: Cascade, map: "restore_run_pick_run_id_fkey")
+
+  @@index([orgId], map: "restore_run_pick_org_id_idx")
+  @@map("restore_run_pick")
 }
 
 model RestoreRunRow {

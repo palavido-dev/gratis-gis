@@ -7,6 +7,9 @@ import { AlertTriangle, ArrowLeft, Check, Loader2, RotateCcw, Undo2 } from 'luci
 
 import {
   DEFAULT_MAX_RECORDS,
+  DIRECT_RECORDS,
+  runIsActive,
+  runProgress,
   KIND_LABEL,
   KIND_ORDER,
   changeSummary,
@@ -57,6 +60,8 @@ interface Props {
   layers: RestoreLayer[];
   initialLayerId: string;
   maxRecords?: number;
+  /** Up to this many records are restored while the person waits; more run in the background. */
+  directRecords?: number;
   /** A restore to open on the Done screen, from the address (survives a reload). */
   initialRunId?: string | null;
 }
@@ -124,9 +129,11 @@ export function RestoreFlow({
   layers,
   initialLayerId,
   maxRecords,
+  directRecords,
   initialRunId,
 }: Props) {
   const max = maxRecords ?? DEFAULT_MAX_RECORDS;
+  const direct = directRecords ?? DIRECT_RECORDS;
   const fmt = useFormat();
   // Units and time zone are the browser's, so they are read after the first paint.
   const [system, setSystem] = useState<MeasureSystem>('metric');
@@ -418,22 +425,68 @@ export function RestoreFlow({
     window.history.replaceState(null, '', u);
   };
 
+  const loadRunRows = async (id: string) => {
+    try {
+      const rr = await call<{ items: RunRow[] }>(
+        'GET',
+        `${api}/runs/${id}/rows?onlySkipped=true&limit=200`,
+      );
+      setRunRows(rr.items);
+    } catch {
+      setRunRows([]);
+    }
+  };
+
   /** Show a run on the Done screen, with the records it left alone. */
   const showRun = async (r: RunView) => {
     setRun(r);
     setConfirmUndo(false);
     setUndoErr(null);
     setRunInUrl(r.id);
-    try {
-      const rr = await call<{ items: RunRow[] }>(
-        'GET',
-        `${api}/runs/${r.id}/rows?onlySkipped=true&limit=200`,
-      );
-      setRunRows(rr.items);
-    } catch {
-      setRunRows([]);
-    }
+    await loadRunRows(r.id);
     setStep('done');
+  };
+
+  // A restore or undo that runs in the background is looked at every few seconds
+  // until it ends. The person may leave; it carries on without the page.
+  const runActive = run ? runIsActive(run) : false;
+  useEffect(() => {
+    if (step !== 'done' || !run || !runActive) return;
+    const id = run.id;
+    let live = true;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const r = await call<{ run: RunView }>('GET', `${api}/runs/${id}`);
+          if (!live) return;
+          setRun(r.run);
+          if (!runIsActive(r.run)) await loadRunRows(id);
+        } catch {
+          // The next look tries again.
+        }
+      })();
+    }, 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [step, run?.id, runActive]);
+
+  const doStop = async () => {
+    if (!run || undoingRef.current) return;
+    undoingRef.current = true;
+    setUndoing(true);
+    setUndoErr(null);
+    try {
+      const r = await call<{ run: RunView }>('POST', `${api}/runs/${run.id}/cancel`);
+      setRun(r.run);
+      await loadRunRows(run.id);
+    } catch (e) {
+      setUndoErr(e instanceof Error ? e.message : 'Could not stop it.');
+    } finally {
+      undoingRef.current = false;
+      setUndoing(false);
+    }
   };
 
   const openRun = async (id: string, askUndo = false) => {
@@ -547,7 +600,7 @@ export function RestoreFlow({
           if (i > 0) await sleep(3000);
           try {
             const r = await call<{ run: RunView }>('GET', `${api}/runs/${run.id}`);
-            if (r.run.status !== 'undoing') {
+            if (r.run.status !== 'undoing' || r.run.background) {
               setRun(r.run);
               setConfirmUndo(false);
               if (r.run.status === 'undone') return;
@@ -800,6 +853,11 @@ export function RestoreFlow({
                           : ''}
                         {r.status === 'undoing' ? ' (being undone)' : ''}
                         {r.status === 'partial' ? ' (stopped part of the way)' : ''}
+                        {r.status === 'queued' ? ' (waiting to start in the background)' : ''}
+                        {r.status === 'applying' && r.background
+                          ? ' (running in the background)'
+                          : ''}
+                        {r.status === 'cancelled' ? ' (stopped before it started)' : ''}
                       </span>
                       {
                         <span className="flex gap-2">
@@ -1387,6 +1445,13 @@ export function RestoreFlow({
               Nothing is overwritten that someone changed since. You can undo this restore
               afterwards.
             </p>
+            {review.count > direct ? (
+              <p className="rounded-md border border-border bg-surface-0 p-3 text-sm">
+                This is a big restore ({review.count.toLocaleString()} records). It runs in the
+                background, a few hundred records at a time. You can leave this page and come back
+                to it from Earlier restores.
+              </p>
+            ) : null}
             {checking ? (
               <p role="status" className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1466,6 +1531,7 @@ export function RestoreFlow({
           undoing={undoing}
           undoErr={undoErr}
           onUndo={() => void doUndo()}
+          onStop={() => void doStop()}
           onAgain={restart}
         />
       ) : null}
@@ -1489,9 +1555,12 @@ function DoneStep(props: {
   undoing: boolean;
   undoErr: string | null;
   onUndo: () => void;
+  onStop: () => void;
   onAgain: () => void;
 }) {
   const { run, rows } = props;
+  const active = runIsActive(run);
+  const progress = runProgress(run);
   const undone = run.status === 'undone';
   const more = Math.max(0, (run.counts.skipped ?? 0) + (run.counts.partly ?? 0) - rows.length);
   const partial = run.status === 'partial';
@@ -1499,12 +1568,56 @@ function DoneStep(props: {
     <section className="max-w-3xl space-y-4">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
         {undone ? <Undo2 className="h-5 w-5" /> : <Check className="h-5 w-5 text-success" />}
-        {undone
-          ? 'The restore was undone'
-          : partial
-            ? 'The restore stopped part of the way'
-            : 'The restore is done'}
+        {run.status === 'queued'
+          ? 'The restore is waiting to start'
+          : run.status === 'applying'
+            ? 'The restore is running'
+            : run.status === 'undoing'
+              ? 'The restore is being undone'
+              : run.status === 'cancelled'
+                ? 'The restore was stopped before it started'
+                : undone
+                  ? 'The restore was undone'
+                  : partial
+                    ? 'The restore stopped part of the way'
+                    : 'The restore is done'}
       </h2>
+      {active ? (
+        <div className="space-y-1" role="status">
+          {progress ? (
+            <>
+              <div
+                className="h-2 w-full overflow-hidden rounded-full bg-surface-2"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.done}
+              >
+                <div
+                  className="h-full bg-accent"
+                  style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+                />
+              </div>
+              <p className="text-sm">
+                {progress.done.toLocaleString()} of {progress.total.toLocaleString()} records
+                {run.status === 'undoing' ? ' undone' : ' done'}
+              </p>
+            </>
+          ) : null}
+          <p className="text-sm text-muted">
+            {run.status === 'queued'
+              ? 'It starts in a moment and runs in the background. '
+              : 'It is running in the background. '}
+            You can leave this page. Come back to it from Earlier restores.
+          </p>
+        </div>
+      ) : null}
+      {run.note ? (
+        <p role="alert" className="flex items-start gap-2 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+          {run.note}
+        </p>
+      ) : null}
       {partial ? (
         <p className="text-sm text-muted">
           Some records were restored before it stopped. You can undo what was done, or run the
@@ -1561,7 +1674,12 @@ function DoneStep(props: {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {!undone ? (
+        {active && run.status !== 'undoing' ? (
+          <button type="button" className={btn} disabled={props.undoing} onClick={props.onStop}>
+            Stop it
+          </button>
+        ) : null}
+        {!undone && !active && run.status !== 'cancelled' ? (
           props.confirmUndo ? (
             <>
               <span className="text-sm">

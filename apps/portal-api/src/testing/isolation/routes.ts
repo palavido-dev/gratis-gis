@@ -1007,6 +1007,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { rid: 'job:restoreRun' },
     ...NO_CONTROL('the control would rewrite the seeded layer'),
   }),
+  'POST /api/items/:id/layers/:layerId/restore/runs/:rid/cancel': write({
+    params: { rid: 'job:restoreRun' },
+    ...NO_CONTROL('the control would stop the seeded run'),
+  }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments/:attId/download': read({

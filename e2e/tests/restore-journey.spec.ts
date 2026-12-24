@@ -266,3 +266,68 @@ test('restore: a lost answer is looked up, and a reload opens the restore again'
   await expect(page.getByText('The restore is done')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo this restore' })).toBeVisible();
 });
+
+test('restore: a background restore shows its progress, can be stopped, and finishes by itself', async ({
+  page,
+}) => {
+  test.skip(!fixtureAvailable, 'needs a local portal-web with GRATIS_UX_FIXTURE=1');
+  const id = 'a1b2c3d4-0000-4000-8000-000000000002';
+  const base = {
+    id,
+    from: '',
+    to: '',
+    mode: 'fields',
+    removeAdded: false,
+    includeEditedAfter: false,
+    undoCounts: null,
+    createdAt: '2026-12-24T08:00:00Z',
+    finishedAt: null,
+    undoneAt: null,
+    background: true,
+    note: null,
+    undoProgress: null,
+  };
+  let finished = false;
+  await page.route('**/api/portal/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(
+      /^.*\/api\/portal\/items\/[^/]+\/layers\/[^/]+/,
+      '',
+    );
+    const json = (o: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
+    if (path === '/filtered-extent') return json({ bbox: [-117.4, 32.55, -116.4, 33.15] });
+    if (path.includes('/tiles/')) return route.fulfill({ status: 204 });
+    if (path.includes('/rows')) return json({ items: [], nextAfter: null });
+    if (path === `/restore/runs/${id}`) {
+      // It runs until the test lets it finish.
+      return json({
+        run: !finished
+          ? {
+              ...base,
+              status: 'applying',
+              counts: { selected: 600, restored: 250, partly: 0, skipped: 10 },
+            }
+          : {
+              ...base,
+              status: 'applied',
+              finishedAt: '2026-12-24T08:01:00Z',
+              counts: { selected: 600, restored: 590, partly: 0, skipped: 10 },
+            },
+      });
+    }
+    return route.fulfill({ status: 500, body: `unexpected ${path}` });
+  });
+
+  await page.goto(`/dev/restore-fixture?run=${id}`);
+  await expect(page.getByText('The restore is running')).toBeVisible();
+  await expect(page.getByText('260 of 600 records done')).toBeVisible();
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop it' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo this restore' })).toHaveCount(0);
+
+  // It looks again by itself and finds the restore done, with Undo available.
+  finished = true;
+  await expect(page.getByText('The restore is done')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('590')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo this restore' })).toBeVisible();
+});

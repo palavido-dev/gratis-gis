@@ -37,12 +37,16 @@ export default async function RestorePage(props: Props) {
   const first = layers.find((l) => l.id === layer) ?? layers[0];
   if (!first) notFound();
   let maxRecords: number | undefined;
+  let directRecords: number | undefined;
   try {
-    const probe = await apiFetch<{ available: boolean; maxRecords?: number }>(
-      `/api/items/${id}/layers/${encodeURIComponent(first.id)}/restore/available`,
-    );
+    const probe = await apiFetch<{
+      available: boolean;
+      maxRecords?: number;
+      directRecords?: number;
+    }>(`/api/items/${id}/layers/${encodeURIComponent(first.id)}/restore/available`);
     if (!probe.available) notFound();
     maxRecords = probe.maxRecords;
+    directRecords = probe.directRecords;
   } catch (err) {
     if (err instanceof Error && /\b(403|404)\b/.test(err.message)) notFound();
     throw err;
@@ -54,6 +58,7 @@ export default async function RestorePage(props: Props) {
       layers={layers}
       initialLayerId={first.id}
       {...(maxRecords !== undefined ? { maxRecords } : {})}
+      {...(directRecords !== undefined ? { directRecords } : {})}
       initialRunId={run && /^[0-9a-f-]{36}$/i.test(run) ? run : null}
     />
   );

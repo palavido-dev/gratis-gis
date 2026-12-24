@@ -624,6 +624,10 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     `INSERT INTO restore_run_row (run_id, org_id, entity, action, written_obs) VALUES ($1, $2, $3, 'update', $4)`,
     [restoreRun, id, randomUUID(), randomUUID()],
   );
+  await pool.query(
+    `INSERT INTO restore_run_pick (run_id, org_id, picked) VALUES ($1, $2, '[]'::jsonb)`,
+    [restoreRun, id],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;
