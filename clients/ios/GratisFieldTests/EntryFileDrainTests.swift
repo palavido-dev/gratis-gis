@@ -407,6 +407,17 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(files[0].id).path))
     }
 
+    func testARecordIsNotSentFirstWhenItsFilesCannotBeRead() async throws {
+        let (db, store, _) = try await world(keys: ["visits[0].photo"], op: "insert") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
+        let drain = try queueDrain(db, store, EntryAPI())
+        let row = try await XCTUnwrap(db.queuedRows(collectionId: "c1").first)
+        let normal = await drain.recordFirst(row)
+        XCTAssertFalse(normal, "a record with an entry file goes after its files")
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE blob RENAME TO blob_unreadable") }
+        let unreadable = await drain.recordFirst(row)
+        XCTAssertFalse(unreadable, "files that cannot be read keep the old order, never a record with placeholders")
+    }
+
     func testAnUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() async throws {
         let (db, store, files) = try await world(keys: ["visits[0].photo", "visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/landed.jpg", url: "https://storage.test/landed.jpg", at: "2026-12-19T10:00:00.000Z")

@@ -718,18 +718,20 @@ extension QueueDrain {
     /// portal refuses a record without it). A layer whose access this phone never learned keeps the old order.
     func recordFirst(_ r: QueueRecord) async -> Bool {
         // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
-        let held = (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? []
+        // A list of files that cannot be read is not an empty one: the record then keeps the old order (files first), so
+        // no placeholder can leave the phone in a record.
+        guard let held = try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId) else { return false }
         if held.contains(where: { Self.isEntryFile($0) }) { return false }
         guard let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(r.collectionId))) else { return false }
         if !access.photosAfterRecord {
             if access.hasOwnEditWindow { return false }
             if access.entry(dataLayerId: r.dataLayerId, layerKey: r.layerKey)?.canEdit != true { return false }
         }
-        let questions = Set(((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
-            .compactMap(\.fieldKey))
+        let questions = Set(held.compactMap(\.fieldKey))
         if questions.isEmpty { return true }
         // A layer this phone holds no schema for has no required field it knows of: the portal's answer stands.
-        guard let fieldsJson = ((try? await db.layers(collectionId: r.collectionId)) ?? [])
+        guard let layers = try? await db.layers(collectionId: r.collectionId) else { return false }
+        guard let fieldsJson = layers
             .first(where: { $0.dataLayerId == r.dataLayerId && $0.layerKey == r.layerKey })?.fieldsJson,
               case .array(let fields)? = JSONValue.parse(fieldsJson) else { return true }
         let required = Set(fields.compactMap { f -> String? in
