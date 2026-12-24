@@ -64,11 +64,11 @@ export async function withLockedItem<T>(
 
 /**
  * The per-layer fields the server owns and a client's save must never change: the layer's syncVersion, the
- * count of attachment changes, and where the last replace import left the layer. A settings save sends the
+ * count of attachment changes, where the last replace import left the layer, and where it stands in a move. A settings save sends the
  * whole layer list from a copy the client loaded earlier, so writing its values would roll these back (an
  * attachment added since would stop counting) or let a client write a copy point of its own choosing.
  */
-const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint'] as const;
+const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint', 'moveState'] as const;
 
 /**
  * Pure half of carryLayerSyncVersions: keep the stored per-layer server-owned fields

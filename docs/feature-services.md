@@ -158,6 +158,15 @@ When the PostGIS path ships, `/geojson` gains `?bbox`, `?where`, and
 several ingest verbs (`POST /:id/features` for append,
 `DELETE /:id/features/:fid` for single-feature delete, and so on).
 
+### Move state
+
+`GET` and `POST /api/items/:id/layers/:layerId/move-state` keep where a layer stands in a move to GratisGIS (the
+ArcGIS Pro add-in): `copying`, `copied`, `verified`, `switched`, `switchedBack`, each step with who and when. A layer
+starts with no state and can only begin by copying. A step may not skip ahead: a layer is switched only after it is
+verified, and a layer in `copying` (a copy that stopped part way) is reported as `incomplete`, so it is not offered as
+already moved. A refused step answers 409 with the reason. Changing the state needs the same right as a replace import
+(change every row of the layer). A settings save never changes it.
+
 ## Vector tiles
 
 Hosted (v3) layers are drawn from Mapbox Vector Tiles. Owners can tune

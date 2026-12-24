@@ -354,6 +354,8 @@ export interface DataLayerSublayer {
    * whether anyone edited the copy since. Absent on a layer no replace import has made.
    */
   copyPoint?: DataLayerCopyPoint;
+  /** Where the layer stands in a move to GratisGIS. Server owned; absent on a layer nobody has moved. */
+  moveState?: DataLayerMoveState;
   /**
    * How many times a person has added or removed an attachment on this layer. Adding or removing an
    * attachment leaves no feature edit behind, so the edit guard of a replace import compares this with the
@@ -364,6 +366,32 @@ export interface DataLayerSublayer {
    *  because different layers in one v3 item might be sourced from
    *  different files. */
   source?: DataLayerSource;
+}
+
+/** Where a layer stands in a move to GratisGIS. */
+export type DataLayerMoveStateName = 'copying' | 'copied' | 'verified' | 'switched' | 'switchedBack';
+
+/** One step of a move, kept so the screen can say who did what and when. */
+export interface DataLayerMoveStep {
+  state: DataLayerMoveStateName;
+  /** When the step was recorded (ISO time). */
+  at: string;
+  /** UserId of the person who moved the layer to this state. */
+  by: string;
+  /** Their username when it was recorded, so the history reads without a lookup. */
+  byName?: string;
+  /** A short note the client attached, for example how date-times in a daylight saving gap were read. */
+  note?: string;
+}
+
+/**
+ * The state of a move to GratisGIS (the ArcGIS Pro add-in). Server owned: a settings save never changes it.
+ * A layer in `copying` is incomplete and must not be offered as moved or switched to. `history` keeps the
+ * latest steps, newest last.
+ */
+export interface DataLayerMoveState {
+  state: DataLayerMoveStateName;
+  history: DataLayerMoveStep[];
 }
 
 /** What a replace import recorded about the layer it just wrote. See `DataLayerSublayer.copyPoint`. */
