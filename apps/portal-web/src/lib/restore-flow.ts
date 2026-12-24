@@ -674,3 +674,18 @@ export function moveSummary(from: unknown, to: unknown, system: MeasureSystem): 
   const bearing = (Math.atan2(y, x) / rad + 360) % 360;
   return `about ${formatShortDistance(km, system)} ${COMPASS[Math.round(bearing / 45) % 8]}`;
 }
+
+/**
+ * Which layer the restore page opens. An item with one layer opens that layer. An item with several opens a
+ * layer only when the address names one that exists; a missing or unknown name asks the person to pick, so an
+ * old or wrong link can never put them on a different layer's restore screen.
+ */
+export function chooseRestoreLayer(
+  layerIds: readonly string[],
+  wanted: string | undefined,
+): { kind: 'open'; id: string } | { kind: 'pick' } | { kind: 'none' } {
+  if (layerIds.length === 0) return { kind: 'none' };
+  if (wanted && layerIds.includes(wanted)) return { kind: 'open', id: wanted };
+  if (layerIds.length === 1) return { kind: 'open', id: layerIds[0]! };
+  return { kind: 'pick' };
+}

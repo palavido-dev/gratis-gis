@@ -2,6 +2,7 @@
 import { notFound } from 'next/navigation';
 import type { DataLayerData, DataLayerDataV3, Item } from '@gratis-gis/shared-types';
 import { apiFetch } from '@/lib/api';
+import { chooseRestoreLayer } from '@/lib/restore-flow';
 import { RestoreFlow } from './restore-flow';
 
 export const metadata = { title: 'Restore to a time' };
@@ -34,8 +35,34 @@ export default async function RestorePage(props: Props) {
     label: l.label || l.id,
     fields: (l.fields ?? []).map((f) => ({ name: f.name, label: f.label || f.name })),
   }));
-  const first = layers.find((l) => l.id === layer) ?? layers[0];
-  if (!first) notFound();
+  const choice = chooseRestoreLayer(
+    layers.map((l) => l.id),
+    layer,
+  );
+  if (choice.kind === 'none') notFound();
+  if (choice.kind === 'pick') {
+    return (
+      <main className="mx-auto max-w-xl p-6">
+        <h1 className="text-xl font-semibold">Restore to a time</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {item.title} has more than one layer. Choose the layer to restore.
+        </p>
+        <ul className="mt-4 space-y-2">
+          {layers.map((l) => (
+            <li key={l.id}>
+              <a
+                className="block rounded-md border px-4 py-3 text-sm hover:bg-muted"
+                href={`/items/${encodeURIComponent(item.id)}/restore?layer=${encodeURIComponent(l.id)}`}
+              >
+                {l.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </main>
+    );
+  }
+  const first = layers.find((l) => l.id === choice.id)!;
   let maxRecords: number | undefined;
   let directRecords: number | undefined;
   try {

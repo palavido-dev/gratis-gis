@@ -3,6 +3,7 @@ import {
   MAX_AREA_CORNERS,
   areaFromCorners,
   centerPoint,
+  chooseRestoreLayer,
   cornersOf,
   filterBody,
   filterQuery,
@@ -407,5 +408,23 @@ describe('drawn areas and compare values', () => {
     expect(showValue(['a', 'b'])).toBe('["a","b"]');
     expect(showPlace(null)).toBe('no location');
     expect(showPlace({ type: 'Point', coordinates: [-117.1, 32.7] })).toBe('32.70000, -117.10000');
+  });
+});
+
+describe('chooseRestoreLayer', () => {
+  it('opens the only layer of a one-layer item, named or not', () => {
+    expect(chooseRestoreLayer(['a'], undefined)).toEqual({ kind: 'open', id: 'a' });
+    expect(chooseRestoreLayer(['a'], 'gone')).toEqual({ kind: 'open', id: 'a' });
+  });
+  it('opens the named layer of a several-layer item', () => {
+    expect(chooseRestoreLayer(['a', 'b'], 'b')).toEqual({ kind: 'open', id: 'b' });
+  });
+  it('asks the person to pick when a several-layer item has no layer, or an unknown one', () => {
+    expect(chooseRestoreLayer(['a', 'b'], undefined)).toEqual({ kind: 'pick' });
+    expect(chooseRestoreLayer(['a', 'b'], '')).toEqual({ kind: 'pick' });
+    expect(chooseRestoreLayer(['a', 'b'], 'gone')).toEqual({ kind: 'pick' });
+  });
+  it('has nothing to open for an item with no layers', () => {
+    expect(chooseRestoreLayer([], 'a')).toEqual({ kind: 'none' });
   });
 });
