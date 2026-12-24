@@ -166,8 +166,9 @@ final class AppModel: ObservableObject {
         applyManagedConfig()
         applyFieldPolicy()
         // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+        // Every read of a pick list waits for this; it runs off the main thread.
         let db = self.database
-        Task { try? await PickListRefs.migrate(db: db) }
+        db.pickListsMigrated = Task.detached { await PickListRefs.migrate(db: db) }
     }
 
     private let managed: () -> ManagedConfig

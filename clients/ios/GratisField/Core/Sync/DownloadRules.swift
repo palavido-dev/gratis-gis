@@ -139,86 +139,71 @@ enum PickListRefs {
     /// The `form` table key a pick list is kept under: apart for each portal and each signed-in person.
     static func key(_ scope: AccountScope, _ pickListId: String) -> String { "plist/\(scope.portal)/\(scope.userId)/\(pickListId)" }
 
-    /// Give the pick lists older builds kept under one shared key to the people who downloaded the collections that use
-    /// them, then drop the shared copies. A list a collection's layers or bound form name goes to that collection's owner
-    /// on that portal; a collection nobody owns gets none (it reads as not downloaded anyway), and the list is asked for
-    /// again when the form opens with a signal. Safe to run again: it only writes scoped rows and removes the old ones last.
-    /// Android `PickListRefs.migrate`.
-    static func migrate(db: FieldDatabase) async throws {
-        let old = try await db.forms(idPrefix: keyPrefix)
-        if old.isEmpty { return }
-        var byId: [String: FormRecord] = [:]
-        for row in old { byId[String(row.id.dropFirst(keyPrefix.count))] = row }
-        for collection in try await db.allCollections() {
-            guard let owner = collection.ownerUserId, let portal = collection.portal else { continue }
-            let scope = AccountScope(userId: owner, portal: portal)
-            var ids: [String] = []
-            for layer in try await db.layers(collectionId: collection.id) {
-                ids += fromFields(layer.fieldsJson)
-                guard let formId = layer.boundFormItemId, let form = try await db.form(id: formId),
-                      case .object(let schema)? = JSONValue.parse(form.schemaJson) else { continue }
-                ids += fromQuestions(schema["questions"])
-            }
-            for id in ids {
-                guard var row = byId[id] else { continue }
-                row.id = key(scope, id)
-                try await db.upsert(row)
-            }
-        }
-        for row in old { try await db.deleteForm(id: row.id) }
+    /// The questions of forms already read (a form is parsed once, however many layers it is bound to).
+    private struct FormQuestions {
+        var byForm: [String: JSONValue] = [:]
+        var tried: Set<String> = []
     }
 
-    /// Pick lists named by the layer's fields (the cached `fieldsJson` array).
-    static func fromFields(_ fieldsJson: String) -> [String] {
-        guard let fields = JSONValue.parse(fieldsJson)?.arrayValue else { return [] }
-        return fields.compactMap { f in
-            guard let domain = f["domain"], domain["type"]?.stringValue == "coded-value-ref" else { return nil }
-            return domain["pickListItemId"]?.stringValue
-        }
-    }
-
-    /// What the portal answered for a pick list item: its type and its data.
-    struct Fetched {
-        let type: String
-        let data: JSONValue?
-        init(type: String, data: JSONValue?) { self.type = type; self.data = data }
-    }
-
-    /// True only for a pick list item with at least one choice. An emptied list, or an id that now names another kind
-    /// of item, must not be kept as a good list: it would never be asked for again and the question would stay empty.
-    /// Android `PickListRefs.usable`.
-    static func usable(_ fetched: Fetched?) -> Bool {
-        guard let fetched, fetched.type == "pick_list", case .array(let entries)? = fetched.data?["entries"] else { return false }
-        return entries.contains { $0["code"]?.stringValue != nil }
-    }
-
-    /// Fetch the lists a form needs that the phone does not hold, all at once and under one cap of `timeout` seconds for
-    /// the lot, so a weak signal holds the form up for four seconds and not four per list. Skipped when `online` says
-    /// the phone is offline. A list that cannot be had now (no signal, no access, deleted, empty, not a pick list) is
-    /// left missing: the form opens without it and says so. Returns how many were fetched and kept. Android
-    /// `PickListRefs.healMissing`.
-    @discardableResult
-    static func healMissing(ids: Set<String>, have: (String) async -> Bool, fetch: @escaping (String) async -> Fetched?,
-                            store: (String, JSONValue) async -> Void, timeout: TimeInterval = 4,
-                            online: () async -> Bool = { true }) async -> Int {
-        if !(await online()) { return 0 }
-        var wanted: [String] = []
-        for id in ids.sorted() where !(await have(id)) { wanted.append(id) }
-        if wanted.isEmpty { return 0 }
-        var healed = 0
-        await withTaskGroup(of: (String, Fetched?)?.self) { group in
-            for id in wanted { group.addTask { (id, await fetch(id)) } }
-            // The one cap: when this child finishes first, what has not answered is cancelled and left missing.
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)); return nil }
-            while let next = await group.next() {
-                guard let (id, fetched) = next else { group.cancelAll(); break }
-                if usable(fetched), let data = fetched?.data {
-                    await store(id, data)
-                    healed += 1
+    /// Every pick list a downloaded collection's layers or bound form name.
+    private static func idsOf(_ collectionId: String, db: FieldDatabase, forms: inout FormQuestions) async throws -> [String] {
+        var ids: [String] = []
+        for layer in try await db.layers(collectionId: collectionId) {
+            ids += fromFields(layer.fieldsJson)
+            guard let formId = layer.boundFormItemId else { continue }
+            if !forms.tried.contains(formId) {
+                forms.tried.insert(formId)
+                if let row = try await db.form(id: formId), case .object(let schema)? = JSONValue.parse(row.schemaJson), let qs = schema["questions"] {
+                    forms.byForm[formId] = qs
                 }
             }
+            ids += fromQuestions(forms.byForm[formId])
         }
-        return healed
+        return ids
+    }
+
+    /// Give the pick lists older builds kept under one shared key to the people who downloaded the collections that use
+    /// them, then drop the shared copies, all in one transaction so a failure (a full disk) leaves the old lists as they
+    /// were. A list a collection's layers or bound form name goes to that collection's owner on that portal; a collection
+    /// nobody owns gets none (it reads as not downloaded anyway), and the list is asked for again when the form opens with a
+    /// signal. Safe to run again. Returns true when nothing is left under the shared keys. Android `PickListRefs.migrate`.
+    static func migrate(db: FieldDatabase) async -> Bool {
+        do {
+            let old = try await db.forms(idPrefix: keyPrefix)
+            if old.isEmpty { return true }
+            var byId: [String: FormRecord] = [:]
+            for row in old { byId[String(row.id.dropFirst(keyPrefix.count))] = row }
+            var parsed = FormQuestions()
+            var copies: [FormRecord] = []
+            for collection in try await db.allCollections() {
+                guard let owner = collection.ownerUserId, let portal = collection.portal else { continue }
+                let scope = AccountScope(userId: owner, portal: portal)
+                for id in try await idsOf(collection.id, db: db, forms: &parsed) {
+                    guard var row = byId[id] else { continue }
+                    row.id = key(scope, id)
+                    copies.append(row)
+                }
+            }
+            try await db.replaceForms(writing: copies, deleting: old.map(\.id))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// The pick list `id` as `scope` holds it. It waits for the move from the shared keys; when that has not succeeded the
+    /// shared copy is used, but only for a person who owns a downloaded collection that names the list, so nobody reads a
+    /// list another person's collection brought. Android `PickListRefs.read`.
+    static func read(db: FieldDatabase, scope: AccountScope, id: String) async -> FormRecord? {
+        let migrated = await db.pickListsMigrated?.value ?? true
+        if let row = try? await db.form(id: key(scope, id)) { return row }
+        if migrated { return nil }
+        guard let shared = try? await db.form(id: keyPrefix + id) else { return nil }
+        var parsed = FormQuestions()
+        for collection in (try? await db.allCollections()) ?? [] where scope.ownsCollection(collection) {
+            if let ids = try? await idsOf(collection.id, db: db, forms: &parsed), ids.contains(id) { return shared }
+        }
+        return nil
     }
 
     /// Pick lists named by a form's questions, groups included.

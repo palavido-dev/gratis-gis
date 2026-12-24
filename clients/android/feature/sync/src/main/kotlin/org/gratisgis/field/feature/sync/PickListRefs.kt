@@ -7,7 +7,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.AccountScope
+import androidx.room.withTransaction
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.FormEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -29,33 +31,59 @@ object PickListRefs {
   /** The `form` table key a pick list is kept under: apart for each portal and each signed-in person. */
   fun key(scope: AccountScope, pickListId: String): String = "plist/${scope.portal}/${scope.userId}/$pickListId"
 
+  /** Every pick list a downloaded collection's layers or bound form name. */
+  private suspend fun idsOf(db: FieldDatabase, collectionId: String): Set<String> {
+    val ids = linkedSetOf<String>()
+    for (layer in db.layers().forCollection(collectionId)) {
+      ids += fromFields(layer.fieldsJson)
+      val form = layer.boundFormItemId?.let { db.forms().get(it) } ?: continue
+      val schema = runCatching { Json.parseToJsonElement(form.schemaJson) as? JsonObject }.getOrNull() ?: continue
+      ids += fromQuestions(schema["questions"])
+    }
+    return ids
+  }
+
   /**
    * Give the pick lists older builds kept under one shared key to the people who downloaded the collections that use
-   * them, then drop the shared copies. A list a collection's layers or bound form name goes to that collection's owner
-   * on that portal; a collection nobody owns gets none (it reads as not downloaded anyway), and the list is asked for
-   * again when the form opens with a signal. Safe to run again: it only writes scoped rows and removes the old ones last.
+   * them, then drop the shared copies, all in one transaction so a failure (a full disk) leaves the old lists as they
+   * were. A list a collection's layers or bound form name goes to that collection's owner on that portal; a collection
+   * nobody owns gets none (it reads as not downloaded anyway), and the list is asked for again when the form opens
+   * with a signal. Safe to run again. Returns true when nothing is left under the shared keys.
    */
-  suspend fun migrate(db: FieldDatabase) {
+  suspend fun migrate(db: FieldDatabase): Boolean = try {
     val old = db.forms().withPrefix(KEY_PREFIX)
-    if (old.isEmpty()) return
-    val byId = old.associateBy { it.id.removePrefix(KEY_PREFIX) }
-    for (collection in db.collections().all()) {
-      val owner = collection.ownerUserId ?: continue
-      val portal = collection.portal ?: continue
-      val scope = AccountScope(owner, portal)
-      val ids = linkedSetOf<String>()
-      for (layer in db.layers().forCollection(collection.id)) {
-        ids += fromFields(layer.fieldsJson)
-        val form = layer.boundFormItemId?.let { db.forms().get(it) } ?: continue
-        val schema = runCatching { Json.parseToJsonElement(form.schemaJson) as? JsonObject }.getOrNull() ?: continue
-        ids += fromQuestions(schema["questions"])
+    if (old.isNotEmpty()) {
+      val byId = old.associateBy { it.id.removePrefix(KEY_PREFIX) }
+      val copies = mutableListOf<FormEntity>()
+      for (collection in db.collections().all()) {
+        val owner = collection.ownerUserId ?: continue
+        val portal = collection.portal ?: continue
+        val scope = AccountScope(owner, portal)
+        for (id in idsOf(db, collection.id)) byId[id]?.let { copies += it.copy(id = key(scope, id)) }
       }
-      for (id in ids) {
-        val row = byId[id] ?: continue
-        db.forms().upsert(row.copy(id = key(scope, id)))
+      db.withTransaction {
+        for (copy in copies) db.forms().upsert(copy)
+        db.forms().deleteWithPrefix(KEY_PREFIX)
       }
     }
-    db.forms().deleteWithPrefix(KEY_PREFIX)
+    true
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Throwable) {
+    false
+  }
+
+  /**
+   * The pick list [id] as [scope] holds it. [migrated] false means the move from the shared keys has not succeeded
+   * (still running, or it failed): then the shared copy is used, but only for a person who owns a downloaded
+   * collection that names the list, so nobody reads a list another person's collection brought.
+   */
+  suspend fun read(db: FieldDatabase, scope: AccountScope, id: String, migrated: Boolean): FormEntity? {
+    db.forms().get(key(scope, id))?.let { return it }
+    if (migrated) return null
+    val shared = db.forms().get(KEY_PREFIX + id) ?: return null
+    val owns = db.collections().all().any { scope.ownsCollection(it) && id in idsOf(db, it.id) }
+    return shared.takeIf { owns }
   }
 
   /** Pick lists named by the layer's fields (the cached `fieldsJson` array). */

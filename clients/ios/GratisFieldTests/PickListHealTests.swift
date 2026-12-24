@@ -131,7 +131,8 @@ final class PickListHealTests: XCTestCase {
                                         schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil))
         try await db.upsert(FormRecord(id: PickListRefs.keyPrefix + "pl1", schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
         try await db.upsert(FormRecord(id: PickListRefs.keyPrefix + "unused", schemaJson: #"{"entries":[{"code":"b","label":"B"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
-        try await PickListRefs.migrate(db: db)
+        let moved = await PickListRefs.migrate(db: db)
+        XCTAssertTrue(moved)
         let mine = try await db.form(id: PickListRefs.key(scope, "pl1"))
         XCTAssertNotNil(mine, "the owner keeps the list the collection uses")
         let unused = try await db.form(id: PickListRefs.key(scope, "unused"))
@@ -140,8 +141,43 @@ final class PickListHealTests: XCTestCase {
         XCTAssertNil(other, "another person does not get it")
         let left = try await db.forms(idPrefix: PickListRefs.keyPrefix)
         XCTAssertTrue(left.isEmpty, "the shared copies are gone")
-        try await PickListRefs.migrate(db: db)
+        let movedAgain = await PickListRefs.migrate(db: db)
+        XCTAssertTrue(movedAgain)
         let again = try await db.form(id: PickListRefs.key(scope, "pl1"))
         XCTAssertNotNil(again, "running it again changes nothing")
+    }
+
+    private func oldListDatabase() async throws -> FieldDatabase {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
+        try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                        fieldsJson: #"[{"name":"a","domain":{"type":"coded-value-ref","pickListItemId":"pl1"}}]"#,
+                                        schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil))
+        try await db.upsert(FormRecord(id: PickListRefs.keyPrefix + "pl1", schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        return db
+    }
+
+    func testAReadDuringTheMoveWaitsForItAndSeesTheList() async throws {
+        let db = try await oldListDatabase()
+        db.pickListsMigrated = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return await PickListRefs.migrate(db: db)
+        }
+        let row = await PickListRefs.read(db: db, scope: scope, id: "pl1")
+        XCTAssertNotNil(row, "the read waited and found the list under the person's own key")
+        let moved = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNotNil(moved)
+    }
+
+    func testAReadAfterAFailedMoveFallsBackToTheSharedListOnlyForAnOwnedCollection() async throws {
+        let db = try await oldListDatabase()
+        db.pickListsMigrated = Task { false }
+        let mine = await PickListRefs.read(db: db, scope: scope, id: "pl1")
+        XCTAssertNotNil(mine, "the owner reads it")
+        let other = await PickListRefs.read(db: db, scope: AccountScope(userId: "u2", portal: scope.portal), id: "pl1")
+        XCTAssertNil(other, "someone who owns no collection that names it does not")
+        db.pickListsMigrated = Task { true }
+        let after = await PickListRefs.read(db: db, scope: scope, id: "pl1")
+        XCTAssertNil(after, "once the move has succeeded the shared copy is never read")
     }
 }

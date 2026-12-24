@@ -19,9 +19,10 @@ object PickListSchemas {
 
   suspend fun heal(app: FieldApplication, ids: Set<String>): Int {
     val scope = app.accountScope() ?: return 0
+    val migrated = app.pickListsMigrated.await()
     return PickListRefs.healMissing(
       ids,
-      have = { app.db.forms().get(PickListRefs.key(scope, it)) != null },
+      have = { PickListRefs.read(app.db, scope, it, migrated) != null },
       fetch = { id -> app.portal.getItem(id).let { PickListRefs.Fetched(it.type, it.data) } },
       store = { id, data ->
         app.db.forms().upsert(FormEntity(id = PickListRefs.key(scope, id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
@@ -33,14 +34,16 @@ object PickListSchemas {
   /** True when the phone now holds every one of [ids]. */
   suspend fun allHeld(app: FieldApplication, ids: Set<String>): Boolean {
     val scope = app.accountScope() ?: return false
-    return ids.all { app.db.forms().get(PickListRefs.key(scope, it)) != null }
+    val migrated = app.pickListsMigrated.await()
+    return ids.all { PickListRefs.read(app.db, scope, it, migrated) != null }
   }
 
   /** The choices of each of [ids] the phone holds. */
   suspend fun choicesOf(app: FieldApplication, ids: Set<String>): Map<String, List<org.gratisgis.field.feature.forms.model.FormChoice>> {
     val scope = app.accountScope() ?: return emptyMap()
+    val migrated = app.pickListsMigrated.await()
     return ids.mapNotNull { id ->
-      val row = app.db.forms().get(PickListRefs.key(scope, id)) ?: return@mapNotNull null
+      val row = PickListRefs.read(app.db, scope, id, migrated) ?: return@mapNotNull null
       val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
       id to PickListResolver.choicesOf(data)
     }.toMap()

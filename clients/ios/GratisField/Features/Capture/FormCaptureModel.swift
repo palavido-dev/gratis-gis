@@ -314,7 +314,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         guard let scope, !ids.isEmpty else { return schema }
         // A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now.
         if let fetch {
-            await PickListRefs.healMissing(ids: Set(ids), have: { (try? await db.form(id: PickListRefs.key(scope, $0))) != nil }, fetch: fetch,
+            await PickListRefs.healMissing(ids: Set(ids), have: { (await PickListRefs.read(db: db, scope: scope, id: $0)) != nil }, fetch: fetch,
                                            store: { id, data in
                 try? await db.upsert(FormRecord(id: PickListRefs.key(scope, id), schemaJson: data.jsonString, requiredEngineVersion: nil,
                                                 cachedAt: ISO8601DateFormatter().string(from: Date())))
@@ -322,7 +322,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
         var lists: [String: [FormChoice]] = [:]
         for id in ids {
-            guard let row = try await db.form(id: PickListRefs.key(scope, id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+            guard let row = await PickListRefs.read(db: db, scope: scope, id: id), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
             lists[id] = PickListResolver.choicesOf(data)
         }
         return PickListResolver.resolve(schema, lists: lists)
@@ -338,7 +338,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if ids.isEmpty { return }
         let db = self.db
         if let fetch = fetchPickList {
-            await PickListRefs.healMissing(ids: ids, have: { (try? await db.form(id: PickListRefs.key(setup.scope, $0))) != nil },
+            await PickListRefs.healMissing(ids: ids, have: { (await PickListRefs.read(db: db, scope: setup.scope, id: $0)) != nil },
                                            fetch: fetch, store: { id, data in
                 try? await db.upsert(FormRecord(id: PickListRefs.key(setup.scope, id), schemaJson: data.jsonString, requiredEngineVersion: nil,
                                                 cachedAt: ISO8601DateFormatter().string(from: Date())))
@@ -346,11 +346,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
         await persist()
         var arrived = true
-        for id in ids where (try? await db.form(id: PickListRefs.key(setup.scope, id))) == nil { arrived = false }
+        for id in ids {
+            if await PickListRefs.read(db: db, scope: setup.scope, id: id) == nil { arrived = false }
+        }
         if arrived {
             var lists: [String: [FormChoice]] = [:]
             for id in controller.session.pendingPickListIds {
-                guard let row = try? await db.form(id: PickListRefs.key(setup.scope, id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+                guard let row = await PickListRefs.read(db: db, scope: setup.scope, id: id), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
                 lists[id] = PickListResolver.choicesOf(data)
             }
             controller.session.fillPickLists(lists)
