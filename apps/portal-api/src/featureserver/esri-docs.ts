@@ -148,6 +148,8 @@ export function serviceDoc(args: {
 
 export function layerDoc(args: {
   index: number;
+  /** The layer's own id inside the item. Esri clients ignore it; the ArcGIS Pro add-in maps a layer number to it. */
+  layerId?: string;
   name: string;
   description: string;
   geometryType: EsriGeometryType | null;
@@ -159,6 +161,7 @@ export function layerDoc(args: {
   const doc: Record<string, unknown> = {
     currentVersion: CURRENT_VERSION,
     id: args.index,
+    ...(args.layerId ? { gratisLayerId: args.layerId } : {}),
     name: args.name,
     type: args.geometryType ? 'Feature Layer' : 'Table',
     description: args.description,
