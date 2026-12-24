@@ -176,9 +176,10 @@ normal portal proxy and nothing new is invented.
 
 Routes under `items/:id/layers/:layerId/move-attachments`, all needing the right a replace import needs (change every row of the layer):
 
-- `GET ?after&limit` is the ledger: every file on the layer a page at a time (feature id, name, size, `sha256` when the uploader gave one, which copy job uploaded it). The add-in plans its uploads from it, so a re-run uploads only what is missing.
-- `POST plan {copyJobId}` says what the clean-up would remove and removes nothing. Lists are cut at 500 entries; the counts are whole.
-- `POST keep {copyJobId, ids}` retags files an earlier finished copy of the same person uploaded, so this copy's clean-up leaves them.
-- `POST clean-up {copyJobId, agreeOwnFileIds}` removes files of earlier copies that this copy replaced, and files of features that are gone and were uploaded by a copy of the same person. A file added by a person (not by a copy) on a feature that is gone is removed only when its id is in `agreeOwnFileIds`, after the person has seen it listed. Nothing is counted as an edit, photos named by a form are skipped, and running it again is safe.
+- `GET ?after&limit` is the ledger: every file on the layer a page at a time (feature id, name, size, `sha256`, which copy job uploaded it). The add-in plans its uploads from it, so a re-run uploads only what is missing.
+- `POST plan {copyJobId, after, limit}` says what the clean-up would do with one page of files (default 500, at most 1000) and removes nothing. It answers `nextCursor` while more pages remain.
+- `POST clean-up {copyJobId, after, limit, staleIds, agreeOwnFileIds}` does one page, so a big layer finishes over several calls and carries on after a stop. It removes files an earlier copy of the same person uploaded to a feature that is gone. A **stale** file (an earlier copy's file on a feature that still exists) is removed only when its id is in `staleIds`, which the add-in sends from its own comparison with the source. A file a person added by hand to a feature that is gone is removed only when its id is in `agreeOwnFileIds`, after the person has seen it listed. An id that is not in this page for its kind is refused and nothing is removed. Photos named by a form are skipped, and running it again is safe.
 
-The copy job must be the caller's own finished, guarded replace job on this layer. `register` accepts an optional `sha256` (64 hex characters).
+The copy job must be the caller's own finished, guarded replace job that wrote the layer's current copy point. Clean-up removals are not counted as edits: a copy's replace is what made the files stale or orphaned, and a person's file on a feature that is gone leaves nothing a guard could protect.
+
+`register` accepts an optional `sha256` (64 hex characters). The server reads the stored object itself (files are at most 25 MB), computes the hash, and refuses and removes the upload on a mismatch, so the column means "checked by the portal". A row from before has no hash, which means unknown, never a match.
