@@ -692,8 +692,8 @@ const COULD_NOT_REACH =
 
 const SAVED_HOST_REFUSED =
   "This connection's host now points at an address the portal may not use (loopback, " +
-  'link-local, or one the operator has blocked). Edit the connection and use the ' +
-  "database's own address.";
+  "link-local, this portal's own services, or one the operator has blocked). " +
+  "Edit the connection and use the database's own address.";
 
 /**
  * Tests of a new connection, counted per person: 6 a minute and 30 an

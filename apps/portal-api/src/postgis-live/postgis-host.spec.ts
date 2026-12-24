@@ -8,6 +8,7 @@ import {
   assertPostgisHost,
   assertPostgisHostOnSave,
   currentHostDenials,
+  createStackResolver,
   guardedPostgisLookup,
   normalizePostgisHost,
   postgisGuardedStream,
@@ -393,5 +394,115 @@ describe('operator denials on saved connections', () => {
 
   it('stops a saved address the operator now denies', async () => {
     expect(await savedDial('10.7.7.7')).toBe('EHOSTREFUSED');
+  });
+});
+
+describe('createStackResolver', () => {
+  const dns = (table: Record<string, string[] | string>) => async (name: string) => {
+    const hit = table[name];
+    if (hit === undefined) throw Object.assign(new Error('nx'), { code: 'ENOTFOUND' });
+    if (typeof hit === 'string') throw Object.assign(new Error(hit), { code: hit });
+    return hit.map((address) => ({ address }));
+  };
+  const own = () => new Set(['172.18.0.5']);
+  let clock = 0;
+  const now = () => clock;
+  beforeEach(() => {
+    clock = 1_000;
+  });
+
+  it('collects the service addresses on the Compose network', async () => {
+    const get = createStackResolver({
+      resolve: dns({ 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'], minio: ['172.18.0.4'] }),
+      own,
+      now,
+    });
+    expect([...(await get())].sort()).toEqual(['172.18.0.3', '172.18.0.4', '172.18.0.5']);
+  });
+
+  it('is empty on a host-network or NAS install where a LAN server is called postgres', async () => {
+    const get = createStackResolver({
+      resolve: dns({ postgres: ['192.168.1.50'] }),
+      own,
+      now,
+    });
+    expect((await get()).size).toBe(0);
+    const lanDb = createStackResolver({
+      resolve: dns({ 'portal-api': ['192.168.1.9'], postgres: ['192.168.1.50'] }),
+      own,
+      now,
+    });
+    expect((await lanDb()).size).toBe(0);
+  });
+
+  it('is empty outside Docker where no stack name exists', async () => {
+    const get = createStackResolver({ resolve: dns({}), own, now });
+    expect((await get()).size).toBe(0);
+  });
+
+  it('keeps the last good set when a refresh times out, and refreshes in the background', async () => {
+    let table: Record<string, string[] | string> = {
+      'portal-api': ['172.18.0.5'],
+      postgres: ['172.18.0.3'],
+    };
+    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
+    expect((await get()).has('172.18.0.3')).toBe(true);
+    clock += 31_000;
+    table = { 'portal-api': ['172.18.0.5'], postgres: 'ETIMEOUT' };
+    // Stale: served at once, refresh runs behind it.
+    expect((await get()).has('172.18.0.3')).toBe(true);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    expect((await get()).has('172.18.0.3')).toBe(true);
+    // Later, with the network answering again, the set follows it.
+    clock += 31_000;
+    table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.8'] };
+    await get();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    expect([...(await get())]).toContain('172.18.0.8');
+  });
+});
+
+describe('allow list and saved connections', () => {
+  const stack = async () => new Set(['172.18.0.3']);
+  const none = currentHostDenials({}, {});
+
+  it('exempts a saved name from the stack rule only when listed', async () => {
+    const lookup = async () => [{ address: '172.18.0.3' }];
+    const ask = (d: ReturnType<typeof currentHostDenials>) =>
+      new Promise<NodeJS.ErrnoException | null>((r) =>
+        guardedPostgisLookup('saved', lookup, () => d, stack)('lan-db.example', {}, (e) => r(e)),
+      );
+    expect((await ask(none))?.code).toBe('EHOSTREFUSED');
+    expect(await ask(currentHostDenials({ POSTGIS_LIVE_ALLOW_HOSTS: 'lan-db.example' }, {}))).toBeNull();
+    expect(await ask(currentHostDenials({ POSTGIS_LIVE_ALLOW_HOSTS: '172.18.0.3' }, {}))).toBeNull();
+  });
+
+  it('never lets the allow list override the deny list or loopback', async () => {
+    const d = currentHostDenials(
+      { POSTGIS_LIVE_ALLOW_HOSTS: 'x.example,10.7.7.7,127.0.0.1', POSTGIS_LIVE_DENY_HOSTS: '10.7.7.7' },
+      {},
+    );
+    const ask = (address: string) =>
+      new Promise<NodeJS.ErrnoException | null>((r) =>
+        guardedPostgisLookup('saved', async () => [{ address }], () => d, async () => new Set())(
+          'x.example',
+          {},
+          (e) => r(e),
+        ),
+      );
+    expect((await ask('10.7.7.7'))?.code).toBe('EHOSTREFUSED');
+    expect((await ask('127.0.0.1'))?.code).toBe('EHOSTREFUSED');
+  });
+
+  it('stops a saved connection written as a stack container address', async () => {
+    const socket = postgisGuardedStream('saved', '172.18.0.3', undefined, () => none, stack)();
+    const code = await new Promise<string | undefined>((resolve) => {
+      socket.once('error', (e: NodeJS.ErrnoException) => resolve(e.code));
+      socket.connect(5432, '172.18.0.3');
+    });
+    socket.destroy();
+    expect(code).toBe('EHOSTREFUSED');
   });
 });
