@@ -3263,6 +3263,8 @@ export class ItemsService {
       where: { id, type: 'data_layer', deletedAt: null, orgId: user.orgId },
     });
     if (!layer || !(layer.tags ?? []).includes('form-paired')) return null;
+    // A layer in an open move is for its owner and the org admins only, on this fallback path too.
+    if (hasOpenMove(layer.data)) return null;
     const data = layer.data as { version?: number; layers?: Array<{ id: string; editingEnabled?: boolean }> } | null;
     if (data?.version !== 3) return null;
     const table = (data.layers ?? []).find((l) => isFormSubmissionsTable(layer, l));
@@ -4153,6 +4155,16 @@ export class ItemsService {
           );
         }
         if (nextData !== undefined) throw new StaleItemRead();
+      }
+      // Widening access on a layer is checked against the stored state under the lock: a copy may have
+      // started since the row was read, and a public layer in an open move would be served anonymously.
+      if (
+        item.type === 'data_layer' &&
+        input.access !== undefined &&
+        input.access !== 'private' &&
+        hasOpenMove(locked.data)
+      ) {
+        throw new ConflictException(MOVE_SHARE_MESSAGE);
       }
       if (item.type === 'data_layer' && nextData !== undefined) {
         nextData = carryLayerSyncVersionsFrom(locked.data, nextData);
