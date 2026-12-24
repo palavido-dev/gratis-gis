@@ -9,8 +9,19 @@ struct OutboxScreen: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var net = ConnectivityMonitor()
     @State private var askRescue = false
+    /// Opened from a collection's page: its records and photos are listed first.
+    var focusCollectionId: String?
 
-    init(model: OutboxViewModel) { _model = StateObject(wrappedValue: model) }
+    init(model: OutboxViewModel, focusCollectionId: String? = nil) {
+        _model = StateObject(wrappedValue: model)
+        self.focusCollectionId = focusCollectionId
+    }
+
+    /// Stable: this collection's items first, the rest in their own order.
+    private func focused<T>(_ items: [T], _ collection: (T) -> String) -> [T] {
+        guard let focusCollectionId else { return items }
+        return items.filter { collection($0) == focusCollectionId } + items.filter { collection($0) != focusCollectionId }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,11 +37,16 @@ struct OutboxScreen: View {
                 .overlay(alignment: .bottom) { if model.offerRescue { rescueLink.padding(Spacing.gutter) } }
             } else {
                 header
+                if let focusCollectionId, model.rows.contains(where: { $0.collectionId != focusCollectionId }) || model.refusedPhotos.contains(where: { $0.collectionId != focusCollectionId }) {
+                    Text("outbox_focus_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
+                        .accessibilityIdentifier("outbox.focus_note")
+                }
                 List {
-                    ForEach(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
+                    ForEach(focused(model.rows, { $0.collectionId })) { row in rowView(row).listRowBackground(Contour.surface1) }
                     if !model.refusedPhotos.isEmpty {
                         Section(String(localized: "outbox_photos_refused")) {
-                            ForEach(model.refusedPhotos, id: \.id) { photo in photoView(photo).listRowBackground(Contour.surface1) }
+                            ForEach(focused(model.refusedPhotos, { $0.collectionId }), id: \.id) { photo in photoView(photo).listRowBackground(Contour.surface1) }
                         }
                     }
                 }

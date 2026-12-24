@@ -75,4 +75,5 @@
     <string name="outbox_rescue_link">Enregistrer dans un fichier</string>
     <string name="outbox_rescue_save">Enregistrer</string>
     <string name="outbox_rescue_cancel">Pas maintenant</string>
+    <string name="outbox_focus_note">Les enregistrements et photos de la collection d\'où vous venez sont en premier.</string>
 </resources>

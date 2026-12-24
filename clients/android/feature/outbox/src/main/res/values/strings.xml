@@ -83,4 +83,5 @@
     <string name="outbox_rescue_link">Save to a file</string>
     <string name="outbox_rescue_save">Save</string>
     <string name="outbox_rescue_cancel">Not now</string>
+    <string name="outbox_focus_note">Records and photos from the collection you came from are listed first.</string>
 </resources>

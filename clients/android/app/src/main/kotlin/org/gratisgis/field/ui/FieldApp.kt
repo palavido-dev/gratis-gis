@@ -289,7 +289,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 pop()
               },
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
-              onOpenOutbox = { backStack.add(OutboxDestination) },
+              onOpenOutbox = { backStack.add(CollectionOutboxDestination(item.id)) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onOpenTap = { backStack.add(TapDestination(item.id)) },
               onPreviewDraft = { draft: DraftEntity ->
@@ -487,6 +487,7 @@ fun FieldApp(viewModel: HomeViewModel) {
       }
       entry<AboutDestination> { PushedScreen(stringResource(R.string.about_title), pop) { AboutScreen() } }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
+      entry<CollectionOutboxDestination> { key -> PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment, focusCollectionId = key.collectionId) } }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )

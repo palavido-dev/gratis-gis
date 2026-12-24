@@ -134,7 +134,7 @@ private struct CollectionContent: View {
                 .accessibilityIdentifier("collection.notice.offline")
         }
         if info.refusedPhotos > 0 {
-            Button { router.push(.outbox) } label: {
+            Button { router.push(.collectionOutbox(collectionId: collectionId)) } label: {
                 Banner(verbatim: String.localizedStringWithFormat(NSLocalizedString("collection_notice_refused", comment: ""), info.refusedPhotos),
                        tone: .danger, icon: FieldIcons.alertTriangle)
             }
@@ -211,7 +211,7 @@ private struct CollectionContent: View {
             id: "collection.tile.to_send", title: toSendTitle, icon: FieldIcons.cloudUpload, value: toSend,
             attention: needYou > 0 ? attention : nil,
             hint: toSend > 0 ? String(localized: "collection_hint_outbox") : nil,
-            action: toSend > 0 ? { router.push(.outbox) } : nil,
+            action: toSend > 0 ? { router.push(.collectionOutbox(collectionId: collectionId)) } : nil,
             spoken: [said(toSendTitle, toSend), needYou > 0 ? attention : nil].compactMap { $0 }.joined(separator: ". ")))
         out.append(CollectionTileSpec(
             id: "collection.drafts", title: draftsTitle, icon: FieldIcons.pencil, value: drafts.count,

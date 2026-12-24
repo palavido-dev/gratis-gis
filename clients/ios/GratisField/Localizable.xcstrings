@@ -27833,6 +27833,41 @@
         }
       }
     },
+    "outbox_focus_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records and photos from the collection you came from are listed first."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les enregistrements et photos de la collection d'où vous venez sont en premier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los registros y fotos de la colección de la que viene aparecen primero."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datensätze und Fotos der Sammlung, aus der Sie kommen, stehen zuerst."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os registros e fotos da coleção de onde você veio aparecem primeiro."
+          }
+        }
+      }
+    },
     "outbox_mode_every": {
       "extractionState": "manual",
       "localizations": {

@@ -75,4 +75,5 @@
     <string name="outbox_rescue_link">Guardar en un archivo</string>
     <string name="outbox_rescue_save">Guardar</string>
     <string name="outbox_rescue_cancel">Ahora no</string>
+    <string name="outbox_focus_note">Los registros y fotos de la colección de la que viene aparecen primero.</string>
 </resources>
