@@ -511,10 +511,15 @@ final class QueueDrain {
         if ids.isEmpty { return }
         // The files of entries go only once the later writes of the record carry their descriptors: when that step fails
         // (a full disk, say) they stay, still named by those writes, and the next pass places them without a second upload.
+        // Read the rows first, as Android does: a file whose row cannot be read is never taken for a plain one.
+        var entryIds = Set<String>()
+        for id in ids {
+            do { if let file = try await db.blob(id: id), Self.isEntryFile(file) { entryIds.insert(id) } } catch { return }
+        }
         var placed = true
         do { try await db.entryFilesLanded(of: r, ids: ids) } catch { placed = false }
         for id in ids {
-            if !placed, let file = try? await db.blob(id: id), Self.isEntryFile(file) { continue }
+            if !placed && entryIds.contains(id) { continue }
             await blobs?.delete(id)
         }
     }
@@ -524,8 +529,9 @@ final class QueueDrain {
     /// for a person to keep a copy of or discard: the only place a file is ever stranded. A file still held by an edit on
     /// screen, or being uploaded, is never touched, and a record the portal cannot be asked about now is left alone.
     func sweepEntryFiles(collectionId: String, scope: AccountScope) async {
-        let all = ((try? await db.blobs(collectionId: collectionId)) ?? []).filter { Self.isEntryFile($0) && scope.ownsBlob($0) }
-        let queued = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+        // A queue or file list that cannot be read is not an empty one: nothing names no file only when the queue was read.
+        guard let files = try? await db.blobs(collectionId: collectionId), let queued = try? await db.queuedRows(collectionId: collectionId) else { return }
+        let all = files.filter { Self.isEntryFile($0) && scope.ownsBlob($0) }
         var byFeature: [String: [BlobRecord]] = [:]
         for b in all { byFeature["\(b.dataLayerId)|\(b.layerKey)|\(b.globalId)", default: []].append(b) }
         for (_, files) in byFeature {

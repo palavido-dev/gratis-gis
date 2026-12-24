@@ -20,7 +20,10 @@ enum MissingFile {
               let text = current.propertiesJson, case .object(let props)? = JSONValue.parse(text) else { return false }
         var out = props
         for id in PendingFiles.all(.object(props)) {
-            if let file = try? await db.blob(id: id), scope.ownsBlob(file) { continue }
+            // A file that cannot be read about is not a missing one: nothing is taken out then.
+            let found: BlobRecord?
+            do { found = try await db.blob(id: id) } catch { return false }
+            if let file = found, scope.ownsBlob(file) { continue }
             out = PendingFiles.remove(out, blobId: id)
         }
         guard out != props else { return false }
@@ -80,8 +83,8 @@ extension MissingFile {
 /// The part of the entry-file sweep that needs no network, for right after the person discards a write.
 enum EntryFileSweep {
     static func local(db: FieldDatabase, blobs: BlobStore?, collectionId: String, scope: AccountScope) async {
-        let files = ((try? await db.blobs(collectionId: collectionId)) ?? []).filter { QueueDrain.isEntryFile($0) && scope.ownsBlob($0) }
-        let queued = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+        guard let all = try? await db.blobs(collectionId: collectionId), let queued = try? await db.queuedRows(collectionId: collectionId) else { return }
+        let files = all.filter { QueueDrain.isEntryFile($0) && scope.ownsBlob($0) }
         for b in files {
             let named = queued.filter { $0.dataLayerId == b.dataLayerId && $0.layerKey == b.layerKey && $0.globalId == b.globalId }
                 .reduce(into: Set<String>()) { acc, r in

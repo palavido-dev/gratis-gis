@@ -67,7 +67,8 @@ final class BlobStore {
 
     /// Remove the row and the file. Never throws: a file already gone is the outcome wanted.
     func delete(_ id: String) async {
-        try? await db.deleteBlobRow(id: id)
+        // The file goes only once its row has: a failed row delete leaves both, for the next try.
+        do { try await db.deleteBlobRow(id: id) } catch { return }
         try? FileManager.default.removeItem(at: url(id))
     }
 }

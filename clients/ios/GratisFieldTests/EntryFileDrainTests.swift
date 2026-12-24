@@ -383,6 +383,27 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertEqual(count(patchedVisits(api)[0]["photo"]), 1)
     }
 
+    func testAFileStaysWhenItsRowCannotBeDeleted() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.queue.write { d in
+            try d.execute(sql: "CREATE TRIGGER fail_delete BEFORE DELETE ON blob BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        }
+        await store.delete(files[0].id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(files[0].id).path), "a row left behind must still have its file")
+        let row = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(row)
+    }
+
+    func testTheSweepDoesNothingWhenTheQueueCannotBeRead() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE queue RENAME TO queue_unreadable") }
+        let drain = try queueDrain(db, store, EntryAPI())
+        await drain.sweepEntryFiles(collectionId: "c1", scope: scope)
+        let after = try await db.blob(id: files[0].id)
+        XCTAssertEqual(after?.state, BlobStates.pending, "a queue that cannot be read is not an empty queue")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(files[0].id).path))
+    }
+
     func testAnUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() async throws {
         let (db, store, files) = try await world(keys: ["visits[0].photo", "visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/landed.jpg", url: "https://storage.test/landed.jpg", at: "2026-12-19T10:00:00.000Z")
