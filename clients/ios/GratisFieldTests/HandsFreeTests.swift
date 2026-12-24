@@ -159,7 +159,7 @@ final class HandsFreeTests: XCTestCase {
         hands.mic.appVisible = true
         hands.formsBuilding = 1
         hands.mapHeard(Heard(alternatives: ["point"], confidences: []))
-        XCTAssertEqual(hands.mic.lines.first, "Form still opening, say it again", "the person is told the second point was not taken")
+        XCTAssertEqual(hands.mic.lines.first, "Last point not finished", "the person is told the second point was not taken")
         XCTAssertFalse(hands.dropping, "and nothing was started that would replace the first form")
         XCTAssertTrue(box.placed.isEmpty)
     }

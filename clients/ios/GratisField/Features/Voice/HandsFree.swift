@@ -356,7 +356,7 @@ final class HandsFreeState: ObservableObject {
         // A form for the last point is still opening: a second point would replace it. Say that it was not taken.
         if formsBuilding > 0 || dropping {
             mic.carry = nil
-            say(.rejected, "a form is still opening, say it again", "Form still opening, say it again")
+            say(.rejected, "the last point is not finished, say it again", "Last point not finished")
             return
         }
         dropping = true
