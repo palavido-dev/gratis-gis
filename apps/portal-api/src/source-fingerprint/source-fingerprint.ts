@@ -9,8 +9,14 @@ export const MAX_IDENTITY_LENGTH = 1000;
 /** The most sources one lookup may ask about: a big map's layers in one call. */
 export const MAX_LOOKUP_SOURCES = 100;
 
-/** The most items one lookup considers for each source. */
-export const MAX_LOOKUP_CANDIDATES = 25;
+/** The most items one lookup considers for each source: the newest few. */
+export const MAX_LOOKUP_CANDIDATES = 5;
+
+/** The most items one lookup checks the caller's access to, in all. Past it the rest are left out (no match, never a wrong one). */
+export const MAX_VISIBILITY_CHECKS = 150;
+
+/** The most records one lookup reads, however many sources it asks about. */
+export const MAX_LOOKUP_ROWS = 500;
 
 /**
  * Put a source description in one form, so two people who describe the same feature class

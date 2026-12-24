@@ -9,6 +9,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   MAX_IDENTITY_LENGTH,
   MAX_LOOKUP_CANDIDATES,
+  MAX_LOOKUP_ROWS,
+  MAX_VISIBILITY_CHECKS,
   MAX_LOOKUP_SOURCES,
   fingerprintOf,
   keyIdOf,
@@ -91,12 +93,16 @@ export class SourceFingerprintService {
     const rows = await this.prisma.itemSourceFingerprint.findMany({
       where: { orgId: user.orgId, fingerprint: { in: [...new Set(prints)] } },
       select: { itemId: true, fingerprint: true, copiedAt: true },
-      take: MAX_LOOKUP_CANDIDATES * prints.length,
+      // Newest first, so one fingerprint on very many layers cannot use up the shared limit.
+      orderBy: { copiedAt: 'desc' },
+      take: MAX_LOOKUP_ROWS,
     });
     // One visibility check per item, however many sources name it.
     const seen = new Map<string, Awaited<ReturnType<ItemsService['get']>> | null>();
+    let checks = 0;
     const visible = async (itemId: string) => {
       if (!seen.has(itemId)) {
+        if (checks++ >= MAX_VISIBILITY_CHECKS) return null;
         // The one visibility rule every item read uses; a hidden or trashed item throws and is left out.
         seen.set(itemId, await this.items.get(user, itemId).catch(() => null));
       }

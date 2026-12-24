@@ -33,7 +33,7 @@ export class SourceFingerprintController {
   @Post('lookup')
   @HttpCode(200)
   @AllowWhenReadOnly()
-  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
   async lookup(@CurrentUser() user: AuthUser, @Body() dto: LookupDto): Promise<{ results: Array<{ matches: SourceMatch[] }> }> {
     return { results: (await this.fingerprints.lookup(user, dto.identities)).map((matches) => ({ matches })) };
   }

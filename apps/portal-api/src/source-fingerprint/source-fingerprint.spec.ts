@@ -38,8 +38,11 @@ function setup(items: Record<string, Record<string, unknown>>, canEdit = true) {
         if (i >= 0) rows[i] = { ...rows[i]!, ...a.update };
         else rows.push({ ...a.create, copiedAt: new Date('2026-03-01T00:00:00Z') });
       }),
-      findMany: jest.fn(async (a: { where: { orgId: string; fingerprint: { in: string[] } } }) =>
-        rows.filter((r) => r.orgId === a.where.orgId && a.where.fingerprint.in.includes(r.fingerprint)),
+      findMany: jest.fn(async (a: { where: { orgId: string; fingerprint: { in: string[] } }; orderBy?: { copiedAt: 'desc' }; take?: number }) =>
+        rows
+          .filter((r) => r.orgId === a.where.orgId && a.where.fingerprint.in.includes(r.fingerprint))
+          .sort((x, y) => (a.orderBy ? y.copiedAt.getTime() - x.copiedAt.getTime() : 0))
+          .slice(0, a.take ?? Infinity),
       ),
     },
   } as unknown as PrismaService;
@@ -133,6 +136,38 @@ describe('SourceFingerprintService', () => {
     const { svc } = setup({});
     await expect(svc.lookup(me, [])).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.lookup(me, Array.from({ length: 101 }, (_, i) => `s${i}`))).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('reads at most the newest few layers per source and a bounded number of records in all', async () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i < 9; i++) items[`i${i}`] = item(`i${i}`);
+    const { svc, rows, prisma } = setup(items);
+    for (let i = 0; i < 9; i++) await svc.set(me, `i${i}`, ID);
+    rows.forEach((r, i) => (r.copiedAt = new Date(2026, 0, 1 + i)));
+    const answer = (await svc.lookup(me, [ID]))[0]!;
+    expect(answer).toHaveLength(5); // the five most recent copies
+    const call = (prisma.itemSourceFingerprint.findMany as jest.Mock).mock.calls.at(-1)![0] as { orderBy: unknown; take: number };
+    expect(call.orderBy).toEqual({ copiedAt: 'desc' });
+    expect(call.take).toBe(500);
+  });
+
+  it('checks access to a bounded number of items in one lookup', async () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i < 40; i++) items[`i${i}`] = item(`i${i}`);
+    const { svc, rows } = setup(items);
+    const ids: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      ids.push(`src-${i}`);
+      await svc.set(me, `i${i}`, `src-${i}`);
+    }
+    rows.forEach((r, i) => (r.copiedAt = new Date(2026, 0, 1 + i)));
+    const many = Array.from({ length: 100 }, (_, i) => ids[i % 40]!);
+    const answers = await svc.lookup(me, many);
+    expect(answers).toHaveLength(100);
+    // Each item is checked once however many sources name it.
+    const get = (svc as unknown as { items: { get: jest.Mock } }).items.get;
+    expect(get.mock.calls.length).toBeLessThanOrEqual(150);
+    expect(answers.every((a) => a.length === 1)).toBe(true);
   });
 
   it('records a newer copy time when the source is set again', async () => {
