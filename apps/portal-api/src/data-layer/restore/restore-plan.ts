@@ -136,16 +136,12 @@ export type DecideInput = {
   /** The record's head when the search was built, and the mistaken edits' last version. */
   snapshotHead: string | null;
   lastObs: string;
-  changedFields: readonly string[];
-  geometryChanged: boolean;
+  /** What the mistaken edits changed (see restore-history.ts); null when they only deleted it. */
+  mistakes: { fields: readonly string[]; geometryChanged: boolean; last: Version } | null;
   /** The version just before the first mistaken edit (null when there was none). */
   before: Version | null;
-  /** The last mistaken version. */
-  last: Version | null;
   /** The version just before the delete, for a record the mistaken edits deleted. */
   beforeDelete: Version | null;
-  /** The last mistaken version that is not the delete (a deleted record only). */
-  lastBeforeDelete: Version | null;
   /** Who wrote the version just before the delete, for the message. */
   beforeDeleteAuthorName: string | null;
   /** The head was written by an earlier restore of this same search. */
@@ -186,7 +182,7 @@ export function decide(i: DecideInput): Decision {
     if (head.kind !== 'delete') return none('already_live');
     const now = i.beforeDelete ?? i.before;
     if (!now || now.kind === 'delete') return none('unknown_before');
-    const wrote = i.lastBeforeDelete;
+    const wrote = i.mistakes?.last ?? null;
     const before = i.before;
     // The same three-way rule as for an edit: the record comes back as it was
     // just before the delete, with the mistaken edits made before the delete
@@ -203,11 +199,8 @@ export function decide(i: DecideInput): Decision {
         dropped: [],
       };
     }
-    const names = Object.keys({ ...(before.attrs ?? {}), ...(wrote.attrs ?? {}) }).filter(
-      (k) => !sameField(before.attrs, wrote.attrs, k),
-    );
     const r = revertFields({
-      fields: names,
+      fields: i.mistakes!.fields,
       base: before.attrs,
       wrote: wrote.attrs,
       now: now.attrs,
@@ -221,7 +214,7 @@ export function decide(i: DecideInput): Decision {
     const left = [...r.left];
     let geometry: unknown = now.geometry;
     let geometryWritten = false;
-    if (before.geometryKey !== wrote.geometryKey) {
+    if (i.mistakes!.geometryChanged) {
       if (now.geometryKey === before.geometryKey) {
         // already where it was
       } else if (now.geometryKey === wrote.geometryKey) {
@@ -254,7 +247,7 @@ export function decide(i: DecideInput): Decision {
   // changed, moved
   if (head.kind === 'delete') return none('deleted_since');
   const before = i.before;
-  const last = i.last;
+  const last = i.mistakes?.last ?? null;
   if (!before || before.kind === 'delete' || !last) return none('unknown_before');
 
   if (i.options.mode === 'whole') {
@@ -280,7 +273,7 @@ export function decide(i: DecideInput): Decision {
   }
 
   const r = revertFields({
-    fields: i.changedFields,
+    fields: i.mistakes!.fields,
     base: before.attrs,
     wrote: last.attrs,
     now: head.attrs,
@@ -296,7 +289,7 @@ export function decide(i: DecideInput): Decision {
   const left = [...r.left];
   let geometryWritten = false;
   let geometry: unknown = head.geometry;
-  if (i.geometryChanged) {
+  if (i.mistakes!.geometryChanged) {
     if (head.geometryKey === before.geometryKey) {
       // already where it was
     } else if (head.geometryKey === last.geometryKey) {

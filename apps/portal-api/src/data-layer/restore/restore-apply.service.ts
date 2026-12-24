@@ -16,6 +16,7 @@ import { DataLayerFeaturesService } from '../features.service.js';
 import { DerivedLayerCacheRefreshService } from '../../derived-layers/cache-refresh.service.js';
 import { ItemBboxRefreshService } from '../../items/item-bbox-refresh.service.js';
 import { RestoreDiffService } from './restore-diff.service.js';
+import { analyseMistakes, type Mistakes } from './restore-history.js';
 import {
   RESTORE_REASONS,
   decide,
@@ -33,14 +34,21 @@ import {
   type SearchFilters,
 } from './restore-search.service.js';
 
-/** Most records one request restores. Larger restores wait for the background job. */
-export const RESTORE_APPLY_MAX = 2_000;
+/**
+ * Most records one request restores. Larger restores wait for the background
+ * job. Measured on a quiet database a chunk of 250 takes about 0.1 s, so this
+ * is far under any proxy limit; the number is set by the worst case instead:
+ * 2 chunks, each held to CHUNK_TX_MS plus the lock wait, so a request ends
+ * inside 100 seconds (the shortest limit in front of us, a Cloudflare
+ * proxy) even when the database is badly loaded.
+ */
+export const RESTORE_APPLY_MAX = 500;
 /** Records written in one transaction. */
 const CHUNK = 250;
 /** A run still "applying" after this long was cut short (a restart, a crash). */
 export const RESTORE_RUN_STALE_MS = 10 * 60 * 1000;
 /** A chunk's transaction, and each statement in it, may run this long. */
-const CHUNK_TX_MS = 60_000;
+const CHUNK_TX_MS = 30_000;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: string): boolean => UUID_RE.test(v);
@@ -346,6 +354,11 @@ export class RestoreApplyService {
             }),
           { timeoutMs: CHUNK_TX_MS },
         );
+        if (done.value.stopped) {
+          // Somebody undid this restore while it was running. Leave the run as that left it.
+          this.log.warn(`Restore run ${run} was stopped by an undo`);
+          return { run: await this.getRun(user.id, run, itemId, layerKey) };
+        }
         // Counted and announced only once the chunk has committed.
         for (const [k, n] of Object.entries(done.value.counts)) counts[k] = (counts[k] ?? 0) + n;
         this.announce(itemId, layerKey, done.value.notice);
@@ -353,13 +366,13 @@ export class RestoreApplyService {
     } catch (e) {
       await this.prisma.$executeRaw(Prisma.sql`
         UPDATE restore_run SET status = 'partial', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
-        WHERE id = ${run}::uuid`);
+        WHERE id = ${run}::uuid AND status = 'applying'`);
       this.log.warn(`Restore run ${run} stopped: ${e instanceof Error ? e.message : e}`);
       throw e;
     }
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE restore_run SET status = 'applied', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
-      WHERE id = ${run}::uuid`);
+      WHERE id = ${run}::uuid AND status = 'applying'`);
     return { run: await this.getRun(user.id, run, itemId, layerKey) };
   }
 
@@ -394,28 +407,44 @@ export class RestoreApplyService {
     return new Set(rows.map((r) => r.id));
   }
 
-  /** The last version a mistaken editor wrote before deleting each record (not the delete itself). */
-  private async lastMistakenBeforeDelete(
+  /**
+   * What the mistaken edits changed in each record, worked out from the
+   * record's own versions: each mistaken version against the version written
+   * just before it. A good edit somebody else made between two mistaken ones
+   * is therefore not counted as part of the mistake. One rule for edited and
+   * deleted records alike (restore-history.ts).
+   */
+  private async mistakesFor(
     tx: Prisma.TransactionClient,
     scope: string,
-    deleted: PickedCandidate[],
-  ): Promise<Map<string, Version>> {
-    const out = new Map<string, Version>();
-    if (deleted.length === 0) return out;
-    const since = new Date(Math.min(...deleted.map((c) => new Date(c.firstTx).getTime())));
+    cands: PickedCandidate[],
+    before: Map<string, Version>,
+  ): Promise<Map<string, Mistakes>> {
+    const out = new Map<string, Mistakes>();
+    const list = cands.filter((c) => c.kind !== 'added');
+    if (list.length === 0) return out;
+    const since = new Date(Math.min(...list.map((c) => new Date(c.firstTx).getTime())));
     const rows = await tx.$queryRaw<RawVersion[]>(Prisma.sql`
       SELECT ${VCOLS} FROM observation o
-      WHERE o.scope = ${scope} AND o.entity = ANY(${deleted.map((c) => c.entity)}::uuid[])
-        AND o.tx_time >= ${since} AND o.kind IN ('create', 'update')
-      ORDER BY o.valid_from DESC, o.tx_time DESC, o.id DESC`);
-    const by = new Map(deleted.map((c) => [c.entity, c]));
-    for (const r of rows) {
-      const c = by.get(r.entity);
-      if (!c || out.has(r.entity)) continue;
-      const t = new Date(r.tx_time).getTime();
-      if (t < new Date(c.firstTx).getTime() || t >= new Date(c.lastTx).getTime()) continue;
-      if (r.author_sub === null || !c.editors.includes(r.author_sub)) continue;
-      out.set(r.entity, toVersion(r));
+      WHERE o.scope = ${scope} AND o.entity = ANY(${list.map((c) => c.entity)}::uuid[])
+        AND o.tx_time >= ${since} AND o.kind IN ('create', 'update', 'delete')
+      ORDER BY o.valid_from ASC, o.tx_time ASC, o.id ASC`);
+    const history = new Map<string, Version[]>();
+    for (const c of list) {
+      const b = c.beforeObs ? before.get(c.beforeObs) : undefined;
+      history.set(c.entity, b ? [b] : []);
+    }
+    for (const r of rows) history.get(r.entity)?.push(toVersion(r));
+    const by = new Map(list.map((c) => [c.entity, c]));
+    for (const [entity, h] of history) {
+      const c = by.get(entity)!;
+      const from = new Date(c.firstTx).getTime();
+      const to = new Date(c.lastTx).getTime();
+      const m = analyseMistakes(h, (v) => {
+        const t = new Date(v.txTime).getTime();
+        return t >= from && t <= to && v.authorSub !== null && c.editors.includes(v.authorSub);
+      });
+      if (m) out.set(entity, m);
     }
     return out;
   }
@@ -436,7 +465,10 @@ export class RestoreApplyService {
     schema: Awaited<ReturnType<DataLayerFeaturesService['loadLayerSchema']>>;
     check: FieldCheck;
     principal: { sub: string; displayName: string };
-  }): Promise<{ wrote: boolean; value: { counts: Record<string, number>; notice: WriteNotice } }> {
+  }): Promise<{
+    wrote: boolean;
+    value: { counts: Record<string, number>; notice: WriteNotice; stopped: boolean };
+  }> {
     const { tx, user, itemId, layerKey, scope, chunk, options, check, principal } = a;
     const counts: Record<string, number> = {};
     const bump = (k: string): void => {
@@ -449,6 +481,14 @@ export class RestoreApplyService {
       updatedAfter: [],
       removed: [],
     };
+    // An undo (or anything else that closed the run) that started since the
+    // last chunk stops this one. Checked inside the layer's lock, which an
+    // undo's chunks also take, so the two can never both write.
+    const live = await tx.$queryRaw<Array<{ status: string }>>(Prisma.sql`
+      SELECT status FROM restore_run WHERE id = ${a.runId}::uuid FOR UPDATE`);
+    if (live[0]?.status !== 'applying') {
+      return { wrote: false, value: { counts: {}, notice, stopped: true } };
+    }
     const stamped = { ...a.source, details: { ...(a.source.details ?? {}), restoreRun: a.runId } };
     const heads = await this.heads(
       tx,
@@ -466,7 +506,7 @@ export class RestoreApplyService {
       scope,
       deletedOnes.map((c) => ({ entity: c.entity, at: new Date(c.lastTx) })),
     );
-    const lastBeforeDelete = await this.lastMistakenBeforeDelete(tx, scope, deletedOnes);
+    const mistakes = await this.mistakesFor(tx, scope, chunk, versions);
     const others = await this.othersEdited(tx, scope, chunk);
     const already = await this.restoredByThisSearch(
       tx,
@@ -515,12 +555,9 @@ export class RestoreApplyService {
         to: a.to,
         snapshotHead: c.headObs,
         lastObs: c.lastObs,
-        changedFields: c.changedFields,
-        geometryChanged: c.geometryChanged,
+        mistakes: mistakes.get(c.entity) ?? null,
         before: c.beforeObs ? (versions.get(c.beforeObs) ?? null) : null,
-        last: versions.get(c.lastObs) ?? null,
         beforeDelete: bd,
-        lastBeforeDelete: lastBeforeDelete.get(c.entity) ?? null,
         beforeDeleteAuthorName: await nameFor(bd?.authorSub ?? null),
         headRestoredAlready: head !== null && already.has(head.id),
         head,
@@ -683,7 +720,10 @@ export class RestoreApplyService {
     }
 
     await this.insertRows(tx, user.orgId, a.runId, out);
-    return { wrote: out.some((r) => r.writtenObs !== null), value: { counts, notice } };
+    return {
+      wrote: out.some((r) => r.writtenObs !== null),
+      value: { counts, notice, stopped: false },
+    };
   }
 
   /** A run, if it is this person's and belongs to this layer. */

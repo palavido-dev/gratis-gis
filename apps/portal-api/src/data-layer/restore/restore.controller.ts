@@ -148,7 +148,7 @@ export class RestoreApplyDto {
   /** Choose by list ... */
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(2000)
+  @ArrayMaxSize(500)
   @IsUUID(undefined, { each: true })
   entities?: string[];
   /** ... or by the search's filters, less the records in `exclude`. */

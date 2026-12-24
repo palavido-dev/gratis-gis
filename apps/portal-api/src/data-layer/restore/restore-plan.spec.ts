@@ -7,6 +7,7 @@ import {
   type DecideInput,
   type Version,
 } from './restore-plan.js';
+import { analyseMistakes } from './restore-history.js';
 
 const v = (
   id: string,
@@ -23,18 +24,21 @@ const v = (
   ...o,
 });
 const ok = () => 'ok' as const;
+const mist = (h: Version[]) =>
+  analyseMistakes(h, (x) => x.id !== h[0]!.id && x.authorSub === 'sam')!;
 const input = (o: Partial<DecideInput>): DecideInput => ({
   kind: 'changed',
   options: { mode: 'fields', removeAdded: false, includeEditedAfter: false },
   to: new Date('2026-12-16T11:00:00Z'),
   snapshotHead: 'last',
   lastObs: 'last',
-  changedFields: ['condition'],
-  geometryChanged: false,
+  mistakes: {
+    fields: ['condition'],
+    geometryChanged: false,
+    last: v('last', { condition: 'poor', notes: 'n' }),
+  },
   before: v('before', { condition: 'good', notes: 'n' }),
-  last: v('last', { condition: 'poor', notes: 'n' }),
   beforeDelete: null,
-  lastBeforeDelete: null,
   beforeDeleteAuthorName: null,
   headRestoredAlready: false,
   head: v('last', { condition: 'poor', notes: 'n' }),
@@ -162,13 +166,62 @@ describe('decide', () => {
     // Ana changed notes between the mistaken edit and the delete.
     const now = v('n', { condition: 'poor', notes: 'ana' }, { authorSub: 'ana' });
     const d = decide(
-      input({ kind: 'deleted', head: del, before, lastBeforeDelete: wrote, beforeDelete: now }),
+      input({
+        kind: 'deleted',
+        head: del,
+        before,
+        mistakes: mist([before, wrote]),
+        beforeDelete: now,
+      }),
     );
     expect(d).toMatchObject({
       action: 'create',
       attrs: { condition: 'good', notes: 'ana' },
       fields: ['condition'],
       left: [],
+    });
+  });
+
+  it('keeps good edits and a move made between two mistaken edits, deleted or not', () => {
+    const g0 = { type: 'Point', coordinates: [0, 0] };
+    const g1 = { type: 'Point', coordinates: [1, 1] };
+    const before = v('b', { cond: 'A', notes: 'n0' }, { geometry: g0, geometryKey: 'g0' });
+    const m1 = v('m1', { cond: 'B', notes: 'n0' }, { geometry: g0, geometryKey: 'g0' });
+    const ana = v(
+      'a',
+      { cond: 'B', notes: 'ana' },
+      { authorSub: 'ana', geometry: g1, geometryKey: 'g1' },
+    );
+    const m2 = v('m2', { cond: 'C', notes: 'ana' }, { geometry: g1, geometryKey: 'g1' });
+    const mistakes = mist([before, m1, ana, m2]);
+    expect(mistakes.fields).toEqual(['cond']);
+    expect(mistakes.geometryChanged).toBe(false);
+    const del = v('del', null, { kind: 'delete' });
+    const d = decide(
+      input({
+        kind: 'deleted',
+        head: del,
+        lastObs: 'del',
+        snapshotHead: 'del',
+        before,
+        mistakes,
+        beforeDelete: m2,
+      }),
+    );
+    expect(d).toMatchObject({
+      action: 'create',
+      attrs: { cond: 'A', notes: 'ana' },
+      geometryWritten: false,
+      left: [],
+    });
+    expect((d as { geometry: unknown }).geometry).toEqual(g1);
+    const e = decide(
+      input({ head: m2, lastObs: 'm2', snapshotHead: 'm2', before, mistakes, othersEdited: true }),
+    );
+    expect(e).toMatchObject({
+      action: 'update',
+      attrs: { cond: 'A', notes: 'ana' },
+      geometryWritten: false,
     });
   });
 
@@ -182,7 +235,7 @@ describe('decide', () => {
         kind: 'deleted',
         head: del,
         before,
-        lastBeforeDelete: wrote,
+        mistakes: mist([before, wrote]),
         beforeDelete: now,
         beforeDeleteAuthorName: 'Ana K.',
       }),

@@ -468,6 +468,101 @@ d('restore apply and undo', () => {
     expect(run.counts.partly).toBe(1);
   });
 
+  it('good edits and a move between two mistaken edits survive, for a deleted record and for an edited one', async () => {
+    const run2 = async (id: string, del: boolean) => {
+      const from = await mark();
+      await upd(id, { condition: 'B' }, sam);
+      await svc.updateFeature(
+        ITEM,
+        SITES,
+        id,
+        { properties: { notes: 'ana' }, geometry: point(50) } as never,
+        ana,
+      );
+      await upd(id, { condition: 'C' }, sam);
+      if (del) await svc.deleteFeature(ITEM, SITES, id, sam);
+      const to = await mark();
+      const s = await find(sam, from, to, SAM);
+      return apply(sam, s, { entities: [id] });
+    };
+    const deleted = await make({ condition: 'A', notes: 'n0' }, 94);
+    const r1 = await run2(deleted, true);
+    expect(r1.run.counts.restored).toBe(1);
+    const a = await live(deleted);
+    expect(a!.properties).toMatchObject({ condition: 'A', notes: 'ana' });
+    expect((a!.geometry as { coordinates: number[] }).coordinates[0]).toBe(50);
+    expect((await rowOf(r1.run.id, deleted)).fields).toEqual(['condition']);
+    expect((await rowOf(r1.run.id, deleted)).geometry).toBe(false);
+
+    const edited = await make({ condition: 'A', notes: 'n0' }, 95);
+    const r2 = await run2(edited, false);
+    expect(r2.run.counts.restored).toBe(1);
+    const b = await live(edited);
+    expect(b!.properties).toMatchObject({ condition: 'A', notes: 'ana' });
+    expect((b!.geometry as { coordinates: number[] }).coordinates[0]).toBe(50);
+    expect((await rowOf(r2.run.id, edited)).fields).toEqual(['condition']);
+  });
+
+  it('a restore stops at its next chunk when an undo has started in between', async () => {
+    const ids: string[] = [];
+    const r = await svc.insertFeatures(
+      ITEM,
+      SITES,
+      Array.from({ length: 300 }, (_, j) => ({
+        geometry: point(300 + j),
+        properties: { condition: 'good' },
+      })),
+      ana,
+    );
+    ids.push(...r.globalIds);
+    const from = await mark();
+    for (const id of ids) await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const dl = (applier as unknown as { dataLayer: DataLayerEngine }).dataLayer;
+    const real = dl.commitLayerSync.bind(dl) as (...a: unknown[]) => Promise<unknown>;
+    let calls = 0;
+    let runId = '';
+    let undone: Awaited<ReturnType<RestoreApplyService['undo']>> | null = null;
+    const spy = jest.spyOn(dl, 'commitLayerSync').mockImplementation((async (
+      ...args: unknown[]
+    ) => {
+      calls += 1;
+      if (calls === 2) {
+        // The restore looks stuck: its run is old enough to be undone.
+        const run = (
+          await pool.query(`SELECT id FROM restore_run ORDER BY created_at DESC LIMIT 1`)
+        ).rows[0].id as string;
+        await pool.query(
+          `UPDATE restore_run SET created_at = now() - interval '20 minutes' WHERE id = $1`,
+          [run],
+        );
+        runId = run;
+        undone = await applier.undo(sam, run, ITEM, SITES);
+      }
+      return real(...args);
+    }) as never);
+    try {
+      const out = await apply(sam, s, { entities: ids });
+      expect(out.run.status).toBe('undone');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(undone!.run.status).toBe('undone');
+    // The first chunk was restored then undone; the second never wrote.
+    const wrote = await pool.query(
+      `SELECT count(*)::int AS n, count(*) FILTER (WHERE undo_status = 'undone')::int AS u
+       FROM restore_run_row WHERE written_obs IS NOT NULL AND run_id = $1`,
+      [runId],
+    );
+    expect(wrote.rows[0]).toEqual({ n: 250, u: 250 });
+    const good = (await svc.listFeatures(ITEM, SITES, {})).features.filter(
+      (f) =>
+        (f.properties as { condition?: string }).condition === 'good' && ids.includes(String(f.id)),
+    );
+    expect(good).toHaveLength(0);
+  });
+
   it('refuses at write time a record whose head moved after it was read', async () => {
     const id = await make({ condition: 'good' }, 94);
     const from = await mark();
