@@ -67,8 +67,16 @@ const msg = (e: unknown): string => {
   return String(e);
 };
 /** The stack for the log, on its own lines, so a failure inside the page can be traced. */
-const stackOf = (e: unknown): string =>
-  e instanceof Error && e.stack ? `\n${e.stack.split('\n').slice(1, 9).join('\n')}` : '';
+export const stackOf = (e: unknown): string =>
+  e instanceof Error && e.stack
+    ? `\n${e.stack
+        .split('\n')
+        .filter((line) => /^\s+at /.test(line))
+        .slice(0, 8)
+        .join('\n')
+        // The preview page's address carries the one-time render token.
+        .replace(/renderToken=[^&\s)]+/g, 'renderToken=...')}`
+    : '';
 
 /**
  * The preview page throws its own sentences for the person; only those are shown. Anything else

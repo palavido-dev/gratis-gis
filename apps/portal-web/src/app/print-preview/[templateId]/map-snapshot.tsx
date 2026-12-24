@@ -144,6 +144,12 @@ export function MapSnapshot({
     const ceiling = window.setTimeout(done, 12_000);
 
     map.on('load', async () => {
+      // A throw in here used to vanish inside the event handler: the
+      // idle report below never ran, the 12 s ceiling reported the map
+      // ready, and the PDF shipped with the rest of the layers missing
+      // and no notice. Any failure now lands on the sheet's notice.
+      const failures: string[] = [];
+      try {
       // Per-source-kind handlers. Each adds a GeoJSON source and
       // the matching paint layers via the shared addPaintForLayer
       // helper. arcgis-rest + postgis-live kick off a bbox fetch
@@ -159,7 +165,6 @@ export function MapSnapshot({
       // canvas can afford to shrug off a failed layer fetch (the
       // user sees the gap and reloads); a print cannot, because the
       // gap ships inside a PDF that looks complete.
-      const failures: string[] = [];
       const allLayers = mapData.layers ?? [];
       const printZoom = map.getZoom();
       // Fetch every layer at once, but add them to the map only after
@@ -205,9 +210,14 @@ export function MapSnapshot({
       );
       if (disposed) return;
       for (const { layer, data } of loaded) {
-        const sourceId = `pg:${layer.id}`;
-        addGeoJsonSourceFromData(map, sourceId, data);
-        if (!addPaintForLayer(map, sourceId, layer.id, layer)) {
+        // One layer that cannot be drawn must not take the others down.
+        try {
+          const sourceId = `pg:${layer.id}`;
+          addGeoJsonSourceFromData(map, sourceId, data);
+          if (!addPaintForLayer(map, sourceId, layer.id, layer)) {
+            failures.push(layer.title);
+          }
+        } catch {
           failures.push(layer.title);
         }
       }
@@ -216,7 +226,11 @@ export function MapSnapshot({
         const scale = effectiveLayerScale(layer, allLayers);
         if (scale.labelsMinZoom != null && printZoom < scale.labelsMinZoom) continue;
         if (scale.labelsMaxZoom != null && printZoom >= scale.labelsMaxZoom) continue;
-        if (!addLabelLayer(map, `pg:${layer.id}`, layer.id, layer)) {
+        try {
+          if (!addLabelLayer(map, `pg:${layer.id}`, layer.id, layer)) {
+            failures.push(layer.title);
+          }
+        } catch {
           failures.push(layer.title);
         }
       }
@@ -232,6 +246,17 @@ export function MapSnapshot({
       // PDF, and the visible notice keeps the sheet honest about what
       // is missing.
       map.once('idle', done);
+      } catch {
+        // Something outside a single layer broke. Name every layer the
+        // print was going to draw as not drawn, and finish the sheet
+        // now instead of waiting out the ceiling.
+        if (disposed) return;
+        const all = (mapData.layers ?? [])
+          .filter((l) => l.visible && l.source.kind !== 'group')
+          .map((l) => l.title);
+        setFailedLayers(Array.from(new Set([...failures, ...all])));
+        done();
+      }
     });
     return () => {
       disposed = true;
