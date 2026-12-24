@@ -92,6 +92,35 @@ final class NetworkHost {
         return gone
     }
 
+    /// A network saved on the phone: its id, the name the portal last gave it (the id when none was kept), and the file's size.
+    struct SavedCopy: Equatable, Identifiable {
+        let id: String
+        let title: String
+        let bytes: Int64
+    }
+
+    /// Every network saved for the signed-in account, largest first, without starting the engine.
+    func savedCopies() async -> [SavedCopy] {
+        guard let s = await scope() else { return [] }
+        let key = Self.key(userId: s.userId, portal: s.portal)
+        var titles: [String: String] = [:]
+        if let data = try? Data(contentsOf: listFile(key)),
+           let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: String]] {
+            for row in rows { if let id = row["id"], let title = row["title"] { titles[id] = title } }
+        }
+        let copies = savedIds(key).map { id -> SavedCopy in
+            let file = directory(key).appendingPathComponent("network-\(id).ndjson")
+            let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
+            return SavedCopy(id: id, title: titles[id] ?? id, bytes: size)
+        }
+        return copies.sorted { $0.bytes > $1.bytes }
+    }
+
+    /// Delete one saved copy by hand (the person asked). Nothing else is touched.
+    func removeCopy(_ id: String) async {
+        if let loader = try? await loader() { await loader.forget(id) }
+    }
+
     /// The networks this person can open. Kept for a minute so going back to the list does not ask again.
     func list(fresh: Bool = false) async -> Listing {
         guard let s = await scope() else { return Listing(entries: [], fromPhone: true) }
