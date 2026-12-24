@@ -30,7 +30,7 @@ public sealed class StyleTranslation
     public Dictionary<string, object?> Renderer { get; set; } = new() { ["kind"] = "simple" };
     public Dictionary<string, object?> Labels { get; set; } = CimStyle.DefaultLabels();
     public Dictionary<string, object?> Popup { get; set; } = CimStyle.DefaultPopup();
-    /// <summary>False when the Pro layer has no pop-up at all. The caller should ask whether to turn click pop-ups on.</summary>
+    /// <summary>True only when the Pro layer has a custom pop-up. A layer without one gets Pro's default, a pop-up listing every field.</summary>
     public bool PopupConfigured { get; set; }
     public double? MinZoom { get; set; }
     public double? MaxZoom { get; set; }
@@ -795,13 +795,14 @@ public static class CimStyle
             ctx.Add("Pop-up", Fit.Approximated, "Number and date formats on pop-up fields are not carried yet. Values show in the portal's standard format.");
     }
 
-    private static readonly Regex LinkWithField = new(@"<a\b[^>]*\bhref\s*=\s*(?:""(?<addr>[^""]*\{[A-Za-z_][^""]*)""|'(?<addr>[^']*\{[A-Za-z_][^']*)')[^>]*>(?<inner>[\s\S]*?)</a\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex LinkWithField = new(@"<a\b[^>]*\bhref\s*=\s*(?:""(?!https?://|\{)(?<addr>[^""]*\{[A-Za-z_][^""]*)""|'(?!https?://|\{)(?<addr>[^']*\{[A-Za-z_][^']*)')[^>]*>(?<inner>[\s\S]*?)</a\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ImgWithField = new(@"<img\b[^>]*\bsrc\s*=\s*(?:""(?<addr>[^""]*\{[A-Za-z_][^""]*)""|'(?<addr>[^']*\{[A-Za-z_][^']*)')[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex FieldHref = new(@"<a\b[^>]*\bhref\s*=\s*[""']?(?:https?://[^""'>\s]*)?\{[A-Za-z_]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TableBlock = new(@"<table\b[^>]*>(?<t>[\s\S]*?)</table\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TableRow = new(@"<tr\b[^>]*>(?<r>[\s\S]*?)</tr\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TableCell = new(@"<t[dh]\b[^>]*>(?<c>[\s\S]*?)</t[dh]\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex AnyTag = new(@"<(?<close>/?)(?<name>[A-Za-z][A-Za-z0-9]*)(?<attrs>[^>]*)>", RegexOptions.Compiled);
-    private static readonly Regex HrefAttr = new(@"\bhref\s*=\s*(?:""(?<u>https?://[^""]*)""|'(?<u>https?://[^']*)')", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex HrefAttr = new(@"\bhref\s*=\s*(?:""(?<u>(?:https?://|\{)[^""]*)""|'(?<u>(?:https?://|\{)[^']*)')", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     // The tags the portal's pop-up sanitizer keeps (sanitizePopupHtml). Every other element is shown as escaped text there.
     private static readonly HashSet<string> AllowedTags = new(StringComparer.OrdinalIgnoreCase)
     { "a", "b", "strong", "em", "i", "span", "br", "p", "div", "ul", "ol", "li", "h1", "h2", "h3" };
@@ -835,7 +836,9 @@ public static class CimStyle
             return "(" + string.Join(" ", Token.Matches(m.Groups["addr"].Value).Select(t => "{" + t.Groups["n"].Value + "}")) + ")";
         });
         if (addressFields.Count > 0)
-            changes.Add($"{string.Join(", ", addressFields.Select(f => "{" + f + "}"))} {(addressFields.Count == 1 ? "was" : "were")} used in a link or image address, so the value is shown as text and is not a working link");
+            changes.Add($"{string.Join(", ", addressFields.Select(f => "{" + f + "}"))} {(addressFields.Count == 1 ? "was" : "were")} used in an image address or a link that is not a web address, so the value is shown as text and is not a working link");
+        if (FieldHref.IsMatch(text))
+            ctx.Add("Pop-up", Fit.Approximated, "A link's address comes from a field. It works on the portal when the value is a web address (http or https) and is dropped otherwise.");
 
         if (Regex.Matches(text, @"<table\b", RegexOptions.IgnoreCase).Count > 1)
         {

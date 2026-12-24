@@ -40,7 +40,7 @@ CI builds the add-in project on a Windows runner for any change under `clients/a
 2. The build produces `GratisGIS.ProAddIn.esriAddinX`. Double click it, or copy it to `Documents\ArcGIS\AddIns\ArcGISPro\` (Pro loads that folder).
 3. In Pro, Project > Add-In Manager should list **GratisGIS**. If Pro refuses it, set Add-In Manager security to "Load all add-ins" while testing; the build is not signed.
 
-The add-in compiles with 0 errors on Pro 3.8 and the 107 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
+The add-in compiles with 0 errors on Pro 3.8 and the 154 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
 
 ## Layers that are already on the portal
 

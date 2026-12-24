@@ -316,7 +316,16 @@ internal sealed class PublishMapButton : ProButton
             var created = new List<string>(); // items this run made, removed again if it does not finish
             try
             {
+                // The camera first: the scale limits in Pro become zoom levels at the map's latitude.
+                var (lng, lat, zoom) = await QueuedTask.Run(() =>
+                {
+                    var cam = view.Camera;
+                    var centre = GeometryEngine.Instance.Project(MapPointBuilderEx.CreateMapPoint(cam.X, cam.Y, cam.SpatialReference), SpatialReferences.WGS84) as MapPoint;
+                    var latitude = centre?.Y ?? 0;
+                    return (centre?.X ?? 0, latitude, MapBuilder.ZoomForScale(cam.Scale, latitude));
+                });
                 var mapLayers = new List<MapBuilder.MapLayer>();
+                var styled = new List<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)>();
                 var done = 0;
                 var notes = new List<string>();
                 var offerIndex = 0;
@@ -358,21 +367,21 @@ internal sealed class PublishMapButton : ProButton
                         }
                         finally { try { File.Delete(file); } catch (IOException) { } }
                     }
-                    mapLayers.Add(new MapBuilder.MapLayer(layer.Name, itemId, layerKey, visible, opacity));
+                    // Symbols, labels, pop-up and scale limits come from the layer's definition. A failure here costs the styling, never the publish.
+                    string? cim = null;
+                    try { cim = await QueuedTask.Run(() => layer.GetDefinition()?.ToJson()); } catch (Exception) { /* reported below as unreadable */ }
+                    var styling = GratisGIS.Client.Style.StyleReport.TranslateSafely(cim, lat);
+                    styled.Add((layer.Name, styling));
+                    mapLayers.Add(new MapBuilder.MapLayer(layer.Name, itemId, layerKey, visible, opacity, styling));
                     done++;
                 }
 
                 progress.Report((90, "Creating the map"));
-                var (lng, lat, zoom) = await QueuedTask.Run(() =>
-                {
-                    var cam = view.Camera;
-                    var centre = GeometryEngine.Instance.Project(MapPointBuilderEx.CreateMapPoint(cam.X, cam.Y, cam.SpatialReference), SpatialReferences.WGS84) as MapPoint;
-                    var latitude = centre?.Y ?? 0;
-                    return (centre?.X ?? 0, latitude, MapBuilder.ZoomForScale(cam.Scale, latitude));
-                });
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
                 progress.Report((100, "Published."));
-                ProMessageBox.Show($"\"{item.Title}\" is on the portal." + (notes.Count > 0 ? "\n\n" + string.Join("\n", notes) : ""), "GratisGIS");
+                var message = $"\"{item.Title}\" is on the portal." + (notes.Count > 0 ? "\n\n" + string.Join("\n", notes) : "");
+                message += "\n\nSymbols, labels and pop-ups:\n" + GratisGIS.Client.Style.StyleReport.Describe(styled);
+                ProMessageBox.Show(message, "GratisGIS");
             }
             catch
             {

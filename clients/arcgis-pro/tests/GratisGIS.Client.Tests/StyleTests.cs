@@ -315,15 +315,23 @@ public class StyleTests
     }
 
     [Fact]
-    public void AFieldUsedOnlyInALinkOrImageAddressStaysAsVisibleTextAndIsNamed()
+    public void ALinkWhoseAddressIsAFieldStaysALinkAndIsSaid()
     {
-        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<p><a href='{DOC_URL}'>Report</a> <img src=\\\"{PHOTO}\\\"></p>\"}]}"));
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<a href='{DOC_URL}' target='_blank'>Report</a> <a href=\\\"https://example.org/x/{ID}\\\">Item</a>\"}]}"));
+        Assert.Equal("<a href=\"{{DOC_URL}}\">Report</a> <a href=\"https://example.org/x/{{ID}}\">Item</a>", t.Popup["bodyTemplate"]);
+        AssertSaid(t, Fit.Approximated, "Pop-up", "address comes from a field");
+    }
+
+    [Fact]
+    public void AFieldInAnImageOrAMailLinkAddressStaysAsVisibleTextAndIsNamed()
+    {
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<p><a href='mailto:{EMAIL}'>Mail</a> <img src=\\\"{PHOTO}\\\"></p>\"}]}"));
         var body = (string)t.Popup["bodyTemplate"]!;
-        Assert.Contains("{{DOC_URL}}", body);
+        Assert.Contains("{{EMAIL}}", body);
         Assert.Contains("{{PHOTO}}", body);
-        Assert.Contains("Report", body);
+        Assert.Contains("Mail", body);
         Assert.DoesNotContain("href", body);
-        AssertSaid(t, Fit.Approximated, "Pop-up", "{DOC_URL}");
+        AssertSaid(t, Fit.Approximated, "Pop-up", "{PHOTO}");
         AssertSaid(t, Fit.Approximated, "Pop-up", "not a working link");
     }
 }
