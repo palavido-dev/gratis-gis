@@ -4,7 +4,7 @@ import { StorageQuotaService } from './storage-quota.service.js';
 function build(opts: { level: number; used: number; failNotify?: boolean }) {
   const tx = {
     $executeRaw: jest.fn(async () => 1),
-    $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
+    $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
     $queryRaw: jest
       .fn()
       .mockResolvedValueOnce([{ used: BigInt(opts.used), level: opts.level }])

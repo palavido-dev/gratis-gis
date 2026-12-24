@@ -24,7 +24,7 @@ function make(opts: { existing: boolean }) {
     item: { findFirst: jest.fn(async () => ({ orgId: '0a1b2c3d-0000-4000-8000-0000000000bb' })) },
     storageUploadGrant: { findMany: jest.fn(async () => [{ key: KEY }]) },
     $executeRaw: jest.fn(async () => 1),
-    $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
+    $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
     featureAttachment: {
       findFirst: jest.fn(async () => (opts.existing ? row : null)),
       create: jest.fn(async () => row),

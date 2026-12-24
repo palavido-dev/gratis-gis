@@ -36,7 +36,7 @@ function make({ jobExists = true, pointJob = JOB }: Setup = {}) {
       delete: jest.fn(async (_a?: unknown) => row),
     },
     $executeRaw: jest.fn(async () => 1),
-    $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
+    $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
   };
   const storage = {
     headObjectSize: jest.fn(async () => 10),

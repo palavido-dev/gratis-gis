@@ -54,7 +54,7 @@ describe('attachment scope', () => {
     const engine = engineSeeing([VISIBLE]);
     const prisma = {
       $executeRaw: jest.fn(async () => 1),
-      $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
+      $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
       featureAttachment: {
         findMany: jest.fn(async () => [row(VISIBLE, 'a'), row(HIDDEN, 'b')]),
       },
@@ -80,7 +80,7 @@ describe('attachment scope', () => {
     const engine = engineSeeing([VISIBLE]);
     const prisma = {
       $executeRaw: jest.fn(async () => 1),
-      $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
+      $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
       featureAttachment: {
         findMany: jest.fn(async () => [row(VISIBLE, 'a'), row(HIDDEN, 'b')]),
       },
@@ -193,7 +193,7 @@ describe('attachment scope', () => {
     const key = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/0f8fad5b-d9cb-469f-a165-70867728950e';
     const prisma = {
       $executeRaw: jest.fn(async () => 1),
-      $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
+      $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
       featureAttachment: {
         findFirst: jest.fn(async (args: { where: { id?: string; storageKey?: unknown } }) =>
           args.where.id ? { id: 'a1', storageKey: key } : null,

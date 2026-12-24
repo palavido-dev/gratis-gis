@@ -343,7 +343,7 @@ export class DataLayerAttachmentsService {
     // is deleted here and nothing is attached to it.
     await this.storage.settleUpload(input.storageKey, owner, realSize);
 
-    const create = this.prisma.featureAttachment.create({
+    const createArgs = {
       data: {
         itemId,
         layerId,
@@ -357,13 +357,17 @@ export class DataLayerAttachmentsService {
         ...(opts.copyJobId !== undefined ? { copyJobId: opts.copyJobId } : {}),
       },
       select: ATTACHMENT_PUBLIC_SELECT,
-    });
+    };
     // A person's file is an edit of the copy (the copy job's own are not), counted in the same transaction
     // as the row, so a crash between the two cannot lose the count.
     const row =
       opts.copyJobId === undefined
-        ? (await this.prisma.$transaction([create, this.attachmentEditCount(itemId, layerId)]))[0]
-        : await create;
+        ? await this.prisma.$transaction(async (tx) => {
+            const created = await tx.featureAttachment.create(createArgs);
+            await this.attachmentEditCount(itemId, layerId, tx);
+            return created;
+          })
+        : await this.prisma.featureAttachment.create(createArgs);
     await this.storage.recordStoredSize(input.storageKey, owner, realSize, itemId);
     return toPublicAttachment(row);
   }
@@ -597,8 +601,12 @@ export class DataLayerAttachmentsService {
    * compares the count with the one its last copy recorded, because a file added or removed leaves no
    * feature edit behind. Taken under the item's row lock, so two changes never count as one.
    */
-  private attachmentEditCount(itemId: string, layerId: string) {
-    return this.prisma.$executeRaw`
+  private attachmentEditCount(
+    itemId: string,
+    layerId: string,
+    db: Pick<PrismaService, '$executeRaw'> = this.prisma,
+  ) {
+    return db.$executeRaw`
       UPDATE item
       SET data_json = jsonb_set(
         data_json,
@@ -636,10 +644,10 @@ export class DataLayerAttachmentsService {
     countOn?: { itemId: string; layerId: string },
   ): Promise<void> {
     if (countOn) {
-      await this.prisma.$transaction([
-        this.prisma.featureAttachment.delete({ where: { id: row.id } }),
-        this.attachmentEditCount(countOn.itemId, countOn.layerId),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.featureAttachment.delete({ where: { id: row.id } });
+        await this.attachmentEditCount(countOn.itemId, countOn.layerId, tx);
+      });
     } else {
       await this.prisma.featureAttachment.delete({ where: { id: row.id } });
     }
