@@ -168,7 +168,19 @@ export class FeatureServerController {
   @Get('services/:service/FeatureServer/layers')
   async layers(@Req() req: Request, @Param('service') name: string) {
     const svc = await this.serviceFor(req, name);
-    const docs = await Promise.all(svc.layers.map(({ index }) => this.layerDocFor(svc, String(index))));
+    // A layer or table the caller may not see (an area limit, a public clip) is left out, as if it did not
+    // exist. It must not fail the whole list or show that it is there.
+    const settled = await Promise.all(
+      svc.layers.map(async ({ index }) => {
+        try {
+          return await this.layerDocFor(svc, String(index));
+        } catch (err) {
+          if (err instanceof NotFoundException) return null;
+          throw err;
+        }
+      }),
+    );
+    const docs = settled.filter((d): d is Record<string, unknown> => d !== null);
     return {
       layers: docs.filter((d) => d.type !== 'Table'),
       tables: docs.filter((d) => d.type === 'Table'),
