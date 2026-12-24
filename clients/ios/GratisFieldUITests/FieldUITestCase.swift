@@ -269,9 +269,15 @@ enum FixtureHooks {
         return out
     }
 
-    /// Every portal request since the last reset.
-    static func requests() -> [Request] {
-        call("requests", post: false).flatMap { try? JSONDecoder().decode([Request].self, from: $0) } ?? []
+    /// Every portal request since the last reset. A request for the log that times out (a loaded runner) is asked again,
+    /// and then fails the test: an empty list from a failed read would look like "the app sent nothing".
+    static func requests(file: StaticString = #filePath, line: UInt = #line) -> [Request] {
+        for attempt in 1...4 {
+            if let data = call("requests", post: false), let list = try? JSONDecoder().decode([Request].self, from: data) { return list }
+            Thread.sleep(forTimeInterval: Double(attempt))
+        }
+        XCTFail("the fixture portal's request log could not be read", file: file, line: line)
+        return []
     }
 
     /// How many times the app posted new features, and how many of those the portal accepted.
