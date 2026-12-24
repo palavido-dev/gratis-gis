@@ -13,6 +13,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type ImportJob } from '@prisma/client';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { DataLayerAttachmentsService } from '../data-layer/attachments.service.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { EngineService } from '../engine/engine.service.js';
@@ -223,7 +224,10 @@ d('an import that keeps the source ids', () => {
             { id: 'layer-g3', syncVersion: 0, fields: [] },
             { id: 'layer-g4', syncVersion: 0, fields: [] },
             { id: 'layer-g5', syncVersion: 0, fields: [] },
-            { id: 'layer-g6', syncVersion: 0, fields: [] },
+            { id: 'layer-g10', syncVersion: 0, fields: [] },
+            { id: 'layer-g7', syncVersion: 0, fields: [] },
+            { id: 'layer-g8', syncVersion: 0, fields: [] },
+            { id: 'layer-g9', syncVersion: 0, fields: [] },
             { id: 'parent-l', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['child-l'] },
             {
               id: 'child-l',
@@ -454,32 +458,82 @@ d('an import that keeps the source ids', () => {
         [ITEM, layer, feature, key, USER, copyJobId],
       );
 
-    it('records the copy point in the commit itself, with the layer\'s attachments', async () => {
+    // The attachments service counts a person's change on the layer. It is the real service on the real database,
+    // with the parts that only touch storage left out.
+    const attachmentsService = () =>
+      new DataLayerAttachmentsService(prismaClient as never, {} as never, {} as never) as unknown as {
+        noteAttachmentEdit(itemId: string, layerId: string): Promise<void>;
+      };
+    const COPY_JOB = '32000000-0000-4000-8000-000000000010';
+
+    it('records the copy point in the commit itself, with the job and the layer\'s attachment edits', async () => {
       await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
       expect(failures).toEqual([]);
       const l = await layerJson('layer-g4');
       expect(l.copyPoint.syncVersion).toBe(l.syncVersion);
-      expect(l.copyPoint.attachments).toEqual({ count: 0, signature: '' });
+      expect(l.copyPoint.attachmentEdits).toBe(0);
+      expect(l.copyPoint.copyJobId).toBe(COPY_JOB);
       expect(typeof l.copyPoint.copiedAt).toBe('string');
     });
 
     it('treats an attachment a person adds after the copy as an edit', async () => {
       await addAttachment('layer-g4', G1, 'k-person', null);
+      await attachmentsService().noteAttachmentEdit(ITEM, 'layer-g4');
+      expect((await layerJson('layer-g4')).attachmentEdits).toBe(1);
       await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
       expect(failures).toHaveLength(1);
-      expect(failures[0]).toMatch(/Attachments were added or removed .*\(0 then, 1 now\)/);
+      expect(failures[0]).toMatch(/Attachments were added or removed once on the portal copy/);
       expect(await live('layer-g4')).toEqual([G1]);
+    });
+
+    it('treats a person removing a file the copy uploaded as an edit (the copy would upload it again)', async () => {
+      failures.length = 0;
+      await pool.query(`DELETE FROM feature_attachment WHERE item_id = $1 AND layer_id = 'layer-g7'`, [ITEM]);
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      // The copy's own file, uploaded after the copy point and tagged: not an edit.
+      await addAttachment('layer-g7', G1, 'k-move-a', COPY_JOB);
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      // A person removes it: the row is gone, so only the counter can tell.
+      await pool.query(`DELETE FROM feature_attachment WHERE storage_key = 'k-move-a'`);
+      await attachmentsService().noteAttachmentEdit(ITEM, 'layer-g7');
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/Attachments were added or removed once/);
     });
 
     it('does not count the attachments a copy job uploaded itself, and a later replace goes through', async () => {
       failures.length = 0;
-      await pool.query(`DELETE FROM feature_attachment WHERE item_id = $1 AND layer_id = 'layer-g4'`, [ITEM]);
-      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
+      await pool.query(`DELETE FROM feature_attachment WHERE item_id = $1 AND layer_id = 'layer-g8'`, [ITEM]);
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g8', 'GlobalID', true));
       expect(failures).toEqual([]);
-      await addAttachment('layer-g4', G1, 'k-move', '32000000-0000-4000-8000-000000000010');
-      await worker([{ GlobalID: braces(G1) }, { GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
+      await addAttachment('layer-g8', G1, 'k-move', COPY_JOB);
+      await worker([{ GlobalID: braces(G1) }, { GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g8', 'GlobalID', true));
       expect(failures).toEqual([]);
-      expect(await live('layer-g4')).toEqual([G1, G2]);
+      expect(await live('layer-g8')).toEqual([G1, G2]);
+    });
+
+    it('does not let a person edit the attachments while the copy runs and slip past the guard', async () => {
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g9', 'GlobalID', true));
+      expect(failures).toEqual([]);
+      await worker([{ GlobalID: braces(G2) }], undefined, async () => {
+        await attachmentsService().noteAttachmentEdit(ITEM, 'layer-g9');
+      }).runJob(job('replace', 'layer-g9', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/edited while the copy was running/);
+      expect(await live('layer-g9')).toEqual([G1]);
+    });
+
+    it('cannot tell about attachments on a layer copied before they were counted', async () => {
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g10', 'GlobalID', false));
+      await addAttachment('layer-g10', G1, 'k-old', null);
+      await setLayer('layer-g10', `jsonb_set(l, '{copyPoint}', (l->'copyPoint') - 'attachmentEdits')`);
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g10', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/copied before the portal counted attachment changes, and it holds 1 attachment/);
     });
 
     it('says plainly that it cannot tell when a layer was copied before copy points existed', async () => {

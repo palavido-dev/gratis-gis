@@ -258,8 +258,9 @@ export class DataLayerAttachmentsService {
        *  a presign grant, which is pruned after two days. */
       storedKeys?: readonly string[];
       /**
-       * The copy job this file is part of. Refused unless it is a guarded replace import of the caller's
-       * own on this layer, so nobody can hide their own edits as part of a copy.
+       * The copy job this file is part of. Refused unless it is the guarded replace import of the caller's
+       * own that wrote the layer's current copy point, and it has succeeded. So nobody can hide their own
+       * edits as part of a copy, and a failed or older job's id marks nothing.
        */
       copyJobId?: string;
     } = {},
@@ -272,17 +273,7 @@ export class DataLayerAttachmentsService {
         'storageKey is not an attachment upload',
       );
     }
-    if (opts.copyJobId !== undefined) {
-      const job = await this.prisma.importJob.findFirst({
-        where: { id: opts.copyJobId, itemId, layerId, createdBy: userId, mode: 'replace', guardEdits: true },
-        select: { id: true },
-      });
-      if (!job) {
-        throw new BadRequestException(
-          'copyJobId is not a guarded replace import of yours on this layer, so these attachments cannot be marked as part of a copy.',
-        );
-      }
-    }
+    if (opts.copyJobId !== undefined) await this.assertCopyJob(itemId, layerId, userId, opts.copyJobId);
     // The prefix alone does not make the key this caller's: attachment
     // URLs carry the key to every download-tier reader, and remove()
     // deletes the object.
@@ -368,6 +359,8 @@ export class DataLayerAttachmentsService {
       select: ATTACHMENT_PUBLIC_SELECT,
     });
     await this.storage.recordStoredSize(input.storageKey, owner, realSize, itemId);
+    // A person's file is an edit of the copy; the copy job's own are not.
+    if (opts.copyJobId === undefined) await this.noteAttachmentEdit(itemId, layerId);
     return toPublicAttachment(row);
   }
 
@@ -523,12 +516,24 @@ export class DataLayerAttachmentsService {
     layerId: string,
     featureId: string,
     attachmentId: string,
+    opts: { userId?: string; copyJobId?: string } = {},
   ): Promise<void> {
     const row = await this.prisma.featureAttachment.findFirst({
       where: { id: attachmentId, itemId, layerId, featureId },
-      select: { id: true, storageKey: true },
+      select: { id: true, storageKey: true, copyJobId: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
+    // The copy job's own clean-up of a file it uploaded is not an edit. Anyone else's removal is, a file
+    // the move uploaded included.
+    let ownCleanUp = false;
+    if (opts.copyJobId !== undefined) {
+      if (opts.userId === undefined) throw new BadRequestException('copyJobId needs a signed-in caller.');
+      await this.assertCopyJob(itemId, layerId, opts.userId, opts.copyJobId);
+      if (row.copyJobId !== opts.copyJobId) {
+        throw new BadRequestException('That attachment was not uploaded by this copy, so the copy cannot remove it.');
+      }
+      ownCleanUp = true;
+    }
     // A map-path form photo is an answer on the record. A row-only
     // delete would not stick (the next save registers it again) and the
     // object has to stay for the answer, so refuse and say how.
@@ -548,6 +553,49 @@ export class DataLayerAttachmentsService {
       row,
       kept.has(row.storageKey),
     );
+    if (!ownCleanUp) await this.noteAttachmentEdit(itemId, layerId);
+  }
+
+  /**
+   * Accept a copy job's id only when it is the guarded replace import of the caller's own that wrote this
+   * layer's current copy point, and it has succeeded.
+   */
+  private async assertCopyJob(itemId: string, layerId: string, userId: string, copyJobId: string): Promise<void> {
+    const refuse = (): never => {
+      throw new BadRequestException(
+        'copyJobId is not the finished copy of this layer that you ran, so these attachments cannot be marked as part of a copy.',
+      );
+    };
+    const job = await this.prisma.importJob.findFirst({
+      where: { id: copyJobId, itemId, layerId, createdBy: userId, mode: 'replace', guardEdits: true, status: 'succeeded' },
+      select: { id: true },
+    });
+    if (!job) return refuse();
+    const item = await this.prisma.item.findFirst({ where: { id: itemId }, select: { data: true } });
+    const layers = (item?.data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string } }> } | null)?.layers;
+    const point = layers?.find((l) => l.id === layerId)?.copyPoint;
+    if (point?.copyJobId !== copyJobId) return refuse();
+  }
+
+  /**
+   * Count one person's change to a layer's attachments on the layer. A replace import with the edit guard
+   * compares the count with the one its last copy recorded, because a file added or removed leaves no
+   * feature edit behind. Taken under the item's row lock, so two changes never count as one.
+   */
+  private async noteAttachmentEdit(itemId: string, layerId: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE item
+      SET data_json = jsonb_set(
+        data_json,
+        '{layers}',
+        (SELECT jsonb_agg(
+           CASE WHEN t.l->>'id' = ${layerId}
+             THEN jsonb_set(t.l, '{attachmentEdits}', to_jsonb(COALESCE((t.l->>'attachmentEdits')::int, 0) + 1))
+             ELSE t.l END
+           ORDER BY t.ord)
+         FROM jsonb_array_elements(data_json->'layers') WITH ORDINALITY AS t(l, ord))
+      )
+      WHERE id = ${itemId}::uuid AND jsonb_typeof(data_json->'layers') = 'array'`;
   }
 
   /**
@@ -712,7 +760,10 @@ export class DataLayerAttachmentsService {
         orderBy: { id: 'asc' },
         take: 200,
       });
-      if (rows.length === 0) return { deleted, keptFormPhotos };
+      if (rows.length === 0) {
+        if (deleted > 0) await this.noteAttachmentEdit(itemId, layerId);
+        return { deleted, keptFormPhotos };
+      }
       after = rows[rows.length - 1]!.id;
       const formKeys = await this.formReferencedKeys(itemId, layerId, rows);
       const kept = await this.keptKeys(itemId, layerId, rows);

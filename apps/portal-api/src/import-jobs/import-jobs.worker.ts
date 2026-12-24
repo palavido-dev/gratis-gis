@@ -17,12 +17,13 @@ import { stampV3LayerSource } from '../data-layer/stamp-layer-source.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CopyWriter } from '../engine/copy-writer.js';
-import { attachmentSnapshot, dataLayerScope } from '../engine/data-layer.js';
+import { dataLayerScope } from '../engine/data-layer.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import {
   ImportGuardError,
   ImportIdError,
   badIdMessage,
+  attachmentsCannotTellMessage,
   attachmentsChangedMessage,
   cannotTellMessage,
   editedSinceCopyMessage,
@@ -332,6 +333,7 @@ export class ImportJobsWorker implements OnModuleInit {
       let removedEntityIds: string[] = [];
       // For a guarded replace: the layer's syncVersion when it began, checked again under the item lock.
       let expectSyncVersion: number | undefined;
+      let expectAttachmentEdits: number | undefined;
       let meta: Awaited<
         ReturnType<IngestService['streamLayerFromPath']>
       >;
@@ -348,7 +350,9 @@ export class ImportJobsWorker implements OnModuleInit {
         if (job.mode === 'replace') {
           removedEntityIds = await writer.liveEntityIds(scope);
           if (job.guardEdits) {
-            expectSyncVersion = await assertUneditedSinceCopy(writer, job, scope, removedEntityIds.length);
+            const seen = await assertUneditedSinceCopy(writer, job, scope, removedEntityIds.length);
+            expectSyncVersion = seen.syncVersion;
+            expectAttachmentEdits = seen.attachmentEdits;
           }
           await writer.deleteScope(scope);
         }
@@ -490,6 +494,8 @@ export class ImportJobsWorker implements OnModuleInit {
             authorSub: job.createdBy,
             replace: job.mode === 'replace',
             ...(expectSyncVersion !== undefined ? { expectSyncVersion } : {}),
+            ...(expectAttachmentEdits !== undefined ? { expectAttachmentEdits } : {}),
+            copyJobId: job.id,
             // Only a replace or first copy defines what "unedited" means; an append is itself an edit.
             // The copy point is written in this same transaction, so it exists whenever the copy does.
             recordCopyPoint: job.mode === 'replace',
@@ -615,7 +621,8 @@ export class ImportJobsWorker implements OnModuleInit {
 type GuardLayer = {
   id: string;
   syncVersion?: number;
-  copyPoint?: { syncVersion?: number; copiedAt?: string; attachments?: { count?: number; signature?: string } };
+  attachmentEdits?: number;
+  copyPoint?: { syncVersion?: number; copiedAt?: string; attachmentEdits?: number };
   // Older copies recorded the point here, after the commit.
   source?: { importedAt?: string; fileName?: string; copySyncVersion?: number; copiedAt?: string };
 };
@@ -631,29 +638,36 @@ async function assertUneditedSinceCopy(
   job: ImportJob,
   scope: string,
   liveFeatures: number,
-): Promise<number> {
+): Promise<{ syncVersion: number; attachmentEdits: number }> {
   const r = await writer.query<{ data_json: unknown }>('SELECT data_json FROM item WHERE id = $1::uuid', [job.itemId]);
   const data = r.rows[0]?.data_json as { layers?: GuardLayer[] } | null | undefined;
   const layer = data?.layers?.find((l) => l.id === job.layerId);
   const now = typeof layer?.syncVersion === 'number' ? layer.syncVersion : 0;
+  const editsNow = typeof layer?.attachmentEdits === 'number' ? layer.attachmentEdits : 0;
   const point = layer?.copyPoint;
   const copied = point?.syncVersion ?? layer?.source?.copySyncVersion;
   if (copied === undefined) {
-    if (liveFeatures === 0) return now;
+    if (liveFeatures === 0) return { syncVersion: now, attachmentEdits: editsNow };
     // A layer with an import recorded on it was copied before copy points existed: its edits cannot be told.
     // A layer with no import at all holds work no copy made.
     const imported = layer?.source?.importedAt !== undefined || layer?.source?.fileName !== undefined;
     throw new ImportGuardError(imported ? cannotTellMessage(liveFeatures) : notACopyMessage(liveFeatures));
   }
   if (now === copied) {
-    // No feature edit since. Attachments leave no feature edit behind, so compare them with the copy point.
-    if (point?.attachments?.signature !== undefined) {
-      const attachmentsNow = await attachmentSnapshot(writer, job.itemId, job.layerId);
-      if (attachmentsNow.signature !== point.attachments.signature || attachmentsNow.count !== point.attachments.count) {
-        throw new ImportGuardError(attachmentsChangedMessage(point.attachments.count ?? 0, attachmentsNow.count));
+    // No feature edit since. Attachments leave no feature edit behind, so compare the layer's count of them.
+    if (point?.attachmentEdits !== undefined) {
+      if (editsNow !== point.attachmentEdits) {
+        throw new ImportGuardError(attachmentsChangedMessage(editsNow - point.attachmentEdits));
       }
+    } else {
+      // Copied before attachment edits were counted: a change to its files cannot be seen.
+      const files = await writer.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM feature_attachment WHERE item_id = $1::uuid AND layer_id = $2',
+        [job.itemId, job.layerId],
+      );
+      if ((files.rows[0]?.n ?? 0) > 0) throw new ImportGuardError(attachmentsCannotTellMessage(files.rows[0]!.n));
     }
-    return now;
+    return { syncVersion: now, attachmentEdits: editsNow };
   }
   const importedAt = point?.copiedAt
     ? new Date(point.copiedAt)

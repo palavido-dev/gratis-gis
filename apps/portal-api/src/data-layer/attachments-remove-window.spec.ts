@@ -74,7 +74,7 @@ describe('removing an attachment and the own-edit window', () => {
     link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT2H' });
     const { controller, attachments } = make({ ownRows: true, createdAt: hourAgo });
     await controller.remove(user, 'item', 'poles', FID, 'a1', 'dc1');
-    expect(attachments.remove).toHaveBeenCalledWith('item', 'poles', FID, 'a1');
+    expect(attachments.remove).toHaveBeenCalledWith('item', 'poles', FID, 'a1', { userId: 'u' });
   });
 
   it('allows it when the collection sets no window', async () => {

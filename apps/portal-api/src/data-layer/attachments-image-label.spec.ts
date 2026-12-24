@@ -12,6 +12,7 @@ function make(head: Buffer | 'fail') {
   const prisma = {
     item: { findFirst: jest.fn(async () => ({ orgId: '0a1b2c3d-0000-4000-8000-0000000000bb' })) },
     storageUploadGrant: { findMany: jest.fn(async () => [{ key: KEY }]) },
+    $executeRaw: jest.fn(async () => 1),
     featureAttachment: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async ({ data }: { data: { mime: string } }) => ({

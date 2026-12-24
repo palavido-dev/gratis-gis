@@ -1,0 +1,263 @@
+{
+  "version": 3,
+  "targets": {
+    "net8.0-windows7.0": {
+      "Esri.ArcGISPro.Extensions30/3.3.3.52636": {
+        "type": "package",
+        "compile": {
+          "ref/net8.0-windows7.0/ArcGIS.Core.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Catalog.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Core.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.DataGrid.Contrib.Wpf.dll": {},
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.DataReviewer.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Editing.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Editors.Wpf.dll": {},
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Extensions.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Framework.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.GeoProcessing.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.KnowledgeGraph.dll": {
+            "related": ".xml"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Layouts.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Mapping.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Resources.dll": {},
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Ribbon.Wpf.dll": {},
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Shared.Wpf.dll": {},
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.TaskAssistant.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ArcGIS.Desktop.Workflow.dll": {
+            "related": ".XML"
+          },
+          "ref/net8.0-windows7.0/ESRI.ArcGIS.ItemIndex.dll": {
+            "related": ".XML"
+          }
+        },
+        "build": {
+          "build/net8.0-windows7.0/Esri.ArcGISPro.Extensions30.targets": {}
+        }
+      },
+      "System.Security.Cryptography.ProtectedData/8.0.0": {
+        "type": "package",
+        "compile": {
+          "lib/net8.0/System.Security.Cryptography.ProtectedData.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net8.0/System.Security.Cryptography.ProtectedData.dll": {
+            "related": ".xml"
+          }
+        },
+        "build": {
+          "buildTransitive/net6.0/_._": {}
+        }
+      },
+      "GratisGIS.Client/1.0.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "compile": {
+          "bin/placeholder/GratisGIS.Client.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/GratisGIS.Client.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Esri.ArcGISPro.Extensions30/3.3.3.52636": {
+      "sha512": "+4JxhmMAf0zS9e5LOe6WJAKqgzjpQn7dxSQcieLKV2k84jwV7cwX+bP/rwdXNxoc5V/+Umi59taq131KlKNnFg==",
+      "type": "package",
+      "path": "esri.arcgispro.extensions30/3.3.3.52636",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "ArcGISPro.png",
+        "EULA.txt",
+        "README.md",
+        "arcgis-pro-sdk.png",
+        "build/net8.0-windows7.0/Esri.ArcGISPro.Extensions30.targets",
+        "esri.arcgispro.extensions30.3.3.3.52636.nupkg.sha512",
+        "esri.arcgispro.extensions30.nuspec",
+        "ref/net8.0-windows7.0/ArcGIS.Core.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Core.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Catalog.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Catalog.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Core.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Core.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.DataGrid.Contrib.Wpf.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.DataReviewer.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.DataReviewer.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Editing.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Editing.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Editors.Wpf.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Extensions.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Extensions.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Framework.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Framework.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.GeoProcessing.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.GeoProcessing.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.KnowledgeGraph.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.KnowledgeGraph.xml",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Layouts.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Layouts.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Mapping.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Mapping.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Resources.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Ribbon.Wpf.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Shared.Wpf.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.TaskAssistant.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.TaskAssistant.dll",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Workflow.XML",
+        "ref/net8.0-windows7.0/ArcGIS.Desktop.Workflow.dll",
+        "ref/net8.0-windows7.0/ESRI.ArcGIS.ItemIndex.XML",
+        "ref/net8.0-windows7.0/ESRI.ArcGIS.ItemIndex.dll"
+      ]
+    },
+    "System.Security.Cryptography.ProtectedData/8.0.0": {
+      "sha512": "+TUFINV2q2ifyXauQXRwy4CiBhqvDEDZeVJU7qfxya4aRYOKzVBpN+4acx25VcPB9ywUN6C0n8drWl110PhZEg==",
+      "type": "package",
+      "path": "system.security.cryptography.protecteddata/8.0.0",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "Icon.png",
+        "LICENSE.TXT",
+        "PACKAGE.md",
+        "THIRD-PARTY-NOTICES.TXT",
+        "buildTransitive/net461/System.Security.Cryptography.ProtectedData.targets",
+        "buildTransitive/net462/_._",
+        "buildTransitive/net6.0/_._",
+        "buildTransitive/netcoreapp2.0/System.Security.Cryptography.ProtectedData.targets",
+        "lib/MonoAndroid10/_._",
+        "lib/MonoTouch10/_._",
+        "lib/net462/System.Security.Cryptography.ProtectedData.dll",
+        "lib/net462/System.Security.Cryptography.ProtectedData.xml",
+        "lib/net6.0/System.Security.Cryptography.ProtectedData.dll",
+        "lib/net6.0/System.Security.Cryptography.ProtectedData.xml",
+        "lib/net7.0/System.Security.Cryptography.ProtectedData.dll",
+        "lib/net7.0/System.Security.Cryptography.ProtectedData.xml",
+        "lib/net8.0/System.Security.Cryptography.ProtectedData.dll",
+        "lib/net8.0/System.Security.Cryptography.ProtectedData.xml",
+        "lib/netstandard2.0/System.Security.Cryptography.ProtectedData.dll",
+        "lib/netstandard2.0/System.Security.Cryptography.ProtectedData.xml",
+        "lib/xamarinios10/_._",
+        "lib/xamarinmac20/_._",
+        "lib/xamarintvos10/_._",
+        "lib/xamarinwatchos10/_._",
+        "system.security.cryptography.protecteddata.8.0.0.nupkg.sha512",
+        "system.security.cryptography.protecteddata.nuspec",
+        "useSharedDesignerContext.txt"
+      ]
+    },
+    "GratisGIS.Client/1.0.0": {
+      "type": "project",
+      "path": "../GratisGIS.Client/GratisGIS.Client.csproj",
+      "msbuildProject": "../GratisGIS.Client/GratisGIS.Client.csproj"
+    }
+  },
+  "projectFileDependencyGroups": {
+    "net8.0-windows7.0": [
+      "Esri.ArcGISPro.Extensions30 >= 3.3.*",
+      "GratisGIS.Client >= 1.0.0",
+      "System.Security.Cryptography.ProtectedData >= 8.0.0"
+    ]
+  },
+  "packageFolders": {
+    "/root/.nuget/packages/": {}
+  },
+  "project": {
+    "version": "1.0.0",
+    "restore": {
+      "projectUniqueName": "/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.ProAddIn/GratisGIS.ProAddIn.csproj",
+      "projectName": "GratisGIS.ProAddIn",
+      "projectPath": "/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.ProAddIn/GratisGIS.ProAddIn.csproj",
+      "packagesPath": "/root/.nuget/packages/",
+      "outputPath": "/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.ProAddIn/obj/",
+      "projectStyle": "PackageReference",
+      "configFilePaths": [
+        "/root/.nuget/NuGet/NuGet.Config"
+      ],
+      "originalTargetFrameworks": [
+        "net8.0-windows"
+      ],
+      "sources": {
+        "https://api.nuget.org/v3/index.json": {}
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "projectReferences": {
+            "/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/GratisGIS.Client.csproj": {
+              "projectPath": "/home/claude/gratis-gis/clients/arcgis-pro/src/GratisGIS.Client/GratisGIS.Client.csproj"
+            }
+          }
+        }
+      },
+      "warningProperties": {
+        "warnAsError": [
+          "NU1605"
+        ]
+      }
+    },
+    "frameworks": {
+      "net8.0-windows7.0": {
+        "targetAlias": "net8.0-windows",
+        "dependencies": {
+          "Esri.ArcGISPro.Extensions30": {
+            "target": "Package",
+            "version": "[3.3.*, )"
+          },
+          "System.Security.Cryptography.ProtectedData": {
+            "target": "Package",
+            "version": "[8.0.0, )"
+          }
+        },
+        "imports": [
+          "net461",
+          "net462",
+          "net47",
+          "net471",
+          "net472",
+          "net48",
+          "net481"
+        ],
+        "assetTargetFallback": true,
+        "warn": true,
+        "downloadDependencies": [
+          {
+            "name": "Microsoft.WindowsDesktop.App.Ref",
+            "version": "[8.0.34, 8.0.34]"
+          }
+        ],
+        "frameworkReferences": {
+          "Microsoft.NETCore.App": {
+            "privateAssets": "all"
+          }
+        },
+        "runtimeIdentifierGraphPath": "/usr/lib/dotnet/sdk/8.0.134/PortableRuntimeIdentifierGraph.json"
+      }
+    }
+  }
+}

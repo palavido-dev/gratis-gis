@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,6 +11,7 @@ import {
   Optional,
   Param,
   Post,
+  Query,
   Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -236,7 +238,11 @@ export class DataLayerAttachmentsController {
     @Param('fid') featureId: string,
     @Param('attId') attachmentId: string,
     @Headers('x-data-collection-id') dataCollectionId?: string,
+    @Query('copyJobId') copyJobId?: string,
   ) {
+    if (copyJobId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(copyJobId)) {
+      throw new BadRequestException('copyJobId must be a UUID.');
+    }
     const access = await assertAttachmentAccess(
       this.items,
       this.sharing,
@@ -277,6 +283,9 @@ export class DataLayerAttachmentsController {
         });
       }
     }
-    await this.attachments.remove(itemId, layerId, featureId, attachmentId);
+    await this.attachments.remove(itemId, layerId, featureId, attachmentId, {
+      userId: user.id,
+      ...(copyJobId !== undefined ? { copyJobId } : {}),
+    });
   }
 }

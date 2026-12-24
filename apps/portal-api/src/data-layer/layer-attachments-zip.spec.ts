@@ -122,6 +122,7 @@ describe('layer attachment size and zip', () => {
     let served = false;
     const prisma = {
       item: { findFirst: jest.fn(async () => ({ orgId: 'o' })) },
+      $executeRaw: jest.fn(async () => 1),
       featureAttachment: {
         aggregate: jest.fn(async () => ({ _sum: { sizeBytes: sum } })),
         findMany: jest.fn(async () => {

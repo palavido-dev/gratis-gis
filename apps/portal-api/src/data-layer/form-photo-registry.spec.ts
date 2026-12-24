@@ -18,6 +18,7 @@ function make(opts: { rows?: Array<{ id: string; storageKey: string }>; sizes?: 
   const deleted: string[][] = [];
   const prisma = {
     item: { findFirst: jest.fn(async () => ({ orgId: ORG })) },
+    $executeRaw: jest.fn(async () => 1),
     featureAttachment: {
       findMany: jest.fn(async () => opts.rows ?? []),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {

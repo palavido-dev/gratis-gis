@@ -354,6 +354,12 @@ export interface DataLayerSublayer {
    * whether anyone edited the copy since. Absent on a layer no replace import has made.
    */
   copyPoint?: DataLayerCopyPoint;
+  /**
+   * How many times a person has added or removed an attachment on this layer. Adding or removing an
+   * attachment leaves no feature edit behind, so the edit guard of a replace import compares this with the
+   * copy point. Files a copy job marks as part of its own copy do not count.
+   */
+  attachmentEdits?: number;
   /** Provenance of the most recent ingest into this layer. Per-layer
    *  because different layers in one v3 item might be sourced from
    *  different files. */
@@ -367,10 +373,14 @@ export interface DataLayerCopyPoint {
   /** When the import committed (ISO time). */
   copiedAt: string;
   /**
-   * The layer's attachments at that moment: how many, and a fingerprint of their ids. Adding or removing an
-   * attachment leaves no feature edit behind, so this is how the guard sees it.
+   * The layer's `attachmentEdits` at that moment. See `DataLayerSublayer.attachmentEdits`.
    */
-  attachments: { count: number; signature: string };
+  attachmentEdits: number;
+  /**
+   * The import job that wrote this copy point. Only this job (once it has succeeded) may mark attachments
+   * as part of the copy, and only until a later copy point replaces it.
+   */
+  copyJobId?: string;
 }
 
 /** One losing-side edit kept after an optimistic-concurrency 409. */

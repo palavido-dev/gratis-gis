@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**437 sites** in 86 files. The guard counts the same 437.
+**438 sites** in 86 files. The guard counts the same 438.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 360 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 361 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 216 |
+| item-scoped | 217 |
 | system | 134 |
 | external | 9 |
 | org-scoped | 27 |
@@ -340,13 +340,14 @@ the statement they set up.
 | 48 | `engine/copy-writer.ts:479` | pg | `dropDuplicateAppendCreates` | item (FOR UPDATE), advisory locks, observation | `itemId` and scope from caller | **item-scoped** | CH-IMP append mode. |
 | 49 | `engine/copy-writer.ts:495` | pg | `dropDuplicateAppendCreates` | item (FOR UPDATE), advisory locks, observation | `itemId` and scope from caller | **item-scoped** | CH-IMP append mode. |
 | 50 | `engine/copy-writer.ts:535` | pg | `commit` | none (COMMIT) | none | **item-scoped** | CH-IMP. |
-| 50a | `import-jobs/import-jobs.worker.ts:449` | pg | `runJob` | observation | scope from the job (item and layer the caller may edit) | **item-scoped** | Finds ids used by more than one row of the file, in the copy transaction, before commit. |
-| 50b | `import-jobs/import-jobs.worker.ts:624` | pg | `assertUneditedSinceCopy` | item | job item id | **item-scoped** | Reads the layer's syncVersion and copy point for a replace that must not overwrite edits. |
-| 50c | `import-jobs/import-jobs.worker.ts:636` | pg | `assertUneditedSinceCopy` | observation | scope from the job | **item-scoped** | Counts, dates and authors of edits since the last copy, to put in the refusal message. |
-| 50d | `import-jobs/import-jobs.worker.ts:645` | pg | `assertUneditedSinceCopy` | user | author ids read from this layer's observations | **item-scoped** | Turns author ids into usernames for that message. |
-| 50e | `engine/data-layer.ts:1217` | pg | `attachmentSnapshot` | feature_attachment | item and layer of the job being copied (checked by the import's own edit access) | **item-scoped** | Counts a layer's attachments and fingerprints their ids, leaving out files a copy job uploaded, for the copy point and the edit guard. |
-| 50f | `engine/data-layer.ts:1572` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
-| 50g | `engine/data-layer.ts:1584` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
+| 50a | `import-jobs/import-jobs.worker.ts:458` | pg | `runJob` | observation | scope from the job (item and layer the caller may edit) | **item-scoped** | Finds ids used by more than one row of the file, in the copy transaction, before commit. |
+| 50b | `import-jobs/import-jobs.worker.ts:642` | pg | `assertUneditedSinceCopy` | item | job item id | **item-scoped** | Reads the layer's syncVersion, attachment edit count and copy point for a replace that must not overwrite edits. |
+| 50c | `import-jobs/import-jobs.worker.ts:678` | pg | `assertUneditedSinceCopy` | observation | scope from the job | **item-scoped** | Counts, dates and authors of edits since the last copy, to put in the refusal message. |
+| 50d | `import-jobs/import-jobs.worker.ts:687` | pg | `assertUneditedSinceCopy` | user | author ids read from this layer's observations | **item-scoped** | Turns author ids into usernames for that message. |
+| 50e | `data-layer/attachments.service.ts:586` | prisma | `noteAttachmentEdit` | item (the layer's `attachmentEdits` in data_json) | item and layer of an attachment the caller was just allowed to add or remove | **item-scoped** | Adds one to the layer's count of attachment changes, so the edit guard of a replace import sees a file added or removed. All values bound. |
+| 50f | `engine/data-layer.ts:1570` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
+| 50g | `engine/data-layer.ts:1580` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
+| 50h | `import-jobs/import-jobs.worker.ts:664` | pg | `assertUneditedSinceCopy` | feature_attachment | item and layer of the job being copied | **item-scoped** | Counts a layer's files when it was copied before attachment changes were counted, so the guard says it cannot tell. |
 | 51 | `engine/data-layer.ts:77` | raw | `expressionSqlFragment` | n/a (fragment) | n/a | **item-scoped** | `Prisma.raw` over SQL text from the expression compiler; values stay in params. Used by ExpressionsService.tileComputed for CH-V3R tiles. Compiler output is trusted, not re-audited here. |
 | 52 | `engine/data-layer.ts:679` | prisma | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |
 | 53 | `engine/data-layer.ts:715` | raw | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |

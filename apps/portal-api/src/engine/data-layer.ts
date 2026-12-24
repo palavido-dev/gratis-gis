@@ -1206,22 +1206,22 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
 /**
- * How many attachments a layer holds and a fingerprint of their ids, read on the given connection.
- * Files a copy job uploaded as part of the copy are left out: they are the copy, not an edit of it.
+ * The layer as a replace import leaves it, for the edit guard of the next one: its syncVersion, the time, how
+ * many attachment edits it has seen, and the job that made the copy. Built from the layer row read under the
+ * item lock in the import's own transaction.
  */
-export async function attachmentSnapshot(
-  writer: Pick<import('./copy-writer.js').CopyWriter, 'query'>,
-  itemId: string,
-  layerId: string,
-): Promise<{ count: number; signature: string }> {
-  const r = await writer.query<{ n: number; sig: string | null }>(
-    `SELECT count(*)::int AS n, md5(string_agg(id::text, ',' ORDER BY id)) AS sig
-     FROM feature_attachment
-     WHERE item_id = $1::uuid AND layer_id = $2
-       AND copy_job_id IS NULL`,
-    [itemId, layerId],
-  );
-  return { count: r.rows[0]?.n ?? 0, signature: r.rows[0]?.sig ?? '' };
+function copyPointOf(
+  layer: Record<string, unknown>,
+  syncVersion: number,
+  copyJobId: string | undefined,
+): { syncVersion: number; copiedAt: string; attachmentEdits: number; copyJobId?: string } {
+  const edits = typeof layer.attachmentEdits === 'number' ? layer.attachmentEdits : 0;
+  return {
+    syncVersion,
+    copiedAt: new Date().toISOString(),
+    attachmentEdits: edits,
+    ...(copyJobId !== undefined ? { copyJobId } : {}),
+  };
 }
 
 function asItemData(value: unknown): {
@@ -1497,6 +1497,10 @@ export class DataLayerEngine {
        * transaction, so a guarded replace later has a copy point to compare with.
        */
       recordCopyPoint?: boolean;
+      /** The import job doing this replace; recorded in the copy point so only it may tag attachments. */
+      copyJobId?: string;
+      /** The layer's attachmentEdits when the guard looked; checked again under the lock. */
+      expectAttachmentEdits?: number;
     },
   ): Promise<{ wrote: boolean; syncVersion: number }> {
     const scope = this.scope(args.itemId, args.layerId);
@@ -1510,7 +1514,11 @@ export class DataLayerEngine {
         const now = asItemData(locked.rows[0]?.data_json);
         const layerNow = now?.layers?.find((l) => l.id === args.layerId);
         const seen = typeof layerNow?.syncVersion === 'number' ? layerNow.syncVersion : 0;
-        if (seen !== args.expectSyncVersion) {
+        const seenAttachments = typeof layerNow?.attachmentEdits === 'number' ? layerNow.attachmentEdits : 0;
+        if (
+          seen !== args.expectSyncVersion ||
+          (args.expectAttachmentEdits !== undefined && seenAttachments !== args.expectAttachmentEdits)
+        ) {
           throw new ConflictException(
             'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
           );
@@ -1579,7 +1587,7 @@ export class DataLayerEngine {
           const layersNow = nowData.layers.slice();
           const was = layersNow[at]!;
           const syncNow = typeof was.syncVersion === 'number' ? was.syncVersion : 0;
-          layersNow[at] = { ...was, copyPoint: await this.copyPointOf(writer, args.itemId, args.layerId, syncNow) };
+          layersNow[at] = { ...was, copyPoint: copyPointOf(was, syncNow, args.copyJobId) };
           await writer.query(
             `UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1::uuid`,
             [args.itemId, JSON.stringify({ ...nowData, layers: layersNow })],
@@ -1662,7 +1670,7 @@ export class DataLayerEngine {
       ...current,
       syncVersion: next,
       ...(args.replace && args.recordCopyPoint
-        ? { copyPoint: await this.copyPointOf(writer, args.itemId, args.layerId, next) }
+        ? { copyPoint: copyPointOf(current, next, args.copyJobId) }
         : {}),
     };
     await writer.query(
@@ -1672,20 +1680,6 @@ export class DataLayerEngine {
       [args.itemId, JSON.stringify({ ...data, layers: nextLayers })],
     );
     return { wrote: true, syncVersion: next };
-  }
-
-  /**
-   * The layer as a replace import leaves it, read on the import's own connection: its syncVersion, the time,
-   * and its attachments (count and a fingerprint of their ids). Adding or removing an attachment leaves no
-   * feature edit behind, so a guarded replace compares this fingerprint to see it.
-   */
-  async copyPointOf(
-    writer: import('./copy-writer.js').CopyWriter,
-    itemId: string,
-    layerId: string,
-    syncVersion: number,
-  ): Promise<{ syncVersion: number; copiedAt: string; attachments: { count: number; signature: string } }> {
-    return { syncVersion, copiedAt: new Date().toISOString(), attachments: await attachmentSnapshot(writer, itemId, layerId) };
   }
 
   /**

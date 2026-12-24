@@ -1656,6 +1656,8 @@ export class DataLayerFeaturesService {
       replace?: boolean;
       expectSyncVersion?: number;
       recordCopyPoint?: boolean;
+      copyJobId?: string;
+      expectAttachmentEdits?: number;
     },
   ) {
     return this.dataLayer.commitCopiedLayer(writer, args);
