@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Tests gg-secrets-sync.sh and gg-seed-keyvault.sh against a small fake
+# Tests gg-secrets-sync.sh, gg-secrets-check.sh, gg-vault-update.sh and gg-seed-keyvault.sh against a small fake
 # of the metadata service and Key Vault (no Azure needed).
 #   bash infra/azure/scripts/gg-secrets.test.sh
 set -euo pipefail
@@ -103,24 +103,24 @@ bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
 printf 'A_SECRET=local-edit\nONLY_IN_FILE=zzz-secret\n' >>"$T/gg/infra/.env.prod"
 sed -i '/^A_SECRET=one$/d' "$T/gg/infra/.env.prod"
 cp "$T/gg/infra/.env.prod" "$T/before"
-rc=0; bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || rc=$?
+rc=0; bash "$HERE/gg-secrets-check.sh" 2>"$T/err" || rc=$?
 [ "$rc" = "3" ] || fail "--check should exit 3 on a difference (got $rc)"
 grep -q 'A_SECRET differs' "$T/err" || fail "--check did not name the changed variable"
 grep -q 'ONLY_IN_FILE is in .env.prod but not in the vault' "$T/err" || fail "--check did not name the file-only variable"
 grep -q -e 'local-edit' -e 'zzz-secret' -e 'one' "$T/err" && fail "--check printed a value"
 cmp -s "$T/before" "$T/gg/infra/.env.prod" || fail "--check changed the file"
 GG_SYNC_PRUNE=1 bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
-bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || fail "$(cat "$T/err") --check should pass when the file matches the vault"
+bash "$HERE/gg-secrets-check.sh" 2>"$T/err" || fail "$(cat "$T/err") --check should pass when the file matches the vault"
 ok "--check reports differing variables by name only and writes nothing"
 
 # 2d. --check must not say "agree" when it could not compare.
-rc=0; GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || rc=$?
+rc=0; GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-check.sh" 2>"$T/err" || rc=$?
 [ "$rc" = "2" ] || fail "--check with an unreachable vault should exit 2 (got $rc)"
 grep -q 'agree' "$T/err" && fail "--check claimed agreement without comparing"
 ok "--check exits 2 when the vault cannot be reached"
 if [ "$(id -u)" != "0" ]; then
   chmod 000 "$T/gg/infra/.env.prod"
-  rc=0; bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || rc=$?
+  rc=0; bash "$HERE/gg-secrets-check.sh" 2>"$T/err" || rc=$?
   chmod 600 "$T/gg/infra/.env.prod"
   [ "$rc" = "2" ] || fail "--check with an unreadable file should exit 2 (got $rc)"
   grep -q 'with sudo' "$T/err" || fail "--check did not say to run with sudo"
@@ -161,13 +161,13 @@ grep -q '"pw1"' "$T/store.json" || fail "existing secret was overwritten without
 bash "$HERE/gg-seed-keyvault.sh" --force >/dev/null
 grep -q '"changed"' "$T/store.json" || fail "--force did not overwrite"
 printf 'POSTGRES_PASSWORD=third\nA_B=other\n' >"$T/gg/infra/.env.prod"
-bash "$HERE/gg-seed-keyvault.sh" --update POSTGRES_PASSWORD >/dev/null
+bash "$HERE/gg-vault-update.sh" POSTGRES_PASSWORD >/dev/null
 grep -q '"third"' "$T/store.json" || fail "--update did not overwrite the named variable"
 python3 - "$T/store.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
 assert s['prod-a-b'] == 'x=y', "--update touched a variable it was not asked about"
 PY
-ok "seed stores, skips existing, overwrites with --force, and --update changes only what is named"
+ok "seed stores, skips existing, overwrites with --force, and gg-vault-update.sh changes only what is named"
 
 echo "all $pass checks passed"

@@ -19,14 +19,7 @@
 # command itself when GG_KV_TOKEN is not set.) The token lasts about an
 # hour and is not stored.
 #
-# A secret that already exists is left alone. To change one that is
-# already stored (a setting you edited in infra/.env.prod), name it:
-#
-#   sudo infra/azure/scripts/gg-seed-keyvault.sh --update POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS
-#
-# That overwrites only the named variables, from the env files. --force
-# overwrites every secret. Vault values replace the files at each boot, so
-# a setting changed only in the file is undone by the next reboot.
+# A secret that already exists is left alone unless you pass --force.
 # Empty values are stored as __EMPTY__. Never prints a value.
 set -euo pipefail
 
@@ -40,15 +33,11 @@ VAULT_URL="${GG_VAULT_URL:-https://${KEY_VAULT_NAME}.vault.azure.net}"
 API="api-version=7.4"
 DRY=0
 FORCE=0
-UPDATE=","
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
-    --update)
-      [ -n "${2:-}" ] || { echo "gg-seed-keyvault: --update needs variable names, comma separated" >&2; exit 1; }
-      UPDATE=",$2,"; shift 2 ;;
-    -h | --help) sed -n '4,32p' "$0"; exit 0 ;;
+    -h | --help) sed -n '4,24p' "$0"; exit 0 ;;
     *) echo "gg-seed-keyvault: unknown argument $1" >&2; exit 1 ;;
   esac
 done
@@ -81,9 +70,6 @@ seed_file() {
     var="${line%%=*}"
     value="${line#*=}"
     [[ "$var" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "$file: cannot store the line starting '${var:0:20}'."
-    if [ "$UPDATE" != "," ]; then
-      case "$UPDATE" in *",$var,"*) ;; *) continue ;; esac
-    fi
     [ -n "$value" ] || value="__EMPTY__"
     name="$(secret_name "$prefix" "$var")"
     if [ "$DRY" -eq 1 ]; then
@@ -91,7 +77,7 @@ seed_file() {
       n_new=$((n_new + 1))
       continue
     fi
-    if [ "$FORCE" -eq 0 ] && [ "$UPDATE" = "," ]; then
+    if [ "$FORCE" -eq 0 ]; then
       code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "@$WORK/auth" "${VAULT_URL}/secrets/${name}?${API}")"
       if [ "$code" = "200" ]; then n_skip=$((n_skip + 1)); continue; fi
       [ "$code" = "404" ] || die "Key Vault answered $code while checking $name (is the token valid, and does it have Key Vault Secrets Officer?)."

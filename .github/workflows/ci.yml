@@ -415,7 +415,7 @@ jobs:
         uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: ${{ runner.temp }}/tls/pgjdbc.jar
-          key: pgjdbc-42.7.7-157963d6
+          key: pgjdbc-42.7.7-157963d6 # gitleaks:allow
 
       - name: Check each client
         env:

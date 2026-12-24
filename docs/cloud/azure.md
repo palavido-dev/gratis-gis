@@ -403,7 +403,7 @@ cd /opt/gratis-gis && sudo ./infra/deploy.sh
 The same applies to settings you edit in `infra/.env.prod` (for example
 `POSTGRES_URL_PARAMS`): the vault replaces the file at every boot, so a
 setting changed only in the file is undone silently. Store it with
-`sudo infra/azure/scripts/gg-seed-keyvault.sh --update NAME[,NAME]` (existing
+`sudo infra/azure/scripts/gg-vault-update.sh NAME[,NAME]` (existing
 secrets are otherwise left alone). `doctor.sh` lists, by name, the variables
 that differ between the vault and the file.
 

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Overwrite named secrets in Azure Key Vault with the values now in
+# infra/.env.prod (and infra/.env.pitr), for settings you changed in the file.
+# Vault values replace the files at every boot, so a setting changed only in
+# the file is undone by the next reboot.
+#
+#   sudo infra/azure/scripts/gg-vault-update.sh POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS
+#   sudo infra/azure/scripts/gg-vault-update.sh --dry-run POSTGRES_URL_PARAMS
+#
+# Only the named variables are written, and each must exist in a file; other
+# secrets are left alone (gg-seed-keyvault.sh stores the ones that are new).
+# Writing needs a token from a person with the Key Vault Secrets Officer role,
+# as for gg-seed-keyvault.sh: put it in GG_KV_TOKEN, or sign in with the Azure
+# CLI on this machine. Never prints a value.
+#
+# A separate script on purpose: gg-seed-keyvault.sh is part of the VM's custom
+# data, and a change to it would stop the template from being redeployed over
+# an existing VM.
+set -euo pipefail
+
+CONF="${GG_AZURE_CONF:-/etc/gratisgis/azure.env}"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+GRATIS_DIR="${GRATIS_DIR:-/opt/gratis-gis}"
+KEY_VAULT_NAME="${KEY_VAULT_NAME:-}"
+VAULT_URL="${GG_VAULT_URL:-https://${KEY_VAULT_NAME}.vault.azure.net}"
+API="api-version=7.4"
+DRY=0
+NAMES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1; shift ;;
+    -h | --help) sed -n '4,19p' "$0"; exit 0 ;;
+    -*) echo "gg-vault-update: unknown argument $1" >&2; exit 1 ;;
+    *) NAMES="$1"; shift ;;
+  esac
+done
+
+die() { echo "gg-vault-update: $*" >&2; exit 1; }
+[ -n "$NAMES" ] || die "name the variables to update, comma separated (see --help)."
+[ -n "$KEY_VAULT_NAME" ] || [ -n "${GG_VAULT_URL:-}" ] || die "KEY_VAULT_NAME is not set in $CONF."
+for tool in curl jq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required."; done
+
+umask 077
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+if [ "$DRY" -eq 0 ]; then
+  token="${GG_KV_TOKEN:-}"
+  if [ -z "$token" ] && command -v az >/dev/null 2>&1; then
+    token="$(az account get-access-token --resource https://vault.azure.net --query accessToken -o tsv)"
+  fi
+  [ -n "$token" ] || die "Set GG_KV_TOKEN (see gg-seed-keyvault.sh)."
+  printf 'Authorization: Bearer %s\n' "$token" >"$WORK/auth"
+fi
+
+secret_name() { printf '%s-%s' "$1" "$(printf '%s' "$2" | tr 'A-Z_' 'a-z-')"; }
+
+IFS=',' read -r -a WANT <<<"$NAMES"
+for var in "${WANT[@]}"; do
+  [[ "$var" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "not a variable name: ${var:0:30}"
+  found=0
+  for pair in "prod:$GRATIS_DIR/infra/.env.prod" "pitr:$GRATIS_DIR/infra/.env.pitr"; do
+    prefix="${pair%%:*}"; file="${pair#*:}"
+    [ -f "$file" ] || continue
+    line="$(grep -m 1 "^${var}=" "$file" || true)"
+    [ -n "$line" ] || continue
+    found=1
+    value="${line#*=}"
+    [ -n "$value" ] || value="__EMPTY__"
+    name="$(secret_name "$prefix" "$var")"
+    if [ "$DRY" -eq 1 ]; then echo "  would store $name"; continue; fi
+    body="$(jq -n --arg v "$value" '{value: $v, contentType: "text/plain"}')"
+    code="$(printf '%s' "$body" | curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X PUT \
+      -H "@$WORK/auth" -H 'Content-Type: application/json' --data @- "${VAULT_URL}/secrets/${name}?${API}")"
+    [ "$code" = "200" ] || die "Key Vault answered $code while storing $name (is the token valid, and does it have Key Vault Secrets Officer?)."
+    echo "  stored $name"
+  done
+  [ "$found" -eq 1 ] || die "$var is not in $GRATIS_DIR/infra/.env.prod or .env.pitr."
+done
+echo "Done. A reboot (or: sudo systemctl restart gratisgis-secrets) now keeps these values."

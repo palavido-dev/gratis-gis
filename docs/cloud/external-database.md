@@ -144,11 +144,11 @@ back to `sslmode=require`. After editing `POSTGRES_URL_PARAMS`,
 vault as well:
 
 ```bash
-sudo infra/azure/scripts/gg-seed-keyvault.sh --update POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS
+sudo infra/azure/scripts/gg-vault-update.sh POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS
 ```
 
 `doctor.sh` lists, by name only, every variable that differs between the vault
-and `.env.prod` (the same check is `infra/azure/scripts/gg-secrets-sync.sh --check`).
+and `.env.prod` (the same check is `infra/azure/scripts/gg-secrets-check.sh`).
 
 ## On Azure: let the template create the server
 
