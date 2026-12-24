@@ -21,6 +21,14 @@ struct QuestionBody: View {
 
     /// What the record already holds for a file question, from before this edit: listed by name, each removable. A
     /// signature drawn again replaces the old one, so the old one is no longer listed (Android `publishStored`).
+    /// Whether this is a file question the session keeps files for: at the top, or inside an entry of a repeating group.
+    private var fileQuestion: Bool {
+        controller.session.blobIds.contains(question.id) || (controller.session.entryFiles && controller.session.entryBlobQuestionIds.contains(question.id) && path.contains("["))
+    }
+
+    /// What the question's files are stored under: its id, or for an answer inside an entry the entry's own id.
+    private var fileKey: String { controller.session.entryKey(controller.snapshot.response, path) }
+
     @ViewBuilder private var storedFiles: some View {
         let q = question
         let value = scope[q.id]
@@ -101,18 +109,18 @@ struct QuestionBody: View {
                 controller.answer(path, AnswerCodec.fromText(.text, text), raw: text)
             }
             .id(path)
-        case .photo where host.photos != nil && controller.session.blobIds.contains(q.id):
+        case .photo where host.photos != nil && fileQuestion:
             if let photos = host.photos {
-                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id, maxCount: q.maxCount,
+                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: fileKey, maxCount: q.maxCount,
                                   stored: AnswerCodec.storedCount(value)) { ids, facts in
-                    controller.setBlobs(q.id, ids: ids, facts: facts)
+                    controller.setBlobs(path, ids: ids, facts: facts)
                 }
             }
         case .signature, .audio, .file:
-            if let photos = host.photos, controller.session.blobIds.contains(q.id) {
+            if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
-                                       storedCount: AnswerCodec.storedCount(value)) { ids, facts in
-                    controller.setBlobs(q.id, ids: ids, facts: facts)
+                                       fileKey: fileKey, storedCount: AnswerCodec.storedCount(value)) { ids, facts in
+                    controller.setBlobs(path, ids: ids, facts: facts)
                 }
             } else {
                 WebOnlyRow(label: label, required: required)

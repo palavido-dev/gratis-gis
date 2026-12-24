@@ -85,7 +85,7 @@ class ConflictReapplier(
         is ConflictReapplyPlan.Post ->
           portal.insertFeatures(
             row.dataLayerId, row.layerKey,
-            InsertFeaturesRequest(listOf(FeatureInsert(plan.globalId, plan.geometry ?: JsonNull, plan.properties))),
+            InsertFeaturesRequest(listOf(FeatureInsert(plan.globalId, plan.geometry ?: JsonNull, EntryFiles.strip(plan.properties)))),
             dataCollectionId = row.collectionId,
           )
       }

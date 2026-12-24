@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.FormModelParser
 import org.gratisgis.field.feature.forms.model.FormQuestion
@@ -50,7 +51,17 @@ data class BlobFacts(val fileName: String, val mimeType: String, val sizeBytes: 
  * screen needs. Immutable snapshots in, snapshots out, so the view
  * model owns the only mutable state.
  */
-class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeometryQuestion: Boolean = false) {
+class FormSession(
+  schema: JsonObject,
+  private val engine: FormEngine,
+  keepGeometryQuestion: Boolean = false,
+  /**
+   * Whether a photo, signature, audio or file question inside a repeating group is answered here. Only a session
+   * that makes a new record does: every entry then carries an id (see [EntryIds]) its files are keyed to. Editing a
+   * record that may already hold files in its entries leaves those questions to the web, so nothing stored is lost.
+   */
+  private val entryFiles: Boolean = false,
+) {
 
   /** The schema the engine evaluates: the map supplies the geometry, so
    *  the form's own location question is removed, as the web field app
@@ -58,15 +69,45 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
    *  map) the question stays: it is how the person places the record. */
   val engineSchema: JsonObject =
     if (keepGeometryQuestion) schema else FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
-  val model: FormModel = if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null) else FormModelParser.parse(schema)
+  val model: FormModel =
+    if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null, filesInRepeats = entryFiles)
+    else FormModelParser.parse(schema, filesInRepeats = entryFiles)
 
   /**
    * The ids of the questions whose answer is files kept on the device
    * (photo, signature, audio, file): their answers are blob ids. Only
-   * top-level and plain-group questions can be one: inside a repeating
-   * group they are web rows.
+   * top-level and plain-group questions are listed here; those inside a
+   * repeating group's entries have a path of their own, see [blobSlots].
    */
   val blobIds: List<String> = collect(model.questions) { it.kind in BLOB_KINDS }
+
+  /** One place a file answer can sit: the answer path, the key its files are stored under, and the question. */
+  data class BlobSlot(val path: String, val question: FormQuestion)
+
+  /**
+   * Every place in [response] where a file question is answered, including each entry of a repeating group.
+   * An entry's files are stored under [EntryIds.keyFor], so removing an earlier entry leaves them with their own.
+   */
+  fun blobSlots(response: JsonObject): List<BlobSlot> {
+    val out = ArrayList<BlobSlot>()
+    fun walk(qs: List<FormQuestion>, node: JsonObject, prefix: String) {
+      for (q in qs) {
+        when (q.kind) {
+          in BLOB_KINDS -> out += BlobSlot(prefix + q.id, q)
+          QuestionKind.GROUP -> walk(q.children, node, prefix)
+          QuestionKind.REPEAT -> (node[q.id] as? JsonArray)?.forEachIndexed { i, el ->
+            (el as? JsonObject)?.let { walk(q.children, it, "$prefix${q.id}[$i].") }
+          }
+          else -> Unit
+        }
+      }
+    }
+    walk(model.questions, response, "")
+    return out
+  }
+
+  /** The file keys of the entries in [response], by answer path, for the files kept per entry. */
+  fun entryKey(response: JsonObject, path: String): String = if (entryFiles) EntryIds.keyFor(response, path) ?: path else path
 
   /** The photo questions among [blobIds], for a screen that only handles photos (editing an existing feature). */
   val photoIds: List<String> = collect(model.questions) { it.kind == QuestionKind.PHOTO }
@@ -84,7 +125,8 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
   var blobFacts: Map<String, BlobFacts> = emptyMap()
 
   /** Start from [initial] (a restored draft or empty). */
-  suspend fun open(initial: JsonObject): FormSnapshot = refresh(FormSnapshot(response = initial))
+  suspend fun open(initial: JsonObject): FormSnapshot =
+    refresh(FormSnapshot(response = if (entryFiles) EntryIds.assign(initial, model.questions) else initial))
 
   /**
    * Store one answer (null clears it), then let the engine recalculate.
@@ -102,7 +144,17 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
 
   /** Add an empty entry to the repeating group at [groupPath]. */
   suspend fun addEntry(snap: FormSnapshot, groupPath: String): FormSnapshot =
-    refresh(snap.copy(response = ResponsePath.addEntry(snap.response, groupPath)))
+    refresh(snap.copy(response = withIds(ResponsePath.addEntry(snap.response, groupPath))))
+
+  private fun withIds(response: JsonObject): JsonObject = if (entryFiles) EntryIds.assign(response, model.questions) else response
+
+  /** The files held by entry [index] of the group at [groupPath] (and any group inside it), for deleting with the entry. */
+  fun entryBlobIds(response: JsonObject, groupPath: String, index: Int): List<String> {
+    val prefix = "$groupPath[$index]."
+    return blobSlots(response).filter { it.path.startsWith(prefix) }.flatMap { slot ->
+      (ResponsePath.get(response, slot.path) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+    }
+  }
 
   /** Remove entry [index] of the repeating group at [groupPath]; later entries move up. */
   suspend fun removeEntry(snap: FormSnapshot, groupPath: String, index: Int): FormSnapshot {
@@ -113,7 +165,9 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
   }
 
   private suspend fun refresh(snap: FormSnapshot): FormSnapshot {
-    val calculated = engine.applyCalculations(engineSchema, snap.response)
+    // The engine hands back what it knows; the entries' ids are put back so a file stays with its entry (in an edit
+    // of a record not yet sent too: without them its held files would find no entry).
+    val calculated = engine.applyCalculations(engineSchema, snap.response).let { EntryIds.carry(snap.response, it) }
     val states = engine.state(engineSchema, calculated).associateBy { it.path }
     // Once the respondent has tried to submit, messages follow edits.
     val errors = if (snap.submitAttempted) {
@@ -130,12 +184,16 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
     if (issues.isNotEmpty()) {
       return SubmitOutcome.Invalid(settled.copy(submitAttempted = true, errors = issues.toMessages()))
     }
-    val pruned = engine.pruneHidden(engineSchema, settled.response)
-    val blobs = blobIds.mapNotNull { id ->
-      val ids = (pruned[id] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-      if (ids.isEmpty()) null else id to ids
+    // The engine's pruning keeps only what it knows, so the entries' ids are put back on the result.
+    val pruned = engine.pruneHidden(engineSchema, settled.response).let { EntryIds.carry(settled.response, it) }
+    val slots = blobSlots(pruned)
+    val blobs = slots.mapNotNull { slot ->
+      val ids = (ResponsePath.get(pruned, slot.path) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+      if (ids.isEmpty()) null else slot.path to ids
     }.toMap()
-    val properties = JsonObject(pruned.filterKeys { it !in blobIds })
+    // The files travel as attachments, not as an answer: out of the record, in an entry as at the top.
+    var properties = JsonObject(pruned.filterKeys { it !in blobIds })
+    for (slot in slots) if (slot.path.contains('[')) properties = ResponsePath.set(properties, slot.path, null)
     return SubmitOutcome.Valid(settled.copy(submitAttempted = true, errors = emptyMap()), properties, blobs)
   }
 
@@ -148,10 +206,17 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
    * checks. The stand-ins are never saved.
    */
   private fun engineView(response: JsonObject): JsonObject {
-    if (standInIds.isEmpty()) return response
-    return JsonObject(
-      response.mapValues { (k, v) ->
-        if (k !in standInIds) v else JsonArray(
+    // Entry ids are the phone's own: the engine never reads them. They are carried in every session, an edit of a
+    // record not yet sent included, because its entries hold the ids their files are keyed to.
+    if (standInIds.isEmpty()) return EntryIds.strip(response)
+    var out = EntryIds.strip(response)
+    for (slot in blobSlots(out)) {
+      val kind = slot.question.kind
+      if (kind != QuestionKind.SIGNATURE && kind != QuestionKind.AUDIO && kind != QuestionKind.FILE) continue
+      val v = ResponsePath.get(out, slot.path) ?: continue
+      out = ResponsePath.set(
+        out, slot.path,
+        JsonArray(
           answerItems(v).map { id ->
             val text = (id as? JsonPrimitive)?.contentOrNull.orEmpty()
             val facts = blobFacts[text]
@@ -162,9 +227,10 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
               put("url", "/api/portal/storage/pending/$text")
             }
           },
-        )
-      },
-    )
+        ),
+      )
+    }
+    return out
   }
 
   /**
@@ -180,8 +246,11 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
   private fun List<ValidationIssue>.toMessages(): Map<String, String> =
     groupBy({ it.path }, { it.message }).mapValues { (_, v) -> v.joinToString(" ") }
 
+  /** The ids of [qs] that [pick] takes, through plain groups; a repeating group's entries are not walked. */
   private fun collect(qs: List<FormQuestion>, pick: (FormQuestion) -> Boolean): List<String> =
-    qs.flatMap { q -> (if (pick(q)) listOf(q.id) else emptyList()) + collect(q.children, pick) }
+    qs.flatMap { q ->
+      (if (pick(q)) listOf(q.id) else emptyList()) + (if (q.kind == QuestionKind.REPEAT) emptyList() else collect(q.children, pick))
+    }
 
   private fun geometryQuestionId(schema: JsonObject): String? =
     (schema["geometryQuestionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

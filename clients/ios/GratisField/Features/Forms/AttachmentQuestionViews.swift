@@ -12,6 +12,8 @@ struct AttachmentQuestionView: View {
     let ids: [String]
     let enabled: Bool
     let photos: PhotoSupport
+    /// What the files are stored under: the question's id, or the entry's own id for a question inside an entry.
+    var fileKey: String?
     /// How many files the record already holds on the portal (an edit); they are listed under the question.
     var storedCount = 0
     let onChange: ([String], [String: BlobFacts]) -> Void
@@ -114,7 +116,7 @@ struct AttachmentQuestionView: View {
     private func add(_ data: Data, _ name: String, _ mime: String) async {
         message = nil
         do {
-            let added = try await photos.addFile(questionKey: question.id, data: data, fileName: name, mimeType: mime, limit: question.maxBytes)
+            let added = try await photos.addFile(questionKey: fileKey ?? question.id, data: data, fileName: name, mimeType: mime, limit: question.maxBytes)
             onChange(ids + [added.record.id], [added.record.id: added.facts])
         } catch { message = error.localizedDescription }
     }
@@ -152,7 +154,7 @@ struct AttachmentQuestionView: View {
         for file in picked {
             guard let data = file.data else { message = file.problem; continue }
             do {
-                let saved = try await photos.addFile(questionKey: question.id, data: data, fileName: file.name, mimeType: file.mime, limit: question.maxBytes)
+                let saved = try await photos.addFile(questionKey: fileKey ?? question.id, data: data, fileName: file.name, mimeType: file.mime, limit: question.maxBytes)
                 added.append(saved.record.id)
                 facts[saved.record.id] = saved.facts
             } catch { message = error.localizedDescription }
@@ -173,7 +175,7 @@ struct AttachmentQuestionView: View {
     private func replaceSignature(_ png: Data) async {
         message = nil
         do {
-            let added = try await photos.addFile(questionKey: question.id, data: png, fileName: "signature.png", mimeType: "image/png", limit: question.maxBytes)
+            let added = try await photos.addFile(questionKey: fileKey ?? question.id, data: png, fileName: "signature.png", mimeType: "image/png", limit: question.maxBytes)
             for id in ids { await photos.remove(id) }
             onChange([added.record.id], [added.record.id: added.facts])
         } catch { message = error.localizedDescription }

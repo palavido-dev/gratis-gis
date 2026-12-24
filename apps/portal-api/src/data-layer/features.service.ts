@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { cleanEntryProperties } from './entry-ids.js';
 import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -1322,6 +1323,9 @@ export class DataLayerFeaturesService {
       }
     });
 
+    // The field apps' entry ids never reach storage (and an entry file key is never a property).
+    for (const f of inputs) f.properties = cleanEntryProperties(f.properties);
+
     const principal = { sub: user.id, displayName: user.username ?? '' };
     // Schema check before anything is written, in 'create' mode so a
     // required field the caller omitted entirely is caught here rather
@@ -2063,6 +2067,11 @@ export class DataLayerFeaturesService {
     | { ok: true; headObservationId: string | null; syncVersion: number }
   > {
     const isTable = opts.isTable === true;
+    // The field apps' entry ids never reach storage (and an entry file key is never a property).
+    if (patch.properties !== undefined) {
+      const cleaned = cleanEntryProperties(patch.properties);
+      patch = cleaned === undefined ? { ...patch } : { ...patch, properties: cleaned };
+    }
 
     const implicitBase = opts.baseObservationId === undefined;
     for (let attempt = 1; ; attempt += 1) {

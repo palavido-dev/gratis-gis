@@ -137,7 +137,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if let d = draft, setup.scope.ownsDraft(d), case .object(let o)? = JSONValue.parse(d.responseJson), RelatedParent.from(o[RelatedParent.key]) != nil { isRelated = true }
         let placedByForm = setup.editing == nil && setup.geometry == nil && !isRelated && FormPlacement.isPointLayer(setup.layer.geometryType)
         if placedByForm { schema = FormPlacement.withLocationQuestion(schema, label: String(localized: "form_location_question")) }
-        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm)
+        // A new record keeps the files of its repeating groups' entries (each entry has an id); an edit leaves them to the web.
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm, entryFiles: setup.editing == nil)
         let own = draft.flatMap { setup.scope.ownsDraft($0) ? $0 : nil }
         var saved: JSONObject = [:]
         if let own, case .object(let o)? = JSONValue.parse(own.responseJson) { saved = o }
@@ -219,6 +220,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
             model.photos = support
+            // An entry removed from the form takes its files with it.
+            controller.onFilesDropped = { ids in Task { for id in ids { await support.remove(id) } } }
             // Photos a resumed draft already holds for the record itself (no question key).
             let held = ((try? await db.blobs(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                                              layerKey: setup.layer.layerKey, globalId: setup.featureId)) ?? [])
@@ -227,8 +230,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 model.attachments = LayerAttachments(photos: support, ids: held, canAdd: setup.layer.attachmentsEnabled && session.photoIds.isEmpty)
             }
             // The engine checks a file's size and type from what the device knows, so a resumed draft's files are read in.
-            for id in session.blobIds {
-                let ids = AnswerCodec.toBlobIds(saved[id])
+            for slot in session.blobSlots(saved) {
+                let ids = AnswerCodec.toBlobIds(ResponsePath.get(saved, slot.path))
                 if !ids.isEmpty { for (k, v) in await support.facts(ids) { session.blobFacts[k] = v } }
             }
         }
@@ -525,6 +528,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 if warnsFirst(ruled, recordKey: JSONValue.object(properties).jsonString) { return false }
                 stamped = ruled.properties
             }
+            // The entries' ids stay on the record until it is sent: they say which entry each file belongs to.
+            if controller.session.entryFiles { stamped = EntryIds.carry(from: properties, to: stamped) }
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
                 layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,
@@ -665,6 +670,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                    releasing: release,
                                    label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson))
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            // An entry the person took out of a record not yet sent takes its files with it.
+            await photos?.deleteEntryFiles(ids: EntryIds.all(.object(editing.original)).subtracting(EntryIds.all(.object(properties))))
             closed = true
             submitted = true
             return true

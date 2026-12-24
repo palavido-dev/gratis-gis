@@ -1,0 +1,19 @@
+{
+  "_about": "The record body a phone sends for a new record whose repeating group has a photo in two of its three entries (what the Android and iPhone drain tests send). Entry ids and file keys are gone; each file is a descriptor in its own entry, the shape the web saves. The web test renders it in the view and the edit form.",
+  "form": {
+    "title": "Site visits",
+    "questions": [
+      { "id": "visits", "type": "group", "label": "Visits", "repeat": { "min": 0 }, "children": [
+        { "id": "note", "type": "text", "label": "Note" },
+        { "id": "photo", "type": "photo", "label": "Photo" }
+      ] }
+    ]
+  },
+  "properties": {
+    "visits": [
+      { "note": "one" },
+      { "note": "two", "photo": [ { "name": "second.jpg", "mimeType": "image/jpeg", "sizeBytes": 2054, "url": "/api/portal/storage/attachments/fixture-second", "key": "fixture/second.jpg" } ] },
+      { "note": "three", "photo": [ { "name": "third.jpg", "mimeType": "image/jpeg", "sizeBytes": 2053, "url": "/api/portal/storage/attachments/fixture-third", "key": "fixture/third.jpg" } ] }
+    ]
+  }
+}
