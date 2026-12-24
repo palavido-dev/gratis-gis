@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { matchesFilter } from './filter-match.js';
+import { looseText, matchesFilter } from './filter-match.js';
 import type { MapLayerFilter } from './map.js';
 
 /**
@@ -211,5 +211,22 @@ describe('matchesFilter: equals-loose', () => {
     const accents = f([{ field: 'n', op: 'equals-loose', value: 'S\u00e3o Jo\u00e3o' }]);
     expect(matchesFilter({ n: 'SAO JOAO' }, accents)).toBe(true);
     expect(matchesFilter({}, accents)).toBe(false);
+  });
+
+  it('folds the letters the map collator folds (#1931)', () => {
+    const cases: Array<[string, string]> = [
+      ['\u0141ukasz', 'Lukasz'],
+      ['Sm\u00f8rrebr\u00f8d', 'Smorrebrod'],
+      ['Gy\u0151r', 'Gyor'],
+      ['\u00dd', 'y'],
+      ['\u0160koda', 'Skoda'],
+      ['\u00c6ther', 'aether'],
+      ['Cafe\u0301', 'cafe'],
+    ];
+    for (const [a, b] of cases) {
+      const filter = f([{ field: 'n', op: 'equals-loose', value: b }]);
+      expect(matchesFilter({ n: a }, filter)).toBe(true);
+    }
+    expect(looseText('\u0142')).toBe('l');
   });
 });

@@ -9,7 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
-import { LOOSE_FROM, LOOSE_TO, filterDateDay, looseText } from '@gratis-gis/shared-types';
+import { filterDateDay, looseSqlExpr, looseText } from '@gratis-gis/shared-types';
 import type {
   MapLayerFilter,
   MapLayerFilterClause,
@@ -895,7 +895,7 @@ function compileFilterClause(
       params.push(looseText(String(clause.value)));
       const ph = `$${paramOffset + params.length}`;
       return {
-        sql: `(lower(translate((${col})::text, '${LOOSE_FROM}', '${LOOSE_TO}')) = ${ph})`,
+        sql: `(${looseSqlExpr(`(${col})::text`)} = ${ph})`,
         params,
       };
     }

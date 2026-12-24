@@ -47,9 +47,23 @@ import { compareDays, filterDateDay, storedDay } from './filter-date';
  */
 export const LOOSE_FROM =
   '\u00e1\u00e0\u00e2\u00e3\u00e4\u00e5\u00e9\u00e8\u00ea\u00eb\u00ed\u00ec\u00ee\u00ef\u00f3\u00f2\u00f4\u00f5\u00f6\u00fa\u00f9\u00fb\u00fc\u00e7\u00f1' +
-  '\u00c1\u00c0\u00c2\u00c3\u00c4\u00c5\u00c9\u00c8\u00ca\u00cb\u00cd\u00cc\u00ce\u00cf\u00d3\u00d2\u00d4\u00d5\u00d6\u00da\u00d9\u00db\u00dc\u00c7\u00d1';
+  '\u00c1\u00c0\u00c2\u00c3\u00c4\u00c5\u00c9\u00c8\u00ca\u00cb\u00cd\u00cc\u00ce\u00cf\u00d3\u00d2\u00d4\u00d5\u00d6\u00da\u00d9\u00db\u00dc\u00c7\u00d1' +
+  // l-stroke, o-slash, o-double-acute, y-acute, s-caron (#1931), so the server folds what the map's collator folds.
+  '\u0142\u00f8\u0151\u00fd\u0161' +
+  '\u0141\u00d8\u0150\u00dd\u0160';
 export const LOOSE_TO =
-  'aaaaaaeeeeiiiiooooouuuucn' + 'AAAAAAEEEEIIIIOOOOOUUUUCN';
+  'aaaaaaeeeeiiiiooooouuuucn' + 'AAAAAAEEEEIIIIOOOOOUUUUCN' + 'looys' + 'LOOYS';
+
+/** Combining accent marks (U+0300 to U+036F), which a loose comparison drops. */
+export const LOOSE_COMBINING_MARKS = '[\u0300-\u036f]';
+
+/**
+ * The same folding as SQL text, for a caller that builds a query string: lower case, the letters above, ae and
+ * oe ligatures spelled out, combining marks removed. `expr` is a column expression, never user text.
+ */
+export function looseSqlExpr(expr: string): string {
+  return `lower(regexp_replace(replace(replace(translate(${expr}, '${LOOSE_FROM}', '${LOOSE_TO}'), '\u00c6', 'AE'), '\u00e6', 'ae'), '${LOOSE_COMBINING_MARKS}', '', 'g'))`;
+}
 
 /** Lower case with accents removed: the key "equals-loose" compares. */
 export function looseText(s: string): string {
@@ -58,7 +72,11 @@ export function looseText(s: string): string {
     const i = LOOSE_FROM.indexOf(ch);
     out += i === -1 ? ch : LOOSE_TO[i]!;
   }
-  return out.toLowerCase();
+  return out
+    .replace(/\u00c6/g, 'AE')
+    .replace(/\u00e6/g, 'ae')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 /** Text form of an attribute, matching Postgres `attrs->>field`. */
