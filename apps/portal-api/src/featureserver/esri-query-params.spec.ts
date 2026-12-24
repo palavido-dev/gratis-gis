@@ -50,6 +50,18 @@ describe('parseEsriQuery', () => {
     expect(parseEsriQuery({ RETURNCOUNTONLY: 'true' }, schema, false).countOnly).toBe(true);
   });
 
+  it('counts rows for ArcGIS Pro: onStatisticField "*" with count', () => {
+    const q = parseEsriQuery(
+      { f: 'json', outStatistics: '[{"onStatisticField":"*","outStatisticFieldName":"ROW_COUNT","statisticType":"count"}]' },
+      schema,
+      false,
+    );
+    expect(q.statistics![0]).toMatchObject({ type: 'count', outName: 'ROW_COUNT' });
+    expect(() =>
+      parseEsriQuery({ outStatistics: '[{"onStatisticField":"*","statisticType":"sum"}]' }, schema, false),
+    ).toThrow('no field named');
+  });
+
   it('reads objectIds and statistics', () => {
     const q = parseEsriQuery(
       {

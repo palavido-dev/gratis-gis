@@ -1082,6 +1082,27 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { service: 'data_layer:private' },
     expect: [401, 404],
   }),
+  'GET /api/geoservices/rest/services/:service/FeatureServer/queryDomains': pub({
+    params: { service: 'data_layer:private' },
+    query: { layers: '=[0]' },
+    expect: [401, 404],
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/queryDomains': pub({
+    params: { service: 'data_layer:private' },
+    body: () => ({ layers: '[0]' }),
+    expect: [401, 404],
+  }),
+  'GET /api/geoservices/rest/services/:service/FeatureServer/:layer/:operation': pub({
+    params: { service: 'data_layer:private', layer: '=0', operation: '=generateRenderer' },
+    ...NO_CONTROL('an unsupported operation always answers 400, so there is no 2xx control'),
+    expect: [401, 404],
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/:operation': pub({
+    params: { service: 'data_layer:private', layer: '=0', operation: '=generateRenderer' },
+    body: () => ({}),
+    ...NO_CONTROL('an unsupported operation always answers 400, so there is no 2xx control'),
+    expect: [401, 404],
+  }),
   'GET /api/geoservices/rest/services/:service/FeatureServer/:layer': pub({
     params: { service: 'data_layer:private', layer: '=0' },
     expect: [401, 404],
@@ -1539,6 +1560,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/items/:id/layers/:layerId/expressions/evaluate': READ,
   'POST /api/geoservices/tokens/generateToken': READ,
   'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/query': READ,
+  'POST /api/geoservices/rest/services/:service/FeatureServer/queryDomains': READ,
   'POST /api/stac/search': READ,
   'POST /api/public/stac/search': READ,
   'POST /api/postgis-live/:serviceItemId/features': READ,
