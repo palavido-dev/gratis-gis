@@ -97,7 +97,7 @@ vault_msg() {  # $1 = conf file
   (cd "$tmp/site" && say() { printf '%s\n' "$*"; } && GG_AZURE_CONF="$1" GG_DB_EXTERNAL=1 GG_ROLLBACK_DATABASE="$2" gg_rollback_db_choice "$tmp/copy" 2>&1 || true)
 }
 for choice in "" current saved; do
-  vault_msg "$tmp/azure.env" "$choice" | grep -q "gg-vault-update.sh POSTGRES_HOST" || fail "Key Vault install: the rollback must mention the vault (choice '$choice')"
+  vault_msg "$tmp/azure.env" "$choice" | grep -q "gg-secrets-check.sh lists the differences" || fail "Key Vault install: the rollback must mention the vault (choice '$choice')"
   vault_msg "$tmp/none.env" "$choice" | grep -q "Key Vault" && fail "no vault: the rollback must not mention it (choice '$choice')"
 done
 # current: the copy's file with the database lines of the current file.

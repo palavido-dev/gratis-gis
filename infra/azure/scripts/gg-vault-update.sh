@@ -8,6 +8,12 @@
 #
 #   sudo infra/azure/scripts/gg-vault-update.sh POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS
 #   sudo infra/azure/scripts/gg-vault-update.sh --dry-run POSTGRES_URL_PARAMS
+#   sudo infra/azure/scripts/gg-vault-update.sh --from NEWFILE POSTGRES_HOST,...
+#
+# With --from, the values come from NEWFILE (name=value lines, for infra/.env.prod
+# only) instead of the live files. Use it to store a change in the vault BEFORE
+# editing infra/.env.prod: a reboot in between would otherwise write the
+# vault's old value back over the file.
 #
 # Only the named variables are written, and each must exist in a file; other
 # secrets are left alone (gg-seed-keyvault.sh stores the ones that are new).
@@ -28,17 +34,20 @@ KEY_VAULT_NAME="${KEY_VAULT_NAME:-}"
 VAULT_URL="${GG_VAULT_URL:-https://${KEY_VAULT_NAME}.vault.azure.net}"
 API="api-version=7.4"
 DRY=0
+FROM=""
 NAMES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift ;;
-    -h | --help) sed -n '4,19p' "$0"; exit 0 ;;
+    --from) [ $# -ge 2 ] || { echo "gg-vault-update: --from needs a file" >&2; exit 1; }; FROM="$2"; shift 2 ;;
+    -h | --help) sed -n '4,26p' "$0"; exit 0 ;;
     -*) echo "gg-vault-update: unknown argument $1" >&2; exit 1 ;;
     *) NAMES="$1"; shift ;;
   esac
 done
 
 die() { echo "gg-vault-update: $*" >&2; exit 1; }
+[ -z "$FROM" ] || [ -r "$FROM" ] || die "cannot read $FROM."
 [ -n "$NAMES" ] || die "name the variables to update, comma separated (see --help)."
 [ -n "$KEY_VAULT_NAME" ] || [ -n "${GG_VAULT_URL:-}" ] || die "KEY_VAULT_NAME is not set in $CONF."
 for tool in curl jq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required."; done
@@ -61,7 +70,9 @@ IFS=',' read -r -a WANT <<<"$NAMES"
 for var in "${WANT[@]}"; do
   [[ "$var" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "not a variable name: ${var:0:30}"
   found=0
-  for pair in "prod:$GRATIS_DIR/infra/.env.prod" "pitr:$GRATIS_DIR/infra/.env.pitr"; do
+  pairs=("prod:$GRATIS_DIR/infra/.env.prod" "pitr:$GRATIS_DIR/infra/.env.pitr")
+  [ -z "$FROM" ] || pairs=("prod:$FROM")
+  for pair in "${pairs[@]}"; do
     prefix="${pair%%:*}"; file="${pair#*:}"
     [ -f "$file" ] || continue
     line="$(grep -m 1 "^${var}=" "$file" || true)"
@@ -77,6 +88,6 @@ for var in "${WANT[@]}"; do
     [ "$code" = "200" ] || die "Key Vault answered $code while storing $name (is the token valid, and does it have Key Vault Secrets Officer?)."
     echo "  stored $name"
   done
-  [ "$found" -eq 1 ] || die "$var is not in $GRATIS_DIR/infra/.env.prod or .env.pitr."
+  [ "$found" -eq 1 ] || die "$var is not in ${FROM:-$GRATIS_DIR/infra/.env.prod or .env.pitr}."
 done
 echo "Done. A reboot (or: sudo systemctl restart gratisgis-secrets) now keeps these values."

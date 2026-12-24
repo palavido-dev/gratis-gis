@@ -518,8 +518,9 @@ gg_rollback_db_choice() {
 gg_vault_reminder() {
   [[ -n "${1:-}" ]] || return 0
   say "This install keeps its settings in Key Vault, which replaces infra/.env.prod at every boot."
-  say "After this, make the vault name the same database (infra/azure/scripts/gg-vault-update.sh POSTGRES_HOST),"
-  say "and check with infra/azure/scripts/gg-secrets-check.sh; otherwise a reboot switches the site back."
+  say "After this, make the vault agree with the file for every database setting that changed (host,"
+  say "logins, passwords, URLs). infra/azure/scripts/gg-secrets-check.sh lists the differences by name;"
+  say "infra/azure/scripts/gg-vault-update.sh NAME,NAME stores them. Otherwise a reboot mixes or reverts them."
 }
 
 # Build, in $3, the safety copy's env file $1 with the database settings of

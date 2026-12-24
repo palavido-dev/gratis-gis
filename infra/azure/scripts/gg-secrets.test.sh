@@ -168,6 +168,18 @@ import json, sys
 s = json.load(open(sys.argv[1]))
 assert s['prod-a-b'] == 'x=y', "--update touched a variable it was not asked about"
 PY
+# --from stores values from another file, before the live file changes.
+printf 'POSTGRES_HOST=new.example.org\nA_B=nope\n' >"$T/newvals"
+bash "$HERE/gg-vault-update.sh" --from "$T/newvals" POSTGRES_HOST >/dev/null
+grep -q '"new.example.org"' "$T/store.json" || fail "--from did not store the value from the given file"
+python3 - "$T/store.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert s['prod-a-b'] == 'x=y', "--from touched a variable it was not asked about"
+PY
+grep -q 'POSTGRES_HOST' "$T/gg/infra/.env.prod" && fail "--from must not need or change the live file"
+if bash "$HERE/gg-vault-update.sh" --from "$T/newvals" POSTGRES_PASSWORD >/dev/null 2>&1; then fail "--from must fail for a name that is not in that file"; fi
+if bash "$HERE/gg-vault-update.sh" --from "$T/missing-file" POSTGRES_HOST >/dev/null 2>&1; then fail "--from must fail for a missing file"; fi
 ok "seed stores, skips existing, overwrites with --force, and gg-vault-update.sh changes only what is named"
 
 echo "all $pass checks passed"
