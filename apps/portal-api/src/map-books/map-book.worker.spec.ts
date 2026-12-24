@@ -2,7 +2,7 @@
 import { PDFDocument } from 'pdf-lib';
 
 import { decodeCoded, encodeCoded } from './map-book-codes.js';
-import { MapBookWorker, PageBudgetError, type BookSession } from './map-book.worker.js';
+import { MapBookWorker, PageBudgetError, stackOf, type BookSession } from './map-book.worker.js';
 
 async function onePage(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -355,5 +355,25 @@ describe('MapBookWorker', () => {
     await worker.deleteOrphans();
     expect(jobs.clearPendingKey).toHaveBeenCalledTimes(1);
     expect(jobs.clearPendingKey).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('stackOf', () => {
+  it('keeps the frames, drops the message lines and hides the render token', () => {
+    const e = new Error('first\nsecond line of the message');
+    e.stack =
+      'Error: first\nsecond line of the message\n' +
+      '    at draw (http://web/map-book-preview/j?renderToken=abc123&x=1:10:5)\n' +
+      '    at run (http://web/_next/static/chunks/a.js:1:2)';
+    const out = stackOf(e);
+    expect(out).toContain('at draw');
+    expect(out).toContain('at run');
+    expect(out).not.toContain('second line');
+    expect(out).not.toContain('abc123');
+    expect(out).toContain('renderToken=...&x=1');
+  });
+
+  it('is empty for something that is not an error', () => {
+    expect(stackOf('nope')).toBe('');
   });
 });

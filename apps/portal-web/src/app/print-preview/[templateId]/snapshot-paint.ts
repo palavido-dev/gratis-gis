@@ -27,7 +27,9 @@
  */
 import type * as maplibregl from 'maplibre-gl';
 import {
+  DEFAULT_LAYER_STYLE,
   dashArrayFor,
+  type MapLayerStyle,
   type MapLayer,
   type MapLayerRenderer,
 } from '@gratis-gis/shared-types';
@@ -36,6 +38,22 @@ import {
   combineFilter,
   timeBinsColorExpression,
 } from '@/lib/map-layer-expressions';
+
+/**
+ * The layer's style with every family filled in. A map saved by a script
+ * or an older version may carry no `style`, or only some of its sections;
+ * the map editor fills those in when it opens the map, so a print or a
+ * map book has to do the same instead of failing on `style.polygon`.
+ */
+export function resolveLayerStyle(
+  style: Partial<MapLayerStyle> | null | undefined,
+): MapLayerStyle {
+  return {
+    point: { ...DEFAULT_LAYER_STYLE.point, ...(style?.point ?? {}) },
+    line: { ...DEFAULT_LAYER_STYLE.line, ...(style?.line ?? {}) },
+    polygon: { ...DEFAULT_LAYER_STYLE.polygon, ...(style?.polygon ?? {}) },
+  };
+}
 
 /**
  * Add the fill / line / circle paint layers for `layer` against
@@ -52,7 +70,7 @@ export function addPaintForLayer(
   layer: MapLayer,
 ): boolean {
   const op = clamp01(layer.opacity ?? 1);
-  const style = layer.style;
+  const style = resolveLayerStyle(layer.style);
   const renderer = layer.renderer;
   // The layer's attribute filter applies to every paint layer, as on
   // the canvas, so the PDF shows the same features the map does.
