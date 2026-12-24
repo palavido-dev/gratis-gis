@@ -1,0 +1,1062 @@
+{
+  "schemaVersion": 1,
+  "title": "Every question type",
+  "questions": [
+    {
+      "id": "text__top",
+      "type": "text",
+      "label": "text (top)"
+    },
+    {
+      "id": "multiline__top",
+      "type": "multiline",
+      "label": "multiline (top)"
+    },
+    {
+      "id": "email__top",
+      "type": "email",
+      "label": "email (top)"
+    },
+    {
+      "id": "url__top",
+      "type": "url",
+      "label": "url (top)"
+    },
+    {
+      "id": "phone__top",
+      "type": "phone",
+      "label": "phone (top)"
+    },
+    {
+      "id": "regex__top",
+      "type": "regex",
+      "label": "regex (top)"
+    },
+    {
+      "id": "number__top",
+      "type": "number",
+      "label": "number (top)"
+    },
+    {
+      "id": "integer__top",
+      "type": "integer",
+      "label": "integer (top)"
+    },
+    {
+      "id": "boolean__top",
+      "type": "boolean",
+      "label": "boolean (top)"
+    },
+    {
+      "id": "select_one__top",
+      "type": "select-one",
+      "label": "select-one (top)",
+      "choices": [
+        {
+          "value": "a",
+          "label": "A"
+        },
+        {
+          "value": "b",
+          "label": "B"
+        }
+      ]
+    },
+    {
+      "id": "select_many__top",
+      "type": "select-many",
+      "label": "select-many (top)",
+      "choices": [
+        {
+          "value": "a",
+          "label": "A"
+        },
+        {
+          "value": "b",
+          "label": "B"
+        }
+      ]
+    },
+    {
+      "id": "matrix_single__top",
+      "type": "matrix-single",
+      "label": "matrix-single (top)",
+      "rows": [
+        {
+          "id": "r1",
+          "label": "Row"
+        }
+      ],
+      "columns": [
+        {
+          "value": "a",
+          "label": "A"
+        },
+        {
+          "value": "b",
+          "label": "B"
+        }
+      ]
+    },
+    {
+      "id": "matrix_multi__top",
+      "type": "matrix-multi",
+      "label": "matrix-multi (top)",
+      "rows": [
+        {
+          "id": "r1",
+          "label": "Row"
+        }
+      ],
+      "columns": [
+        {
+          "value": "a",
+          "label": "A"
+        },
+        {
+          "value": "b",
+          "label": "B"
+        }
+      ]
+    },
+    {
+      "id": "matrix_dropdown__top",
+      "type": "matrix-dropdown",
+      "label": "matrix-dropdown (top)",
+      "rows": [
+        {
+          "id": "r1",
+          "label": "Row"
+        }
+      ],
+      "columns": [
+        {
+          "value": "c1",
+          "label": "Col",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "matrix_rating__top",
+      "type": "matrix-rating",
+      "label": "matrix-rating (top)",
+      "rows": [
+        {
+          "id": "r1",
+          "label": "Row"
+        }
+      ],
+      "max": 5
+    },
+    {
+      "id": "ranking__top",
+      "type": "ranking",
+      "label": "ranking (top)",
+      "choices": [
+        {
+          "value": "a",
+          "label": "A"
+        },
+        {
+          "value": "b",
+          "label": "B"
+        }
+      ]
+    },
+    {
+      "id": "date__top",
+      "type": "date",
+      "label": "date (top)"
+    },
+    {
+      "id": "time__top",
+      "type": "time",
+      "label": "time (top)"
+    },
+    {
+      "id": "datetime__top",
+      "type": "datetime",
+      "label": "datetime (top)"
+    },
+    {
+      "id": "name__top",
+      "type": "name",
+      "label": "name (top)"
+    },
+    {
+      "id": "address__top",
+      "type": "address",
+      "label": "address (top)"
+    },
+    {
+      "id": "photo__top",
+      "type": "photo",
+      "label": "photo (top)"
+    },
+    {
+      "id": "audio__top",
+      "type": "audio",
+      "label": "audio (top)"
+    },
+    {
+      "id": "video__top",
+      "type": "video",
+      "label": "video (top)"
+    },
+    {
+      "id": "barcode__top",
+      "type": "barcode",
+      "label": "barcode (top)"
+    },
+    {
+      "id": "sketch__top",
+      "type": "sketch",
+      "label": "sketch (top)"
+    },
+    {
+      "id": "file__top",
+      "type": "file",
+      "label": "file (top)"
+    },
+    {
+      "id": "image_choice__top",
+      "type": "image-choice",
+      "label": "image-choice (top)",
+      "choices": [
+        {
+          "value": "a",
+          "label": "A",
+          "imageUrl": "https://example.invalid/i.png"
+        },
+        {
+          "value": "b",
+          "label": "B",
+          "imageUrl": "https://example.invalid/i.png"
+        }
+      ]
+    },
+    {
+      "id": "image_display__top",
+      "type": "image-display",
+      "label": "image-display (top)",
+      "imageUrl": "https://example.invalid/i.png"
+    },
+    {
+      "id": "image_hotspot__top",
+      "type": "image-hotspot",
+      "label": "image-hotspot (top)",
+      "imageUrl": "https://example.invalid/i.png"
+    },
+    {
+      "id": "signature__top",
+      "type": "signature",
+      "label": "signature (top)"
+    },
+    {
+      "id": "geopoint__top",
+      "type": "geopoint",
+      "label": "geopoint (top)"
+    },
+    {
+      "id": "geotrace__top",
+      "type": "geotrace",
+      "label": "geotrace (top)"
+    },
+    {
+      "id": "geoshape__top",
+      "type": "geoshape",
+      "label": "geoshape (top)"
+    },
+    {
+      "id": "pick_feature__top",
+      "type": "pick-feature",
+      "label": "pick-feature (top)",
+      "sourceItemId": "00000000-0000-4000-8000-000000000000"
+    },
+    {
+      "id": "route__top",
+      "type": "route",
+      "label": "route (top)",
+      "profile": "driving"
+    },
+    {
+      "id": "area_buffer__top",
+      "type": "area-buffer",
+      "label": "area-buffer (top)",
+      "maxDistanceMeters": 100
+    },
+    {
+      "id": "rating__top",
+      "type": "rating",
+      "label": "rating (top)"
+    },
+    {
+      "id": "likert__top",
+      "type": "likert",
+      "label": "likert (top)"
+    },
+    {
+      "id": "nps__top",
+      "type": "nps",
+      "label": "nps (top)"
+    },
+    {
+      "id": "slider__top",
+      "type": "slider",
+      "label": "slider (top)",
+      "min": 0,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "id": "calculated__top",
+      "type": "calculated",
+      "label": "calculated (top)",
+      "calculate": {
+        "op": "literal",
+        "value": 1
+      }
+    },
+    {
+      "id": "note__top",
+      "type": "note",
+      "label": "note (top)"
+    },
+    {
+      "id": "divider__top",
+      "type": "divider",
+      "label": "divider (top)"
+    },
+    {
+      "id": "acknowledge__top",
+      "type": "acknowledge",
+      "label": "acknowledge (top)",
+      "body": "Text"
+    },
+    {
+      "id": "hidden__top",
+      "type": "hidden",
+      "label": "hidden (top)"
+    },
+    {
+      "id": "in_group",
+      "type": "group",
+      "label": "Group",
+      "children": [
+        {
+          "id": "text__group",
+          "type": "text",
+          "label": "text (group)"
+        },
+        {
+          "id": "multiline__group",
+          "type": "multiline",
+          "label": "multiline (group)"
+        },
+        {
+          "id": "email__group",
+          "type": "email",
+          "label": "email (group)"
+        },
+        {
+          "id": "url__group",
+          "type": "url",
+          "label": "url (group)"
+        },
+        {
+          "id": "phone__group",
+          "type": "phone",
+          "label": "phone (group)"
+        },
+        {
+          "id": "regex__group",
+          "type": "regex",
+          "label": "regex (group)"
+        },
+        {
+          "id": "number__group",
+          "type": "number",
+          "label": "number (group)"
+        },
+        {
+          "id": "integer__group",
+          "type": "integer",
+          "label": "integer (group)"
+        },
+        {
+          "id": "boolean__group",
+          "type": "boolean",
+          "label": "boolean (group)"
+        },
+        {
+          "id": "select_one__group",
+          "type": "select-one",
+          "label": "select-one (group)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "select_many__group",
+          "type": "select-many",
+          "label": "select-many (group)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "matrix_single__group",
+          "type": "matrix-single",
+          "label": "matrix-single (group)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "columns": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "matrix_multi__group",
+          "type": "matrix-multi",
+          "label": "matrix-multi (group)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "columns": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "matrix_dropdown__group",
+          "type": "matrix-dropdown",
+          "label": "matrix-dropdown (group)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "columns": [
+            {
+              "value": "c1",
+              "label": "Col",
+              "choices": [
+                {
+                  "value": "a",
+                  "label": "A"
+                },
+                {
+                  "value": "b",
+                  "label": "B"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "matrix_rating__group",
+          "type": "matrix-rating",
+          "label": "matrix-rating (group)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "max": 5
+        },
+        {
+          "id": "ranking__group",
+          "type": "ranking",
+          "label": "ranking (group)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "date__group",
+          "type": "date",
+          "label": "date (group)"
+        },
+        {
+          "id": "time__group",
+          "type": "time",
+          "label": "time (group)"
+        },
+        {
+          "id": "datetime__group",
+          "type": "datetime",
+          "label": "datetime (group)"
+        },
+        {
+          "id": "name__group",
+          "type": "name",
+          "label": "name (group)"
+        },
+        {
+          "id": "address__group",
+          "type": "address",
+          "label": "address (group)"
+        },
+        {
+          "id": "photo__group",
+          "type": "photo",
+          "label": "photo (group)"
+        },
+        {
+          "id": "audio__group",
+          "type": "audio",
+          "label": "audio (group)"
+        },
+        {
+          "id": "video__group",
+          "type": "video",
+          "label": "video (group)"
+        },
+        {
+          "id": "barcode__group",
+          "type": "barcode",
+          "label": "barcode (group)"
+        },
+        {
+          "id": "sketch__group",
+          "type": "sketch",
+          "label": "sketch (group)"
+        },
+        {
+          "id": "file__group",
+          "type": "file",
+          "label": "file (group)"
+        },
+        {
+          "id": "image_choice__group",
+          "type": "image-choice",
+          "label": "image-choice (group)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A",
+              "imageUrl": "https://example.invalid/i.png"
+            },
+            {
+              "value": "b",
+              "label": "B",
+              "imageUrl": "https://example.invalid/i.png"
+            }
+          ]
+        },
+        {
+          "id": "image_display__group",
+          "type": "image-display",
+          "label": "image-display (group)",
+          "imageUrl": "https://example.invalid/i.png"
+        },
+        {
+          "id": "image_hotspot__group",
+          "type": "image-hotspot",
+          "label": "image-hotspot (group)",
+          "imageUrl": "https://example.invalid/i.png"
+        },
+        {
+          "id": "signature__group",
+          "type": "signature",
+          "label": "signature (group)"
+        },
+        {
+          "id": "geopoint__group",
+          "type": "geopoint",
+          "label": "geopoint (group)"
+        },
+        {
+          "id": "geotrace__group",
+          "type": "geotrace",
+          "label": "geotrace (group)"
+        },
+        {
+          "id": "geoshape__group",
+          "type": "geoshape",
+          "label": "geoshape (group)"
+        },
+        {
+          "id": "pick_feature__group",
+          "type": "pick-feature",
+          "label": "pick-feature (group)",
+          "sourceItemId": "00000000-0000-4000-8000-000000000000"
+        },
+        {
+          "id": "route__group",
+          "type": "route",
+          "label": "route (group)",
+          "profile": "driving"
+        },
+        {
+          "id": "area_buffer__group",
+          "type": "area-buffer",
+          "label": "area-buffer (group)",
+          "maxDistanceMeters": 100
+        },
+        {
+          "id": "rating__group",
+          "type": "rating",
+          "label": "rating (group)"
+        },
+        {
+          "id": "likert__group",
+          "type": "likert",
+          "label": "likert (group)"
+        },
+        {
+          "id": "nps__group",
+          "type": "nps",
+          "label": "nps (group)"
+        },
+        {
+          "id": "slider__group",
+          "type": "slider",
+          "label": "slider (group)",
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        {
+          "id": "calculated__group",
+          "type": "calculated",
+          "label": "calculated (group)",
+          "calculate": {
+            "op": "literal",
+            "value": 1
+          }
+        },
+        {
+          "id": "note__group",
+          "type": "note",
+          "label": "note (group)"
+        },
+        {
+          "id": "divider__group",
+          "type": "divider",
+          "label": "divider (group)"
+        },
+        {
+          "id": "acknowledge__group",
+          "type": "acknowledge",
+          "label": "acknowledge (group)",
+          "body": "Text"
+        },
+        {
+          "id": "hidden__group",
+          "type": "hidden",
+          "label": "hidden (group)"
+        }
+      ]
+    },
+    {
+      "id": "in_repeat",
+      "type": "group",
+      "label": "Repeat",
+      "repeat": {
+        "min": 0,
+        "max": 3
+      },
+      "children": [
+        {
+          "id": "text__repeat",
+          "type": "text",
+          "label": "text (repeat)"
+        },
+        {
+          "id": "multiline__repeat",
+          "type": "multiline",
+          "label": "multiline (repeat)"
+        },
+        {
+          "id": "email__repeat",
+          "type": "email",
+          "label": "email (repeat)"
+        },
+        {
+          "id": "url__repeat",
+          "type": "url",
+          "label": "url (repeat)"
+        },
+        {
+          "id": "phone__repeat",
+          "type": "phone",
+          "label": "phone (repeat)"
+        },
+        {
+          "id": "regex__repeat",
+          "type": "regex",
+          "label": "regex (repeat)"
+        },
+        {
+          "id": "number__repeat",
+          "type": "number",
+          "label": "number (repeat)"
+        },
+        {
+          "id": "integer__repeat",
+          "type": "integer",
+          "label": "integer (repeat)"
+        },
+        {
+          "id": "boolean__repeat",
+          "type": "boolean",
+          "label": "boolean (repeat)"
+        },
+        {
+          "id": "select_one__repeat",
+          "type": "select-one",
+          "label": "select-one (repeat)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "select_many__repeat",
+          "type": "select-many",
+          "label": "select-many (repeat)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "matrix_single__repeat",
+          "type": "matrix-single",
+          "label": "matrix-single (repeat)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "columns": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "matrix_multi__repeat",
+          "type": "matrix-multi",
+          "label": "matrix-multi (repeat)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "columns": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "matrix_dropdown__repeat",
+          "type": "matrix-dropdown",
+          "label": "matrix-dropdown (repeat)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "columns": [
+            {
+              "value": "c1",
+              "label": "Col",
+              "choices": [
+                {
+                  "value": "a",
+                  "label": "A"
+                },
+                {
+                  "value": "b",
+                  "label": "B"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "matrix_rating__repeat",
+          "type": "matrix-rating",
+          "label": "matrix-rating (repeat)",
+          "rows": [
+            {
+              "id": "r1",
+              "label": "Row"
+            }
+          ],
+          "max": 5
+        },
+        {
+          "id": "ranking__repeat",
+          "type": "ranking",
+          "label": "ranking (repeat)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A"
+            },
+            {
+              "value": "b",
+              "label": "B"
+            }
+          ]
+        },
+        {
+          "id": "date__repeat",
+          "type": "date",
+          "label": "date (repeat)"
+        },
+        {
+          "id": "time__repeat",
+          "type": "time",
+          "label": "time (repeat)"
+        },
+        {
+          "id": "datetime__repeat",
+          "type": "datetime",
+          "label": "datetime (repeat)"
+        },
+        {
+          "id": "name__repeat",
+          "type": "name",
+          "label": "name (repeat)"
+        },
+        {
+          "id": "address__repeat",
+          "type": "address",
+          "label": "address (repeat)"
+        },
+        {
+          "id": "photo__repeat",
+          "type": "photo",
+          "label": "photo (repeat)"
+        },
+        {
+          "id": "audio__repeat",
+          "type": "audio",
+          "label": "audio (repeat)"
+        },
+        {
+          "id": "video__repeat",
+          "type": "video",
+          "label": "video (repeat)"
+        },
+        {
+          "id": "barcode__repeat",
+          "type": "barcode",
+          "label": "barcode (repeat)"
+        },
+        {
+          "id": "sketch__repeat",
+          "type": "sketch",
+          "label": "sketch (repeat)"
+        },
+        {
+          "id": "file__repeat",
+          "type": "file",
+          "label": "file (repeat)"
+        },
+        {
+          "id": "image_choice__repeat",
+          "type": "image-choice",
+          "label": "image-choice (repeat)",
+          "choices": [
+            {
+              "value": "a",
+              "label": "A",
+              "imageUrl": "https://example.invalid/i.png"
+            },
+            {
+              "value": "b",
+              "label": "B",
+              "imageUrl": "https://example.invalid/i.png"
+            }
+          ]
+        },
+        {
+          "id": "image_display__repeat",
+          "type": "image-display",
+          "label": "image-display (repeat)",
+          "imageUrl": "https://example.invalid/i.png"
+        },
+        {
+          "id": "image_hotspot__repeat",
+          "type": "image-hotspot",
+          "label": "image-hotspot (repeat)",
+          "imageUrl": "https://example.invalid/i.png"
+        },
+        {
+          "id": "signature__repeat",
+          "type": "signature",
+          "label": "signature (repeat)"
+        },
+        {
+          "id": "geopoint__repeat",
+          "type": "geopoint",
+          "label": "geopoint (repeat)"
+        },
+        {
+          "id": "geotrace__repeat",
+          "type": "geotrace",
+          "label": "geotrace (repeat)"
+        },
+        {
+          "id": "geoshape__repeat",
+          "type": "geoshape",
+          "label": "geoshape (repeat)"
+        },
+        {
+          "id": "pick_feature__repeat",
+          "type": "pick-feature",
+          "label": "pick-feature (repeat)",
+          "sourceItemId": "00000000-0000-4000-8000-000000000000"
+        },
+        {
+          "id": "route__repeat",
+          "type": "route",
+          "label": "route (repeat)",
+          "profile": "driving"
+        },
+        {
+          "id": "area_buffer__repeat",
+          "type": "area-buffer",
+          "label": "area-buffer (repeat)",
+          "maxDistanceMeters": 100
+        },
+        {
+          "id": "rating__repeat",
+          "type": "rating",
+          "label": "rating (repeat)"
+        },
+        {
+          "id": "likert__repeat",
+          "type": "likert",
+          "label": "likert (repeat)"
+        },
+        {
+          "id": "nps__repeat",
+          "type": "nps",
+          "label": "nps (repeat)"
+        },
+        {
+          "id": "slider__repeat",
+          "type": "slider",
+          "label": "slider (repeat)",
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        {
+          "id": "calculated__repeat",
+          "type": "calculated",
+          "label": "calculated (repeat)",
+          "calculate": {
+            "op": "literal",
+            "value": 1
+          }
+        },
+        {
+          "id": "note__repeat",
+          "type": "note",
+          "label": "note (repeat)"
+        },
+        {
+          "id": "divider__repeat",
+          "type": "divider",
+          "label": "divider (repeat)"
+        },
+        {
+          "id": "acknowledge__repeat",
+          "type": "acknowledge",
+          "label": "acknowledge (repeat)",
+          "body": "Text"
+        },
+        {
+          "id": "hidden__repeat",
+          "type": "hidden",
+          "label": "hidden (repeat)"
+        }
+      ]
+    }
+  ]
+}
