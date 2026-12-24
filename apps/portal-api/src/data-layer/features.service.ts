@@ -2068,7 +2068,10 @@ export class DataLayerFeaturesService {
   > {
     const isTable = opts.isTable === true;
     // The field apps' entry ids never reach storage (and an entry file key is never a property).
-    if (patch.properties !== undefined) patch = { ...patch, properties: cleanEntryProperties(patch.properties) };
+    if (patch.properties !== undefined) {
+      const cleaned = cleanEntryProperties(patch.properties);
+      patch = cleaned === undefined ? { ...patch } : { ...patch, properties: cleaned };
+    }
 
     const implicitBase = opts.baseObservationId === undefined;
     for (let attempt = 1; ; attempt += 1) {
