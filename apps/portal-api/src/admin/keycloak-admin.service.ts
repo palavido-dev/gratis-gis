@@ -1669,44 +1669,58 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
     const clients = (await found.json()) as Array<{
       id?: string;
-      protocolMappers?: Array<{ name?: string }>;
+      protocolMappers?: Array<{ id?: string; name?: string; protocolMapper?: string }>;
     }>;
     const client = clients[0];
     // A realm without this client has nothing to add the claim to.
     if (!client?.id) return;
-    if (client.protocolMappers?.some((m) => m.name === attribute)) return;
-    const res = await fetch(this.adminUrl(`/clients/${client.id}/protocol-mappers/models`), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        name: attribute,
-        protocol: 'openid-connect',
-        consentRequired: false,
-        ...(attribute === 'idp_alias'
-          ? {
-              protocolMapper: 'oidc-usersessionmodel-note-mapper',
-              config: {
-                'user.session.note': 'identity_provider',
-                'claim.name': 'idp_alias',
-                'jsonType.label': 'String',
-                'id.token.claim': 'true',
-                'access.token.claim': 'true',
-              },
-            }
-          : {
-              protocolMapper: 'oidc-usermodel-attribute-mapper',
-              config: {
-                'user.attribute': attribute,
-                'claim.name': attribute,
-                'jsonType.label': 'String',
-                multivalued: multivalued ? 'true' : 'false',
-                'id.token.claim': 'true',
-                'access.token.claim': 'true',
-                'userinfo.token.claim': 'true',
-              },
-            }),
-      }),
-    });
+    const body =
+      attribute === 'idp_alias'
+        ? {
+            name: attribute,
+            protocol: 'openid-connect',
+            consentRequired: false,
+            protocolMapper: 'oidc-usersessionmodel-note-mapper',
+            config: {
+              'user.session.note': 'identity_provider',
+              'claim.name': 'idp_alias',
+              'jsonType.label': 'String',
+              'id.token.claim': 'true',
+              'access.token.claim': 'true',
+            },
+          }
+        : {
+            name: attribute,
+            protocol: 'openid-connect',
+            consentRequired: false,
+            protocolMapper: 'oidc-usermodel-attribute-mapper',
+            config: {
+              'user.attribute': attribute,
+              'claim.name': attribute,
+              'jsonType.label': 'String',
+              multivalued: multivalued ? 'true' : 'false',
+              'id.token.claim': 'true',
+              'access.token.claim': 'true',
+              'userinfo.token.claim': 'true',
+            },
+          };
+    // A mapper of this name that is a different kind (made by hand, or by an older build) would put the wrong
+    // thing in the token, so it is replaced, not trusted by its name.
+    const have = client.protocolMappers?.find((m) => m.name === attribute);
+    if (have && have.protocolMapper === body.protocolMapper) return;
+    const replace = have?.id !== undefined;
+    const res = await fetch(
+      this.adminUrl(
+        replace
+          ? `/clients/${client.id}/protocol-mappers/models/${have.id}`
+          : `/clients/${client.id}/protocol-mappers/models`,
+      ),
+      {
+        method: replace ? 'PUT' : 'POST',
+        headers,
+        body: JSON.stringify(replace ? { ...body, id: have.id } : body),
+      },
+    );
     if (!res.ok && res.status !== 409) {
       throw new BadGatewayException(`Could not add the ${attribute} claim to ${clientId} (${res.status}).`);
     }
