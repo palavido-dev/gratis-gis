@@ -59,6 +59,17 @@ internal sealed class PortalSession
 
     public event Action? Changed;
 
+    /// <summary>
+    /// Raise <see cref="Changed"/> on the UI thread: a resume that finishes on a pool thread must not touch the
+    /// ribbon state, captions or pane properties from there. Also re-asks every button whether it can run.
+    /// </summary>
+    private void RaiseChanged()
+    {
+        void Fire() { Changed?.Invoke(); System.Windows.Input.CommandManager.InvalidateRequerySuggested(); }
+        var d = ArcGIS.Desktop.Framework.FrameworkApplication.Current?.Dispatcher;
+        if (d is null || d.CheckAccess()) Fire(); else d.BeginInvoke((Action)Fire);
+    }
+
     /// <summary>Remembered between Pro sessions in the user's own settings, not in the project.</summary>
     public static string? LastPortalUrl
     {
@@ -74,18 +85,23 @@ internal sealed class PortalSession
         var tokens = await oauth.SignInAsync(u => Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }), TimeSpan.FromMinutes(3), ct);
         _store.Save(url, tokens);
         try { await AttachAsync(url, info, new OAuthCredential(oauth, _store, url, tokens), ct); }
-        catch (PortalException ex) when (ex.StatusCode == 401)
-        {
-            // The portal refused a token it was just given. Do not keep it, and say what will actually help:
-            // signing in again cannot.
-            _store.Clear(url);
-            throw new PortalException(PortalException.ClientNotAllowedMessage, 401) { ClientNotAllowed = true };
-        }
-        catch { _store.Clear(url); throw; }
+        catch { _store.Clear(url); throw; } // the portal refused a token it was just given: do not keep it
     }
 
     /// <summary>Quietly pick up a saved sign-in. False when there is none or it has expired.</summary>
-    public async Task<bool> TryResumeAsync(string portalUrl, CancellationToken ct = default)
+    public Task<bool> TryResumeAsync(string portalUrl, CancellationToken ct = default)
+    {
+        // The module and the pane can both ask at startup; share one attempt.
+        lock (_resumeLock)
+        {
+            if (_resume is { IsCompleted: false }) return _resume;
+            return _resume = ResumeCoreAsync(portalUrl, ct);
+        }
+    }
+    private readonly object _resumeLock = new();
+    private Task<bool>? _resume;
+
+    private async Task<bool> ResumeCoreAsync(string portalUrl, CancellationToken ct)
     {
         PortalInfo info; string url;
         try { (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalUrl, ct); }
@@ -96,7 +112,8 @@ internal sealed class PortalSession
         catch (PortalException ex)
         {
             // A saved sign-in the portal refuses is of no use; forget it so Pro does not retry it every start.
-            if (ex.StatusCode == 401) _store.Clear(url);
+            // 401: the portal refused the token. 400: the sign-in service refused the refresh (invalid_grant).
+            if (ex.StatusCode is 401 or 400) _store.Clear(url);
             return false;
         }
     }
@@ -105,6 +122,15 @@ internal sealed class PortalSession
     {
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
         await AttachAsync(url, info, new ApiKeyCredential(apiKey), ct);
+        await DropSavedBrowserSignInAsync(url, info); // otherwise the next Pro start resumes the old browser sign-in
+    }
+
+    /// <summary>End and forget any saved browser sign-in for this portal. Best effort on the server side.</summary>
+    private async Task DropSavedBrowserSignInAsync(string url, PortalInfo info)
+    {
+        var saved = _store.Load(url);
+        _store.Clear(url);
+        if (saved is not null) await new OAuthClient(Http, info).RevokeAsync(saved);
     }
 
     private async Task AttachAsync(string url, PortalInfo info, ICredentialProvider cred, CancellationToken ct)
@@ -114,14 +140,17 @@ internal sealed class PortalSession
         _oauth = cred as OAuthCredential;
         PortalUrl = url; Info = info; Client = client; Username = me.Username;
         LastPortalUrl = url;
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public async Task SignOutAsync()
     {
+        var url = PortalUrl; var info = Info;
         if (_oauth is not null) await _oauth.SignOutAsync();
+        // Whatever kind of sign-in is active, no saved browser sign-in may survive a sign-out.
+        if (url is not null && info is not null) await DropSavedBrowserSignInAsync(url, info);
         _oauth = null;
         Client = null; Info = null; Username = null; PortalUrl = null;
-        Changed?.Invoke();
+        RaiseChanged();
     }
 }

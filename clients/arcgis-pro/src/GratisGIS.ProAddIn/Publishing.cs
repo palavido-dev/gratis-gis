@@ -31,19 +31,15 @@ internal static class LayerExport
         // Pro's export tools honour a selection. With no selection, or when only the selection is wanted, use the layer as is.
         if (onlySelected || await SelectedCountAsync(layer) == 0) return await FeaturesToJsonAsync(layer);
 
-        // A selection exists but the whole layer is wanted: copy the source (with the layer's definition query,
-        // without the selection) into Pro's in-memory workspace and export that.
-        var (source, where) = await QueuedTask.Run(() =>
+        // A selection exists but the whole layer is wanted: set the selection aside, export the layer itself
+        // (so joins, the definition query and field aliases all behave as on screen), then put the selection back.
+        var saved = await QueuedTask.Run(() => { var ids = layer.GetSelection().GetObjectIDs().ToList(); layer.ClearSelection(); return ids; });
+        try { return await FeaturesToJsonAsync(layer); }
+        finally
         {
-            using var fc = layer.GetFeatureClass();
-            var uri = fc.GetPath();
-            return (uri.IsFile ? uri.LocalPath : uri.AbsoluteUri, layer.DefinitionQuery ?? "");
-        });
-        var temp = @"memory\gg_" + Guid.NewGuid().ToString("N").Substring(0, 8);
-        var copy = await Geoprocessing.ExecuteToolAsync("conversion.ExportFeatures", Geoprocessing.MakeValueArray(source, temp, where), null, null, null, GPExecuteToolFlags.None);
-        if (copy.IsFailed) throw new PortalException("Pro could not read the whole layer: " + string.Join(" ", copy.Messages.Select(m => m.Text)));
-        try { return await FeaturesToJsonAsync(temp); }
-        finally { try { await Geoprocessing.ExecuteToolAsync("management.Delete", Geoprocessing.MakeValueArray(temp), null, null, null, GPExecuteToolFlags.None); } catch (Exception) { /* memory workspace goes with Pro */ } }
+            try { await QueuedTask.Run(() => layer.Select(new QueryFilter { ObjectIDs = saved }, SelectionCombinationMethod.New)); }
+            catch (Exception) { /* the layer may have been removed meanwhile */ }
+        }
     }
 
     private static async Task<string> FeaturesToJsonAsync(object input)
