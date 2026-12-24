@@ -217,7 +217,8 @@ export function MapSnapshot({
           if (!addPaintForLayer(map, sourceId, layer.id, layer)) {
             failures.push(layer.title);
           }
-        } catch {
+        } catch (err) {
+          console.error(`print: layer "${layer.title}" could not be drawn`, err);
           failures.push(layer.title);
         }
       }
@@ -230,7 +231,8 @@ export function MapSnapshot({
           if (!addLabelLayer(map, `pg:${layer.id}`, layer.id, layer)) {
             failures.push(layer.title);
           }
-        } catch {
+        } catch (err) {
+          console.error(`print: labels for "${layer.title}" could not be drawn`, err);
           failures.push(layer.title);
         }
       }
@@ -246,7 +248,8 @@ export function MapSnapshot({
       // PDF, and the visible notice keeps the sheet honest about what
       // is missing.
       map.once('idle', done);
-      } catch {
+      } catch (err) {
+        console.error('print: the map could not be put together', err);
         // Something outside a single layer broke. Name every layer the
         // print was going to draw as not drawn, and finish the sheet
         // now instead of waiting out the ceiling.
@@ -255,7 +258,8 @@ export function MapSnapshot({
           .filter((l) => l.visible && l.source.kind !== 'group')
           .map((l) => l.title);
         setFailedLayers(Array.from(new Set([...failures, ...all])));
-        done();
+        // Let the notice paint before the sheet is reported ready.
+        requestAnimationFrame(() => requestAnimationFrame(done));
       }
     });
     return () => {
