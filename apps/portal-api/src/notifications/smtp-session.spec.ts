@@ -123,9 +123,9 @@ describe('SMTP session', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const t = Date.now() + 10 * 3_600_000;
-      expect(warnUnencryptedMail('relay', t)).toBe(true);
-      expect(warnUnencryptedMail('relay', t + 60_000)).toBe(false);
-      expect(warnUnencryptedMail('relay', t + 3_700_000)).toBe(true);
+      expect(warnUnencryptedMail(t)).toBe(true);
+      expect(warnUnencryptedMail(t + 60_000)).toBe(false);
+      expect(warnUnencryptedMail(t + 3_700_000)).toBe(true);
     } finally {
       warn.mockRestore();
     }

@@ -59,12 +59,11 @@ export interface SmtpClientOptions {
 
 let lastPlaintextWarning = 0;
 /** Warn about unencrypted mail at most once an hour (exported for tests). */
-export function warnUnencryptedMail(host: string, now = Date.now()): boolean {
+export function warnUnencryptedMail(now = Date.now()): boolean {
   if (now - lastPlaintextWarning < 3_600_000) return false;
   lastPlaintextWarning = now;
-  // eslint-disable-next-line no-console
   console.warn(
-    `[smtp] Mail to ${host.replace(/[^A-Za-z0-9.:[\]-]/g, '').slice(0, 253)} is sent without encryption (the server offers no STARTTLS and TLS is off). ` +
+    '[smtp] Mail is sent without encryption (the server offers no STARTTLS and TLS is off). ' +
       'Turn on TLS at the mail server, or set SMTP_REQUIRE_ENCRYPTION=true to refuse unencrypted mail.',
   );
   return true;
@@ -319,7 +318,7 @@ async function runSession(
         'The SMTP server did not offer STARTTLS and SMTP_REQUIRE_ENCRYPTION is on, so nothing was sent. Use port 465 with TLS, or a server that supports STARTTLS. For a local relay without TLS, remove SMTP_REQUIRE_ENCRYPTION or set it to false.',
       );
     }
-    warnUnencryptedMail(opts.host);
+    warnUnencryptedMail();
   }
 
   // AUTH LOGIN when credentials were supplied. We don't enforce
