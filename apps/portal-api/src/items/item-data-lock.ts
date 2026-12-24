@@ -71,6 +71,23 @@ export async function withLockedItem<T>(
 const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint', 'moveState'] as const;
 
 /**
+ * A new data layer starts with none of the server-owned layer fields: whatever the request carried (the
+ * API, an app package, the AI build, a template) is dropped from every layer, so nobody can start a layer
+ * with a made-up move state, copy point, sync version or attachment edit count.
+ */
+export function dropServerOwnedLayerKeys(data: unknown): unknown {
+  const rec = data as { layers?: unknown } | null | undefined;
+  if (!rec || typeof rec !== 'object' || !Array.isArray(rec.layers)) return data;
+  const layers = (rec.layers as unknown[]).map((layer) => {
+    if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return layer;
+    const rest: Record<string, unknown> = { ...(layer as Record<string, unknown>) };
+    for (const key of SERVER_OWNED_LAYER_KEYS) delete rest[key];
+    return rest;
+  });
+  return { ...(data as object), layers };
+}
+
+/**
  * Pure half of carryLayerSyncVersions: keep the stored per-layer server-owned fields
  * (SERVER_OWNED_LAYER_KEYS) from `currentData` (read under the row lock) on every
  * layer of `next`, and drop whatever value `next` carried.
