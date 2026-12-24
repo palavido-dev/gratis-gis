@@ -78,9 +78,18 @@ final class NetworkHost {
     /// keep tens of megabytes on the phone. Pass every network id the person's collections link to.
     func keepOnly(_ linked: Set<String>) async {
         guard let s = await scope() else { return }
-        let stale = savedIds(Self.key(userId: s.userId, portal: s.portal)).filter { !linked.contains($0) }
+        let stale = await portalSaysGone(Array(savedIds(Self.key(userId: s.userId, portal: s.portal)).filter { !linked.contains($0) }))
         // Only start the engine when there is something to delete.
         if !stale.isEmpty, let loader = try? await loader() { for id in stale { await loader.forget(id) } }
+    }
+
+    /// Of these saved networks, the ones the portal itself says are gone (404 or 403 for that one item). Nothing said (no
+    /// connection, a 401, a timeout, any other answer) keeps the copy, so a list that was wrong never deletes one.
+    private func portalSaysGone(_ ids: [String]) async -> [String] {
+        guard let c = client() else { return [] }
+        var gone: [String] = []
+        for id in ids where await c.itemIsGone(id: id) { gone.append(id) }
+        return gone
     }
 
     /// The networks this person can open. Kept for a minute so going back to the list does not ask again.
@@ -105,7 +114,7 @@ final class NetworkHost {
             // may be only part of the list, so the sweep waits for a list that is clearly whole.
             if answer.whole {
                 let live = Set(items.map(\.id))
-                let stale = saved.filter { !live.contains($0) }
+                let stale = await portalSaysGone(Array(saved.filter { !live.contains($0) }))
                 // Only start the engine when there is something to delete.
                 if !stale.isEmpty, let loader = try? await loader() { for id in stale { await loader.forget(id) } }
             }

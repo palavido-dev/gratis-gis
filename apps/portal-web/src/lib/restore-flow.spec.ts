@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  MAX_AREA_CORNERS,
+  areaFromCorners,
   centerPoint,
+  cornersOf,
   filterBody,
   filterQuery,
   formatDistance,
   fromLocalInput,
   leftAloneLines,
   periodZoneLabel,
+  showPlace,
+  showValue,
   planLines,
   periodAround,
   quickPeriods,
@@ -285,5 +290,50 @@ describe('limits, others and zones', () => {
     expect(
       periodZoneLabel(new Date('2026-07-01T12:00:00Z'), new Date('2026-07-02T12:00:00Z')),
     ).toMatch(/\S/);
+  });
+});
+
+describe('drawn areas and compare values', () => {
+  it('closes the corners into a polygon, rounds them and caps their number', () => {
+    expect(
+      areaFromCorners([
+        [1, 2],
+        [3, 4],
+      ]),
+    ).toBeNull();
+    const a = areaFromCorners([
+      [-117.123456789, 32.7],
+      [-117.1, 32.7],
+      [-117.1, 32.72],
+    ])!;
+    expect(a.coordinates[0]).toHaveLength(4);
+    expect(a.coordinates[0]![0]).toEqual([-117.12346, 32.7]);
+    expect(a.coordinates[0]![3]).toEqual(a.coordinates[0]![0]);
+    expect(cornersOf(a)).toHaveLength(3);
+    const many = Array.from({ length: 90 }, (_, i): [number, number] => [i / 100, (i % 7) / 10]);
+    expect(cornersOf(areaFromCorners(many)!)).toHaveLength(MAX_AREA_CORNERS);
+  });
+
+  it('sends a drawn area instead of a map view, in the list body and the tile address', () => {
+    const area = areaFromCorners([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ])!;
+    const both = { area, bbox: [0, 0, 1, 1] as [number, number, number, number] };
+    expect(filterBody(both)).toEqual({ area });
+    expect(filterBody(both)).not.toHaveProperty('bbox');
+    expect(new URLSearchParams(filterQuery(both)).get('area')).toBe(JSON.stringify(area));
+    expect(filterQuery(both)).not.toMatch(/bbox/);
+  });
+
+  it('writes values and places as short text', () => {
+    expect(showValue(null)).toBe('empty');
+    expect(showValue('')).toBe('empty');
+    expect(showValue(4)).toBe('4');
+    expect(showValue(false)).toBe('false');
+    expect(showValue(['a', 'b'])).toBe('["a","b"]');
+    expect(showPlace(null)).toBe('no location');
+    expect(showPlace({ type: 'Point', coordinates: [-117.1, 32.7] })).toBe('32.70000, -117.10000');
   });
 });

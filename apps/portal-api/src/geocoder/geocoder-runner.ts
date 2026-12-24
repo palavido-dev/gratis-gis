@@ -192,12 +192,18 @@ export class GeocoderRunner {
     await mkdir(inputDir, { recursive: true });
     const target = join(inputDir, extractFileName(region.id));
     const part = `${target}.part`;
-    const res = await fetch(region.pbfUrl, {
-      headers: { 'User-Agent': USER_AGENT },
-    });
-    if (res.url && !isGeofabrikPbfUrl(res.url)) {
+    // Follow redirects one hop at a time and check each address before it is
+    // requested, so a redirect off Geofabrik is never contacted.
+    let url = region.pbfUrl;
+    let res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'manual' });
+    for (let hops = 0; res.status >= 300 && res.status < 400 && res.headers.get('location'); hops++) {
       await res.body?.cancel();
-      throw new Error(`Download of ${region.name} was redirected off Geofabrik`);
+      const next = new URL(res.headers.get('location') as string, url).toString();
+      if (hops >= 5 || !isGeofabrikPbfUrl(next)) {
+        throw new Error(`Download of ${region.name} was redirected off Geofabrik`);
+      }
+      url = next;
+      res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'manual' });
     }
     if (!res.ok || !res.body) {
       throw new Error(`Download of ${region.name} failed: HTTP ${res.status}`);

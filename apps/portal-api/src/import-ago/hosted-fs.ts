@@ -24,6 +24,7 @@
  * proj4 ourselves; GratisGIS's engine stores in 4326.
  */
 import { Injectable, Logger } from '@nestjs/common';
+import { imageBytesMatch } from '../data-layer/image-magic.js';
 import type {
   DataLayerDataV3,
   DataLayerSublayer,
@@ -756,7 +757,7 @@ export class AgoHostedFsImportService {
               layerId: args.layer.sublayer.id,
               featureId: featureEntityId,
               fileName: att.name,
-              mime: att.contentType,
+              mime: imageBytesMatch(att.contentType, buf.subarray(0, 64)) ? att.contentType : 'application/octet-stream',
               sizeBytes: buf.length,
               storageKey: upload.key,
               storageUrl: upload.publicUrl,

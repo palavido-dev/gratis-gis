@@ -4,6 +4,7 @@ import { unstable_rethrow } from 'next/navigation';
 import { CircleUserRound, ClipboardList, LogIn } from 'lucide-react';
 import type { ItemWithShares } from '@gratis-gis/shared-types';
 import { apiFetch } from '@/lib/api';
+import { readAllCollections } from '@/lib/read-all-collections';
 import { EmptyState } from '@/components/empty-state';
 import { getServerLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
@@ -47,7 +48,7 @@ export default async function FieldCatalogPage() {
     // The group chips are a convenience: a failure fetching them must
     // not hide the list, so that call falls back to no chips.
     const [list, me, groupList] = await Promise.all([
-      apiFetch<ItemWithShares[]>('/api/items?type=data_collection&full=1'),
+      readAllCollections((path) => apiFetch<ItemWithShares[]>(path)),
       apiFetch<{ id: string }>('/api/users/me'),
       apiFetch<{ groups: FieldCollectionGroup[] }>('/api/items/collection-groups').catch(
         (groupErr) => {

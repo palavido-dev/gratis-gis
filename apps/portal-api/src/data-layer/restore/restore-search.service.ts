@@ -108,6 +108,37 @@ function notFound(): HttpException {
   );
 }
 
+export type RestoreCompareVersion = {
+  at: string;
+  by: { id: string; name: string } | null;
+  deleted: boolean;
+};
+
+export type RestoreCompare = {
+  id: string;
+  name: string | null;
+  kind: RestoreKind;
+  before: RestoreCompareVersion | null;
+  mistaken: RestoreCompareVersion | null;
+  now: RestoreCompareVersion | null;
+  /** Only the fields that the period changed or that changed again since. */
+  fields: Array<{
+    name: string;
+    before: unknown;
+    mistaken: unknown;
+    now: unknown;
+    changedInPeriod: boolean;
+    changedSince: boolean;
+  }>;
+  geometry: {
+    before: unknown;
+    mistaken: unknown;
+    now: unknown;
+    changedInPeriod: boolean;
+    changedSince: boolean;
+  };
+};
+
 @Injectable()
 export class RestoreSearchService {
   private readonly log = new Logger(RestoreSearchService.name);
@@ -394,6 +425,123 @@ export class RestoreSearchService {
     );
     const last = items[items.length - 1];
     return { items, nextAfter: more && last ? last.id : null };
+  }
+
+  /**
+   * One record side by side: the version just before the first mistaken edit
+   * ("before"), the last version written in the period ("mistaken"), and the
+   * newest version now. Per field the values of the three, and whether the
+   * period changed it and whether anything changed it again since. Read from
+   * the frozen search, so it shows the same record the list does.
+   */
+  async compare(
+    orgId: string,
+    scope: string,
+    s: RestoreSearchRow,
+    entity: string,
+  ): Promise<RestoreCompare> {
+    if (!isUuid(entity)) {
+      throw new HttpException(
+        { message: 'Record not found in this search.' },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const cand = (
+      await this.prisma.$queryRaw<
+        Array<{
+          kind: RestoreKind;
+          before_obs: string | null;
+          last_obs: string;
+          head_obs: string | null;
+        }>
+      >(Prisma.sql`
+        SELECT c.kind, c.before_obs::text AS before_obs, c.last_obs::text AS last_obs, c.head_obs::text AS head_obs
+        FROM restore_candidate c
+        WHERE c.search_id = ${s.id}::uuid AND c.entity = ${entity}::uuid`)
+    )[0];
+    if (!cand) {
+      throw new HttpException(
+        { message: 'Record not found in this search.' },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const ids = [cand.before_obs, cand.last_obs, cand.head_obs].filter((v): v is string => !!v);
+    const obs = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        kind: string;
+        attrs: Record<string, unknown> | null;
+        geom: unknown;
+        author_sub: string | null;
+        tx_time: Date;
+      }>
+    >(Prisma.sql`
+      SELECT o.id::text AS id, o.kind, o.attrs,
+             CASE WHEN o.geom IS NULL THEN NULL ELSE ST_AsGeoJSON(o.geom)::jsonb END AS geom,
+             o.author_sub, o.tx_time
+      FROM observation o
+      WHERE o.scope = ${scope} AND o.entity = ${entity}::uuid AND o.id = ANY(${ids}::uuid[])`);
+    const byId = new Map(obs.map((o) => [o.id, o]));
+    const people = await this.diff.people(
+      orgId,
+      obs.flatMap((o) => (o.author_sub ? [o.author_sub] : [])),
+    );
+    const version = (id: string | null): RestoreCompareVersion | null => {
+      const o = id ? byId.get(id) : undefined;
+      if (!o) return null;
+      return {
+        at: o.tx_time.toISOString(),
+        by: o.author_sub ? (people.get(o.author_sub) ?? null) : null,
+        deleted: o.kind === 'delete',
+      };
+    };
+    const attrs = (id: string | null): Record<string, unknown> | null => {
+      const o = id ? byId.get(id) : undefined;
+      return o && o.kind !== 'delete' ? (o.attrs ?? {}) : null;
+    };
+    const before = attrs(cand.before_obs);
+    const mistaken = attrs(cand.last_obs);
+    // The newest version may be the mistaken one itself.
+    const now = attrs(cand.head_obs ?? cand.last_obs);
+    const names = new Set([
+      ...Object.keys(before ?? {}),
+      ...Object.keys(mistaken ?? {}),
+      ...Object.keys(now ?? {}),
+    ]);
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const fields = [...names]
+      .sort()
+      .map((name) => ({
+        name,
+        before: before?.[name] ?? null,
+        mistaken: mistaken?.[name] ?? null,
+        now: now?.[name] ?? null,
+        changedInPeriod: !same(before?.[name], mistaken?.[name]),
+        changedSince: !same(mistaken?.[name], now?.[name]),
+      }))
+      .filter((f) => f.changedInPeriod || f.changedSince);
+    const geomOf = (id: string | null) => (id ? (byId.get(id)?.geom ?? null) : null);
+    const gBefore = geomOf(cand.before_obs);
+    const gMistaken = byId.get(cand.last_obs)?.kind === 'delete' ? null : geomOf(cand.last_obs);
+    const gNow = geomOf(cand.head_obs ?? cand.last_obs);
+    const nameMap = await this.diff.recordNames(orgId, scope, [entity]);
+    return {
+      id: entity,
+      name: nameMap.get(entity) ?? null,
+      kind: cand.kind,
+      before: version(cand.before_obs),
+      mistaken: version(cand.last_obs),
+      now: version(cand.head_obs ?? cand.last_obs),
+      fields,
+      geometry: {
+        before: gBefore,
+        mistaken: gMistaken,
+        now: gNow,
+        changedInPeriod: !same(gBefore, gMistaken),
+        changedSince: !same(gMistaken, gNow),
+      },
+    };
   }
 
   /**

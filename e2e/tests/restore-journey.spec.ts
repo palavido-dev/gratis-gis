@@ -15,6 +15,7 @@ const JO = { id: 'e2', name: 'Jo T.' };
 const ids = Array.from({ length: 6 }, (_, i) => `1000000${i}-0000-4000-8000-000000000000`);
 const rows = ids.map((id, i) => ({
   id,
+  name: i === 0 ? 'Pump 3' : null,
   kind: i === 0 ? 'deleted' : 'changed',
   changedFields: i === 0 ? [] : ['condition'],
   geometryChanged: false,
@@ -91,6 +92,33 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
       return json({ run });
     }
     if (path === '/restore/runs') return json({ items: [] });
+    if (path.includes('/records/')) {
+      return json({
+        id: ids[0],
+        name: 'Pump 3',
+        kind: 'deleted',
+        before: { at: '2026-12-16T18:00:00Z', by: JO, deleted: false },
+        mistaken: { at: '2026-12-16T18:41:00Z', by: SAM, deleted: true },
+        now: { at: '2026-12-16T18:41:00Z', by: SAM, deleted: true },
+        fields: [
+          {
+            name: 'condition',
+            before: 'good',
+            mistaken: null,
+            now: null,
+            changedInPeriod: true,
+            changedSince: false,
+          },
+        ],
+        geometry: {
+          before: { type: 'Point', coordinates: [-117.16, 32.72] },
+          mistaken: null,
+          now: null,
+          changedInPeriod: true,
+          changedSince: false,
+        },
+      });
+    }
     if (path.includes('/rows')) return json({ items: [], nextAfter: null });
     if (path === '/restore/runs/r1') return json({ run });
     if (path.endsWith('/undo')) {
@@ -105,6 +133,40 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
   await page.getByRole('button', { name: /Sam R\./ }).click();
   await expect(page.getByText('Only edits by')).toBeVisible();
   await page.getByRole('button', { name: 'Find the changed records' }).click();
+
+  // Records show their name when the layer has one, and the short id otherwise.
+  await expect(page.getByText('Pump 3').first()).toBeVisible();
+
+  // Compare one record, side by side.
+  await page.getByRole('button', { name: 'Compare Pump 3' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('good')).toBeVisible();
+  await expect(page.getByText('Before the period')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  // Draw an area: three corners on the map, then finish. The list and the tiles take it.
+  const searchBodies: Array<Record<string, unknown>> = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/searches/s1/') && r.method() === 'POST' && r.postData()) {
+      searchBodies.push(JSON.parse(r.postData()!));
+    }
+  });
+  await page.getByRole('button', { name: 'Draw an area' }).click();
+  await expect(page.getByRole('button', { name: 'Finish the area' })).toBeDisabled();
+  const map = page.getByRole('img', { name: 'Map of the records in this search' });
+  const box = (await map.boundingBox())!;
+  for (const [fx, fy] of [
+    [0.3, 0.3],
+    [0.7, 0.3],
+    [0.5, 0.7],
+  ] as const) {
+    await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  }
+  await page.getByRole('button', { name: 'Finish the area' }).click();
+  await expect(page.getByText('Area: drawn shape')).toBeVisible();
+  await expect.poll(() => searchBodies.some((b) => b.area !== undefined)).toBe(true);
+  await page.getByRole('button', { name: 'Clear area' }).click();
 
   // Nothing is chosen until the person chooses.
   await expect(page.getByText('None are chosen yet')).toBeVisible();

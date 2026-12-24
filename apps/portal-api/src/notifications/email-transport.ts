@@ -101,6 +101,7 @@ export class EmailTransport {
         secure: cfg.secure,
         ...(cfg.user ? { user: cfg.user, password: cfg.password ?? '' } : {}),
         allowPlaintextAuth: process.env.SMTP_ALLOW_PLAINTEXT_AUTH === 'true',
+        requireEncryption: process.env.SMTP_REQUIRE_ENCRYPTION === 'true',
       },
       {
         from: this.cachedFrom,
@@ -134,6 +135,7 @@ export class EmailTransport {
         secure: cfg.secure,
         ...(cfg.user ? { user: cfg.user, password: cfg.password ?? '' } : {}),
         allowPlaintextAuth: process.env.SMTP_ALLOW_PLAINTEXT_AUTH === 'true',
+        requireEncryption: process.env.SMTP_REQUIRE_ENCRYPTION === 'true',
       },
       {
         from: formatFrom(cfg),

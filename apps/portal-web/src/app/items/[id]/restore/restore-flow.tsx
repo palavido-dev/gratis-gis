@@ -14,6 +14,8 @@ import {
   filterBody,
   fromLocalInput,
   periodAround,
+  MAX_AREA_CORNERS,
+  areaFromCorners,
   chosenCounts,
   leftAloneLines,
   planLines,
@@ -36,6 +38,7 @@ import {
 import { useFormat } from '@/lib/i18n/format';
 import { profileUnitSystem } from '@/lib/profile-units';
 import type { MeasureSystem } from '@gratis-gis/shared-types';
+import { CompareDialog } from './compare-dialog';
 import { KindGlyph } from './kind-glyph';
 import { RestoreMap } from './restore-map';
 
@@ -45,6 +48,8 @@ type Step = 'when' | 'find' | 'decide' | 'review' | 'done';
 export interface RestoreLayer {
   id: string;
   label: string;
+  /** The layer's fields, for the Field filter. */
+  fields?: Array<{ name: string; label: string }>;
 }
 
 interface Props {
@@ -135,6 +140,7 @@ export function RestoreFlow({
   const base = `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerId)}`;
   const api = `${base}/restore`;
   const layerLabel = layers.find((l) => l.id === layerId)?.label ?? layerId;
+  const layerFields = layers.find((l) => l.id === layerId)?.fields ?? [];
 
   // When
   const now = useMemo(() => new Date(), []);
@@ -155,7 +161,6 @@ export function RestoreFlow({
   const [search, setSearch] = useState<{ id: string; candidates: number } | null>(null);
   const [baseSummary, setBaseSummary] = useState<Summary | null>(null);
   const [filters, setFilters] = useState<SearchFilters>({});
-  const [fieldText, setFieldText] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [rows, setRows] = useState<Change[]>([]);
   const [nextAfter, setNextAfter] = useState<string | null>(null);
@@ -189,6 +194,9 @@ export function RestoreFlow({
   const [earlier, setEarlier] = useState<EarlierRun[] | null>(null);
   const [openingRun, setOpeningRun] = useState<string | null>(null);
   const [openErr, setOpenErr] = useState<string | null>(null);
+  const [comparing, setComparing] = useState<Change | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [corners, setCorners] = useState<Array<[number, number]>>([]);
 
   const chosenList = useMemo(() => [...chosen.values()], [chosen]);
   const review = useMemo(
@@ -325,7 +333,6 @@ export function RestoreFlow({
       setBaseSummary(first);
       setSummary(first);
       setFilters({});
-      setFieldText('');
       setChosen(new Map());
       setSearch({ id: made.id, candidates: made.candidates });
       setStep('find');
@@ -777,11 +784,7 @@ export function RestoreFlow({
               <ul className="divide-y divide-border rounded-md border border-border bg-surface-0 text-sm">
                 {earlier.map((r) => {
                   const done = (r.counts.restored ?? 0) + (r.counts.partly ?? 0);
-                  const canUndo =
-                    r.status !== 'undone' &&
-                    r.status !== 'undoing' &&
-                    r.status !== 'applying' &&
-                    done > 0;
+                  const canUndo = r.status === 'applied' || r.status === 'partial';
                   return (
                     <li
                       key={r.id}
@@ -883,23 +886,25 @@ export function RestoreFlow({
                 </select>
               </label>
             ) : null}
-            <label className="inline-flex items-center gap-1 text-xs">
-              <span className="text-muted">Field</span>
-              <input
-                className={`${input} w-32`}
-                value={fieldText}
-                placeholder="any"
-                onChange={(e) => setFieldText(e.target.value)}
-                onBlur={() =>
-                  fieldText.trim()
-                    ? setFilter({ field: fieldText.trim() })
-                    : setFilter({}, ['field'])
-                }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                }}
-              />
-            </label>
+            {layerFields.length > 0 ? (
+              <label className="inline-flex items-center gap-1 text-xs">
+                <span className="text-muted">Field</span>
+                <select
+                  className={`${input} max-w-[10rem]`}
+                  value={filters.field ?? ''}
+                  onChange={(e) =>
+                    e.target.value ? setFilter({ field: e.target.value }) : setFilter({}, ['field'])
+                  }
+                >
+                  <option value="">Any field</option>
+                  {layerFields.map((f) => (
+                    <option key={f.name} value={f.name}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {baseSummary && baseSummary.withoutLocation > 0 ? (
               <label className="inline-flex items-center gap-1 text-xs">
                 <input
@@ -921,30 +926,81 @@ export function RestoreFlow({
           </div>
 
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-            {filters.bbox ? (
+            {drawing ? (
+              <>
+                <span className="rounded-full border border-accent bg-accent/10 px-2.5 py-0.5">
+                  Click the map to add corners ({corners.length} of {MAX_AREA_CORNERS})
+                </span>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={corners.length < 3}
+                  onClick={() => {
+                    const area = areaFromCorners(corners);
+                    if (area) setFilter({ area }, ['bbox']);
+                    setDrawing(false);
+                    setCorners([]);
+                  }}
+                >
+                  Finish the area
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={corners.length === 0}
+                  onClick={() => setCorners((c) => c.slice(0, -1))}
+                >
+                  Undo last corner
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    setDrawing(false);
+                    setCorners([]);
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : filters.area || filters.bbox ? (
               <>
                 <span className="rounded-full border border-border bg-surface-2 px-2.5 py-0.5">
-                  Area: map view
+                  Area: {filters.area ? 'drawn shape' : 'map view'}
                 </span>
                 <button
                   type="button"
                   className="text-accent hover:underline"
-                  onClick={() => setFilter({}, ['bbox'])}
+                  onClick={() => setFilter({}, ['bbox', 'area'])}
                 >
                   Clear area
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className={btn}
-                onClick={() =>
-                  view.current &&
-                  setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox })
-                }
-              >
-                Use this map view as the area
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    setCorners([]);
+                    setDrawing(true);
+                  }}
+                >
+                  Draw an area
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() =>
+                    view.current &&
+                    setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox }, [
+                      'area',
+                    ])
+                  }
+                >
+                  Use this map view as the area
+                </button>
+              </>
             )}
             <span className="text-muted">
               Click a row to find it on the map. Zoomed out, dots become counted groups.
@@ -958,7 +1014,7 @@ export function RestoreFlow({
             </p>
           ) : null}
 
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <div className="min-w-0">
               <div className="max-h-[640px] overflow-auto rounded-md border border-border">
                 <table className="w-full text-sm">
@@ -967,7 +1023,7 @@ export function RestoreFlow({
                       <th className="w-8 px-2 py-1.5" />
                       <th className="px-2 py-1.5">Record</th>
                       <th className="px-2 py-1.5">Change</th>
-                      <th className="px-2 py-1.5">Who</th>
+                      <th className="min-w-[7rem] px-2 py-1.5">Who</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-surface-0">
@@ -988,17 +1044,33 @@ export function RestoreFlow({
                               onChange={() => toggleRow(c)}
                             />
                           </td>
-                          <td className="px-2 py-1.5 font-mono text-xs">
+                          <td className="px-2 py-1.5 text-xs">
+                            {c.name ? (
+                              <span className="block max-w-[12rem] truncate font-medium text-ink-0">
+                                {c.name}
+                              </span>
+                            ) : null}
                             <button
                               type="button"
-                              className="font-mono text-xs underline decoration-dotted hover:text-accent"
-                              aria-label={`Show record ${shortId(c.id)} on the map`}
+                              className="font-mono text-2xs text-muted underline decoration-dotted hover:text-accent"
+                              aria-label={`Show ${c.name ?? `record ${shortId(c.id)}`} on the map`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 flyTo(c);
                               }}
                             >
                               {shortId(c.id)}
+                            </button>
+                            <button
+                              type="button"
+                              className="ml-2 text-2xs text-accent hover:underline"
+                              aria-label={`Compare ${c.name ?? `record ${shortId(c.id)}`}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setComparing(c);
+                              }}
+                            >
+                              Compare
                             </button>
                           </td>
                           <td className="px-2 py-1.5">
@@ -1013,7 +1085,7 @@ export function RestoreFlow({
                               <span className="text-xs">to a new place</span>
                             ) : null}
                             {chip ? (
-                              <span className="ml-1.5 rounded bg-warn/15 px-1.5 py-0.5 text-2xs text-ink-0">
+                              <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-warn/15 px-1.5 py-0.5 text-2xs text-ink-0">
                                 {chip}
                               </span>
                             ) : null}
@@ -1052,10 +1124,12 @@ export function RestoreFlow({
                     Show 100 more
                   </button>
                 ) : null}
-                <span>
-                  The list has no names yet, only the start of each record&apos;s id. Use the map
-                  and the Who column to tell them apart.
-                </span>
+                {rows.length > 0 && rows.every((r) => !r.name) ? (
+                  <span>
+                    This layer has no name field, so records show the start of their id. Use the map
+                    and the Who column to tell them apart.
+                  </span>
+                ) : null}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
@@ -1097,6 +1171,10 @@ export function RestoreFlow({
                 chosen={chosenList}
                 fit={fit}
                 focus={focus}
+                drawing={drawing}
+                corners={corners}
+                area={filters.area ?? null}
+                onCorner={(p) => setCorners((c) => (c.length < MAX_AREA_CORNERS ? [...c, p] : c))}
                 height={560}
                 onView={(b) => {
                   view.current = b;
@@ -1361,6 +1439,16 @@ export function RestoreFlow({
         </section>
       ) : null}
 
+      {comparing && search ? (
+        <CompareDialog
+          url={`${api}/searches/${search.id}/records/${comparing.id}`}
+          recordId={comparing.id}
+          recordName={comparing.name ?? null}
+          locale={fmt.locale}
+          onClose={() => setComparing(null)}
+        />
+      ) : null}
+
       {step === 'done' && run ? (
         <DoneStep
           run={run}
@@ -1443,7 +1531,8 @@ function DoneStep(props: {
           <ul className="max-h-72 divide-y divide-border overflow-auto rounded-md border border-border bg-surface-0 text-sm">
             {rows.map((r) => (
               <li key={r.id} className="px-3 py-1.5">
-                <span className="mr-2 font-mono text-xs">{shortId(r.id)}</span>
+                {r.name ? <strong className="mr-2 font-medium">{r.name}</strong> : null}
+                <span className="mr-2 font-mono text-xs text-muted">{shortId(r.id)}</span>
                 {r.message ??
                   (r.leftFields.length > 0
                     ? `${r.leftFields.join(', ')} ${r.leftFields.length === 1 ? 'was' : 'were'} changed again${r.leftBy ? ` by ${r.leftBy}` : ''}, so left as it is.`

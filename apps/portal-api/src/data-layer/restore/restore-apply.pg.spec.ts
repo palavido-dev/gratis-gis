@@ -180,7 +180,7 @@ d('restore apply and undo', () => {
               label: 'Sites',
               geometryType: 'point',
               syncVersion: 0,
-              fields: [f('condition'), f('notes')],
+              fields: [f('name'), f('condition'), f('notes')],
             },
             {
               id: VISITS,
@@ -581,7 +581,7 @@ d('restore apply and undo', () => {
           await pool.query(`SELECT id FROM restore_run ORDER BY created_at DESC LIMIT 1`)
         ).rows[0].id as string;
         await pool.query(
-          `UPDATE restore_run SET created_at = now() - interval '20 minutes' WHERE id = $1`,
+          `UPDATE restore_run SET last_progress_at = now() - interval '20 minutes' WHERE id = $1`,
           [run],
         );
         runId = run;
@@ -725,7 +725,7 @@ d('restore apply and undo', () => {
     await pool.query(`UPDATE restore_run SET status = 'applying' WHERE id = $1`, [run.id]);
     await expect(applier.undo(sam, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 409 }); // still running
     await pool.query(
-      `UPDATE restore_run SET created_at = now() - interval '20 minutes' WHERE id = $1`,
+      `UPDATE restore_run SET last_progress_at = now() - interval '20 minutes' WHERE id = $1`,
       [run.id],
     );
     expect((await applier.getRun(SAM, run.id, ITEM, SITES)).status).toBe('partial');
@@ -733,6 +733,93 @@ d('restore apply and undo', () => {
     expect(undone.run.status).toBe('undone');
     expect(undone.run.undoCounts).toEqual({ undone: 1, skipped: 0 });
     expect((await live(id))!.properties.condition).toBe('poor');
+  });
+
+  it('an undo that stopped long ago can be taken over, a recent one cannot, and a lost claim stops the loop', async () => {
+    const id = await make({ condition: 'good' }, 62);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id] });
+    // An undo is running (it began just now): nobody else may start one.
+    await pool.query(
+      `UPDATE restore_run SET status = 'undoing', undone_by = $2, last_progress_at = now() WHERE id = $1`,
+      [run.id, SAM],
+    );
+    await expect(applier.undo(ana, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 409 });
+    // Its last sign of life was long ago: it counts as stuck and is taken over.
+    await pool.query(
+      `UPDATE restore_run SET last_progress_at = now() - interval '20 minutes' WHERE id = $1`,
+      [run.id],
+    );
+    const out = await applier.undo(ana, run.id, ITEM, SITES);
+    expect(out.run.status).toBe('undone');
+    expect(out.run.undoneBy?.id).toBe(ANA);
+    expect((await live(id))!.properties.condition).toBe('poor');
+  });
+
+  it("names records by the layer's name field, a deleted one by its last live version", async () => {
+    // An earlier test changes the layer's fields; this one needs a name field.
+    await pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,fields}', $2::jsonb) WHERE id = $1`,
+      [
+        ITEM,
+        JSON.stringify(
+          ['name', 'condition', 'notes'].map((n) => ({
+            name: n,
+            type: 'string',
+            label: n,
+            nullable: true,
+          })),
+        ),
+      ],
+    );
+    const named = await make({ name: 'Pump 3', condition: 'good' }, 63);
+    const plain = await make({ condition: 'good' }, 64);
+    const from = await mark();
+    await svc.deleteFeature(ITEM, SITES, named, sam);
+    await upd(plain, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [named, plain] });
+    const rows = await applier.runRows(SAM, run.id, ITEM, SITES, { limit: 10, orgId: ORG });
+    const by = new Map(rows.items.map((r) => [r.id, r.name]));
+    expect(by.get(named)).toBe('Pump 3');
+    expect(by.get(plain)).toBeNull();
+    // Without an organization the names are simply left out.
+    const bare = await applier.runRows(SAM, run.id, ITEM, SITES, { limit: 10 });
+    expect(bare.items.every((r) => r.name === null)).toBe(true);
+  });
+
+  it('compares one record: before, the mistaken version and now, field by field', async () => {
+    const id = await make({ condition: 'good', notes: 'n0' }, 65);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    await upd(id, { notes: 'n1' }, ana); // after the period
+    const s = await find(sam, from, to, SAM);
+    const c = await search.compare(ORG, `data_layer:${ITEM}:${SITES}`, s, id);
+    expect(c.kind).toBe('changed');
+    expect(c.before?.deleted).toBe(false);
+    expect(c.mistaken?.by?.id).toBe(SAM);
+    expect(c.now?.by?.id).toBe(ANA);
+    const byName = new Map(c.fields.map((f) => [f.name, f]));
+    expect(byName.get('condition')).toMatchObject({
+      before: 'good',
+      mistaken: 'poor',
+      now: 'poor',
+      changedInPeriod: true,
+      changedSince: false,
+    });
+    // Changed after the period, not in it.
+    expect(byName.get('notes')).toMatchObject({ changedInPeriod: false, changedSince: true });
+    expect(c.geometry.changedInPeriod).toBe(false);
+    // A record that is not in this search is not found.
+    const other = await make({ condition: 'x' }, 66);
+    await expect(
+      search.compare(ORG, `data_layer:${ITEM}:${SITES}`, s, other),
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it('whole mode puts a record back as it was, but not one somebody else edited', async () => {
