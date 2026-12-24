@@ -10,6 +10,20 @@ enum EntryFiles {
 
     static func isEntryKey(_ key: String) -> Bool { key.contains("[~") }
 
+    /// Every entry id found in `root`, at any depth.
+    static func all(_ root: JSONValue) -> Set<String> { EntryIds.all(root) }
+
+    /// The entry ids a file key names (`visits[~3f9a].photo` gives `3f9a`).
+    static func idsInKey(_ key: String) -> [String] {
+        var out: [String] = []
+        var rest = Substring(key)
+        while let open = rest.range(of: "[~"), let close = rest[open.upperBound...].firstIndex(of: "]") {
+            out.append(String(rest[open.upperBound..<close]))
+            rest = rest[rest.index(after: close)...]
+        }
+        return out
+    }
+
     /// `props` with each answer put at its key. A plain question key replaces that property, as before; an entry key puts
     /// the descriptors into the entry its id names. A key whose entry is no longer there (it was removed after the file
     /// was taken) is left out, and so are its files' descriptors.

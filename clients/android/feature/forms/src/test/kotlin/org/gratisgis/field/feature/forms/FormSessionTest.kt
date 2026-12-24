@@ -308,4 +308,31 @@ class FormSessionTest {
     assertEquals(stored["visits"], out.properties["visits"])
     assertTrue(out.blobs.isEmpty())
   }
+
+  @Test
+  fun anEditOfARecordNotYetSentKeepsTheEntryIdsEvenWhenTheEngineDropsThem() = runTest {
+    // The record on the phone still holds the ids its held files are keyed to. The edit session (no entry files of
+    // its own) must send them back, or the files would find no entry when the record goes out.
+    val e = FakeEngine()
+    e.calc = { r -> org.gratisgis.field.feature.forms.model.EntryIds.strip(r) }
+    e.prune = { r -> org.gratisgis.field.feature.forms.model.EntryIds.strip(r) }
+    val s = FormSession(entryFilesSchema, e)
+    val unsent = Json.parseToJsonElement("""{"visits":[{"_eid":"aaa","note":"a"},{"_eid":"bbb","note":"b"}]}""").jsonObject
+    var snap = s.open(unsent)
+    snap = s.set(snap, "visits[1].note", JsonPrimitive("changed"), "changed")
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    val list = out.properties["visits"] as JsonArray
+    assertEquals("aaa", ((list[0] as JsonObject)["_eid"] as JsonPrimitive).content)
+    assertEquals("bbb", ((list[1] as JsonObject)["_eid"] as JsonPrimitive).content)
+    assertEquals("changed", ((list[1] as JsonObject)["note"] as JsonPrimitive).content)
+  }
+
+  @Test
+  fun theEngineIsNeverShownAnEntryId() = runTest {
+    val e = FakeEngine()
+    val s = FormSession(entryFilesSchema, e)
+    val snap = s.open(Json.parseToJsonElement("""{"visits":[{"_eid":"aaa","note":"a"}]}""").jsonObject)
+    s.submit(snap)
+    assertFalse(e.validated.joinToString().contains("_eid"))
+  }
 }

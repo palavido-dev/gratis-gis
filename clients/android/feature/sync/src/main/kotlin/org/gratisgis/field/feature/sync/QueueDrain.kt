@@ -332,7 +332,8 @@ class QueueDrain(
           val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
           val withPhotos = uploaded.answers
-          val patch = if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos))
+          // No entry id leaves the phone: an edit of a record not yet sent starts from entries that hold them.
+          val patch = EntryFiles.strip(if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos)))
           sent = patch
           // Dry-run first so a conflict / schema refusal parks the
           // row without applying (mirrors portal-web offline-sync).

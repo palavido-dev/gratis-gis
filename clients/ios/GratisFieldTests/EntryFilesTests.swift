@@ -122,4 +122,22 @@ final class EntryFilesTests: XCTestCase {
         XCTAssertEqual(properties["visits"], stored["visits"])
         XCTAssertTrue(blobs.isEmpty)
     }
+
+    func testAnEditOfARecordNotYetSentKeepsTheEntryIdsItsFilesAreKeyedTo() async throws {
+        let s = try session(entryFiles: false)
+        let unsent = obj(#"{"visits":[{"_eid":"aaa","note":"a"},{"_eid":"bbb","note":"b"}]}"#)
+        var snap = try await s.open(unsent)
+        snap = try await s.set(snap, path: "visits[1].note", value: .string("changed"))
+        guard case .valid(_, let properties, _) = try await s.submit(snap), case .array(let list)? = properties["visits"],
+              case .object(let first) = list[0], case .object(let second) = list[1] else { return XCTFail("expected valid") }
+        XCTAssertEqual(first["_eid"], .string("aaa"))
+        XCTAssertEqual(second["_eid"], .string("bbb"))
+        XCTAssertEqual(second["note"], .string("changed"))
+    }
+
+    func testIdsAreFoundAtAnyDepthAndAKeyNamesItsEntries() {
+        XCTAssertEqual(EntryIds.all(.object(response)), ["aaa", "bbb"])
+        XCTAssertEqual(EntryFiles.idsInKey("visits[~aaa].photo"), ["aaa"])
+        XCTAssertEqual(EntryFiles.idsInKey("photo"), [])
+    }
 }

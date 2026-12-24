@@ -67,4 +67,14 @@ class EntryFilesTest {
     assertTrue(EntryFiles.isEntryKey("visits[~aaa].photo"))
     assertFalse(EntryFiles.isEntryKey("photo"))
   }
+
+  @Test
+  fun allFindsEveryEntryIdAndAKeyNamesItsEntries() {
+    val root = buildJsonObject {
+      put("visits", JsonArray(listOf(entry("aaa", "x"), entry("bbb", "y"))))
+    }
+    assertEquals(setOf("aaa", "bbb"), EntryFiles.all(root))
+    assertEquals(listOf("aaa"), EntryFiles.idsInKey("visits[~aaa].photo"))
+    assertEquals(emptyList<String>(), EntryFiles.idsInKey("photo"))
+  }
 }

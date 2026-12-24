@@ -165,8 +165,9 @@ class FormSession(
   }
 
   private suspend fun refresh(snap: FormSnapshot): FormSnapshot {
-    // The engine hands back what it knows; the entries' ids are put back so a file stays with its entry.
-    val calculated = engine.applyCalculations(engineSchema, snap.response).let { if (entryFiles) EntryIds.carry(snap.response, it) else it }
+    // The engine hands back what it knows; the entries' ids are put back so a file stays with its entry (in an edit
+    // of a record not yet sent too: without them its held files would find no entry).
+    val calculated = engine.applyCalculations(engineSchema, snap.response).let { EntryIds.carry(snap.response, it) }
     val states = engine.state(engineSchema, calculated).associateBy { it.path }
     // Once the respondent has tried to submit, messages follow edits.
     val errors = if (snap.submitAttempted) {
@@ -184,7 +185,7 @@ class FormSession(
       return SubmitOutcome.Invalid(settled.copy(submitAttempted = true, errors = issues.toMessages()))
     }
     // The engine's pruning keeps only what it knows, so the entries' ids are put back on the result.
-    val pruned = engine.pruneHidden(engineSchema, settled.response).let { if (entryFiles) EntryIds.carry(settled.response, it) else it }
+    val pruned = engine.pruneHidden(engineSchema, settled.response).let { EntryIds.carry(settled.response, it) }
     val slots = blobSlots(pruned)
     val blobs = slots.mapNotNull { slot ->
       val ids = (ResponsePath.get(pruned, slot.path) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
@@ -205,8 +206,10 @@ class FormSession(
    * checks. The stand-ins are never saved.
    */
   private fun engineView(response: JsonObject): JsonObject {
-    if (standInIds.isEmpty() && !entryFiles) return response
-    var out = if (entryFiles) EntryIds.strip(response) else response
+    // Entry ids are the phone's own: the engine never reads them. They are carried in every session, an edit of a
+    // record not yet sent included, because its entries hold the ids their files are keyed to.
+    if (standInIds.isEmpty()) return EntryIds.strip(response)
+    var out = EntryIds.strip(response)
     for (slot in blobSlots(out)) {
       val kind = slot.question.kind
       if (kind != QuestionKind.SIGNATURE && kind != QuestionKind.AUDIO && kind != QuestionKind.FILE) continue

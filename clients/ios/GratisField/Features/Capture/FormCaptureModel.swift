@@ -670,6 +670,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                    releasing: release,
                                    label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson))
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            // An entry the person took out of a record not yet sent takes its files with it.
+            await photos?.deleteEntryFiles(ids: EntryIds.all(.object(editing.original)).subtracting(EntryIds.all(.object(properties))))
             closed = true
             submitted = true
             return true

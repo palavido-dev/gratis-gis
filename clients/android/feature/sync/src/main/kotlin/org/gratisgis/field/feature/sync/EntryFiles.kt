@@ -49,6 +49,16 @@ internal object EntryFiles {
     return JsonObject(node + (id to next))
   }
 
+  /** Every entry id found in [root], at any depth. */
+  fun all(root: JsonElement): Set<String> = when (root) {
+    is JsonObject -> root.entries.flatMap { (k, v) -> if (k == KEY && v is JsonPrimitive && v.isString) setOf(v.content) else all(v) }.toSet()
+    is JsonArray -> root.flatMap { all(it) }.toSet()
+    else -> emptySet()
+  }
+
+  /** The entry ids a file key names (`visits[~3f9a].photo` gives `3f9a`). */
+  fun idsInKey(key: String): List<String> = Regex("\\[~([^\\]]+)]").findAll(key).map { it.groupValues[1] }.toList()
+
   /** [root] with every `_eid` taken out, at any depth. */
   fun strip(root: JsonObject): JsonObject = stripValue(root) as JsonObject
 

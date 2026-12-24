@@ -102,6 +102,18 @@ enum EntryIds {
     static func isEntryKey(_ key: String) -> Bool { key.contains("[~") }
 
     /// `root` with every `_eid` taken out, at any depth.
+    /// Every entry id found in `root`, at any depth.
+    static func all(_ v: JSONValue) -> Set<String> {
+        switch v {
+        case .object(let o):
+            var out = Set<String>()
+            for (k, el) in o { if k == key, let id = el.stringValue { out.insert(id) } else { out.formUnion(all(el)) } }
+            return out
+        case .array(let a): return a.reduce(into: Set<String>()) { $0.formUnion(all($1)) }
+        default: return []
+        }
+    }
+
     static func strip(_ root: JSONObject) -> JSONObject {
         root.filter { $0.key != key }.mapValues(stripValue)
     }

@@ -647,6 +647,84 @@ class PhotoCaptureTest {
     assertEquals("only the draft with no queued record stays", listOf(other), left)
   }
 
+  private val entryRecord = """{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"},{"_eid":"ccc","note":"three"}]}"""
+
+  private fun sentVisits(): kotlinx.serialization.json.JsonArray {
+    val body = portal.requests.last { it.method == "POST" && it.path.endsWith("/features") }.body!!
+    val props = Json.parseToJsonElement(body).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
+    return props["visits"]!!.jsonArray
+  }
+
+  @Test
+  fun aFileTakenForAnEntryGoesIntoThatEntryAndNoEntryIdLeavesThePhone() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, properties = entryRecord)
+    val second = seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
+    val third = seedBlob(globalId, "third", fieldKey = "visits[~ccc].photo")
+
+    assertEquals(1, drain().synced)
+
+    val body = portal.requests.first { it.method == "POST" && it.path.endsWith("/features") }.body!!
+    assertFalse("no entry id leaves the phone", body.contains("_eid"))
+    assertFalse("no file key leaves the phone as a property", body.contains("[~"))
+    val visits = sentVisits()
+    assertNull("entry one has no file", visits[0].jsonObject["photo"])
+    assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
+    assertEquals(1, visits[2].jsonObject["photo"]!!.jsonArray.size)
+    assertEquals("two", visits[1].jsonObject["note"]!!.jsonPrimitive.content)
+    assertFalse(second.exists())
+    assertFalse(third.exists())
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun anInsertThatFailedAfterTheUploadsLandsTheSameFilesInTheSameEntriesOnRetry() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, properties = entryRecord)
+    seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
+    seedBlob(globalId, "third", fieldKey = "visits[~ccc].photo")
+    // The files go up, then the record does not arrive: the phone is left with the record and its files.
+    portal.failNext("/features", 500, method = "POST")
+
+    assertEquals(0, drain().synced)
+    assertEquals("both files stay for the retry", 2, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    val uploadsBefore = portal.requestsTo("presign-upload").size
+    assertEquals(2, uploadsBefore)
+
+    // A later pass (a new drain, as after the app is reopened) sends the record once, with the files where they belong.
+    assertEquals(1, drain().synced)
+    assertEquals("the bytes were not sent again", uploadsBefore, portal.requestsTo("presign-upload").size)
+    val visits = sentVisits()
+    assertNull(visits[0].jsonObject["photo"])
+    assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
+    assertEquals(1, visits[2].jsonObject["photo"]!!.jsonArray.size)
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun aFileWhoseEntryIsGoneIsNeitherUploadedNorThrownAwayAndShowsAsNeedingAttention() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    // Entry bbb is not in the record, though a file was taken for it (not removed by the person: its file is still here).
+    seedInsert(globalId, properties = """{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"ccc","note":"three"}]}""")
+    val lost = seedBlob(globalId, "lost", fieldKey = "visits[~bbb].photo")
+    val third = seedBlob(globalId, "third", fieldKey = "visits[~ccc].photo")
+
+    assertEquals(1, drain().synced)
+
+    assertEquals("only the file whose entry is there went up", 1, portal.requestsTo("presign-upload").size)
+    val visits = sentVisits()
+    assertEquals(2, visits.size)
+    assertNull(visits[0].jsonObject["photo"])
+    assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
+    assertFalse(third.exists())
+    assertTrue("the orphan is kept on the phone", lost.isFile)
+    val kept = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertEquals(BlobStates.FAILED, kept.state)
+  }
+
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore, sessionMatches = { true })
@@ -665,7 +743,7 @@ class PhotoCaptureTest {
     )
   }
 
-  private fun seedInsert(globalId: String, mayHaveReachedServer: Boolean = false, op: String = "insert") = runBlocking(Dispatchers.IO) {
+  private fun seedInsert(globalId: String, mayHaveReachedServer: Boolean = false, op: String = "insert", properties: String = "{}") = runBlocking(Dispatchers.IO) {
     app.db.queue().upsert(
       QueueEntity(
         id = UUID.randomUUID().toString(),
@@ -675,7 +753,7 @@ class PhotoCaptureTest {
         layerKey = "points",
         globalId = globalId,
         geometryJson = """{"type":"Point","coordinates":[-122.4,37.77]}""",
-        propertiesJson = "{}",
+        propertiesJson = properties,
         queuedAt = Instant.now().plusSeconds(if (op == "insert") 0 else 5).toString(),
         schemaHash = "fixture",
         syncStatus = "pending",

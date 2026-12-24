@@ -161,6 +161,16 @@ final class PhotoSupport {
         }
     }
 
+    /// The files taken for entries of a repeating group that the person removed (an edit of a record not yet sent). A
+    /// file is keyed to its entry by id (`visits[~3f9a].photo`), so `entryIds` names the entries that went.
+    func deleteEntryFiles(ids entryIds: Set<String>) async {
+        if entryIds.isEmpty { return }
+        for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
+        where scope.ownsBlob(b) && (b.fieldKey.map { key in entryIds.contains { key.contains("[~\($0)]") } } ?? false) {
+            await store.delete(b.id)
+        }
+    }
+
     /// At submit: files for a question the engine pruned (it was hidden) are not part of the record.
     func deleteQuestionFiles(notIn kept: Set<String>) async {
         for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []

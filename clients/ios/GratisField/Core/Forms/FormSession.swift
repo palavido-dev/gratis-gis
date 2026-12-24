@@ -166,7 +166,8 @@ final class FormSession {
     func refresh(_ snap: FormSnapshot) async throws -> FormSnapshot {
         // The engine hands back what it knows; the entries' ids are put back so a file stays with its entry.
         var calculated = try await engine.applyCalculations(form: engineSchema, response: snap.response)
-        if entryFiles { calculated = EntryIds.carry(from: snap.response, to: calculated) }
+        // (In an edit of a record not yet sent too: without them its held files would find no entry.)
+        calculated = EntryIds.carry(from: snap.response, to: calculated)
         let states = try await engine.state(form: engineSchema, response: calculated)
         var next = snap
         next.response = calculated
@@ -192,7 +193,7 @@ final class FormSession {
         }
         // The engine's pruning keeps only what it knows, so the entries' ids are put back on the result.
         var pruned = try await engine.pruneHidden(form: engineSchema, response: settled.response)
-        if entryFiles { pruned = EntryIds.carry(from: settled.response, to: pruned) }
+        pruned = EntryIds.carry(from: settled.response, to: pruned)
         let slots = blobSlots(pruned)
         var blobs: [String: [String]] = [:]
         for slot in slots {
@@ -213,8 +214,9 @@ final class FormSession {
     /// as an attachment whose address is the private storage route. The engine still makes every call: this only
     /// gives it the shape it checks. The stand-ins are never saved.
     private func engineView(_ response: JSONObject) -> JSONObject {
-        if standInIds.isEmpty && !entryFiles { return response }
-        var out = entryFiles ? EntryIds.strip(response) : response
+        // Entry ids are the phone's own: the engine never reads them. They are carried in every session.
+        if standInIds.isEmpty { return EntryIds.strip(response) }
+        var out = EntryIds.strip(response)
         for slot in blobSlots(out) {
             let kind = slot.question.kind
             guard kind == .signature || kind == .audio || kind == .file, let current = ResponsePath.get(out, slot.path) else { continue }

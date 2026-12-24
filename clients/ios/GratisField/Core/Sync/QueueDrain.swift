@@ -349,6 +349,8 @@ final class QueueDrain {
             for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? cached[question], added: added) }
             properties = .object(o)
         }
+        // No entry id leaves the phone: an edit of a record not yet sent starts from entries that hold them.
+        if case .object(let o) = properties { properties = .object(EntryFiles.strip(o)) }
         _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
                                        properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: true)
         let written = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
@@ -474,8 +476,32 @@ final class QueueDrain {
 
     /// The files held for this feature that this account may send: the form's questions' files, released by Submit.
     private func formFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
-        ((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
-            .filter { $0.fieldKey != nil && $0.ownerUserId == scope.userId && $0.portal == scope.portal && $0.state != BlobStates.held }
+        let present = r.op == "insert" ? entryIds(r) : []
+        return ((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
+            .filter { f in
+                guard let key = f.fieldKey, f.ownerUserId == scope.userId, f.portal == scope.portal, f.state != BlobStates.held else { return false }
+                // A file of an entry goes with the record that holds the entry, and only while the entry is still there.
+                if EntryFiles.isEntryKey(key) { return r.op == "insert" && EntryFiles.idsInKey(key).allSatisfy { present.contains($0) } }
+                return true
+            }
+    }
+
+    private func entryIds(_ r: QueueRecord) -> Set<String> {
+        r.propertiesJson.flatMap { JSONValue.parse($0) }.map { EntryFiles.all($0) } ?? []
+    }
+
+    /// Files held for an entry the record no longer has, for a reason other than the person removing that entry (removing
+    /// it deletes its files). They are not uploaded and not deleted: each is marked failed, with a plain reason, so it shows
+    /// as needing attention and stays on the phone.
+    private func flagOrphanEntryFiles(_ r: QueueRecord, scope: AccountScope) async {
+        guard r.op == "insert" else { return }
+        let present = entryIds(r)
+        for b in (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [] {
+            guard let key = b.fieldKey, EntryFiles.isEntryKey(key), scope.ownsBlob(b), b.state != BlobStates.held, b.state != BlobStates.failed else { continue }
+            if EntryFiles.idsInKey(key).allSatisfy({ present.contains($0) }) { continue }
+            let reason = Self.message("sync.unexpected", ["error": "The entry this file was taken for is no longer in the record."]).jsonString
+            try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))
+        }
     }
 
     private func insertSentFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
@@ -486,6 +512,7 @@ final class QueueDrain {
     /// `{name, mimeType, sizeBytes, url, key}`. A failure leaves the files and any storage keys already recorded, so
     /// a retry sends only what is missing; it surfaces as the insert's own failure.
     private func uploadFormFiles(_ r: QueueRecord, scope: AccountScope) async throws -> (answers: JSONObject, ids: [String]) {
+        await flagOrphanEntryFiles(r, scope: scope)
         let files = await formFiles(r, scope: scope)
         if files.isEmpty { return ([:], []) }
         // Marked before anything goes out, so an insert whose answer is lost can name exactly its files.
