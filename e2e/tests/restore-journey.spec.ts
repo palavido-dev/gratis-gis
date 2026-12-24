@@ -73,8 +73,11 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
     }
     if (path === '/restore/searches')
       return json({ id: 's1', candidates: rows.length, expiresAt: '' });
-    if (path.endsWith('/summary')) return json(summary);
-    if (path.endsWith('/changes')) return json({ items: rows, nextAfter: null });
+    // A drawn area keeps only the first two records, as the server would.
+    if (path.endsWith('/summary'))
+      return json(body.area ? { ...summary, total: 2, byKind: { ...summary.byKind } } : summary);
+    if (path.endsWith('/changes'))
+      return json({ items: body.area ? rows.slice(0, 2) : rows, nextAfter: null });
     if (path.includes('/tiles/')) return route.fulfill({ status: 204 });
     if (path.endsWith('/apply')) {
       applied = body;
@@ -112,8 +115,8 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
         ],
         geometry: {
           before: { type: 'Point', coordinates: [-117.16, 32.72] },
-          mistaken: null,
-          now: null,
+          mistaken: { type: 'Point', coordinates: [-117.16, 32.7227] },
+          now: { type: 'Point', coordinates: [-117.16, 32.7227] },
           changedInPeriod: true,
           changedSince: false,
         },
@@ -142,6 +145,7 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('dialog').getByText('good')).toBeVisible();
   await expect(page.getByText('Before the period')).toBeVisible();
+  await expect(page.getByTestId('moved-by')).toContainText(/Moved about \d+ (m|ft) north/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toBeHidden();
 
@@ -166,7 +170,11 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
   await page.getByRole('button', { name: 'Finish the area' }).click();
   await expect(page.getByText('Area: drawn shape')).toBeVisible();
   await expect.poll(() => searchBodies.some((b) => b.area !== undefined)).toBe(true);
+  // The drawn area narrows the count, the list and what "choose all" would take.
+  await expect(page.getByText(/Showing 2 of/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Choose the 2 shown/ })).toBeVisible();
   await page.getByRole('button', { name: 'Clear area' }).click();
+  await expect(page.getByText(/Showing 6 of/)).toBeVisible();
 
   // Nothing is chosen until the person chooses.
   await expect(page.getByText('None are chosen yet')).toBeVisible();
