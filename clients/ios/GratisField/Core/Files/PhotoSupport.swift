@@ -119,7 +119,8 @@ final class PhotoSupport {
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 
-    func remove(_ id: String) async { await store.delete(id) }
+    /// Not while the drain is sending it: a file mid-upload is left to the send.
+    func remove(_ id: String) async { _ = await store.deleteUnlessSending(id) }
 
     /// What the device knows about these files, for the engine's size and type checks.
     func facts(_ ids: [String]) async -> [String: BlobFacts] {
@@ -167,7 +168,8 @@ final class PhotoSupport {
         if entryIds.isEmpty { return }
         for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
         where scope.ownsBlob(b) && (b.fieldKey.map { key in entryIds.contains { key.contains("[~\($0)]") } } ?? false) {
-            await store.delete(b.id)
+            // Not while the drain is sending it.
+            _ = await store.deleteUnlessSending(b.id)
         }
     }
 

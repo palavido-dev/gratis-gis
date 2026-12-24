@@ -75,7 +75,8 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     if (entryIds.isEmpty()) return
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
       val key = row.fieldKey ?: continue
-      if (entryIds.any { key.contains("[~$it]") } && scope.ownsBlob(row)) delete(row.id)
+      // Not while the drain is sending it: that one is left to the send (its entry is gone, so it is flagged there).
+      if (entryIds.any { key.contains("[~$it]") } && scope.ownsBlob(row)) deleteUnlessSending(row.id)
     }
   }
 

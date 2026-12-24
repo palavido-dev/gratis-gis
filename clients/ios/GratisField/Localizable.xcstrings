@@ -28803,6 +28803,76 @@
         }
       }
     },
+    "outbox_keep_copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep a copy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder une copie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar copia"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie sichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cópia"
+          }
+        }
+      }
+    },
+    "outbox_photo_unplaced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file has no place left in its record, so it was not sent: %1$@ on %2$@ %3$@. Keep a copy off the phone, then discard it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$@ dans %2$@ %3$@. Gardez une copie hors du téléphone, puis supprimez-le."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo ya no tiene lugar en su registro, así que no se envió: %1$@ en %2$@ %3$@. Guarde una copia fuera del teléfono y luego descártelo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei hat in ihrem Datensatz keinen Platz mehr und wurde nicht gesendet: %1$@ bei %2$@ %3$@. Sichern Sie eine Kopie außerhalb des Telefons und verwerfen Sie sie dann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não tem mais lugar no registro e não foi enviado: %1$@ em %2$@ %3$@. Guarde uma cópia fora do telefone e depois descarte."
+          }
+        }
+      }
+    },
     "outbox_retry": {
       "extractionState": "manual",
       "localizations": {

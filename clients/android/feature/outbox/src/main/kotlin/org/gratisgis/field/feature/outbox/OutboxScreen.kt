@@ -137,6 +137,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               busy = ui.busy,
               onRetry = { scope.launch { controller.retryPhoto(blob) } },
               onDiscard = { scope.launch { controller.discardPhotoTapped(blob) } },
+              onKeep = { scope.launch { controller.keepCopy(blob) } },
             )
           }
         }
@@ -388,19 +389,37 @@ private fun RowCard(
 }
 
 @Composable
-private fun RefusedPhotoCard(blob: BlobEntity, armed: Boolean, busy: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit) {
+private fun RefusedPhotoCard(blob: BlobEntity, armed: Boolean, busy: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit, onKeep: () -> Unit) {
   val reason = OutboxModel.parseReason(blob.failureJson)
+  val stranded = isStrandedEntryFile(blob)
   Card(Modifier.fillMaxWidth().testTag("outbox.photo.${blob.id}")) {
     Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Text(blob.fileName, style = MaterialTheme.typography.titleSmall)
-      Text(
-        reason?.let { reasonText(it) } ?: stringResource(R.string.outbox_reason_refused),
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
-      )
+      if (stranded) {
+        // Which question and record it was taken for, in the person's words as far as the phone knows them.
+        val question = blob.fieldKey.orEmpty().substringAfterLast('.')
+        Text(
+          stringResource(R.string.outbox_photo_unplaced, question, blob.layerKey, blob.globalId.take(8)),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
+        )
+      } else {
+        Text(
+          reason?.let { reasonText(it) } ?: stringResource(R.string.outbox_reason_refused),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
+        )
+      }
       Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-        OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.photo.retry.${blob.id}")) {
-          Text(stringResource(R.string.outbox_retry))
+        // A stranded file cannot be sent again: it has no place left to go.
+        if (stranded) {
+          OutlinedButton(onClick = onKeep, enabled = !busy, modifier = Modifier.testTag("outbox.photo.keep.${blob.id}")) {
+            Text(stringResource(R.string.outbox_keep_copy))
+          }
+        } else {
+          OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.photo.retry.${blob.id}")) {
+            Text(stringResource(R.string.outbox_retry))
+          }
         }
         TextButton(onClick = onDiscard, enabled = !busy, modifier = Modifier.testTag("outbox.photo.discard.${blob.id}")) {
           Text(

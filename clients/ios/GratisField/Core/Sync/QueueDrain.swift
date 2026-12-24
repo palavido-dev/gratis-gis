@@ -1065,9 +1065,10 @@ extension QueueDrain {
                             }
                         }
                     }
-                    // No entry id leaves the phone.
-                    if case .object(let o) = properties { properties = .object(EntryFiles.strip(o)) }
+
                 }
+                // No entry id leaves the phone, whichever way the plan got here.
+                if case .object(let o) = properties { properties = .object(EntryFiles.strip(o)) }
                 _ = try await api.patchFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: featureId,
                                                properties: properties, geometry: geometry, baseObservationId: base, checkOnly: false)
             case .delete(let featureId, let base):

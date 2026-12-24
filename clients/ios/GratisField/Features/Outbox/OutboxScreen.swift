@@ -179,11 +179,22 @@ struct OutboxScreen: View {
     private func photoView(_ photo: BlobRecord) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: photo.fileName).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-            if let reason = OutboxReason(json: photo.failureJson) {
+            let stranded = OutboxViewModel.isStranded(photo)
+            if stranded {
+                // Which question and record it was taken for, as far as the phone knows them.
+                let question = String((photo.fieldKey ?? "").split(separator: ".").last ?? "")
+                Text(verbatim: String(format: String(localized: "outbox_photo_unplaced"), question, photo.layerKey, String(photo.globalId.prefix(8))))
+                    .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            } else if let reason = OutboxReason(json: photo.failureJson) {
                 Text(verbatim: reason.text).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             HStack(spacing: Spacing.s12) {
-                Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                // A stranded file cannot be sent again: it has no place left to go.
+                if stranded {
+                    Button(String(localized: "outbox_keep_copy")) { Task { await model.keepCopy(photo) } }.buttonStyle(.bordered)
+                } else {
+                    Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                }
                 Button(model.armedPhoto == photo.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                        role: .destructive) { Task { await model.discardPhotoTapped(photo) } }
                     .buttonStyle(.borderless)

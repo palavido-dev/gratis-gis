@@ -183,4 +183,33 @@ final class EntryFileDrainTests: XCTestCase {
         let orphan = try await db.blob(id: files[0].id)
         XCTAssertEqual(orphan?.state, BlobStates.failed)
     }
+
+    private func reapplier(_ db: FieldDatabase, _ store: BlobStore, _ api: EntryAPI) throws -> QueueDrain {
+        QueueDrain(db: db, engine: FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))), api: api, blobs: store)
+    }
+
+    func testAConflictPatchNeverCarriesAnEntryIdWhateverTheRowHolds() async throws {
+        let (db, store, _) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: [], op: "update")
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: JSONValue.parse(#"{"visits":[{"_eid":"aaa","note":"one"}]}"#)!, geometry: nil, baseObservationId: "obs")
+        _ = try await reapplier(db, store, api).reapply(row, plan: plan, scope: scope)
+        let text = api.patched.last?.jsonString ?? ""
+        XCTAssertFalse(text.contains("_eid"))
+        XCTAssertTrue(text.contains("one"))
+    }
+
+    func testKeepingTheServersVersionLeavesAnEntryFileOnThePhoneAndShowsItInTheOutbox() async throws {
+        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"mine"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["note": .string("theirs")]), geometry: nil, baseObservationId: "obs")
+        _ = try await reapplier(db, store, api).reapply(row, plan: plan, scope: scope)
+        let text = api.patched.last?.jsonString ?? ""
+        XCTAssertFalse(text.contains("_eid"))
+        XCTAssertFalse(text.contains("[~"))
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertEqual(kept?.state, BlobStates.failed)
+        XCTAssertTrue(OutboxViewModel.isStranded(kept!), "the Outbox lists it under what needs the person")
+    }
 }

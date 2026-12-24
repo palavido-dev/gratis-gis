@@ -83,11 +83,10 @@ class ConflictReapplier(
                 },
               )
             }
-            // No entry id leaves the phone.
-            properties = EntryFiles.strip(properties)
           }
+          // No entry id leaves the phone, whichever way the plan got here.
           portal.patchFeature(
-            row.dataLayerId, row.layerKey, plan.featureId, properties, plan.geometry,
+            row.dataLayerId, row.layerKey, plan.featureId, EntryFiles.strip(properties), plan.geometry,
             baseObservationId = plan.baseObservationId,
             dataCollectionId = row.collectionId,
           )

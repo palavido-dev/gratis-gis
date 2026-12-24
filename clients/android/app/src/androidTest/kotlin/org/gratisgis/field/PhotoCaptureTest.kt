@@ -782,6 +782,50 @@ class PhotoCaptureTest {
     assertEquals(BlobStates.FAILED, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
   }
 
+  private fun queuedRow(globalId: String) = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).first { it.globalId == globalId } }
+
+  @Test
+  fun aConflictPatchNeverCarriesAnEntryIdEvenWithNoDrainOrEngine() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"one"}]}""")
+    val row = queuedRow(globalId)
+    val plan = org.gratisgis.field.feature.sync.ConflictReapplyPlan.Patch(
+      globalId, Json.parseToJsonElement("""{"visits":[{"_eid":"aaa","note":"one"}]}""").jsonObject, null, "obs-theirs",
+    )
+    runBlocking(Dispatchers.IO) {
+      PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
+        org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client).apply(row, plan)
+      }
+    }
+    val body = portal.requests.last { it.method == "PATCH" && it.path.endsWith("/features/$globalId") }.body!!
+    assertFalse("no entry id leaves the phone", body.contains("_eid"))
+    assertTrue(body.contains("one"))
+  }
+
+  @Test
+  fun keepingTheServersVersionLeavesAnEntryFileOnThePhoneFlaggedAndSendsNoId() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"mine"}]}""")
+    val file = seedBlob(globalId, "added", fieldKey = "visits[~aaa].photo")
+    val row = queuedRow(globalId)
+    // The server's version holds no entry with that id.
+    val plan = org.gratisgis.field.feature.sync.ConflictReapplyPlan.Patch(
+      globalId, Json.parseToJsonElement("""{"note":"theirs"}""").jsonObject, null, "obs-theirs",
+    )
+    runBlocking(Dispatchers.IO) {
+      PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
+        org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope) { true }.apply(row, plan)
+      }
+    }
+    val body = portal.requests.last { it.method == "PATCH" && it.path.endsWith("/features/$globalId") }.body!!
+    assertFalse(body.contains("_eid"))
+    assertFalse(body.contains("[~"))
+    assertTrue("kept on the phone", file.isFile)
+    assertEquals(BlobStates.FAILED, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+  }
+
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore, sessionMatches = { true })

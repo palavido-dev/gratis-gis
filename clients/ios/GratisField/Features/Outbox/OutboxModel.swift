@@ -218,11 +218,31 @@ final class OutboxViewModel: ObservableObject {
         return .values(describe(parsed))
     }
 
+    /// A file taken for an entry of a repeating group whose place in the record is gone (the person kept the other version after
+    /// a conflict, or the entry left the record some other way). It is never sent and never deleted on its own.
+    nonisolated static func isStranded(_ b: BlobRecord) -> Bool {
+        b.state == BlobStates.failed && (b.fieldKey?.contains("[~") ?? false)
+    }
+
+    /// Save a copy of a stranded file off the phone (the share sheet) before the person decides about it. The file stays where it is.
+    func keepCopy(_ photo: BlobRecord) async {
+        notice = nil
+        guard let source = blobs?.url(photo.id), FileManager.default.fileExists(atPath: source.path) else { return }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-keep", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let copy = dir.appendingPathComponent(photo.fileName.isEmpty ? source.lastPathComponent : photo.fileName)
+            try FileManager.default.copyItem(at: source, to: copy)
+            rescueFiles = [copy]
+        } catch { notice = .problem(error.localizedDescription) }
+    }
+
     func load() async {
         guard let account = await scope() else { rows = []; refusedPhotos = []; photosWaiting = 0; photosOnDevice = 0; offerRescue = false; return }
         photosOnDevice = ((try? await db.blobs(scope: account)) ?? []).count
         let formBlobs = ((try? await db.blobs(scope: account)) ?? []).filter { $0.fieldKey != nil }
-        refusedPhotos = formBlobs.filter { $0.state == BlobStates.rejected }
+        refusedPhotos = formBlobs.filter { $0.state == BlobStates.rejected || Self.isStranded($0) }
         photosWaiting = formBlobs.filter { [BlobStates.pending, BlobStates.uploading, BlobStates.failed].contains($0.state) }.count
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
