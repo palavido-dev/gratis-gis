@@ -634,3 +634,51 @@ public class SourceKeyTests
         Assert.Contains("\"identity\":\"sde|x\"", h.Calls[0].Body);
     }
 }
+
+
+public class RestoreLinkTests
+{
+    [Theory]
+    [InlineData("https://p.org", "0193f2a4-1111-4222-8333-444455556666", "sites", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore?layer=sites")]
+    [InlineData("https://p.org/", "0193f2a4-1111-4222-8333-444455556666", "Pump stations", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore?layer=Pump%20stations")]
+    [InlineData("https://host.org/gis", "0193f2a4-1111-4222-8333-444455556666", null, "https://host.org/gis/items/0193f2a4-1111-4222-8333-444455556666/restore")]
+    [InlineData("https://p.org", "0193f2a4-1111-4222-8333-444455556666", "", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore")]
+    public void BuildsThePortalPage(string portal, string item, string? layer, string expected) =>
+        Assert.Equal(expected, RestoreLink.PageUrl(portal, item, layer));
+
+    private static (PortalClient, FakeHandler) Portal(string json, HttpStatusCode code)
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/restore/available", json, code);
+        return (new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")), h);
+    }
+
+    [Fact]
+    public async Task OpensThePageWhenThePortalSaysTheLayerCanBeRestored()
+    {
+        var (c, h) = Portal("""{"available":true,"maxRecords":20000,"directRecords":500}""", HttpStatusCode.OK);
+        Assert.Null(await RestoreLink.CheckAsync(c, "item-1", "pump stations", "Pumps"));
+        Assert.Contains("/api/items/item-1/layers/pump%20stations/restore/available", h.Calls[0].Url);
+    }
+
+    [Fact]
+    public async Task SaysOnlyTheOwnerOrAnAdminMayRestoreWhenThePortalRefuses()
+    {
+        var (c, _) = Portal("""{"message":"Forbidden"}""", HttpStatusCode.Forbidden);
+        var why = await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps");
+        Assert.Contains("owner of \"Pumps\" or a portal administrator", why);
+    }
+
+    [Fact]
+    public async Task SaysTheFeatureIsOffWhenThePortalAnswersNotFound()
+    {
+        var (c, _) = Portal("""{"message":"Not found"}""", HttpStatusCode.NotFound);
+        Assert.Equal(RestoreLink.NotAvailableMessage, await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps"));
+    }
+
+    [Fact]
+    public async Task SaysTheFeatureIsOffWhenTheAnswerIsNotAvailable()
+    {
+        var (c, _) = Portal("""{"available":false}""", HttpStatusCode.OK);
+        Assert.Equal(RestoreLink.NotAvailableMessage, await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps"));
+    }
+}

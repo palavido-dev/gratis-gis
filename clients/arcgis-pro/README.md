@@ -8,6 +8,7 @@ What it does today:
 - **GratisGIS Catalog** pane: search and browse the portal's data layers (and maps), add a layer to the active map.
 - **Publish layer**: send the selected Pro layer to the portal as a data layer.
 - **Publish map**: create a portal map from the active map. Local layers are published first.
+- **Restore to a time**: opens the portal's restore page for the selected portal layer, in the browser.  It first asks the portal whether you may restore the layer and whether the feature is on, and says why in Pro if not. The screens live in the portal, so Pro and the web share one code base. The page is for the layer's owner and admins, and only when the portal has the feature switched on.
 
 What it does not do yet: carry Pro symbology and labels across (portal defaults for now), update or overwrite something already published, make a data collection. See `plan/arcgis-pro-addin-plan.md` in the project files for the phases.
 
