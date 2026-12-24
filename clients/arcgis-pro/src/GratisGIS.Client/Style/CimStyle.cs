@@ -49,6 +49,9 @@ public static class CimStyle
 {
     private const double PxPerPoint = 96.0 / 72.0;
 
+    /// <summary>The string a JSON value holds, or null when it holds anything else. Real CIM has numbers and nulls where text is expected.</summary>
+    internal static string? AsText(this JsonElement e) => e.ValueKind == JsonValueKind.String ? e.GetString() : null;
+
     // Defaults match what a new layer gets from the portal's own editor and from Publish layer today.
     public static Dictionary<string, object?> DefaultStyle() => new()
     {
@@ -84,16 +87,47 @@ public static class CimStyle
     public static StyleTranslation Translate(string layerCimJson, double latitudeDeg = 40)
     {
         var result = new StyleTranslation();
-        using var doc = JsonDocument.Parse(layerCimJson);
-        var root = doc.RootElement;
         var ctx = new Ctx(result);
-
-        ReadRenderer(root, ctx);
-        ReadLabels(root, ctx, latitudeDeg);
-        ReadPopup(root, ctx);
-        ReadScale(root, ctx, latitudeDeg);
-        ReadFilterNote(root, ctx);
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(layerCimJson ?? ""); }
+        catch (JsonException)
+        {
+            ctx.Add("Symbols", Fit.NotCarried, "The layer's definition could not be read. The portal's defaults are used for symbols, labels, pop-up and scale range.");
+            return result;
+        }
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                ctx.Add("Symbols", Fit.NotCarried, "The layer's definition could not be read. The portal's defaults are used for symbols, labels, pop-up and scale range.");
+                return result;
+            }
+            // Styling must never make a publish fail: a part that cannot be read goes back to its default and says so.
+            Guard(ctx, "Symbols", "symbols", () => ReadRenderer(root, ctx), () => { result.Renderer = new() { ["kind"] = "simple" }; ResetStyle(result); });
+            ctx.Add("Symbols", Fit.Approximated, "Sizes are kept, but on the portal markers and lines shrink as the map is zoomed out, unlike Pro's fixed sizes.");
+            Guard(ctx, "Labels", "labels", () => ReadLabels(root, ctx, latitudeDeg), () => { result.Labels = DefaultLabels(); result.LabelsMinZoom = null; result.LabelsMaxZoom = null; });
+            Guard(ctx, "Pop-up", "pop-up", () => ReadPopup(root, ctx), () => { result.Popup = DefaultPopup(); result.PopupConfigured = false; });
+            Guard(ctx, "Scale range", "scale range", () => ReadScale(root, ctx, latitudeDeg), () => { result.MinZoom = null; result.MaxZoom = null; });
+            Guard(ctx, "Filter", "filter", () => ReadFilterNote(root, ctx), () => { });
+        }
         return result;
+    }
+
+    private static void Guard(Ctx ctx, string area, string what, Action read, Action reset)
+    {
+        try { read(); }
+        catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or KeyNotFoundException or OverflowException or InvalidCastException)
+        {
+            reset();
+            ctx.Add(area, Fit.NotCarried, $"The layer's {what} could not be read. The portal's defaults are used.");
+        }
+    }
+
+    private static void ResetStyle(StyleTranslation t)
+    {
+        var d = DefaultStyle();
+        foreach (var k in d.Keys) t.Style[k] = d[k];
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -104,7 +138,7 @@ public static class CimStyle
     {
         if (color.ValueKind != JsonValueKind.Object || !color.TryGetProperty("values", out var v) || v.ValueKind != JsonValueKind.Array) return null;
         var n = v.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number ? e.GetDouble() : 0).ToArray();
-        var type = color.TryGetProperty("type", out var t) ? t.GetString() : null;
+        var type = color.TryGetProperty("type", out var t) ? t.AsText() : null;
         double r, g, b, a = 100;
         switch (type)
         {
@@ -120,6 +154,10 @@ public static class CimStyle
                 (r, g, b) = HsvToRgb(n[0], n[1] / 100, n[2] / 100);
                 if (n.Length > 3) a = n[3];
                 break;
+            case "CIMHSLColor" when n.Length >= 3:
+                (r, g, b) = HslToRgb(n[0], n[1] / 100, n[2] / 100);
+                if (n.Length > 3) a = n[3];
+                break;
             case "CIMCMYKColor" when n.Length >= 4:
                 (r, g, b) = (255 * (1 - n[0] / 100) * (1 - n[3] / 100), 255 * (1 - n[1] / 100) * (1 - n[3] / 100), 255 * (1 - n[2] / 100) * (1 - n[3] / 100));
                 if (n.Length > 4) a = n[4];
@@ -129,6 +167,13 @@ public static class CimStyle
         }
         static int B(double x) => (int)Math.Round(Math.Clamp(x, 0, 255));
         return ($"#{B(r):x2}{B(g):x2}{B(b):x2}", Math.Round(Math.Clamp(a, 0, 100) / 100, 3));
+    }
+
+    private static (double, double, double) HslToRgb(double h, double s, double l)
+    {
+        var v = l + s * Math.Min(l, 1 - l);
+        var sv = v == 0 ? 0 : 2 * (1 - l / v);
+        return HsvToRgb(h, sv, v);
     }
 
     private static (double, double, double) HsvToRgb(double h, double s, double v)
@@ -167,31 +212,35 @@ public static class CimStyle
         public bool MarkerNotCircle;
         public bool StrokeTransparent;
         public List<string> Notes = new();
+        public List<string> ColorNotes = new();
     }
+
+    private static string ColorTypeName(JsonElement color) =>
+        color.ValueKind == JsonValueKind.Object && color.TryGetProperty("type", out var t) && t.AsText() is { Length: > 0 } n ? n : "an unknown type";
 
     private static Sym? ReadSymbol(JsonElement symbolOrRef)
     {
         var s = symbolOrRef;
         if (s.ValueKind != JsonValueKind.Object) return null;
         if (s.TryGetProperty("symbol", out var inner) && inner.ValueKind == JsonValueKind.Object && (!s.TryGetProperty("symbolLayers", out _))) s = inner;
-        var type = s.TryGetProperty("type", out var t) ? t.GetString() : null;
+        var type = s.TryGetProperty("type", out var t) ? t.AsText() : null;
         var sym = new Sym { Kind = type switch { "CIMPointSymbol" => "point", "CIMLineSymbol" => "line", "CIMPolygonSymbol" => "polygon", _ => "" } };
         if (sym.Kind == "" || !s.TryGetProperty("symbolLayers", out var layers) || layers.ValueKind != JsonValueKind.Array) return null;
         foreach (var layer in layers.EnumerateArray())
         {
             if (layer.TryGetProperty("enable", out var en) && en.ValueKind == JsonValueKind.False) continue;
-            var lt = layer.TryGetProperty("type", out var ltt) ? ltt.GetString() : null;
+            var lt = layer.TryGetProperty("type", out var ltt) ? ltt.AsText() : null;
             switch (lt)
             {
                 case "CIMSolidFill":
                     sym.FillLayers++;
-                    if (sym.Fill is null && layer.TryGetProperty("color", out var fc)) sym.Fill = ReadColor(fc);
+                    if (sym.Fill is null && layer.TryGetProperty("color", out var fc)) { sym.Fill = ReadColor(fc); if (sym.Fill is null) sym.ColorNotes.Add(ColorTypeName(fc)); }
                     break;
                 case "CIMSolidStroke":
                     sym.StrokeLayers++;
                     if (sym.Stroke is null)
                     {
-                        if (layer.TryGetProperty("color", out var sc)) sym.Stroke = ReadColor(sc);
+                        if (layer.TryGetProperty("color", out var sc)) { sym.Stroke = ReadColor(sc); if (sym.Stroke is null) sym.ColorNotes.Add(ColorTypeName(sc)); }
                         if (layer.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number) sym.StrokeWidthPx = Math.Round(w.GetDouble() * PxPerPoint, 2);
                         sym.Dash = ReadDash(layer);
                         if (sym.Stroke is { Opacity: < 1 }) sym.StrokeTransparent = true;
@@ -244,13 +293,13 @@ public static class CimStyle
         if (!strokeLayer.TryGetProperty("effects", out var fx) || fx.ValueKind != JsonValueKind.Array) return null;
         foreach (var e in fx.EnumerateArray())
         {
-            if (!e.TryGetProperty("type", out var t) || t.GetString() != "CIMGeometricEffectDashes") continue;
+            if (!e.TryGetProperty("type", out var t) || t.AsText() != "CIMGeometricEffectDashes") continue;
             if (!e.TryGetProperty("dashTemplate", out var tpl) || tpl.ValueKind != JsonValueKind.Array) return "dash";
             var d = tpl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => x.GetDouble()).ToArray();
             if (d.Length == 0) return "dash";
             var width = strokeLayer.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number ? Math.Max(w.GetDouble(), 0.1) : 1;
             if (d.Length >= 4) return d.Length >= 6 ? "dash-dot-dot" : "dash-dot";
-            var dash = d[0] * width;
+            var dash = d[0]; // dash templates are in points, as the stroke width is
             if (dash <= width * 1.2) return "dot";
             return dash < 4 * width ? "short-dash" : dash > 8 * width ? "long-dash" : "dash";
         }
@@ -278,7 +327,7 @@ public static class CimStyle
             ctx.Add("Symbols", Fit.Approximated, "The layer has no renderer, so the portal's default symbol is used.");
             return;
         }
-        var type = rend.TryGetProperty("type", out var t) ? t.GetString() : null;
+        var type = rend.TryGetProperty("type", out var t) ? t.AsText() : null;
         switch (type)
         {
             case "CIMSimpleRenderer":
@@ -327,6 +376,7 @@ public static class CimStyle
         if (sym.FillLayers > 1 || sym.StrokeLayers > 1)
             ctx.Add(area, Fit.Approximated, "A symbol with several fill or outline layers is drawn with the top fill and the top outline only.");
         foreach (var n in sym.Notes) ctx.Add(area, Fit.NotCarried, $"A symbol layer of type {n} is left out.");
+        foreach (var n in sym.ColorNotes) ctx.Add(area, Fit.NotCarried, $"A color of type {n} is not read. The portal's default color is used for it.");
         if (sym.StrokeTransparent) ctx.Add(area, Fit.Approximated, "Outline transparency is not carried. The outline is drawn solid.");
 
         switch (sym.Kind)
@@ -384,7 +434,7 @@ public static class CimStyle
     private static void ReadUniqueValues(JsonElement rend, Ctx ctx)
     {
         var fields = rend.TryGetProperty("fields", out var f) && f.ValueKind == JsonValueKind.Array
-            ? f.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : Array.Empty<string>();
+            ? f.EnumerateArray().Select(x => x.AsText() ?? "").ToArray() : Array.Empty<string>();
         var classes = new List<(string Value, string Label, Sym Sym)>();
         if (rend.TryGetProperty("groups", out var groups) && groups.ValueKind == JsonValueKind.Array)
         {
@@ -393,15 +443,29 @@ public static class CimStyle
                 if (!group.TryGetProperty("classes", out var cls) || cls.ValueKind != JsonValueKind.Array) continue;
                 foreach (var c in cls.EnumerateArray())
                 {
-                    if (c.TryGetProperty("visible", out var vis) && vis.ValueKind == JsonValueKind.False) continue;
+                    var label0 = c.TryGetProperty("label", out var lb0) ? lb0.AsText() ?? "" : "";
+                    if (c.TryGetProperty("visible", out var vis) && vis.ValueKind == JsonValueKind.False)
+                    {
+                        ctx.Add("Symbols", Fit.Approximated, "A class that is switched off in Pro hides its features there. On the portal they are drawn in the layer's base look.");
+                        continue;
+                    }
                     var sym = c.TryGetProperty("symbol", out var sy) ? ReadSymbol(sy) : null;
-                    if (sym is null) continue;
+                    if (sym is null)
+                    {
+                        ctx.Add("Symbols", Fit.Approximated, $"The symbol of the class \"{Short(label0)}\" could not be read. Its features are drawn in the layer's base look.");
+                        continue;
+                    }
                     var values = c.TryGetProperty("values", out var vs) && vs.ValueKind == JsonValueKind.Array ? vs.EnumerateArray().ToArray() : Array.Empty<JsonElement>();
-                    var label = c.TryGetProperty("label", out var lb) ? lb.GetString() ?? "" : "";
+                    var label = label0;
                     foreach (var v in values)
                     {
-                        var fv = v.TryGetProperty("fieldValues", out var fvs) && fvs.ValueKind == JsonValueKind.Array ? fvs.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : Array.Empty<string>();
+                        var fv = v.TryGetProperty("fieldValues", out var fvs) && fvs.ValueKind == JsonValueKind.Array ? fvs.EnumerateArray().Select(x => x.AsText() ?? "").ToArray() : Array.Empty<string>();
                         if (fv.Length == 0) continue;
+                        if (fv[0] == "<Null>")
+                        {
+                            ctx.Add("Symbols", Fit.NotCarried, "A <Null> class cannot match on the portal. Features with no value are drawn in the layer's base look.");
+                            continue;
+                        }
                         classes.Add((fv[0], label, sym));
                     }
                 }
@@ -431,7 +495,11 @@ public static class CimStyle
         {
             if (!seen.Add(value)) continue;
             var color = ClassColor(sym);
-            if (color is null) continue;
+            if (color is null)
+            {
+                ctx.Add("Symbols", Fit.Approximated, $"A class (value {Short(value)}) has no color to carry. Its features are drawn in the layer's base look.");
+                continue;
+            }
             cats.Add(new Dictionary<string, object?> { ["value"] = value, ["color"] = color });
             if (sym.Kind == "point" && baseSym.RadiusPx is { } br && sym.RadiusPx is { } r && Math.Abs(br - r) > 0.01)
                 ctx.Add("Symbols", Fit.Approximated, "Classes with different marker sizes are all drawn at one size.");
@@ -448,7 +516,7 @@ public static class CimStyle
 
     private static void ReadClassBreaks(JsonElement rend, Ctx ctx)
     {
-        var field = rend.TryGetProperty("field", out var f) ? f.GetString() ?? "" : "";
+        var field = rend.TryGetProperty("field", out var f) ? f.AsText() ?? "" : "";
         var breaks = new List<(double Upper, Sym Sym)>();
         if (rend.TryGetProperty("breaks", out var bs) && bs.ValueKind == JsonValueKind.Array)
         {
@@ -485,6 +553,8 @@ public static class CimStyle
         };
         ctx.Add("Symbols", Fit.Carried, $"Graduated colors on {field}: {breaks.Count} classes.");
         ctx.Add("Symbols", Fit.Approximated, "A value equal to a class's upper limit falls in that class in Pro and in the next class on the portal.");
+        if (rend.TryGetProperty("minimumBreak", out var mb) && mb.ValueKind == JsonValueKind.Number)
+            ctx.Add("Symbols", Fit.Approximated, $"Features with a value below Pro's lowest break ({Num(mb.GetDouble())}) are hidden in Pro. On the portal they are drawn in the first class.");
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -506,12 +576,12 @@ public static class CimStyle
         }
         var cls = all[0];
         if (all.Length > 1)
-            ctx.Add("Labels", Fit.Approximated, $"The layer has {all.Length} label classes. Only the first ({(cls.TryGetProperty("name", out var nm) ? nm.GetString() : "unnamed")}) is carried.");
-        if (cls.TryGetProperty("whereClause", out var wc) && wc.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wc.GetString()))
-            ctx.Add("Labels", Fit.NotCarried, $"The label class has its own filter ({wc.GetString()}). All features are labeled.");
+            ctx.Add("Labels", Fit.Approximated, $"The layer has {all.Length} label classes. Only the first ({(cls.TryGetProperty("name", out var nm) ? nm.AsText() : "unnamed")}) is carried.");
+        if (cls.TryGetProperty("whereClause", out var wc) && wc.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wc.AsText()))
+            ctx.Add("Labels", Fit.NotCarried, $"The label class has its own filter ({wc.AsText()}). All features are labeled.");
 
-        var expr = cls.TryGetProperty("expression", out var ex) ? ex.GetString() ?? "" : "";
-        var engine = cls.TryGetProperty("expressionEngine", out var ee) ? ee.GetString() ?? "" : "";
+        var expr = cls.TryGetProperty("expression", out var ex) ? ex.AsText() ?? "" : "";
+        var engine = cls.TryGetProperty("expressionEngine", out var ee) ? ee.AsText() ?? "" : "";
         var template = ExpressionToTemplate(expr, engine, out var exact);
         var labels = ctx.R.Labels;
         if (template is null)
@@ -532,13 +602,13 @@ public static class CimStyle
                 if (text.TryGetProperty("height", out var h) && h.ValueKind == JsonValueKind.Number) labels["size"] = Math.Round(h.GetDouble() * PxPerPoint, 1);
                 var inner = text.TryGetProperty("symbol", out var isy) ? ReadSymbol(isy) : null;
                 if (inner?.Fill is { } fc) labels["color"] = fc.Hex;
-                if (text.TryGetProperty("haloSize", out var hs) && hs.ValueKind == JsonValueKind.Number)
+                var haloSym = text.TryGetProperty("haloSymbol", out var hsy) ? ReadSymbol(hsy) : null;
+                if (haloSym is not null && text.TryGetProperty("haloSize", out var hs) && hs.ValueKind == JsonValueKind.Number)
                 {
                     labels["haloWidth"] = Math.Round(hs.GetDouble() * PxPerPoint, 2);
-                    var haloSym = text.TryGetProperty("haloSymbol", out var hsy) ? ReadSymbol(hsy) : null;
-                    if (haloSym?.Fill is { } hc) labels["haloColor"] = hc.Hex;
+                    if (haloSym.Fill is { } hc) labels["haloColor"] = hc.Hex;
                 }
-                else labels["haloWidth"] = 0.0;
+                else labels["haloWidth"] = 0.0; // no halo symbol: Pro draws none
             }
         }
         if (cls.TryGetProperty("standardLabelPlacementProperties", out var sp) && sp.ValueKind == JsonValueKind.Object
@@ -635,41 +705,47 @@ public static class CimStyle
     private static void ReadPopup(JsonElement layer, Ctx ctx)
     {
         var popup = ctx.R.Popup;
-        if (!layer.TryGetProperty("popupInfo", out var info) || info.ValueKind != JsonValueKind.Object)
-        {
-            popup["enabled"] = false;
-            ctx.Add("Pop-up", Fit.Carried, "The layer has no pop-up in Pro. Pop-ups are off. Turn them on if people should be able to click features.");
-            return;
-        }
-        ctx.R.PopupConfigured = true;
-        if (layer.TryGetProperty("popupsDisabled", out var pd) && pd.ValueKind == JsonValueKind.True)
+        // Only the person turning pop-ups off in Pro turns them off here. A layer with no custom pop-up still shows
+        // Pro's default one, which lists every field, and that is what the portal's "all fields" mode does.
+        var off = (layer.TryGetProperty("showPopups", out var sp) && sp.ValueKind == JsonValueKind.False)
+               || (layer.TryGetProperty("popupsDisabled", out var pd) && pd.ValueKind == JsonValueKind.True);
+        if (off)
         {
             popup["enabled"] = false;
             ctx.Add("Pop-up", Fit.Carried, "Pop-ups are turned off in Pro, so they are off on the portal.");
             return;
         }
+        if (!layer.TryGetProperty("popupInfo", out var info) || info.ValueKind != JsonValueKind.Object)
+        {
+            popup["enabled"] = true;
+            popup["mode"] = "all";
+            ctx.Add("Pop-up", Fit.Carried, "The layer uses Pro's default pop-up, which lists every field. The portal pop-up lists every field too.");
+            return;
+        }
+        ctx.R.PopupConfigured = true;
         var expressions = false;
         if (info.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
         {
-            var t = title.GetString() ?? "";
+            var t = title.AsText() ?? "";
             if (ExpressionToken.IsMatch(t)) { expressions = true; t = ExpressionToken.Replace(t, ""); }
-            popup["titleTemplate"] = ToTemplate(StripMarkup(t, ctx));
-            ctx.Add("Pop-up", Fit.Carried, $"Pop-up title: {Short(t)}.");
+            popup["titleTemplate"] = ToTemplate(ReduceHtml(t, ctx, out var titleChanged));
+            if (!titleChanged) ctx.Add("Pop-up", Fit.Carried, $"Pop-up title: {Short(t)}.");
         }
         var media = info.TryGetProperty("mediaInfos", out var mi) && mi.ValueKind == JsonValueKind.Array ? mi.EnumerateArray().ToArray() : Array.Empty<JsonElement>();
         string? body = null;
+        var bodyChanged = false;
         List<string>? pickedFields = null;
         foreach (var m in media)
         {
-            var mt = m.TryGetProperty("type", out var mtt) ? mtt.GetString() : null;
+            var mt = m.TryGetProperty("type", out var mtt) ? mtt.AsText() : null;
             switch (mt)
             {
                 case "CIMTextMediaInfo":
                     if (body is null && m.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String)
                     {
-                        var txt = tx.GetString() ?? "";
+                        var txt = tx.AsText() ?? "";
                         if (ExpressionToken.IsMatch(txt)) { expressions = true; txt = ExpressionToken.Replace(txt, ""); }
-                        body = ToTemplate(StripMarkup(txt, ctx));
+                        body = ToTemplate(ReduceHtml(txt, ctx, out bodyChanged));
                     }
                     else ctx.Add("Pop-up", Fit.NotCarried, "A second text block in the pop-up is left out.");
                     break;
@@ -677,7 +753,7 @@ public static class CimStyle
                     if (pickedFields is null)
                     {
                         pickedFields = m.TryGetProperty("fields", out var ff) && ff.ValueKind == JsonValueKind.Array
-                            ? ff.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : x.TryGetProperty("name", out var nn) ? nn.GetString() ?? "" : "").Where(x => x != "").ToList()
+                            ? ff.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.AsText() ?? "" : x.TryGetProperty("name", out var nn) ? nn.AsText() ?? "" : "").Where(x => x != "").ToList()
                             : new List<string>();
                     }
                     break;
@@ -699,7 +775,7 @@ public static class CimStyle
         {
             popup["mode"] = "template";
             popup["bodyTemplate"] = body;
-            ctx.Add("Pop-up", Fit.Carried, "The pop-up text, with its fields, came across as a template.");
+            if (!bodyChanged) ctx.Add("Pop-up", Fit.Carried, "The pop-up text, with its fields, came across as a template.");
             if (pickedFields is not null) ctx.Add("Pop-up", Fit.Approximated, "The pop-up has both text and a field table. Only the text is carried.");
         }
         else if (pickedFields is not null && pickedFields.Count > 0)
@@ -719,13 +795,74 @@ public static class CimStyle
             ctx.Add("Pop-up", Fit.Approximated, "Number and date formats on pop-up fields are not carried yet. Values show in the portal's standard format.");
     }
 
-    private static string StripMarkup(string html, Ctx ctx)
+    private static readonly Regex TableBlock = new(@"<table\b[^>]*>(?<t>[\s\S]*?)</table\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex TableRow = new(@"<tr\b[^>]*>(?<r>[\s\S]*?)</tr\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex TableCell = new(@"<t[dh]\b[^>]*>(?<c>[\s\S]*?)</t[dh]\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex AnyTag = new(@"<(?<close>/?)(?<name>[A-Za-z][A-Za-z0-9]*)(?<attrs>[^>]*)>", RegexOptions.Compiled);
+    private static readonly Regex HrefAttr = new(@"\bhref\s*=\s*(?:""(?<u>https?://[^""]*)""|'(?<u>https?://[^']*)')", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // The tags the portal's pop-up sanitizer keeps (sanitizePopupHtml). Every other element is shown as escaped text there.
+    private static readonly HashSet<string> AllowedTags = new(StringComparer.OrdinalIgnoreCase)
+    { "a", "b", "strong", "em", "i", "span", "br", "p", "div", "ul", "ol", "li", "h1", "h2", "h3" };
+
+    /// <summary>
+    /// Reduces Pro's pop-up HTML to what the portal shows: a table becomes one "label: value" line per row, scripts, frames,
+    /// images, fonts, styles and every attribute but a web link's address are removed, other tags lose their tags and keep their text.
+    /// Anything it changed is said in the report, so a result is only "carried" when it came across unchanged.
+    /// </summary>
+    private static string ReduceHtml(string html, Ctx ctx, out bool changed)
     {
-        var cleaned = ScriptTag.Replace(html, "");
-        cleaned = EventAttribute.Replace(cleaned, "");
-        cleaned = JsUrl.Replace(cleaned, "");
-        if (cleaned != html) ctx.Add("Pop-up", Fit.NotCarried, "Scripts, frames and event handlers in the pop-up text are removed.");
-        return cleaned;
+        var changes = new List<string>();
+        var text = html;
+
+        var dangerous = EventAttribute.IsMatch(text) || ScriptTag.IsMatch(text) || JsUrl.IsMatch(text);
+        text = ScriptTag.Replace(text, "");
+        text = EventAttribute.Replace(text, "");
+        if (dangerous) ctx.Add("Pop-up", Fit.NotCarried, "Scripts, frames and event handlers in the pop-up text are removed.");
+
+        if (TableBlock.IsMatch(text))
+        {
+            text = TableBlock.Replace(text, m =>
+            {
+                var lines = new List<string>();
+                foreach (Match row in TableRow.Matches(m.Groups["t"].Value))
+                {
+                    var cells = TableCell.Matches(row.Groups["r"].Value).Select(c => Regex.Replace(c.Groups["c"].Value, @"<[^>]+>", "").Trim()).Where(c => c.Length > 0).ToList();
+                    if (cells.Count > 0) lines.Add(string.Join(": ", cells));
+                }
+                return string.Join("<br>", lines) + (lines.Count > 0 ? "<br>" : "");
+            });
+            changes.Add("tables became one line per row");
+        }
+
+        var removed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hadStyle = false;
+        text = AnyTag.Replace(text, m =>
+        {
+            var name = m.Groups["name"].Value.ToLowerInvariant();
+            var closing = m.Groups["close"].Value == "/";
+            if (!AllowedTags.Contains(name))
+            {
+                removed.Add(name);
+                return "";
+            }
+            if (closing) return $"</{name}>";
+            if (name == "br") return "<br>";
+            var attrs = m.Groups["attrs"].Value;
+            if (Regex.IsMatch(attrs, @"\bstyle\s*=", RegexOptions.IgnoreCase)) hadStyle = true;
+            if (name == "a" && HrefAttr.Match(attrs) is { Success: true } h) return $"<a href=\"{h.Groups["u"].Value}\">";
+            return $"<{name}>";
+        });
+        if (JsUrl.IsMatch(text)) text = JsUrl.Replace(text, "");
+        if (removed.Count > 0) changes.Add($"{string.Join(", ", removed.Select(r => "<" + r + ">"))} {(removed.Count == 1 ? "was" : "were")} removed (images are dropped, other tags keep their text)");
+        if (hadStyle) changes.Add("styles were removed");
+
+        // Plain text with line breaks collapses to one line in a page, so a bare newline becomes a break. Text that has tags already
+        // has its own layout, and the newlines between tags are only spacing.
+        text = AnyTag.IsMatch(text) ? Regex.Replace(text, @"\s*\r?\n\s*", " ") : Regex.Replace(text.Trim(), @"\r?\n", "<br>");
+        changed = dangerous || changes.Count > 0;
+        if (changes.Count > 0)
+            ctx.Add("Pop-up", Fit.Approximated, $"The pop-up formatting was reduced to what the portal shows: {string.Join("; ", changes)}.");
+        return text;
     }
 
     private static string ToTemplate(string text) => Token.Replace(text, m => "{{" + m.Groups["n"].Value + "}}");
@@ -745,19 +882,12 @@ public static class CimStyle
     private static void ReadFilterNote(JsonElement layer, Ctx ctx)
     {
         if (layer.TryGetProperty("featureTable", out var ft) && ft.ValueKind == JsonValueKind.Object
-            && ft.TryGetProperty("definitionExpression", out var de) && de.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(de.GetString()))
-            ctx.Add("Filter", Fit.NotCarried, $"The layer's definition query ({Short(de.GetString()!)}) is not translated here. The portal layer holds every feature.");
+            && ft.TryGetProperty("definitionExpression", out var de) && de.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(de.AsText()))
+            ctx.Add("Filter", Fit.NotCarried, $"The layer's definition query ({Short(de.AsText()!)}) is not translated here. The portal layer holds every feature.");
     }
 
-    /// <summary>Web Mercator zoom for a map scale denominator at a latitude (96 dpi screen).</summary>
-    public static double ZoomForScale(double scale, double latitudeDeg)
-    {
-        if (scale <= 0) return 2;
-        const double z0 = 559082264.0287178;
-        var lat = Math.Clamp(latitudeDeg, -85.051129, 85.051129);
-        var z = Math.Log2(z0 * Math.Cos(lat * Math.PI / 180) / scale);
-        return Math.Clamp(z, 0, 22);
-    }
+    /// <summary>The portal's own zoom for a map scale at a latitude: MapLibre's 512 pixel tiles at 96 dpi.</summary>
+    public static double ZoomForScale(double scale, double latitudeDeg) => GratisGIS.Client.Publish.MapBuilder.ZoomForScale(scale, latitudeDeg);
 
     /// <summary>The report as plain lines for a result screen: "Carried: ...", "Approximated: ...", "Not carried: ...".</summary>
     public static IEnumerable<string> Lines(StyleTranslation t) =>

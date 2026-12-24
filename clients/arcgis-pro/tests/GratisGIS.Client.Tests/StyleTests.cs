@@ -54,9 +54,9 @@ public class StyleTests
     public void ScaleRangesBecomeZoomLevelsAndAMissingLimitStaysOpen()
     {
         var t = CimStyle.Translate(PointLayer);
-        Assert.InRange(t.MinZoom!.Value, 13.0, 13.3);   // 1:50,000
-        Assert.InRange(t.MaxZoom!.Value, 18.5, 18.9);   // 1:1,000
-        Assert.InRange(t.LabelsMinZoom!.Value, 15.2, 15.6); // 1:10,000
+        Assert.InRange(t.MinZoom!.Value, 11.9, 12.2);   // 1:50,000 at 40N
+        Assert.InRange(t.MaxZoom!.Value, 17.5, 17.9);   // 1:1,000
+        Assert.InRange(t.LabelsMinZoom!.Value, 14.2, 14.6); // 1:10,000
         Assert.Null(t.LabelsMaxZoom);
         AssertSaid(t, Fit.Approximated, "Scale range", "zoom level");
     }
@@ -115,12 +115,21 @@ public class StyleTests
     }
 
     [Fact]
-    public void ALayerWithNoPopupGetsPopupsOffAndIsToldSo()
+    public void ALayerWithNoCustomPopupKeepsProsDefaultOfAllFields()
     {
         var t = CimStyle.Translate(PlainPolygon);
         Assert.False(t.PopupConfigured);
-        Assert.Equal(false, t.Popup["enabled"]);
-        AssertSaid(t, Fit.Carried, "Pop-up", "no pop-up");
+        Assert.Equal(true, t.Popup["enabled"]);
+        Assert.Equal("all", t.Popup["mode"]);
+        AssertSaid(t, Fit.Carried, "Pop-up", "default pop-up");
+    }
+
+    [Fact]
+    public void PopupsAreOffOnlyWhenThePersonTurnedThemOffInPro()
+    {
+        var off = CimStyle.Translate("""{"type":"CIMFeatureLayer","showPopups":false}""");
+        Assert.Equal(false, off.Popup["enabled"]);
+        AssertSaid(off, Fit.Carried, "Pop-up", "turned off in Pro");
     }
 
     [Fact]
@@ -175,5 +184,125 @@ public class StyleTests
         Assert.Equal("simple", t.Renderer["kind"]);
         Assert.False(t.PopupConfigured);
         Assert.Null(t.MinZoom);
+    }
+
+    private static string Layer(string extra) => "{\"type\":\"CIMFeatureLayer\"," + extra + "}";
+
+    [Fact]
+    public void BrokenOrOddCimNeverThrows()
+    {
+        foreach (var json in new[]
+        {
+            "not json", "[]", "null", "{}",
+            Layer("\"renderer\":{\"type\":5,\"fields\":[3],\"groups\":[{\"classes\":[{\"label\":null,\"values\":[{\"fieldValues\":[7]}],\"symbol\":{\"type\":\"CIMSymbolReference\",\"symbol\":{\"type\":\"CIMLineSymbol\",\"symbolLayers\":[{\"type\":\"CIMSolidStroke\",\"width\":\"wide\",\"color\":{\"type\":\"CIMRGBColor\",\"values\":[\"a\"]}}]}}}]}]}"),
+            Layer("\"labelVisibility\":true,\"labelClasses\":[{\"expression\":42,\"expressionEngine\":null,\"name\":7,\"minimumScale\":\"x\"}]"),
+            Layer("\"popupInfo\":{\"title\":12,\"mediaInfos\":[{\"type\":null,\"text\":5},{\"type\":\"CIMTableMediaInfo\",\"fields\":[1,null,{\"name\":3}]}]}"),
+            Layer("\"minScale\":\"far\",\"maxScale\":null,\"featureTable\":{\"definitionExpression\":9}"),
+        })
+        {
+            var t = CimStyle.Translate(json);
+            Assert.NotNull(t.Style);
+            Assert.NotNull(t.Renderer);
+        }
+    }
+
+    [Fact]
+    public void ACimThatCannotBeReadGivesDefaultsAndOneLineSayingSo()
+    {
+        var t = CimStyle.Translate("not json");
+        Assert.Equal("simple", t.Renderer["kind"]);
+        Assert.Contains(t.Report, r => r.Fit == Fit.NotCarried && r.Detail.Contains("could not be read"));
+    }
+
+    [Fact]
+    public void ATableInAPopupBecomesOneLinePerRowAndIsNotReportedAsCarried()
+    {
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"title\":\"T\",\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<table style='x'><tr><td><b>Size</b></td><td>{SIZE}</td></tr><tr><td>Owner</td><td>{OWNER}</td></tr></table>\"}]}"));
+        var body = (string)t.Popup["bodyTemplate"]!;
+        Assert.Equal("Size: {{SIZE}}<br>Owner: {{OWNER}}<br>", body);
+        AssertSaid(t, Fit.Approximated, "Pop-up", "tables became one line per row");
+        Assert.DoesNotContain(t.Report, r => r.Fit == Fit.Carried && r.Detail.Contains("came across as a template"));
+    }
+
+    [Fact]
+    public void FontsStylesAndImagesAreRemovedAndSaidAndOnlyTheAllowedTagsRemain()
+    {
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<div style='color:red'><font size='3'>Hi {NAME}</font><img src='http://x/y.png'><a href='https://example.org/a' onclick='z()'>link</a><u>under</u></div>\"}]}"));
+        var body = (string)t.Popup["bodyTemplate"]!;
+        Assert.Equal("<div>Hi {{NAME}}<a href=\"https://example.org/a\">link</a>under</div>", body);
+        AssertSaid(t, Fit.Approximated, "Pop-up", "styles were removed");
+        AssertSaid(t, Fit.Approximated, "Pop-up", "<img>");
+    }
+
+    [Fact]
+    public void AJavascriptLinkIsNotKept()
+    {
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<a href='javascript:alert(1)'>x</a>\"}]}"));
+        Assert.DoesNotContain("javascript", (string)t.Popup["bodyTemplate"]!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PlainTextWithLineBreaksKeepsThemAndHtmlWithLayoutDoesNot()
+    {
+        var plain = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"Line one {A}\\nLine two {B}\"}]}"));
+        Assert.Equal("Line one {{A}}<br>Line two {{B}}", plain.Popup["bodyTemplate"]);
+        var html = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<p>One</p>\\n<p>Two</p>\"}]}"));
+        Assert.Equal("<p>One</p> <p>Two</p>", html.Popup["bodyTemplate"]);
+    }
+
+    [Fact]
+    public void AnHslColorIsRead()
+    {
+        using var doc = JsonDocument.Parse("""{"type":"CIMHSLColor","values":[0,100,50,100]}""");
+        Assert.Equal(("#ff0000", 1.0), (CimStyle.ReadColor(doc.RootElement)!.Value.Hex, CimStyle.ReadColor(doc.RootElement)!.Value.Opacity));
+    }
+
+    [Fact]
+    public void AColorTypeItCannotReadIsSaidNotSilentlyReplaced()
+    {
+        var t = CimStyle.Translate(Layer("\"renderer\":{\"type\":\"CIMSimpleRenderer\",\"symbol\":{\"type\":\"CIMSymbolReference\",\"symbol\":{\"type\":\"CIMPolygonSymbol\",\"symbolLayers\":[{\"type\":\"CIMSolidFill\",\"color\":{\"type\":\"CIMSpotColor\",\"values\":[1,2,3]}}]}}}"));
+        AssertSaid(t, Fit.NotCarried, "Symbols", "CIMSpotColor");
+    }
+
+    [Fact]
+    public void AClassThatCannotBeCarriedIsNamedNotSkippedInSilence()
+    {
+        const string cls = "{\"type\":\"CIMUniqueValueClass\",\"label\":\"L\",\"values\":[{\"fieldValues\":[\"V\"]}],\"symbol\":{\"type\":\"CIMSymbolReference\",\"symbol\":{\"type\":\"CIMPolygonSymbol\",\"symbolLayers\":[{\"type\":\"CIMSolidFill\",\"color\":{\"type\":\"CIMRGBColor\",\"values\":[1,2,3,100]}}]}}}";
+        string Case(string c) => Layer("\"renderer\":{\"type\":\"CIMUniqueValueRenderer\",\"fields\":[\"F\"],\"groups\":[{\"classes\":[" + cls + "," + c + "]}]}");
+        var off = CimStyle.Translate(Case(cls.Replace("\"label\":\"L\"", "\"label\":\"Off\",\"visible\":false").Replace("\"V\"", "\"W\"")));
+        AssertSaid(off, Fit.Approximated, "Symbols", "switched off in Pro");
+        var nul = CimStyle.Translate(Case(cls.Replace("\"V\"", "\"<Null>\"")));
+        AssertSaid(nul, Fit.NotCarried, "Symbols", "<Null>");
+        var nosym = CimStyle.Translate(Case("{\"type\":\"CIMUniqueValueClass\",\"label\":\"Gone\",\"values\":[{\"fieldValues\":[\"Z\"]}]}"));
+        AssertSaid(nosym, Fit.Approximated, "Symbols", "Gone");
+    }
+
+    [Fact]
+    public void ClassBreaksSayWhatHappensBelowTheLowestBreak()
+    {
+        var t = CimStyle.Translate(GradedPolygon.Replace("\"minimumBreak\": 0", "\"minimumBreak\": 10"));
+        AssertSaid(t, Fit.Approximated, "Symbols", "below Pro's lowest break (10)");
+    }
+
+    [Fact]
+    public void ALabelHaloIsOnlyDrawnWhenProHasAHaloSymbol()
+    {
+        var withHalo = CimStyle.Translate(PointLayer);
+        Assert.True((double)withHalo.Labels["haloWidth"]! > 0);
+        var noHalo = CimStyle.Translate(PointLayer.Replace("\"haloSymbol\"", "\"unusedHaloSymbol\""));
+        Assert.Equal(0.0, (double)noHalo.Labels["haloWidth"]!);
+    }
+
+    [Fact]
+    public void TheScaleWithZoomShrinkIsSaid()
+    {
+        AssertSaid(CimStyle.Translate(PlainPolygon), Fit.Approximated, "Symbols", "shrink as the map is zoomed out");
+    }
+
+    [Fact]
+    public void TheScaleConversionPinsTheFormulaAtFortyNorth()
+    {
+        var t = CimStyle.Translate(Layer("\"minScale\":24000"), 40);
+        Assert.Equal(13.2, t.MinZoom!.Value, 1);
     }
 }
