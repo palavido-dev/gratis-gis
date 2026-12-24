@@ -216,8 +216,8 @@ struct MapScreen: View {
     @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
     @State private var locateDialog: LocateDialog?
-    /// A location alert asked for while a form or the scanner covered the map: shown once it has gone.
-    @State private var pendingLocateDialog: LocateDialog?
+    /// A location alert was asked for while a form, the scanner or a sheet was up: shown half a second after the last has gone.
+    @State private var locateAsked = false
     /// What waits to send and what was refused, for the header chips.
     @State private var unsentCounts = UnsentCounts()
     @StateObject private var battery = BatteryMonitor()
@@ -558,6 +558,9 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
+            .onChange(of: anyCoverOrSheetUp) { up in
+                if !up { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { presentHeldLocateDialog() } }
+            }
             .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil,
                                        sheetUp: anySheetUp))
     }
@@ -573,14 +576,25 @@ struct MapScreen: View {
     }
 
     /// A form or the scanner has finished leaving. The sheet state is passed along, because what the cover's closing opened
-    /// (the parent's details) is not yet in what the hands-free session knows. A location alert asked for while the cover
-    /// was up is presented now, on the next turn, so it is never lost under it.
+    /// (the parent's details) is not yet in what the hands-free session knows.
     private func coverLeft() {
         let still = formModel != nil || showScan
         handsFree.coverDismissed(stillCovered: still, sheetUp: anySheetUp)
-        if !still, let pending = pendingLocateDialog {
-            pendingLocateDialog = nil
-            DispatchQueue.main.async { locateDialog = pending }
+    }
+
+    /// Any cover or sheet of the map is up: a location alert asked for now would be dropped.
+    private var anyCoverOrSheetUp: Bool { formModel != nil || showScan || anySheetUp }
+
+    /// Present the location alert that was held, once nothing covers the map any more. The permission is read again:
+    /// if location was turned on meanwhile, there is nothing to explain and the alert is dropped.
+    private func presentHeldLocateDialog() {
+        guard locateAsked, !anyCoverOrSheetUp, let support else { return }
+        locateAsked = false
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "restricted" { locateDialog = .restricted; return }
+        switch support.location.permission {
+        case .denied, .approximateOnly: locateDialog = .settings
+        case .restricted: locateDialog = .restricted
+        default: break
         }
     }
 
@@ -1187,8 +1201,10 @@ struct MapScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
+    /// One rule for the location alert: held while any cover or sheet is up (the map stays touchable behind some sheets),
+    /// shown half a second after the last one has gone.
     private func askLocateDialog(_ d: LocateDialog) {
-        if formModel != nil || showScan { pendingLocateDialog = d } else { locateDialog = d }
+        if anyCoverOrSheetUp { locateAsked = true } else { locateDialog = d }
     }
 
     /// Centre the map on the phone. With no fresh fix yet it waits for the next one (a tap right after the map opens
@@ -1201,6 +1217,9 @@ struct MapScreen: View {
             pendingLocate = true
         case .denied, .approximateOnly: askLocateDialog(.settings)
         case .restricted: askLocateDialog(.restricted)
+        // UI tests: location is off, whatever the simulator says.
+        case .granted where UITestSeam.isActive && ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "restricted":
+            askLocateDialog(.restricted)
         case .granted:
             if let fix = PhotoSupport.usableFix(support.location.fix, permission: .granted) {
                 model.send(.center(LatLon(lat: fix.lat, lon: fix.lon)))

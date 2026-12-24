@@ -229,6 +229,28 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
+    /// Tapping My location with location off while a sheet is up: the alert is held and shown once the sheet is closed
+    /// (the map stays touchable behind the list, so an alert asked for there is dropped by SwiftUI).
+    func testTheLocationAlertAskedForUnderASheetIsShownAfterIt() {
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "restricted"
+        launchAndSignIn()
+        openMap()
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        list.tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        let locate = app.buttons["My location"]
+        XCTAssertTrue(locate.exists && locate.isHittable, "the map is not touchable behind the list sheet")
+        locate.tap()
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the alert was asked for from under the sheet")
+        close.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 15), "the location alert was lost: it was never shown after the sheet closed")
+        app.terminate()
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)
