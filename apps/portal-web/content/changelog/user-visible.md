@@ -29,6 +29,11 @@ When a form has a required question the phone cannot answer yet, the Android and
 
 The Android and iPhone field apps can now answer slider, rating, likert and 0 to 10 scale questions, so a question like "How much ground does it cover, in percent" no longer waits for a computer. A wrong portal address on the sign-in screen now gets a plain message instead of a technical error, and the Android form for a collection without a map has a single Back button.
 
+## [2.6.1] - 2026-12-24
+
+## 2026-12-24 - Safer PostGIS Live connections
+The portal now connects a PostGIS Live database only to an address it has checked, every time the connection opens. A saved connection whose host points at an address the portal may not use stops and tells you what to change. Testing a connection is limited to 6 a minute for each person.
+
 ## [2.6.0] - 2026-12-22
 
 ## 2026-12-22 - Trace a water, sewer or storm network
