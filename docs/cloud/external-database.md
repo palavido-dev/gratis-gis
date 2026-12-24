@@ -427,7 +427,7 @@ pnpm install --frozen-lockfile
 pnpm --filter "@gratis-gis/portal-api^..." build
 cd apps/portal-api
 NODE_OPTIONS=--experimental-vm-modules ISOLATION_MANAGED_ADMIN=1 REQUIRE_PG_SPECS=1 \
-  TEST_DATABASE_URL='postgresql://<administrator>:<password>@<server>:5432/postgres?sslmode=require' \
+  TEST_DATABASE_URL='postgresql://<administrator>:<password>@<server>:5432/postgres?sslmode=verify-full&sslrootcert=<CA file>' \
   pnpm exec jest isolation.multi.pg
 ```
 
@@ -439,7 +439,7 @@ return no rows.
 
 What a pass shows: the setup file works for an administrator that is not a
 superuser, the migrations run as the plain owner, the restricted logins hold
-no more than they should, and no route returns another organization's rows.
+no more than they should, and no route the suite probes returns another organization's rows.
 What it does not show: how the server behaves under several organizations'
 real load, or settings you changed outside this guide.
 
