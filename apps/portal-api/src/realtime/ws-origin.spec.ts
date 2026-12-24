@@ -11,7 +11,13 @@ describe('websocketOriginOk', () => {
     expect(
       websocketOriginOk(req({ origin: 'https://demo.example', 'x-forwarded-host': 'demo.example' }), []),
     ).toBe(true);
-    expect(websocketOriginOk(req({ origin: 'https://demo.example', host: 'demo.example' }), [])).toBe(true);
+    // The proxy forwards the name without a port; the page's origin has one.
+    expect(
+      websocketOriginOk(req({ origin: 'https://nas.tail1234.ts.net:8443', 'x-forwarded-host': 'nas.tail1234.ts.net' }), []),
+    ).toBe(true);
+  });
+  it('cannot judge a request the proxy gave no forwarded host, so allows it', () => {
+    expect(websocketOriginOk(req({ origin: 'https://demo.example', host: 'portal-api:4000' }), [])).toBe(true);
   });
   it('refuses a page on another site', () => {
     expect(
@@ -20,10 +26,10 @@ describe('websocketOriginOk', () => {
   });
   it('allows an origin the operator listed', () => {
     expect(
-      websocketOriginOk(req({ origin: 'https://app.example', host: 'api.example' }), ['https://app.example']),
+      websocketOriginOk(req({ origin: 'https://app.example', 'x-forwarded-host': 'api.example' }), ['https://app.example']),
     ).toBe(true);
   });
   it('refuses an unreadable Origin', () => {
-    expect(websocketOriginOk(req({ origin: 'null', host: 'a.example' }), [])).toBe(false);
+    expect(websocketOriginOk(req({ origin: 'null', 'x-forwarded-host': 'a.example' }), [])).toBe(false);
   });
 });

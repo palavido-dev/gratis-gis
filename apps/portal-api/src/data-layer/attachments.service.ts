@@ -322,21 +322,24 @@ export class DataLayerAttachmentsService {
       );
     }
 
-    // A file labelled as a picture must start like one. A read that fails
-    // is not a refusal: the size check above already proved the object exists.
-    if (/^image\//i.test(input.mime)) {
-      let head: Buffer | null = null;
+    // A file labelled as a picture should start like one. When it does not,
+    // the file is kept (a photographer never loses a photo to this check) and
+    // is recorded as a plain file, so it is offered as a download and not
+    // passed on as a picture. A read that fails changes nothing. Any picture
+    // type passes for any picture label, so a PNG labelled JPEG is fine.
+    let mime = input.mime;
+    if (/^image\//i.test(mime)) {
       try {
         const got = await this.storage.streamObject(input.storageKey, owner, 'bytes=0-63');
         const chunks: Buffer[] = [];
         for await (const chunk of got.body) chunks.push(Buffer.from(chunk as Buffer));
-        head = Buffer.concat(chunks);
+        const head = Buffer.concat(chunks);
+        if (head.length > 0 && !imageBytesMatch(mime, head)) {
+          this.log.warn(`Attachment ${input.storageKey} says ${mime} but does not start like a picture; recorded as a plain file.`);
+          mime = 'application/octet-stream';
+        }
       } catch {
-        head = null;
-      }
-      if (head !== null && head.length > 0 && !imageBytesMatch(input.mime, head)) {
-        await deleteIfUnreferenced(this.prisma, this.storage, input.storageKey, owner);
-        throw new BadRequestException('That file is not a picture of the type it says it is.');
+        // keep the label as sent
       }
     }
 
@@ -350,7 +353,7 @@ export class DataLayerAttachmentsService {
         layerId,
         featureId,
         fileName: input.fileName,
-        mime: input.mime,
+        mime,
         sizeBytes: realSize,
         storageKey: input.storageKey,
         storageUrl: StorageService.privateApiUrl('feature-attachment', input.storageKey),
