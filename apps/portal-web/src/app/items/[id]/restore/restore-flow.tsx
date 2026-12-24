@@ -17,7 +17,8 @@ import {
   chosenCounts,
   leftAloneLines,
   planLines,
-  timeZoneLabel,
+  periodZoneLabel,
+  utcOffset,
   quickPeriods,
   representativePoint,
   reviewSelection,
@@ -52,7 +53,12 @@ interface Props {
   layers: RestoreLayer[];
   initialLayerId: string;
   maxRecords?: number;
+  /** A restore to open on the Done screen, from the address (survives a reload). */
+  initialRunId?: string | null;
 }
+
+/** A restore of this layer, as the list of earlier restores shows it. */
+type EarlierRun = RunView & { by: { id: string; name: string }; mine: boolean };
 
 /** One call to the restore API: JSON in, JSON out, and the server's own plain message on failure. */
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -92,7 +98,14 @@ const STEPS: Array<{ key: Step; label: string }> = [
   { key: 'review', label: 'Review' },
 ];
 
-export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxRecords }: Props) {
+export function RestoreFlow({
+  itemId,
+  itemTitle,
+  layers,
+  initialLayerId,
+  maxRecords,
+  initialRunId,
+}: Props) {
   const max = maxRecords ?? DEFAULT_MAX_RECORDS;
   const fmt = useFormat();
   // Units and time zone are the browser's, so they are read after the first paint.
@@ -100,9 +113,8 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
   const [zone, setZone] = useState('');
   useEffect(() => {
     setSystem(profileUnitSystem(fmt.locale));
-    setZone(timeZoneLabel(new Date(), fmt.locale));
   }, [fmt.locale]);
-  const [step, setStep] = useState<Step>('when');
+  const [step, setStep] = useState<Step>(initialRunId ? 'done' : 'when');
   const [layerId, setLayerId] = useState(initialLayerId);
   const base = `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerId)}`;
   const api = `${base}/restore`;
@@ -112,6 +124,10 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
   const now = useMemo(() => new Date(), []);
   const [fromStr, setFromStr] = useState(() => toLocalInput(new Date(now.getTime() - 3_600_000)));
   const [toStr, setToStr] = useState(() => toLocalInput(now));
+  // The zone is named for the period's own dates, not for today.
+  useEffect(() => {
+    setZone(periodZoneLabel(fromLocalInput(fromStr), fromLocalInput(toStr), fmt.locale));
+  }, [fromStr, toStr, fmt.locale]);
   const [editor, setEditor] = useState<Person | null>(null);
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [sessionsBusy, setSessionsBusy] = useState(false);
@@ -150,11 +166,25 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [undoErr, setUndoErr] = useState<string | null>(null);
+  // One press only: state is read after the click, a ref is read at once.
+  const applyingRef = useRef(false);
+  const undoingRef = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const [earlier, setEarlier] = useState<EarlierRun[] | null>(null);
+  const [openingRun, setOpeningRun] = useState<string | null>(null);
+  const [openErr, setOpenErr] = useState<string | null>(null);
 
   const chosenList = useMemo(() => [...chosen.values()], [chosen]);
   const review = useMemo(
-    () => reviewSelection(chosenList, { removeAdded, includeEditedAfter, maxRecords: max, system }),
-    [chosenList, removeAdded, includeEditedAfter, max, system],
+    () =>
+      reviewSelection(chosenList, {
+        removeAdded,
+        includeEditedAfter,
+        mode,
+        maxRecords: max,
+        system,
+      }),
+    [chosenList, removeAdded, includeEditedAfter, mode, max, system],
   );
   const asked = useMemo(() => chosenCounts(chosenList), [chosenList]);
   const leftAloneList = useMemo(() => review.leftAlone.map((x) => x.change), [review.leftAlone]);
@@ -351,8 +381,69 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
     if (p) setFocus({ point: p, at: Date.now() });
   };
 
+  /** Keep the run in the address, so a reload opens the same Done screen. */
+  const setRunInUrl = (id: string | null) => {
+    const u = new URL(window.location.href);
+    if (id) {
+      u.searchParams.set('run', id);
+      u.searchParams.set('layer', layerId);
+    } else u.searchParams.delete('run');
+    window.history.replaceState(null, '', u);
+  };
+
+  /** Show a run on the Done screen, with the records it left alone. */
+  const showRun = async (r: RunView) => {
+    setRun(r);
+    setConfirmUndo(false);
+    setUndoErr(null);
+    setRunInUrl(r.id);
+    try {
+      const rr = await call<{ items: RunRow[] }>(
+        'GET',
+        `${api}/runs/${r.id}/rows?onlySkipped=true&limit=200`,
+      );
+      setRunRows(rr.items);
+    } catch {
+      setRunRows([]);
+    }
+    setStep('done');
+  };
+
+  const openRun = async (id: string, askUndo = false) => {
+    setOpeningRun(id);
+    try {
+      const r = await call<{ run: RunView }>('GET', `${api}/runs/${id}`);
+      await showRun(r.run);
+      if (askUndo) setConfirmUndo(true);
+    } catch (e) {
+      setOpenErr(e instanceof Error ? e.message : 'Could not open that restore.');
+      setStep('when');
+    } finally {
+      setOpeningRun(null);
+    }
+  };
+
+  // A reload on Done opens the same restore again.
+  useEffect(() => {
+    if (initialRunId) void openRun(initialRunId);
+    // Once, on arrival.
+  }, []);
+
+  // The restores already run on this layer, shown on the first screen.
+  useEffect(() => {
+    if (step !== 'when') return;
+    let live = true;
+    call<{ items: EarlierRun[] }>('GET', `${api}/runs?limit=10`)
+      .then((r) => live && setEarlier(r.items))
+      .catch(() => live && setEarlier([]));
+    return () => {
+      live = false;
+    };
+  }, [step, layerId]);
+
   const doApply = async () => {
-    if (!search) return;
+    if (!search || applyingRef.current) return;
+    applyingRef.current = true;
     setApplying(true);
     setApplyErr(null);
     try {
@@ -362,24 +453,39 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
         removeAdded,
         includeEditedAfter,
       });
-      setRun(r.run);
-      setConfirmUndo(false);
-      setUndoErr(null);
-      const rr = await call<{ items: RunRow[] }>(
-        'GET',
-        `${api}/runs/${r.run.id}/rows?onlySkipped=true&limit=200`,
-      );
-      setRunRows(rr.items);
-      setStep('done');
+      await showRun(r.run);
     } catch (e) {
-      setApplyErr(e instanceof Error ? e.message : 'The restore did not run.');
+      // A lost answer is not a restore that did not run: ask the server.
+      setChecking(true);
+      try {
+        const found = await call<{ items: RunView[] }>(
+          'GET',
+          `${api}/runs?searchId=${search.id}&limit=1`,
+        );
+        const r = found.items[0];
+        if (r) {
+          await showRun(r);
+          return;
+        }
+        setApplyErr(
+          `${e instanceof Error ? e.message : 'The restore did not run.'} We checked and found no restore for this search, so nothing was changed.`,
+        );
+      } catch {
+        setApplyErr(
+          'The answer was lost and we could not check whether the restore ran. See "Earlier restores" on the first screen before trying again.',
+        );
+      } finally {
+        setChecking(false);
+      }
     } finally {
+      applyingRef.current = false;
       setApplying(false);
     }
   };
 
   const doUndo = async () => {
-    if (!run) return;
+    if (!run || undoingRef.current) return;
+    undoingRef.current = true;
     setUndoing(true);
     setUndoErr(null);
     try {
@@ -387,13 +493,26 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
       setRun(r.run);
       setConfirmUndo(false);
     } catch (e) {
+      // The answer may have been lost after the undo ran.
+      try {
+        const r = await call<{ run: RunView }>('GET', `${api}/runs/${run.id}`);
+        if (r.run.status === 'undone') {
+          setRun(r.run);
+          setConfirmUndo(false);
+          return;
+        }
+      } catch {
+        // fall through to the error
+      }
       setUndoErr(e instanceof Error ? e.message : 'The undo did not run.');
     } finally {
+      undoingRef.current = false;
       setUndoing(false);
     }
   };
 
   const restart = () => {
+    setRunInUrl(null);
     setStep('when');
     setSearch(null);
     setChosen(new Map());
@@ -520,7 +639,13 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
             </button>
           </div>
 
-          {zone ? <p className="text-xs text-muted">Times are in your time zone: {zone}.</p> : null}
+          {zone ? (
+            <p className="text-xs text-muted">
+              Times are in your time zone: {zone}. From is sent as{' '}
+              {fromLocalInput(fromStr) ? utcOffset(fromLocalInput(fromStr)!) : '?'}, To as{' '}
+              {fromLocalInput(toStr) ? utcOffset(fromLocalInput(toStr)!) : '?'}.
+            </p>
+          ) : null}
           {sessionsErr ? <p className="text-sm text-danger">{sessionsErr}</p> : null}
           {sessions ? (
             sessions.length === 0 ? (
@@ -550,8 +675,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                           </span>
                         </span>
                         <span className="text-xs text-muted">
-                          {s.records.toLocaleString('en-US')}{' '}
-                          {s.records === 1 ? 'record' : 'records'}
+                          {s.records.toLocaleString()} {s.records === 1 ? 'record' : 'records'}
                         </span>
                       </button>
                     </li>
@@ -591,14 +715,80 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
               Find the changed records
             </button>
           </div>
+
+          {openErr ? (
+            <p role="alert" className="text-sm text-danger">
+              {openErr}
+            </p>
+          ) : null}
+          {earlier && earlier.length > 0 ? (
+            <div>
+              <h2 className="mb-1 text-sm font-medium text-ink-0">Earlier restores</h2>
+              <p className="mb-2 text-xs text-muted">
+                Restores already run on this layer. Open yours to see what it did, or to undo it.
+              </p>
+              <ul className="divide-y divide-border rounded-md border border-border bg-surface-0 text-sm">
+                {earlier.map((r) => {
+                  const done = (r.counts.restored ?? 0) + (r.counts.partly ?? 0);
+                  const canUndo =
+                    r.mine && r.status !== 'undone' && r.status !== 'applying' && done > 0;
+                  return (
+                    <li
+                      key={r.id}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <strong>{r.by.name}</strong> restored {done.toLocaleString()}{' '}
+                        {done === 1 ? 'record' : 'records'} on{' '}
+                        {new Date(r.createdAt).toLocaleString(fmt.locale, {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        })}
+                        {r.status === 'undone' ? ' (undone)' : ''}
+                        {r.status === 'partial' ? ' (stopped part of the way)' : ''}
+                      </span>
+                      {r.mine ? (
+                        <span className="flex gap-2">
+                          <button
+                            type="button"
+                            className={btn}
+                            disabled={openingRun !== null}
+                            onClick={() => void openRun(r.id)}
+                          >
+                            {openingRun === r.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : null}
+                            Open
+                          </button>
+                          {canUndo ? (
+                            <button
+                              type="button"
+                              className={btn}
+                              disabled={openingRun !== null}
+                              onClick={() => void openRun(r.id, true)}
+                            >
+                              <Undo2 className="h-3.5 w-3.5" />
+                              Undo
+                            </button>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted">Only {r.by.name} can undo it</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
       {step === 'find' && search ? (
         <section>
           <p className="mb-3 text-sm text-muted">
-            {(baseSummary?.total ?? search.candidates).toLocaleString('en-US')} records changed in
-            this period. None are chosen yet. Narrow down, then choose.
+            {(baseSummary?.total ?? search.candidates).toLocaleString()} records changed in this
+            period. None are chosen yet. Narrow down, then choose.
           </p>
 
           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
@@ -617,8 +807,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                   }`}
                 >
                   <KindGlyph kind={k} />
-                  {(baseSummary?.byKind[k] ?? 0).toLocaleString('en-US')}{' '}
-                  {KIND_LABEL[k].toLowerCase()}
+                  {(baseSummary?.byKind[k] ?? 0).toLocaleString()} {KIND_LABEL[k].toLowerCase()}
                 </button>
               );
             })}
@@ -637,7 +826,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                   <option value="">Anyone</option>
                   {baseSummary.byEditor.map((p) => (
                     <option key={p.editor.id} value={p.editor.id}>
-                      {p.editor.name} ({p.records.toLocaleString('en-US')})
+                      {p.editor.name} ({p.records.toLocaleString()})
                     </option>
                   ))}
                 </select>
@@ -671,12 +860,12 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                       : setFilter({}, ['includeNoLocation'])
                   }
                 />
-                Include {baseSummary.withoutLocation.toLocaleString('en-US')} with no location
+                Include {baseSummary.withoutLocation.toLocaleString()} with no location
               </label>
             ) : null}
             <span className="ml-auto text-xs text-muted">
-              Showing {(summary?.total ?? 0).toLocaleString('en-US')} of{' '}
-              {(baseSummary?.total ?? search.candidates).toLocaleString('en-US')}
+              Showing {(summary?.total ?? 0).toLocaleString()} of{' '}
+              {(baseSummary?.total ?? search.candidates).toLocaleString()}
             </span>
           </div>
 
@@ -748,7 +937,19 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                               onChange={() => toggleRow(c)}
                             />
                           </td>
-                          <td className="px-2 py-1.5 font-mono text-xs">{shortId(c.id)}</td>
+                          <td className="px-2 py-1.5 font-mono text-xs">
+                            <button
+                              type="button"
+                              className="font-mono text-xs underline decoration-dotted hover:text-accent"
+                              aria-label={`Show record ${shortId(c.id)} on the map`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                flyTo(c);
+                              }}
+                            >
+                              {shortId(c.id)}
+                            </button>
+                          </td>
                           <td className="px-2 py-1.5">
                             <span className="mr-1.5 inline-flex items-center gap-1 rounded border border-border bg-surface-0 px-1.5 py-0.5 text-2xs font-medium text-ink-0">
                               <KindGlyph kind={c.kind} />
@@ -817,12 +1018,12 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                   ) : (
                     <Check className="h-3.5 w-3.5" />
                   )}
-                  Choose the {(summary?.total ?? 0).toLocaleString('en-US')} shown
+                  Choose the {(summary?.total ?? 0).toLocaleString()} shown
                 </button>
                 {summary && summary.total > max ? (
                   <span className="text-xs text-muted">
-                    That is more than {max.toLocaleString('en-US')}, the most one restore can do.
-                    Narrow it down first.
+                    That is more than {max.toLocaleString()}, the most one restore can do. Narrow it
+                    down first.
                   </span>
                 ) : null}
                 {chosen.size > 0 ? (
@@ -831,7 +1032,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                     className="text-xs text-accent hover:underline"
                     onClick={() => setChosen(new Map())}
                   >
-                    Clear the {chosen.size.toLocaleString('en-US')} chosen
+                    Clear the {chosen.size.toLocaleString()} chosen
                   </button>
                 ) : null}
               </div>
@@ -863,7 +1064,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
               disabled={noChosen}
               onClick={() => setStep('decide')}
             >
-              Continue ({chosen.size.toLocaleString('en-US')} chosen)
+              Continue ({chosen.size.toLocaleString()} chosen)
             </button>
           </div>
         </section>
@@ -872,7 +1073,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
       {step === 'decide' ? (
         <section className="max-w-3xl space-y-5">
           <p className="text-sm">
-            <strong>{review.chosen.toLocaleString('en-US')}</strong>{' '}
+            <strong>{review.chosen.toLocaleString()}</strong>{' '}
             {review.chosen === 1 ? 'record' : 'records'} chosen. Say how to put them back.
           </p>
           <fieldset className="space-y-2">
@@ -914,7 +1115,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                 className="mt-1"
               />
               <span>
-                Also remove the {asked.added.toLocaleString('en-US')}{' '}
+                Also remove the {asked.added.toLocaleString()}{' '}
                 {asked.added === 1 ? 'record' : 'records'} that were added in this period. A record
                 that has related records or was edited since is kept.
               </span>
@@ -929,7 +1130,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                 className="mt-1"
               />
               <span>
-                Also act on the {asked.editedAfter.toLocaleString('en-US')}{' '}
+                Also act on the {asked.editedAfter.toLocaleString()}{' '}
                 {asked.editedAfter === 1 ? 'record' : 'records'} edited again after the period. Only
                 fields that still hold the mistaken value are put back. Left unticked, they are left
                 alone.
@@ -966,10 +1167,10 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
         <section className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="space-y-3">
             <div className="rounded-md border border-border bg-surface-0 px-3 py-2 text-sm font-medium">
-              {review.count.toLocaleString('en-US')} {review.count === 1 ? 'record' : 'records'}{' '}
-              will be restored
+              Up to {review.count.toLocaleString()} {review.count === 1 ? 'record' : 'records'} will
+              be restored
               {review.leftAlone.length > 0
-                ? `, ${review.leftAlone.length.toLocaleString('en-US')} left alone`
+                ? `, ${review.leftAlone.length.toLocaleString()} left alone`
                 : ''}
             </div>
             <ul className="list-disc space-y-1 pl-5 text-sm">
@@ -983,7 +1184,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
             {leftAloneLines(review).length > 0 ? (
               <div className="rounded-md border border-border bg-surface-1 p-3">
                 <p className="mb-1 text-sm font-medium">
-                  Left alone ({review.leftAlone.length.toLocaleString('en-US')})
+                  Left alone ({review.leftAlone.length.toLocaleString()})
                 </p>
                 <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
                   {leftAloneLines(review).map((l) => (
@@ -999,7 +1200,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                   {review.people.slice(0, 5).map((p) => (
                     <tr key={p.name}>
                       <td className="py-1">{p.name}</td>
-                      <td className="py-1 text-right">{p.records.toLocaleString('en-US')}</td>
+                      <td className="py-1 text-right">{p.records.toLocaleString()}</td>
                     </tr>
                   ))}
                   {review.people.length > 5 ? (
@@ -1009,7 +1210,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                         {review.people
                           .slice(5)
                           .reduce((n, p) => n + p.records, 0)
-                          .toLocaleString('en-US')}
+                          .toLocaleString()}
                       </td>
                     </tr>
                   ) : null}
@@ -1032,8 +1233,8 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
             )}
             {review.tooMany ? (
               <p role="alert" className="text-sm text-danger">
-                That is more than {max.toLocaleString('en-US')} records, the most one restore can
-                do. Go back and choose fewer.
+                That is more than {max.toLocaleString()} records, the most one restore can do. Go
+                back and choose fewer.
               </p>
             ) : null}
             {review.needsTypedCount ? (
@@ -1052,6 +1253,16 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
               Nothing is overwritten that someone changed since. You can undo this restore
               afterwards.
             </p>
+            {checking ? (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                The answer was lost. Checking whether it ran...
+              </p>
+            ) : null}
+            <p className="text-xs text-muted">
+              Each record is checked again when you press Restore, so the number can be lower. The
+              result page shows exactly what happened.
+            </p>
             {applyErr ? (
               <p role="alert" className="flex items-start gap-2 text-sm text-danger">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1062,7 +1273,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
               <button
                 type="button"
                 className={btnPrimary}
-                disabled={applying || review.tooMany || !typedOk || review.count === 0}
+                disabled={applying || checking || review.tooMany || !typedOk || review.count === 0}
                 onClick={() => void doApply()}
               >
                 {applying ? (
@@ -1070,7 +1281,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                 ) : (
                   <RotateCcw className="h-4 w-4" />
                 )}
-                Restore {review.count.toLocaleString('en-US')}{' '}
+                Restore up to {review.count.toLocaleString()}{' '}
                 {review.count === 1 ? 'record' : 'records'}
               </button>
               <button
@@ -1137,6 +1348,7 @@ function DoneStep(props: {
 }) {
   const { run, rows } = props;
   const undone = run.status === 'undone';
+  const more = Math.max(0, (run.counts.skipped ?? 0) + (run.counts.partly ?? 0) - rows.length);
   const partial = run.status === 'partial';
   return (
     <section className="max-w-3xl space-y-4">
@@ -1158,17 +1370,16 @@ function DoneStep(props: {
         {COUNT_LABEL.map(([k, label]) =>
           (run.counts[k] ?? 0) > 0 ? (
             <li key={k}>
-              <strong>{(run.counts[k] ?? 0).toLocaleString('en-US')}</strong> {label}
+              <strong>{(run.counts[k] ?? 0).toLocaleString()}</strong> {label}
             </li>
           ) : null,
         )}
       </ul>
       {undone && run.undoCounts ? (
         <p className="text-sm">
-          Undo put back <strong>{(run.undoCounts.undone ?? 0).toLocaleString('en-US')}</strong>{' '}
-          records
+          Undo put back <strong>{(run.undoCounts.undone ?? 0).toLocaleString()}</strong> records
           {(run.undoCounts.skipped ?? 0) > 0
-            ? ` and left ${(run.undoCounts.skipped ?? 0).toLocaleString('en-US')} alone because they were edited since`
+            ? ` and left ${(run.undoCounts.skipped ?? 0).toLocaleString()} alone because they were edited since`
             : ''}
           .
         </p>
@@ -1188,6 +1399,11 @@ function DoneStep(props: {
               </li>
             ))}
           </ul>
+          {more > 0 ? (
+            <p className="mt-1 text-xs text-muted">
+              and {more.toLocaleString()} more were left alone too.
+            </p>
+          ) : null}
         </div>
       ) : null}
 

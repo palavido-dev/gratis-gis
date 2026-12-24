@@ -252,12 +252,31 @@ export function timeZoneLabel(at: Date = new Date(), locale?: string): string {
   }
 }
 
+/** "UTC-08:00" for the browser's offset at that moment. */
+export function utcOffset(d: Date): string {
+  const m = -d.getTimezoneOffset();
+  const sign = m < 0 ? '-' : '+';
+  const a = Math.abs(m);
+  return `UTC${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+}
+
+/** The time zone name for the period itself (a summer period viewed in winter says PDT), both when the clocks changed in between. */
+export function periodZoneLabel(from: Date | null, to: Date | null, locale?: string): string {
+  const a = from ?? to ?? new Date();
+  const b = to ?? from ?? a;
+  const la = timeZoneLabel(a, locale);
+  const lb = timeZoneLabel(b, locale);
+  return la === lb ? la : `${la} at the start, ${lb} at the end`;
+}
+
 /** Why a chosen record will be left alone, in the order the server checks. */
-export type LeftAloneWhy = 'unknown_before' | 'edited_after' | 'added';
+export type LeftAloneWhy = 'unknown_before' | 'edited_after' | 'others_edited' | 'added';
 
 export const LEFT_ALONE_TEXT: Record<LeftAloneWhy, (n: number) => string> = {
   unknown_before: (n) =>
     `${plural(n, 'record has', 'records have')} no earlier history kept, so there is nothing to put back.`,
+  others_edited: (n) =>
+    `${plural(n, 'record was', 'records were')} also edited by someone else in the period, and restoring a whole record would overwrite that. Use "fields" instead to put back only the mistaken edits.`,
   edited_after: (n) =>
     `${plural(n, 'record was', 'records were')} edited again after the period. Tick "also act on records edited after the period" on the previous step to include ${n === 1 ? 'it' : 'them'}.`,
   added: (n) =>
@@ -301,6 +320,8 @@ export function reviewSelection(
   opts: {
     removeAdded: boolean;
     includeEditedAfter: boolean;
+    /** Restoring whole records leaves alone those someone else also edited; the default per-field undo does not. */
+    mode?: 'fields' | 'whole';
     maxRecords?: number;
     /** The person's own units for the distance in the warning. */
     system?: MeasureSystem;
@@ -318,6 +339,7 @@ export function reviewSelection(
   const leftAloneBy: Record<LeftAloneWhy, number> = {
     unknown_before: 0,
     edited_after: 0,
+    others_edited: 0,
     added: 0,
   };
   for (const c of chosen) {
@@ -326,9 +348,11 @@ export function reviewSelection(
         ? 'unknown_before'
         : c.editedAfter && !opts.includeEditedAfter
           ? 'edited_after'
-          : c.kind === 'added' && !opts.removeAdded
-            ? 'added'
-            : null;
+          : opts.mode === 'whole' && c.kind !== 'added' && c.alsoEditedBy.length > 0
+            ? 'others_edited'
+            : c.kind === 'added' && !opts.removeAdded
+              ? 'added'
+              : null;
     if (why) {
       leftAlone.push({ change: c, why });
       leftAloneBy[why] += 1;
@@ -384,7 +408,8 @@ export function reviewSelection(
     spanKm: span,
     warnings,
     needsTypedCount: list.length > 1 && count > TYPED_COUNT_ABOVE,
-    tooMany: chosen.length > max,
+    // The limit is on the ids sent, which are only the records acted on.
+    tooMany: count > max,
   };
 }
 
@@ -420,7 +445,7 @@ export function planLines(r: Pick<Review, 'byKind'>): string[] {
 
 /** The lines for the records chosen but left alone, one per reason that applies. */
 export function leftAloneLines(r: Pick<Review, 'leftAloneBy'>): string[] {
-  return (['edited_after', 'added', 'unknown_before'] as LeftAloneWhy[])
+  return (['edited_after', 'others_edited', 'added', 'unknown_before'] as LeftAloneWhy[])
     .filter((w) => r.leftAloneBy[w] > 0)
     .map((w) => LEFT_ALONE_TEXT[w](r.leftAloneBy[w]));
 }

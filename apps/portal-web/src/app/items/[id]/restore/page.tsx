@@ -8,7 +8,7 @@ export const metadata = { title: 'Restore to a time' };
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ layer?: string }>;
+  searchParams: Promise<{ layer?: string; run?: string }>;
 }
 
 /**
@@ -19,7 +19,7 @@ interface Props {
  */
 export default async function RestorePage(props: Props) {
   const { id } = await props.params;
-  const { layer } = await props.searchParams;
+  const { layer, run } = await props.searchParams;
   let item: Item;
   try {
     item = await apiFetch<Item>(`/api/items/${id}`);
@@ -53,6 +53,7 @@ export default async function RestorePage(props: Props) {
       layers={layers}
       initialLayerId={first.id}
       {...(maxRecords !== undefined ? { maxRecords } : {})}
+      initialRunId={run && /^[0-9a-f-]{36}$/i.test(run) ? run : null}
     />
   );
 }

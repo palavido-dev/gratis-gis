@@ -76,6 +76,14 @@ export type RestoreRunView = {
   undoneAt: Date | null;
 };
 
+export type RestoreRunListItem = RestoreRunView & {
+  /** Who ran it. */
+  by: { id: string; name: string };
+  /** True when the caller ran it, so the caller may undo it. */
+  mine: boolean;
+  searchId: string | null;
+};
+
 export type RestoreRunRowView = {
   id: string;
   action: 'update' | 'create' | 'delete' | 'none';
@@ -734,6 +742,56 @@ export class RestoreApplyService {
     return {
       wrote: out.some((r) => r.writtenObs !== null),
       value: { counts, notice, stopped: false },
+    };
+  }
+
+  /**
+   * The restores run on a layer, newest first. Whoever may restore the layer
+   * may see them all (who, when, how many); only the person who ran one may
+   * undo it. With a search id, only the runs of that search (how a page that
+   * lost an answer finds out whether the restore ran).
+   */
+  async listRuns(
+    user: AuthUser,
+    itemId: string,
+    layerKey: string,
+    opts: { searchId?: string; limit?: number } = {},
+  ): Promise<{ items: RestoreRunListItem[] }> {
+    if (opts.searchId !== undefined && !isUuid(opts.searchId))
+      throw new HttpException({ message: 'searchId must be an id.' }, 400);
+    const take = Math.min(Math.max(1, Math.trunc(opts.limit ?? 20)), 50);
+    const rows = await this.prisma.restoreRun.findMany({
+      where: {
+        orgId: user.orgId,
+        itemId,
+        layerKey,
+        ...(opts.searchId !== undefined ? { searchId: opts.searchId } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take,
+      include: { user: { select: { id: true, fullName: true, username: true } } },
+    });
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        status:
+          r.status === 'applying' && Date.now() - r.createdAt.getTime() > RESTORE_RUN_STALE_MS
+            ? 'partial'
+            : r.status,
+        from: r.fromTime,
+        to: r.toTime,
+        mode: r.mode,
+        removeAdded: r.removeAdded,
+        includeEditedAfter: r.includeEditedAfter,
+        counts: r.counts as Record<string, number>,
+        undoCounts: r.undoCounts as Record<string, number> | null,
+        createdAt: r.createdAt,
+        finishedAt: r.finishedAt,
+        undoneAt: r.undoneAt,
+        by: { id: r.user.id, name: r.user.fullName || r.user.username },
+        mine: r.userId === user.id,
+        searchId: r.searchId,
+      })),
     };
   }
 

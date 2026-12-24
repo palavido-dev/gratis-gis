@@ -430,6 +430,29 @@ d('restore apply and undo', () => {
     await expect(applier.getRun(SAM, run.id, ITEM, VISITS)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("lists a layer's restores, newest first, by search, with who ran them and who may undo", async () => {
+    const id = await make({ condition: 'good' }, 60);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id] });
+    const mine = await applier.listRuns(sam, ITEM, SITES, { searchId: s.id });
+    expect(mine.items.map((r) => r.id)).toEqual([run.id]);
+    expect(mine.items[0]).toMatchObject({ mine: true, searchId: s.id });
+    expect(mine.items[0]!.by.id).toBe(SAM);
+    // Another person who may restore the layer sees it but may not undo it.
+    const theirs = await applier.listRuns(ana, ITEM, SITES, {});
+    expect(theirs.items.find((r) => r.id === run.id)?.mine).toBe(false);
+    // Not another layer's, and not a made-up search id.
+    expect((await applier.listRuns(sam, ITEM, VISITS, {})).items.some((r) => r.id === run.id)).toBe(
+      false,
+    );
+    await expect(applier.listRuns(sam, ITEM, SITES, { searchId: 'nope' })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
   it('a deleted record comes back with the mistaken edits made before the delete taken out', async () => {
     const id = await make({ condition: 'good', notes: 'n0' }, 91);
     const from = await mark();

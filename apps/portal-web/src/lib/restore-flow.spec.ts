@@ -6,6 +6,7 @@ import {
   formatDistance,
   fromLocalInput,
   leftAloneLines,
+  periodZoneLabel,
   planLines,
   periodAround,
   quickPeriods,
@@ -13,6 +14,7 @@ import {
   reviewSelection,
   spanKm,
   timeZoneLabel,
+  utcOffset,
   toLocalInput,
   editedAfterChip,
   type Change,
@@ -255,5 +257,33 @@ describe('units, time zone and geometry helpers', () => {
 
   it('names a time zone', () => {
     expect(timeZoneLabel(new Date('2026-12-24T12:00:00Z'), 'en-US')).toMatch(/\S/);
+  });
+});
+
+describe('limits, others and zones', () => {
+  const opts = { removeAdded: false, includeEditedAfter: false };
+  it('counts the 500 limit on the records acted on, not on those left alone', () => {
+    const acted = Array.from({ length: 490 }, (_, i) => change({ id: `a${i}` }));
+    const alone = Array.from({ length: 30 }, (_, i) =>
+      change({ id: `b${i}`, kind: 'unknown_before' }),
+    );
+    const r = reviewSelection([...acted, ...alone], opts);
+    expect(r.count).toBe(490);
+    expect(r.tooMany).toBe(false);
+  });
+
+  it('leaves alone records others also edited, only when restoring whole records', () => {
+    const rows = [change({ id: 'a', alsoEditedBy: [sam] }), change({ id: 'b' })];
+    expect(reviewSelection(rows, { ...opts, mode: 'fields' }).count).toBe(2);
+    const whole = reviewSelection(rows, { ...opts, mode: 'whole' });
+    expect(whole.count).toBe(1);
+    expect(whole.leftAlone[0]?.why).toBe('others_edited');
+  });
+
+  it('names the offset and the zone of the period itself', () => {
+    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC[+-]\d\d:\d\d$/);
+    expect(
+      periodZoneLabel(new Date('2026-07-01T12:00:00Z'), new Date('2026-07-02T12:00:00Z')),
+    ).toMatch(/\S/);
   });
 });

@@ -10,7 +10,10 @@ export const dynamic = 'force-dynamic';
  * in production even if GRATIS_UX_FIXTURE=1, and in development unless that
  * variable is exactly 1.
  */
-export default function RestoreFixturePage() {
+export default async function RestoreFixturePage(props: {
+  searchParams: Promise<{ run?: string }>;
+}) {
+  const { run } = await props.searchParams;
   if (process.env.NODE_ENV === 'production' || process.env.GRATIS_UX_FIXTURE !== '1') {
     notFound();
   }
@@ -20,6 +23,7 @@ export default function RestoreFixturePage() {
       itemTitle="Field Observations (sample)"
       layers={[{ id: 'obs', label: 'Observations' }]}
       initialLayerId="obs"
+      initialRunId={run ?? null}
     />
   );
 }

@@ -27,7 +27,7 @@ function make(item: Record<string, unknown>, canAdmin: boolean) {
     sharing as unknown as SharingService,
     diff as unknown as RestoreDiffService,
     {} as unknown as RestoreSearchService,
-    {} as unknown as RestoreApplyService,
+    { listRuns: jest.fn().mockResolvedValue({ items: [] }) } as unknown as RestoreApplyService,
   );
   return { c, diff, sharing };
 }
@@ -58,6 +58,7 @@ describe('RestoreController access', () => {
     ['changes', (c, u) => c.changes(u, ITEM, 'obs', body)],
     ['sessions', (c, u) => c.sessions(u, ITEM, 'obs', body)],
     ['available', (c, u) => c.available(u, ITEM, 'obs')],
+    ['runs', (c, u) => c.runs(u, ITEM, 'obs')],
   ];
 
   it.each(calls)(

@@ -225,7 +225,7 @@ export class RestoreController {
   /**
    * Whether the portal should offer Restore to a time for this layer to this
    * person: the switch is on and they are the layer's owner or an admin.
-   * Everyone else gets the same 404 as any other restore route.
+   * Everyone who may not restore this layer gets a 404 or 403, so the page hides the entry.
    */
   @AllowWhenReadOnly()
   @Get('available')
@@ -422,6 +422,25 @@ export class RestoreController {
       mode: dto.mode ?? 'fields',
       removeAdded: dto.removeAdded === true,
       includeEditedAfter: dto.includeEditedAfter === true,
+    });
+  }
+
+  @AllowWhenReadOnly()
+  @Get('runs')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async runs(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('searchId') searchId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const n = limit !== undefined ? Number(limit) : 20;
+    if (!Number.isFinite(n)) throw new BadRequestException('limit must be a number.');
+    return this.applier.listRuns(user, itemId, layerId, {
+      ...(searchId !== undefined ? { searchId } : {}),
+      limit: n,
     });
   }
 
