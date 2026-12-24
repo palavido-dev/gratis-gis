@@ -13,7 +13,12 @@ import {
   normalizePostgisHost,
   postgisGuardedStream,
   postgisHostBlockReason,
+  setStackAddressesForTests,
 } from './postgis-host.js';
+
+// Nothing here reaches real DNS: the stack's addresses are fixed.
+beforeAll(() => setStackAddressesForTests(async () => new Set<string>()));
+afterAll(() => setStackAddressesForTests(null));
 
 describe('postgisHostBlockReason', () => {
   it('allows a LAN address and a normal hostname', () => {
@@ -311,7 +316,8 @@ describe('postgisGuardedStream', () => {
   });
 
   it('does not look up a literal address', async () => {
-    const out = await dial('new', '192.0.2.1', '10.0.0.1', 1);
+    // A saved loopback literal dials this machine only, and nothing is looked up.
+    const out = await dial('saved', '127.0.0.1', '10.0.0.1', 1);
     expect(out.lookedUp).toEqual([]);
   });
 });

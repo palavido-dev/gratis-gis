@@ -182,7 +182,7 @@ export async function assertPostgisHost(
   host: string,
   lookup: HostLookup = defaultLookup,
   denials: HostDenials = currentHostDenials(),
-  stack: StackAddresses = stackServiceAddresses,
+  stack: StackAddresses = defaultStack,
 ): Promise<void> {
   const reason = postgisHostBlockReason(host, denials);
   if (reason) throw new BadRequestException(REFUSAL);
@@ -310,6 +310,13 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
   };
 }
 
+let stackOverride: StackAddresses | null = null;
+/** Tests only: a fixed answer, so they do not reach real DNS. */
+export function setStackAddressesForTests(fn: StackAddresses | null): void {
+  stackOverride = fn;
+}
+const defaultStack: StackAddresses = () => (stackOverride ?? stackServiceAddresses)();
+
 export const stackServiceAddresses: StackAddresses = createStackResolver({
   resolve: (name) => dnsLookup(name, { all: true, verbatim: true }),
   own: () => currentHostDenials().own,
@@ -373,7 +380,7 @@ export function guardedPostgisLookup(
   mode: HostCheckMode,
   lookup: HostLookup = defaultLookup,
   getDenials: () => HostDenials = currentHostDenials,
-  stack: StackAddresses = stackServiceAddresses,
+  stack: StackAddresses = defaultStack,
 ): GuardedLookup {
   return (rawHostname, options, callback) => {
     const hostname = normalizePostgisHost(rawHostname);
@@ -463,7 +470,7 @@ export function postgisGuardedStream(
           }
           void (async () => {
             const denials = (getDenials ?? currentHostDenials)();
-            const set = await (stack ?? stackServiceAddresses)();
+            const set = await (stack ?? defaultStack)();
             if (!answersAllowed(host, [{ address: ip }], denials, mode, set)) return refuse();
             connect(port, dialHost);
           })();
