@@ -15,7 +15,7 @@ export interface LedgerFile {
 }
 
 export interface CleanUpPlan {
-  /** Uploaded by an earlier finished copy of this layer by this person, and not kept by this copy. Removed. */
+  /** Uploaded by an earlier finished copy of this person, on a feature that still exists. Removed only when the add-in names the id. */
   stale: LedgerFile[];
   /** On a feature that is gone, uploaded by a finished copy of this layer by this person. Removed. */
   orphanOwned: LedgerFile[];
@@ -45,5 +45,8 @@ export function sortFiles(
   return plan;
 }
 
-/** Lists in an answer are cut to this many files each; the counts are always whole. */
-export const CLEAN_UP_LIST_LIMIT = 500;
+/** Most files one clean-up page covers. */
+export const CLEAN_UP_PAGE_MAX = 1000;
+
+/** The largest stored file the server hashes when a sha256 is registered with it. */
+export const MOVE_HASH_MAX_BYTES = 25 * 1024 * 1024;

@@ -167,44 +167,57 @@ d('move attachments clean-up', () => {
     expect(one).toMatchObject({ featureId: LIVE, sha256: 'a'.repeat(64), copyJobId: JOB_NOW });
   });
 
+  const ALL = { limit: 1000 };
+
   it('plans the clean-up without removing anything, and only for this person\'s finished copy', async () => {
-    const plan = await svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_NOW);
-    expect(plan.stale.files.map((f) => f.id)).toEqual([file(2)]);
-    expect(plan.orphanOwned.files.map((f) => f.id)).toEqual([file(4)]);
-    expect(plan.orphanPersonal.files.map((f) => f.id).sort()).toEqual([file(5), file(7), file(8)].sort());
+    const plan = await svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_NOW, ALL);
+    expect(plan.stale.map((f) => f.id)).toEqual([file(2)]);
+    expect(plan.orphanOwned.map((f) => f.id)).toEqual([file(4)]);
+    expect(plan.orphanPersonal.map((f) => f.id).sort()).toEqual([file(5), file(7), file(8)].sort());
+    expect(plan.nextCursor).toBeNull();
     expect(await remaining()).toHaveLength(8);
-    await expect(svc.moveCleanUpPlan(ITEM, LAYER, OTHER, JOB_NOW)).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_OLD)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, OTHER, JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_OLD, ALL)).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('keeps a file of an earlier copy that this copy still wants, and refuses to tag anyone else\'s', async () => {
-    // File 2 is wanted again. A person's own file (3) and another person's copy file (6) are not taken over.
-    const res = await svc.moveKeep(ITEM, LAYER, ME, JOB_NOW, [file(2), file(3), file(6)]);
-    expect(res.kept).toBe(1);
-    const tags = (await pool.query<{ id: string; copy_job_id: string | null }>(
-      'SELECT id, copy_job_id FROM feature_attachment WHERE id = ANY($1)', [[file(2), file(3), file(6)]],
-    )).rows;
-    expect(tags.find((t) => t.id === file(2))!.copy_job_id).toBe(JOB_NOW);
-    expect(tags.find((t) => t.id === file(3))!.copy_job_id).toBeNull();
-    expect(tags.find((t) => t.id === file(6))!.copy_job_id).toBe(JOB_OTHERS);
-    // Put it back for the next test.
-    await pool.query('UPDATE feature_attachment SET copy_job_id = $2 WHERE id = $1', [file(2), JOB_OLD]);
+  it('plans a page at a time, so a big layer never loads whole', async () => {
+    const seen: string[] = [];
+    let after: string | undefined;
+    let pages = 0;
+    do {
+      const p = await svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_NOW, { limit: 3, ...(after ? { after } : {}) });
+      seen.push(...p.stale.map((f) => f.id), ...p.orphanOwned.map((f) => f.id), ...p.orphanPersonal.map((f) => f.id));
+      after = p.nextCursor ?? undefined;
+      pages += 1;
+    } while (after);
+    expect(pages).toBe(3);
+    expect(seen.sort()).toEqual([file(2), file(4), file(5), file(7), file(8)].sort());
   });
 
-  it('refuses an id that is not on the personal list, and removes nothing when it does', async () => {
-    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, [file(3)])).rejects.toBeInstanceOf(BadRequestException);
-    expect(await remaining()).toHaveLength(8);
+  it('never removes a stale file that the add-in did not name, even on a feature that still exists', async () => {
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    expect(res).toMatchObject({ removed: 1, staleLeft: 1, orphanPersonalLeft: 3 });
+    // Only the copy's own orphan (4) went. The stale file on the live feature (2) is still there.
+    expect(await remaining()).toEqual([file(1), file(2), file(3), file(5), file(6), file(7), file(8)]);
   });
 
-  it('removes the stale and the copy\'s own orphans, and a person\'s own files only as far as they agreed', async () => {
-    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, [file(5)]);
-    expect(res).toMatchObject({ removed: 3, stale: 1, orphanOwned: 1, orphanPersonalRemoved: 1, orphanPersonalLeft: 2, skipped: [] });
-    // Left: 1 (kept), 3 (a person's file on a live feature), 6 (another person's copy), 7 and 8 (not agreed).
+  it('refuses an id that is not in the page for its kind, and removes nothing when it does', async () => {
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(3)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [file(3)] })).rejects.toBeInstanceOf(BadRequestException);
+    // A stale id named from a page that does not contain it.
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, { limit: 1 }, { staleIds: [file(2)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(await remaining()).toHaveLength(7);
+  });
+
+  it('removes the named stale file and a person\'s own files only as far as they agreed', async () => {
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [file(5)] });
+    expect(res).toMatchObject({ removed: 2, staleLeft: 0, orphanPersonalLeft: 2, skipped: [] });
+    // Left: 1 (this copy's), 3 (a person's file on a live feature), 6 (another person's copy), 7 and 8 (not agreed).
     expect(await remaining()).toEqual([file(1), file(3), file(6), file(7), file(8)]);
   });
 
   it('is safe to run again', async () => {
-    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, []);
-    expect(res).toMatchObject({ removed: 0, stale: 0, orphanOwned: 0, orphanPersonalLeft: 2 });
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    expect(res).toMatchObject({ removed: 0, staleLeft: 0, orphanPersonalLeft: 2 });
   });
 });

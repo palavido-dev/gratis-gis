@@ -30,12 +30,13 @@ import {
   orgOwner,
   type ObjectOwner,
 } from '../storage/object-keys.js';
+import { createHash } from 'node:crypto';
 import type { Writable } from 'node:stream';
 
 import { ZipWriter } from '../org-export/zip-writer.js';
 import { photoDescriptors } from '../org-export/photo-descriptors.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
-import { CLEAN_UP_LIST_LIMIT, sortFiles, type LedgerFile } from './move-attachments.js';
+import { CLEAN_UP_PAGE_MAX, MOVE_HASH_MAX_BYTES, sortFiles, type LedgerFile } from './move-attachments.js';
 
 /**
  * Storage-key prefix the presign path mints for attachment uploads
@@ -264,7 +265,7 @@ export class DataLayerAttachmentsService {
        * edits as part of a copy, and a failed or older job's id marks nothing.
        */
       copyJobId?: string;
-      /** SHA-256 of the file's bytes, as the uploader said. Kept for a move's ledger only. */
+      /** SHA-256 of the file's bytes. The server hashes the stored object itself and refuses a mismatch. */
       sha256?: string;
     } = {},
   ): Promise<FeatureAttachment> {
@@ -330,6 +331,18 @@ export class DataLayerAttachmentsService {
       throw new BadRequestException(
         `Attachment exceeds the ${FEATURE_ATTACHMENT_MAX_BYTES} byte limit`,
       );
+    }
+
+    // A hash the uploader gives is checked here, never taken on its word: the move's ledger skips uploads
+    // by it and the verification compares it. A mismatch refuses the file and removes the object.
+    if (opts.sha256 !== undefined) {
+      const actual = await this.hashStored(input.storageKey, owner, realSize);
+      if (actual !== opts.sha256) {
+        await this.discardUpload(input.storageKey, owner);
+        throw new BadRequestException(
+          'The uploaded file does not match the sha256 given for it, so it was not attached. Upload it again.',
+        );
+      }
     }
 
     // A file labelled as a picture should start like one. When it does not,
@@ -583,6 +596,24 @@ export class DataLayerAttachmentsService {
   // A move to GratisGIS: the ledger and the clean-up at the end of a copy
   // ==========================================================================
 
+  /** Remove an upload that was refused, unless another row names it. */
+  private async discardUpload(key: string, owner: { orgId: string }): Promise<void> {
+    await deleteIfUnreferenced(this.prisma, this.storage, key, owner);
+  }
+
+  /** SHA-256 of a stored object, read by the server. */
+  private async hashStored(key: string, owner: { orgId: string }, size: number): Promise<string> {
+    if (size > MOVE_HASH_MAX_BYTES) {
+      throw new BadRequestException(
+        `A file over ${MOVE_HASH_MAX_BYTES} bytes cannot be registered with a sha256.`,
+      );
+    }
+    const obj = await this.storage.streamObject(key, owner);
+    const h = createHash('sha256');
+    for await (const chunk of obj.body) h.update(chunk as Buffer);
+    return h.digest('hex');
+  }
+
   /** One keyset page of every file on the layer, for the move's ledger (feature id and sha256 is the key). */
   async moveLedger(
     itemId: string,
@@ -617,18 +648,18 @@ export class DataLayerAttachmentsService {
     return new Set(jobs.map((j) => j.id));
   }
 
-  /** Feature ids that have files on the layer and no live feature row now. */
-  private async featuresWithoutRow(itemId: string, layerId: string): Promise<Set<string>> {
+  /** Of these feature ids, the ones with no live feature row now (the latest version is a delete, or none). */
+  private async featuresWithoutRow(itemId: string, layerId: string, featureIds: string[]): Promise<Set<string>> {
+    if (featureIds.length === 0) return new Set();
     const scope = this.dataLayer.scope(itemId, layerId);
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT a.feature_id::text AS id
-      FROM (SELECT DISTINCT feature_id FROM feature_attachment
-            WHERE item_id = ${itemId}::uuid AND layer_id = ${layerId}) a
+      SELECT f.id::text AS id
+      FROM unnest(${featureIds}::uuid[]) AS f(id)
       WHERE NOT EXISTS (
         SELECT 1 FROM (
           SELECT DISTINCT ON (entity) kind
           FROM observation
-          WHERE scope = ${scope} AND entity = a.feature_id
+          WHERE scope = ${scope} AND entity = f.id
           ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
         ) h
         WHERE h.kind <> 'delete'
@@ -636,95 +667,115 @@ export class DataLayerAttachmentsService {
     return new Set(rows.map((r) => r.id));
   }
 
-  private async cleanUpPlanFor(itemId: string, layerId: string, userId: string, copyJobId: string) {
+  /** One page of the layer's files (by id), sorted into what a clean-up could do with each. */
+  private async cleanUpPage(
+    itemId: string,
+    layerId: string,
+    userId: string,
+    copyJobId: string,
+    page: { after?: string; limit: number },
+  ) {
     await this.assertCopyJob(itemId, layerId, userId, copyJobId);
-    const [files, gone, ownJobs] = await Promise.all([
-      this.prisma.featureAttachment.findMany({
-        where: { itemId, layerId },
-        select: {
-          id: true,
-          featureId: true,
-          fileName: true,
-          sizeBytes: true,
-          sha256: true,
-          copyJobId: true,
-          createdBy: true,
-          createdAt: true,
-          storageKey: true,
-        },
-      }),
-      this.featuresWithoutRow(itemId, layerId),
+    const limit = Math.min(Math.max(Math.floor(page.limit), 1), CLEAN_UP_PAGE_MAX);
+    const files = await this.prisma.featureAttachment.findMany({
+      where: { itemId, layerId, ...(page.after ? { id: { gt: page.after } } : {}) },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        featureId: true,
+        fileName: true,
+        sizeBytes: true,
+        sha256: true,
+        copyJobId: true,
+        createdBy: true,
+        createdAt: true,
+        storageKey: true,
+      },
+    });
+    const [gone, ownJobs] = await Promise.all([
+      this.featuresWithoutRow(itemId, layerId, [...new Set(files.map((f) => f.featureId))]),
       this.ownCopyJobs(itemId, layerId, userId),
     ]);
     ownJobs.add(copyJobId);
-    return { plan: sortFiles(files, gone, copyJobId, ownJobs), ownJobs, files };
-  }
-
-  /**
-   * What the clean-up at the end of this copy would do, before it does anything. The lists are cut at
-   * CLEAN_UP_LIST_LIMIT; the counts are whole. `orphanPersonal` is what the person must see and agree to.
-   */
-  async moveCleanUpPlan(itemId: string, layerId: string, userId: string, copyJobId: string) {
-    const { plan } = await this.cleanUpPlanFor(itemId, layerId, userId, copyJobId);
-    const cut = (l: LedgerFile[]) => l.slice(0, CLEAN_UP_LIST_LIMIT);
     return {
-      stale: { count: plan.stale.length, files: cut(plan.stale) },
-      orphanOwned: { count: plan.orphanOwned.length, files: cut(plan.orphanOwned) },
-      orphanPersonal: { count: plan.orphanPersonal.length, files: cut(plan.orphanPersonal) },
+      plan: sortFiles(files, gone, copyJobId, ownJobs),
+      files,
+      nextCursor: files.length === limit ? files[files.length - 1]!.id : null,
     };
   }
 
   /**
-   * Mark files this person's earlier finished copies uploaded as kept by this copy, so the clean-up leaves
-   * them. Only those: a file a person added by hand can never be tagged as part of a copy this way.
+   * What the clean-up would do with one page of the layer's files, before it does anything. The add-in walks
+   * the pages with `nextCursor`, decides which stale files to drop from its own comparison with the source,
+   * and shows the person the files of gone features that are theirs. Removes nothing.
    */
-  async moveKeep(itemId: string, layerId: string, userId: string, copyJobId: string, ids: string[]): Promise<{ kept: number }> {
-    await this.assertCopyJob(itemId, layerId, userId, copyJobId);
-    if (ids.length === 0) return { kept: 0 };
-    if (ids.length > 5000) throw new BadRequestException('At most 5000 files per request.');
-    const earlier = [...(await this.ownCopyJobs(itemId, layerId, userId))].filter((j) => j !== copyJobId);
-    const res = await this.prisma.featureAttachment.updateMany({
-      where: { id: { in: ids }, itemId, layerId, copyJobId: { in: earlier } },
-      data: { copyJobId },
-    });
-    return { kept: res.count };
+  async moveCleanUpPlan(
+    itemId: string,
+    layerId: string,
+    userId: string,
+    copyJobId: string,
+    page: { after?: string; limit: number },
+  ) {
+    const { plan, nextCursor } = await this.cleanUpPage(itemId, layerId, userId, copyJobId, page);
+    return { stale: plan.stale, orphanOwned: plan.orphanOwned, orphanPersonal: plan.orphanPersonal, nextCursor };
   }
 
   /**
-   * The clean-up: remove stale files and the orphans a copy's own earlier uploads left, and the orphans that
-   * are a person's own only when their ids are in `agreeOwnFileIds` (the person has seen the list). Not
-   * counted as edits of the layer: a copy's replace is what made them orphans. Safe to run again.
+   * The clean-up of one page of the layer's files, so a big layer finishes over several calls and carries on
+   * after a stop. Removed:
+   * - files an earlier copy of this person uploaded to a feature that is gone, and
+   * - stale files (an earlier copy's file on a feature that still exists) only when their ids are in
+   *   `staleIds`, which the add-in sends from its own comparison with the source, and
+   * - a person's own files on a gone feature only when their ids are in `agreeOwnFileIds`.
+   * An id that is not in this page's list for its kind is refused and nothing is removed. Not counted as an
+   * edit of the layer: a copy's replace is what made them stale or orphaned, and a person's own file on a
+   * feature that is gone leaves nothing a guard could protect. Safe to run again.
    */
   async moveCleanUp(
     itemId: string,
     layerId: string,
     userId: string,
     copyJobId: string,
-    agreeOwnFileIds: string[],
+    page: { after?: string; limit: number },
+    chosen: { staleIds: string[]; agreeOwnFileIds: string[] },
   ) {
-    const { plan, files } = await this.cleanUpPlanFor(itemId, layerId, userId, copyJobId);
+    const { plan, files, nextCursor } = await this.cleanUpPage(itemId, layerId, userId, copyJobId, page);
+    const stale = new Map(plan.stale.map((f) => [f.id, f] as const));
     const personal = new Map(plan.orphanPersonal.map((f) => [f.id, f] as const));
-    for (const id of agreeOwnFileIds) {
+    for (const id of chosen.staleIds) {
+      if (!stale.has(id)) {
+        throw new BadRequestException(`${id} is not a stale file in this page, so it is not removed.`);
+      }
+    }
+    for (const id of chosen.agreeOwnFileIds) {
       if (!personal.has(id)) {
         throw new BadRequestException(
-          `${id} is not a file of a feature that is gone, so it is not part of the list the person agreed to.`,
+          `${id} is not a file of a feature that is gone in this page, so it is not part of the list the person agreed to.`,
         );
       }
     }
     const keys = new Map(files.map((f) => [f.id, f.storageKey] as const));
-    const doomed = [...plan.stale, ...plan.orphanOwned, ...agreeOwnFileIds.map((id) => personal.get(id)!)];
+    const doomed = [
+      ...plan.orphanOwned,
+      ...chosen.staleIds.map((id) => stale.get(id)!),
+      ...chosen.agreeOwnFileIds.map((id) => personal.get(id)!),
+    ];
+    // One lookup of each kind for the whole page, not two per file.
+    const refs = doomed.map((f) => ({ featureId: f.featureId, storageKey: keys.get(f.id)! }));
+    const formKeys = await this.formReferencedKeys(itemId, layerId, refs);
+    const kept = await this.keptKeys(itemId, layerId, refs);
     const getOwner = this.ownerOnce(itemId);
     let removed = 0;
     const skipped: Array<{ id: string; reason: string }> = [];
     for (const f of doomed) {
       const storageKey = keys.get(f.id)!;
-      const form = await this.formReferencedKeys(itemId, layerId, [{ featureId: f.featureId, storageKey }]);
-      if (form.has(storageKey)) {
-        skipped.push({ id: f.id, reason: 'The photo is an answer on a form.' });
-        continue;
-      }
-      const kept = await this.keptKeys(itemId, layerId, [{ featureId: f.featureId, storageKey }]);
       try {
+        // A photo that is an answer on a form is left alone.
+        if (formKeys.has(storageKey)) {
+          skipped.push({ id: f.id, reason: 'The photo is an answer on a form.' });
+          continue;
+        }
         await this.deleteRowAndObject(getOwner, { id: f.id, storageKey }, kept.has(storageKey), undefined);
         removed += 1;
       } catch (err) {
@@ -734,11 +785,10 @@ export class DataLayerAttachmentsService {
     }
     return {
       removed,
-      stale: plan.stale.length,
-      orphanOwned: plan.orphanOwned.length,
-      orphanPersonalRemoved: agreeOwnFileIds.length,
-      orphanPersonalLeft: plan.orphanPersonal.length - agreeOwnFileIds.length,
+      staleLeft: plan.stale.length - chosen.staleIds.length,
+      orphanPersonalLeft: plan.orphanPersonal.length - chosen.agreeOwnFileIds.length,
       skipped,
+      nextCursor,
     };
   }
 

@@ -11,30 +11,32 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsOptional, IsUUID } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
+import { CLEAN_UP_PAGE_MAX } from './move-attachments.js';
 
-class CopyJobDto {
+class PageDto {
   @IsUUID() copyJobId!: string;
+  /** The last file id of the previous page, from its `nextCursor`. */
+  @IsOptional() @IsUUID() after?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(CLEAN_UP_PAGE_MAX) limit?: number;
 }
 
-class KeepDto extends CopyJobDto {
-  @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) ids!: string[];
-}
-
-class CleanUpDto extends CopyJobDto {
-  /** Files of features that are gone that the person has seen listed and agreed may be removed. */
-  @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) agreeOwnFileIds?: string[];
+class CleanUpDto extends PageDto {
+  /** Stale files (an earlier copy's file on a feature that still exists) the add-in decided to drop. */
+  @IsOptional() @IsArray() @ArrayMaxSize(CLEAN_UP_PAGE_MAX) @IsUUID('all', { each: true }) staleIds?: string[];
+  /** Files of gone features that are a person's own, which the person has seen listed and agreed may go. */
+  @IsOptional() @IsArray() @ArrayMaxSize(CLEAN_UP_PAGE_MAX) @IsUUID('all', { each: true }) agreeOwnFileIds?: string[];
 }
 
 /**
  * The attachment side of a move to GratisGIS: the ledger the add-in reads before it uploads, and the
  * clean-up at the end of a copy (plan A2). All of it needs the right a replace import needs (change every
- * row of the layer), and the clean-up and keep calls name the finished copy of the caller's own.
+ * row of the layer), and the plan and clean-up calls name the finished copy of the caller's own.
  */
 @ApiTags('move-attachments')
 @ApiBearerAuth()
@@ -73,33 +75,26 @@ export class MoveAttachmentsController {
     return this.attachments.moveLedger(itemId, layerId, { ...(after ? { after: after.toLowerCase() } : {}), limit: n });
   }
 
-  /** What the clean-up would remove, and the files of gone features that are a person's own. Removes nothing. */
+  /** What the clean-up would do with one page of files. Removes nothing. */
   @Post('plan')
   @HttpCode(200)
   async plan(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
-    @Body() dto: CopyJobDto,
+    @Body() dto: PageDto,
   ) {
     await this.assertAccess(user, itemId, layerId);
-    return this.attachments.moveCleanUpPlan(itemId, layerId, user.id, dto.copyJobId);
+    return this.attachments.moveCleanUpPlan(itemId, layerId, user.id, dto.copyJobId, {
+      ...(dto.after ? { after: dto.after } : {}),
+      limit: dto.limit ?? 500,
+    });
   }
 
-  /** Mark files an earlier finished copy uploaded as kept by this copy, so the clean-up leaves them. */
-  @Post('keep')
-  @HttpCode(200)
-  async keep(
-    @CurrentUser() user: AuthUser,
-    @Param('id') itemId: string,
-    @Param('layerId') layerId: string,
-    @Body() dto: KeepDto,
-  ) {
-    await this.assertAccess(user, itemId, layerId);
-    return this.attachments.moveKeep(itemId, layerId, user.id, dto.copyJobId, dto.ids);
-  }
-
-  /** The clean-up. A person's own files are removed only when their ids are in `agreeOwnFileIds`. */
+  /**
+   * The clean-up of one page. Stale files go only when named in `staleIds`, a person's own files on a gone
+   * feature only when named in `agreeOwnFileIds`.
+   */
   @Post('clean-up')
   @HttpCode(200)
   async cleanUp(
@@ -109,6 +104,13 @@ export class MoveAttachmentsController {
     @Body() dto: CleanUpDto,
   ) {
     await this.assertAccess(user, itemId, layerId);
-    return this.attachments.moveCleanUp(itemId, layerId, user.id, dto.copyJobId, dto.agreeOwnFileIds ?? []);
+    return this.attachments.moveCleanUp(
+      itemId,
+      layerId,
+      user.id,
+      dto.copyJobId,
+      { ...(dto.after ? { after: dto.after } : {}), limit: dto.limit ?? 500 },
+      { staleIds: dto.staleIds ?? [], agreeOwnFileIds: dto.agreeOwnFileIds ?? [] },
+    );
   }
 }
