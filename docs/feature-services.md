@@ -171,3 +171,7 @@ Web-map layers choose a `feature-service` source and reference an
 item id. At render time the canvas passes the `/geojson` URL straight
 to MapLibre's geojson source, so authorization passes through the
 normal portal proxy and nothing new is invented.
+
+### Sharing while a layer is being moved
+
+A layer whose move state is `copying`, `copied` or `verified` is incomplete, so it stays private to the person moving it until the move is switched. The server refuses (409) every way of opening it to others: sharing the item with people or groups, making it visible to the organization or public (on create or update), and sharing, publishing or creating a map, app or collection that refers to it. Adding such a layer to a map, app or collection that others can already open is refused too. `switched`, `switched back` and `abandoned` lift the rule. The check reads the state written by the move state route and does not depend on it, so it also holds for a layer another install moved.

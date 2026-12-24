@@ -213,6 +213,7 @@ import {
   withoutReferences,
   type ReferenceSource,
 } from './item-references.js';
+import { hasOpenMove, MOVE_SHARE_MESSAGE } from './move-share-guard.js';
 import {
   bareUrlBasesFromEnv,
   orgOwner,
@@ -2049,6 +2050,7 @@ export class ItemsService {
     // here, so this one check covers them all.
     if (input.access !== undefined && input.access !== 'private') {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: input.type, data: input.data });
     }
     // An install that serves many orgs keeps every data layer in the
     // shared observation table (version 3), never in a per-item table.
@@ -3727,6 +3729,15 @@ export class ItemsService {
       input.access !== 'private'
     ) {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: item.type, data: input.data ?? item.data });
+    }
+    // A map, app or collection that others can already open must not gain a layer that is being moved.
+    if (
+      input.data !== undefined &&
+      item.type !== 'data_layer' &&
+      (item.access !== 'private' || ((item as { shares?: unknown[] }).shares?.length ?? 0) > 0)
+    ) {
+      await this.assertNoOpenMove({ type: item.type, data: input.data });
     }
 
     // Form-paired data_layer access invariant.  A form's "submissions"
@@ -5608,12 +5619,32 @@ export class ItemsService {
     return { reassigned };
   }
 
+  /**
+   * Refuse to share an item that is, or opens, a layer in an open move to GratisGIS (see move-share-guard).
+   * A map, app or collection counts when it refers to such a layer, because opening it opens the layer.
+   */
+  async assertNoOpenMove(item: { type: string; data: unknown }): Promise<void> {
+    if (item.type === 'data_layer') {
+      if (hasOpenMove(item.data)) throw new ConflictException(MOVE_SHARE_MESSAGE);
+      return;
+    }
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const refs = referencedItemIds({ type: item.type as ItemType, data: item.data } as never).filter((r) => uuid.test(r));
+    if (refs.length === 0) return;
+    const layers = await this.prisma.item.findMany({
+      where: { id: { in: refs }, type: 'data_layer', deletedAt: null },
+      select: { data: true },
+    });
+    if (layers.some((l) => hasOpenMove(l.data))) throw new ConflictException(MOVE_SHARE_MESSAGE);
+  }
+
   async share(user: AuthUser, id: string, input: ShareItemInput) {
     const item = await this.get(user, id);
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can change sharing');
     }
     assertCanShare(user);
+    await this.assertNoOpenMove(item);
     if (
       input.permission === 'edit' &&
       !itemTypeTakesEditShare(item.type)
