@@ -155,25 +155,30 @@ final class FieldFlowTests: FieldUITestCase {
     /// The microphone gives out while a point's form is open: the form says listening stopped, and the map says it
     /// again, as an alert, once the form is closed (an alert cannot show from the map while the form covers it).
     func testHandsFreeStopWhileTheFormIsOpenIsSaid() {
-        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_in_form"
-        launchAndSignIn()
-        openMap()
-        app.buttons["More"].tap()
-        let row = element("more.voice_points")
-        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
-        row.tap()
-        let pick = button(startingWith: "Sample points")
-        if waitFor(pick, 3) { pick.tap() }
-        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
-        startPointForm()
-        XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
-        let name = app.textFields.firstMatch
-        if name.exists { enter("UI test point", into: name) }
-        app.buttons["Submit"].tap()
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(alert, 30), "the stop was not said on the map once the form closed")
-        XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
-        XCTAssertFalse(element("voice.points.bar").exists, "the session stayed on with nothing listening")
+        // Also with a form the recognizer cannot serve (no voiceable questions, or speech recognition unavailable): the
+        // person is talking to that form too.
+        for mode in ["stop_in_form", "stop_in_form_unsupported"] {
+            app.launchEnvironment["GG_UITEST_VOICE"] = mode
+            launchAndSignIn()
+            openMap()
+            app.buttons["More"].tap()
+            let row = element("more.voice_points")
+            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+            row.tap()
+            let pick = button(startingWith: "Sample points")
+            if waitFor(pick, 3) { pick.tap() }
+            XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+            startPointForm()
+            XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
+            let name = app.textFields.firstMatch
+            if name.exists { enter("UI test point", into: name) }
+            app.buttons["Submit"].tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(waitFor(alert, 30), "the stop was not said on the map once the form closed")
+            XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+            XCTAssertFalse(element("voice.points.bar").exists, "the session stayed on with nothing listening")
+            app.terminate()
+        }
     }
 
     /// With several pictures the larger view moves between them by swipe and by the arrows.
@@ -418,21 +423,37 @@ final class FieldFlowTests: FieldUITestCase {
         launchAndSignIn()
         openMap()
         app.buttons["Layers"].tap()
-        let lines = app.switches["Sample lines"]
+        let lines = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        // The row's middle is its label; the knob is at the right end of the toggle, a fixed distance from its edge (a share of the
-        // width lands beside it on a wide iPad row). The frame is read once the sheet has stopped moving, right before the tap.
+        // Wait until the sheet has stopped moving and the row has a real frame, then tap the switch itself (the toggle
+        // inside the row), so the tap lands on the knob and not on the row's label. A frame of zero height is a row that
+        // is not laid out yet: two equal readings of it are not "stopped" (a tap there landed on the screen's top edge).
         var frame = lines.frame
-        for _ in 0..<10 {
+        var settled = false
+        for _ in 0..<30 {
             Thread.sleep(forTimeInterval: 0.3)
             let now = lines.frame
-            if now == frame { break }
+            if now == frame, now.height > 0, lines.isHittable { settled = true; break }
             frame = now
         }
-        lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
+        let before = lines.frame
+        let knob = lines.switches.firstMatch
         let off = NSPredicate(format: "value == '0'")
-        wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
+        func tapKnob() {
+            if knob.exists { knob.tap() } else {
+                // The row's middle is its label; the knob is at the right end, a fixed distance from the edge.
+                lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
+            }
+        }
+        if !settled { note("Layer switch: the row had not settled before the tap (frame \(before))") }
+        tapKnob()
+        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5) != .completed {
+            // A tap that did nothing is said in the run's notes, not hidden by trying again.
+            note("Layer switch: the first tap did not turn Sample lines off, so it was tapped once more (inner switch found: \(knob.exists); frame before \(before), after \(lines.frame))")
+            tapKnob()
+            wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
+        }
         XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")
         shot("lines-off")
         app.buttons["OK"].tap()
@@ -447,7 +468,7 @@ final class FieldFlowTests: FieldUITestCase {
 
         XCTAssertTrue(waitFor(element("capture.add"), 15), "did not return to the map")
         app.buttons["Layers"].tap()
-        let after = app.switches["Sample lines"]
+        let after = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(after, 10))
         shot("lines-after-outbox")
         XCTAssertEqual(after.value as? String, "0", "Sample lines came back on after a trip to the Outbox")
@@ -489,6 +510,9 @@ final class FieldFlowTests: FieldUITestCase {
         if !pressed { shot("outbox-never-ready") }
         XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 5), "the record never left the Outbox")
         shot("outbox-sent")
+        // The record has left the Outbox, so the portal accepted it: wait for the log to say so rather than read it once.
+        let acceptedBy = Date().addingTimeInterval(20)
+        while FixtureHooks.featurePosts().accepted < 1 && Date() < acceptedBy { sleep(2) }
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }
 }
