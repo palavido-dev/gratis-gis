@@ -19,7 +19,8 @@ export async function isOpenToOthers(
   if (item.access !== 'private') return true;
   const shares = await tx.itemShare.count({ where: { itemId: item.id } });
   if (shares > 0) return true;
-  // One hop: every item whose data mentions the layer, shared or not.
+  // One hop: every item whose data mentions the layer, shared or not. Shared ones come first, so the 500 row
+  // limit can never hide a shared one behind private ones.
   const first = await tx.$queryRaw<Array<{ id: string; shared: boolean }>>`
     SELECT i.id::text AS id,
            (i.access::text <> 'private'
@@ -29,6 +30,7 @@ export async function isOpenToOthers(
       AND i.deleted_at IS NULL
       AND i.id <> ${item.id}::uuid
       AND position(${item.id} in i.data_json::text) > 0
+    ORDER BY shared DESC, i.id
     LIMIT 500`;
   if (first.some((r) => r.shared)) return true;
   if (first.length === 0) return false;
