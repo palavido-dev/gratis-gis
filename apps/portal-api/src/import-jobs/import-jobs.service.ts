@@ -64,6 +64,8 @@ export class ImportJobsService {
     sourceFileName: string;
     sourceLayerName: string;
     mode: 'replace' | 'append';
+    /** Source column whose values become the features' own ids. */
+    idColumn?: string;
     totalFeatures: number | null;
     userId: string;
     orgId: string;
@@ -88,6 +90,7 @@ export class ImportJobsService {
           sourceFileName: input.sourceFileName,
           sourceLayerName: input.sourceLayerName,
           mode: input.mode,
+          ...(input.idColumn ? { idColumn: input.idColumn } : {}),
           createdBy: input.userId,
           orgId: input.orgId,
           totalFeatures: input.totalFeatures,

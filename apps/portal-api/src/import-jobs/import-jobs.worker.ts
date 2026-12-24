@@ -19,6 +19,13 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CopyWriter } from '../engine/copy-writer.js';
 import { dataLayerScope } from '../engine/data-layer.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import {
+  ImportIdError,
+  badIdMessage,
+  globalIdFromValue,
+  idColumnKey,
+  repeatedIdMessage,
+} from './import-id-column.js';
 
 /**
  * In-process worker for ImportJob rows (#115).
@@ -291,6 +298,8 @@ export class ImportJobsWorker implements OnModuleInit {
       // than per-row, immediate enough that a user clicking Cancel
       // sees the import stop within seconds.
       let cancelled = false;
+      // Rows read so far, for naming the row that has no usable id.
+      let rowsSeen = 0;
 
       // Open one COPY transaction for the whole import. PostgreSQL's
       // COPY FROM STDIN is the bulk-load wire protocol -- 5-10x
@@ -347,10 +356,27 @@ export class ImportJobsWorker implements OnModuleInit {
                 // transaction) for the whole file.
                 throw new ImportCancelled();
               }
-              const filtered = batch.map((b) => ({
-                geometry: b.geometry,
-                properties: filterProps(b.properties),
-              }));
+              const filtered = batch.map((b) => {
+                const row = {
+                  geometry: b.geometry,
+                  properties: filterProps(b.properties),
+                } as {
+                  geometry: typeof b.geometry;
+                  properties: Record<string, unknown>;
+                  globalId?: string;
+                };
+                rowsSeen += 1;
+                if (job.idColumn) {
+                  const key = idColumnKey(b.properties, job.idColumn);
+                  const value = key === undefined ? undefined : b.properties[key];
+                  const id = globalIdFromValue(value);
+                  if (id === null) {
+                    throw new ImportIdError(badIdMessage(job.idColumn, rowsSeen, value));
+                  }
+                  row.globalId = id;
+                }
+                return row;
+              });
               const { inserted } =
                 await this.dataLayerFeatures.bulkInsertFeatures(
                   job.itemId,
@@ -405,6 +431,29 @@ export class ImportJobsWorker implements OnModuleInit {
           // a load whose rows were all duplicates leaves the cursor
           // alone. Abort before commit leaves it unchanged too.
           await writer.sealCopy();
+          if (job.idColumn) {
+            // Two rows of the file with one id would be one feature, silently. Say so instead.
+            const repeated = await writer.query<{ entity: string }>(
+              `SELECT entity::text AS entity
+               FROM observation
+               WHERE scope = $1
+                 AND kind = 'create'
+                 AND xmin = pg_current_xact_id()::xid
+               GROUP BY entity
+               HAVING count(*) > 1
+               LIMIT 4`,
+              [scope],
+            );
+            if (repeated.rows.length > 0) {
+              throw new ImportIdError(
+                repeatedIdMessage(
+                  job.idColumn,
+                  repeated.rows.slice(0, 3).map((r) => r.entity),
+                  repeated.rows.length > 3,
+                ),
+              );
+            }
+          }
           if (job.mode === 'append') {
             // Only rows this transaction inserted. Committed history
             // is not deleted. See CopyWriter.dropDuplicateAppendCreates.

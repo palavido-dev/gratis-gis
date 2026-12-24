@@ -1931,6 +1931,9 @@ model ImportJob {
   /// Wizard always creates jobs with mode='replace'; direct API
   /// callers can pass either.
   mode              String
+  /// Source column that holds each feature's own id (a geodatabase GlobalID). When set, the import keeps
+  /// those ids as the portal's feature ids. Null: the portal makes new ones.
+  idColumn          String?         @map("id_column")
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
   createdBy         String          @map("created_by") @db.Uuid

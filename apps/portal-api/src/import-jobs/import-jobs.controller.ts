@@ -11,7 +11,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -25,6 +25,8 @@ class CreateImportJobDto {
   @IsUUID() stagingId!: string;
   @IsString() sourceLayerName!: string;
   @IsOptional() @IsIn(['replace', 'append']) mode?: 'replace' | 'append';
+  /** Source column whose values become the features' own ids (a geodatabase GlobalID). */
+  @IsOptional() @IsString() @MaxLength(128) idColumn?: string;
 }
 
 /**
@@ -124,6 +126,7 @@ export class ImportJobsController {
       sourceFileName: staged.originalName,
       sourceLayerName: dto.sourceLayerName,
       mode: dto.mode ?? 'replace',
+      ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
       totalFeatures,
       userId: user.id,
       orgId: user.orgId,

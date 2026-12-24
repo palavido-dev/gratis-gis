@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// An import that is asked to keep the source's own ids (a geodatabase GlobalID) against real
+// Postgres: the ids become the feature ids, a repeated replace keeps them and their attachments,
+// an id that is missing or repeated fails with a message and writes nothing, and the same id may
+// live in two layers.
+
+import { copyFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Pool } from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient, type ImportJob } from '@prisma/client';
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import { DataLayerFeaturesService } from '../data-layer/features.service.js';
+import { DataLayerEngine } from '../engine/data-layer.js';
+import { EngineService } from '../engine/engine.service.js';
+import { TileCacheService } from '../engine/tile-cache.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { ItemBboxRefreshService } from '../items/item-bbox-refresh.service.js';
+import type { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
+import type { SharingService } from '../items/sharing.service.js';
+import type { AuthSyncService } from '../auth/auth-sync.service.js';
+import { ImportJobsWorker } from './import-jobs.worker.js';
+import type { ImportJobsService } from './import-jobs.service.js';
+import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
+import type { DataLayerTablesService } from '../data-layer/tables.service.js';
+import { IngestService } from '../ingest/ingest.service.js';
+import { applyTestMigrations } from '../testing/apply-test-migrations.js';
+
+const TEST_URL = process.env.TEST_DATABASE_URL;
+const d = TEST_URL ? describe : describe.skip;
+
+if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
+  throw new Error(
+    'REQUIRE_PG_SPECS=1 but TEST_DATABASE_URL is unset; the replace race suite would silently skip.',
+  );
+}
+
+jest.setTimeout(180_000);
+
+const ORG = '22000000-0000-4000-8000-000000000001';
+const USER = '22000000-0000-4000-8000-000000000002';
+const ITEM = '22000000-0000-4000-8000-000000000003';
+const LAYER = 'layer-copy';
+
+function databaseUrl(base: string, name: string): string {
+  const url = new URL(base);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+
+const LAYER_B = 'layer-two';
+const G1 = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+const G2 = '7a9619ff-8b86-d011-b42d-00c04fc964ff';
+const G3 = '8b9619ff-8b86-d011-b42d-00c04fc964ff';
+const braces = (g: string) => `{${g.toUpperCase()}}`;
+
+d('an import that keeps the source ids', () => {
+  let pool: Pool;
+  let prismaClient: PrismaClient;
+  let service: DataLayerFeaturesService;
+  let engine: DataLayerEngine;
+  const dbName = 'gg_import_global_ids';
+  const dbUrl = databaseUrl(TEST_URL!, dbName);
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  const scope = (layer: string) => `data_layer:${ITEM}:${layer}`;
+  const failures: string[] = [];
+
+  function job(mode: 'append' | 'replace', layer = LAYER, idColumn: string | null = 'GlobalID'): ImportJob {
+    return {
+      id: '32000000-0000-4000-8000-000000000010',
+      itemId: ITEM,
+      layerId: layer,
+      stagingId: 'staging',
+      sourceFileName: 'parcels.gdb.zip',
+      sourceLayerName: 'parcels',
+      mode,
+      idColumn,
+      createdBy: USER,
+      orgId: ORG,
+      status: 'running',
+      totalFeatures: 1,
+      processedFeatures: 0,
+      insertedFeatures: 0,
+      errorMessage: null,
+      createdAt: new Date(),
+      startedAt: new Date(),
+      finishedAt: null,
+      lastHeartbeatAt: new Date(),
+    };
+  }
+
+  function worker(rows: Array<Record<string, unknown>>, real?: IngestService) {
+    const ingest =
+      real ??
+      ({
+        streamLayerFromPath: async (
+          _file: string,
+          _layer: string | undefined,
+          onBatch: (
+            batch: Array<{ geometry: unknown; properties: Record<string, unknown> }>,
+            progress: { processed: number; total: number },
+          ) => Promise<void>,
+        ) => {
+          await onBatch(
+            rows.map((properties, i) => ({ geometry: { type: 'Point', coordinates: [i + 1, 2] }, properties })),
+            { processed: rows.length, total: rows.length },
+          );
+          return { fields: [], driver: 'OpenFileGDB', layerName: 'parcels', sourceSrs: 'EPSG:4326', total: rows.length };
+        },
+      } as unknown as IngestService);
+    return new ImportJobsWorker(
+      {
+        isCancelled: async () => false,
+        updateProgress: async () => undefined,
+        markSucceeded: async () => undefined,
+        markFailed: async (_id: string, message: string) => {
+          failures.push(message);
+        },
+        zeroInsertedForCancelled: async () => undefined,
+        zeroInsertedForFailed: async () => undefined,
+      } as unknown as ImportJobsService,
+      ingest,
+      {
+        getStaging: async () => ({ filePath: '/tmp/parcels.gdb.zip', sizeBytes: 12 }),
+      } as unknown as IngestStagingService,
+      service,
+      {
+        stampFeatureCounts: async () => undefined,
+        aggregateBbox: async () => null,
+      } as unknown as DataLayerTablesService,
+      prismaClient as unknown as PrismaService,
+    );
+  }
+
+  async function heads(layer = LAYER): Promise<Map<string, string>> {
+    const r = await pool.query<{ entity: string; kind: string }>(
+      `SELECT DISTINCT ON (entity) entity::text AS entity, kind
+       FROM observation WHERE scope = $1
+       ORDER BY entity, valid_from DESC, tx_time DESC, id DESC`,
+      [scope(layer)],
+    );
+    return new Map(r.rows.map((row) => [row.entity, row.kind]));
+  }
+  const live = async (layer = LAYER) =>
+    [...(await heads(layer))].filter(([, kind]) => kind !== 'delete').map(([id]) => id).sort();
+
+  beforeAll(async () => {
+    const admin = new Pool({ connectionString: TEST_URL, max: 1 });
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    await admin.end();
+    applyTestMigrations(dbUrl, join(__dirname, '../../prisma/migrations'));
+    process.env.DATABASE_URL = dbUrl;
+    pool = new Pool({ connectionString: dbUrl, max: 4 });
+    prismaClient = new PrismaClient({ adapter: new PrismaPg({ connectionString: dbUrl, max: 4 }) });
+    await prismaClient.$queryRaw`SELECT 1`;
+    const prisma = prismaClient as unknown as PrismaService;
+    engine = new DataLayerEngine(new EngineService(prisma), prisma, new TileCacheService());
+    service = new DataLayerFeaturesService(
+      prisma,
+      { notifySourceWrite: async () => undefined } as unknown as DerivedLayerCacheRefreshService,
+      engine,
+      { noteFeatureWrite: () => undefined } as unknown as ItemBboxRefreshService,
+      { visibleWhere: () => ({}) } as unknown as SharingService,
+      { principalForUserId: async () => null } as unknown as AuthSyncService,
+    );
+    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'ids-org', 'Ids Org')`, [ORG]);
+    await pool.query(
+      `INSERT INTO "user" (id, org_id, username, email, full_name, org_role)
+       VALUES ($1, $2, 'ids-user', 'ids@example.test', 'Ids User', 'admin')`,
+      [USER, ORG],
+    );
+    await pool.query(
+      `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at)
+       VALUES ($1, $2, $3, 'data-layer', 'Ids layer', $4::jsonb, now())`,
+      [
+        ITEM,
+        ORG,
+        USER,
+        JSON.stringify({
+          version: 3,
+          layers: [
+            { id: LAYER, syncVersion: 0, fields: [] },
+            { id: LAYER_B, syncVersion: 0, fields: [] },
+          ],
+        }),
+      ],
+    );
+  });
+
+  afterAll(async () => {
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+    await prismaClient?.$disconnect();
+    await pool?.end();
+  });
+
+  beforeEach(() => {
+    failures.length = 0;
+  });
+
+  it('makes the source ids the feature ids, from the braces and capitals a geodatabase gives', async () => {
+    await worker([
+      { NAME: 'a', GlobalID: braces(G1) },
+      { NAME: 'b', GlobalID: braces(G2) },
+    ]).runJob(job('replace'));
+    expect(failures).toEqual([]);
+    expect(await live()).toEqual([G1, G2]);
+  });
+
+  it('keeps the same ids, and a feature that is in both files stays live, when the import is run again', async () => {
+    await pool.query(
+      `INSERT INTO feature_attachment (item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_by)
+       VALUES ($1, $2, $3, 'photo.jpg', 'image/jpeg', 1, 'k1', '/k1', $4)`,
+      [ITEM, LAYER, G1, USER],
+    );
+    // The second file keeps G1, drops G2 and adds G3.
+    await worker([
+      { NAME: 'a2', GlobalID: braces(G1) },
+      { NAME: 'c', GlobalID: braces(G3) },
+    ]).runJob(job('replace'));
+    expect(failures).toEqual([]);
+    const after = await heads();
+    expect(after.get(G1)).not.toBe('delete');
+    expect(after.get(G3)).not.toBe('delete');
+    // G2 left the file, so it is deleted, once, for clients that read changes.
+    expect(after.get(G2)).toBe('delete');
+    const delta = await engine.listDeltaSince({ itemId: ITEM, layerId: LAYER, since: 0 });
+    expect(delta.filter((r) => r.entity === G1 && r.kind === 'delete')).toEqual([]);
+    expect(delta.filter((r) => r.entity === G2 && r.kind === 'delete')).toHaveLength(1);
+    // The attachment row is still there and still points at a live feature.
+    const att = await pool.query(`SELECT 1 FROM feature_attachment WHERE item_id = $1 AND layer_id = $2 AND feature_id = $3`, [ITEM, LAYER, G1]);
+    expect(att.rowCount).toBe(1);
+  });
+
+  it('refuses a row with no usable id, names the row, and writes nothing', async () => {
+    const was = await live();
+    await worker([
+      { NAME: 'a', GlobalID: braces(G1) },
+      { NAME: 'b', GlobalID: braces(G2) },
+      { NAME: 'c', GlobalID: 'not-an-id' },
+    ]).runJob(job('replace'));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/^Row 3: the "GlobalID" column holds "not-an-id", which is not an id\./);
+    expect(failures[0]).toContain('Nothing was imported.');
+    expect(await live()).toEqual(was);
+
+    failures.length = 0;
+    await worker([{ NAME: 'a' }]).runJob(job('replace'));
+    expect(failures[0]).toMatch(/^Row 1: the "GlobalID" column is empty\./);
+    expect(await live()).toEqual(was);
+  });
+
+  it('refuses a file that uses one id twice, names it, and writes nothing', async () => {
+    const was = await live();
+    await worker([
+      { NAME: 'a', GlobalID: braces(G1) },
+      { NAME: 'b', GlobalID: braces(G1).toLowerCase() },
+    ]).runJob(job('replace'));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(`${braces(G1)}`);
+    expect(failures[0]).toContain('more than one row');
+    expect(await live()).toEqual(was);
+  });
+
+  it('skips an id the layer already holds when appending, and adds the new ones', async () => {
+    await worker([
+      { NAME: 'again', GlobalID: braces(G1) },
+      { NAME: 'new', GlobalID: braces(G2) },
+    ]).runJob(job('append'));
+    expect(failures).toEqual([]);
+    // G1 was live and is not written twice; G2 had been deleted and comes back.
+    const creates = await pool.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM observation WHERE scope = $1 AND entity = $2 AND kind = 'create'`,
+      [scope(LAYER), G1],
+    );
+    expect(Number(creates.rows[0]!.n)).toBeLessThanOrEqual(2);
+    expect((await heads()).get(G2)).not.toBe('delete');
+  });
+
+  it('lets another layer hold the same ids', async () => {
+    await worker([
+      { NAME: 'a', GlobalID: braces(G1) },
+      { NAME: 'b', GlobalID: braces(G3) },
+    ]).runJob(job('replace', LAYER_B));
+    expect(failures).toEqual([]);
+    expect(await live(LAYER_B)).toEqual([G1, G3]);
+    expect((await heads(LAYER)).get(G1)).not.toBe('delete');
+  });
+
+  it('keeps ids as before when no column is named', async () => {
+    await worker([{ NAME: 'a', GlobalID: braces(G1) }]).runJob(job('replace', LAYER, null));
+    expect(failures).toEqual([]);
+    const ids = await live();
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).not.toBe(G1);
+  });
+
+  it('reads the ids out of a real file geodatabase', async () => {
+    // A zipped file geodatabase made by GDAL with a GlobalID column of braces and capitals, which is
+    // how GDAL hands over a GlobalID. Not made by ArcGIS Pro: the Pro side is still to be checked.
+    // The importer only reads files under the temp or staging folder, as a staged upload is.
+    const file = join(tmpdir(), `gg-global-ids-${process.pid}.gdb.zip`);
+    copyFileSync(join(__dirname, '../ingest/fixtures/globalid.gdb.zip'), file);
+    const real = new IngestService();
+    const staged = new ImportJobsWorker(
+      {
+        isCancelled: async () => false,
+        updateProgress: async () => undefined,
+        markSucceeded: async () => undefined,
+        markFailed: async (_id: string, m: string) => {
+          failures.push(m);
+        },
+        zeroInsertedForCancelled: async () => undefined,
+        zeroInsertedForFailed: async () => undefined,
+      } as unknown as ImportJobsService,
+      real,
+      { getStaging: async () => ({ filePath: file, sizeBytes: 1 }) } as unknown as IngestStagingService,
+      service,
+      { stampFeatureCounts: async () => undefined, aggregateBbox: async () => null } as unknown as DataLayerTablesService,
+      prismaClient as unknown as PrismaService,
+    );
+    failures.length = 0;
+    try {
+      await staged.runJob(job('replace', LAYER_B));
+    } finally {
+      rmSync(file, { force: true });
+    }
+    expect(failures).toEqual([]);
+    expect(await live(LAYER_B)).toEqual([G1, G2]);
+  });
+});
