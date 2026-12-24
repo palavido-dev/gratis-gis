@@ -648,18 +648,47 @@ export class DataLayerAttachmentsService {
   }
 
   /**
-   * The copy jobs of the move in progress, and only when the layer is copying under this run id. The plan and
-   * the clean-up refuse any other state: a layer that is copied, verified, switched or never started has
-   * nothing to clean up, and a call from another run (or another computer) must not touch this one's files.
+   * The copy jobs of the move in progress, and only when the layer is copying under this run id and its copy
+   * point is still the job in the call. The plan and the clean-up refuse any other state: a layer that is copied,
+   * verified, switched or never started has nothing to clean up, and a call from another run (or another
+   * computer) must not touch this one's files.
    */
-  private async currentMoveJobSet(itemId: string, layerId: string, runId: string, copyJobId: string): Promise<Set<string>> {
-    const item = await this.prisma.item.findFirst({ where: { id: itemId }, select: { data: true } });
-    const layers = (item?.data as { layers?: Array<{ id?: string; moveState?: { state?: string; runId?: string; history?: MoveHistoryStep[] } }> } | null)?.layers;
-    const move = layers?.find((l) => l.id === layerId)?.moveState;
-    if (move?.state !== 'copying' || move.runId !== runId) {
+  private moveJobsFromData(data: unknown, layerId: string, runId: string, copyJobId: string): Set<string> {
+    const layers = (data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string }; moveState?: { state?: string; runId?: string; history?: MoveHistoryStep[] } }> } | null)?.layers;
+    const layer = layers?.find((l) => l.id === layerId);
+    const move = layer?.moveState;
+    if (move?.state !== 'copying' || move.runId !== runId || layer?.copyPoint?.copyJobId !== copyJobId) {
       throw new BadRequestException('This layer is not being copied under that run id, so nothing is cleaned up.');
     }
     return currentMoveJobs(move.history ?? [], copyJobId);
+  }
+
+  private async currentMoveJobSet(itemId: string, layerId: string, runId: string, copyJobId: string): Promise<Set<string>> {
+    const item = await this.prisma.item.findFirst({ where: { id: itemId }, select: { data: true } });
+    return this.moveJobsFromData(item?.data, layerId, runId, copyJobId);
+  }
+
+  /**
+   * Lock the item row against every writer of the move state, and read its data. This is `FOR NO KEY UPDATE`, not
+   * the `FOR UPDATE` of the move's own steps: they still wait for each other (both conflict with it), while the
+   * attachment rows the removal deletes and moves keep their foreign key to the item (which takes `FOR KEY SHARE`
+   * and would otherwise wait for this very lock).
+   */
+  private async lockItemForMove(tx: { $queryRaw<T>(q: TemplateStringsArray, ...v: unknown[]): Promise<T> }, itemId: string): Promise<unknown> {
+    const rows = await tx.$queryRaw<Array<{ data: unknown }>>`
+      SELECT data_json AS data FROM item WHERE id = ${itemId}::uuid FOR NO KEY UPDATE`;
+    return rows[0]?.data;
+  }
+
+  /**
+   * The database's own clock, to the millisecond (rounded up, the precision rows are stamped with). The cut-off
+   * of a clean-up's pages comes from here, not from this process: a clock that runs ahead could make a file
+   * added later look older than the cut-off.
+   */
+  private async databaseNow(): Promise<Date> {
+    const rows = await this.prisma.$queryRaw<Array<{ now: Date }>>`
+      SELECT (date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond') AS now`;
+    return rows[0]!.now;
   }
 
   /** Of these feature ids, the ones with no live feature row now (the latest version is a delete, or none). */
@@ -695,7 +724,11 @@ export class DataLayerAttachmentsService {
     const limit = Math.min(Math.max(Math.floor(page.limit), 1), CLEAN_UP_PAGE_MAX);
     // Pages cover the files that existed when the first page was read. A file added while the person looks at
     // the list is never in a later page, so it can neither shift a page nor be removed unseen.
-    const until = page.until ?? new Date();
+    const dbNow = await this.databaseNow();
+    if (page.until !== undefined && page.until.getTime() > dbNow.getTime()) {
+      throw new BadRequestException('until is in the future. Use the value the first page gave back.');
+    }
+    const until = page.until ?? dbNow;
     const files = await this.prisma.featureAttachment.findMany({
       where: { itemId, layerId, createdAt: { lte: until }, ...(page.after ? { id: { gt: page.after } } : {}) },
       orderBy: { id: 'asc' },
@@ -787,30 +820,41 @@ export class DataLayerAttachmentsService {
     const formKeys = await this.formReferencedKeys(itemId, layerId, refs);
     const kept = await this.keptKeys(itemId, layerId, refs);
     const getOwner = this.ownerOnce(itemId);
-    let removed = 0;
-    const removedIds: string[] = [];
-    const skipped: Array<{ id: string; reason: string }> = [];
-    for (const f of doomed) {
-      const storageKey = keys.get(f.id)!;
-      try {
-        // A photo that is an answer on a form is left alone.
-        if (formKeys.has(storageKey)) {
-          skipped.push({ id: f.id, reason: 'The photo is an answer on a form.' });
-          continue;
+    // The checks above read the layer a moment ago. Right before anything is removed the item row is locked and
+    // the state and run id are read again, so a switch, an abandon or a new run in between loses nothing. The
+    // lock stays until the page is done: no step of the move can interleave with the removals.
+    const { removed, removedIds, skipped } = await this.prisma.$transaction(
+      async (tx) => {
+        const locked = await this.lockItemForMove(tx, itemId);
+        this.moveJobsFromData(locked, layerId, runId, copyJobId);
+        let removed = 0;
+        const removedIds: string[] = [];
+        const skipped: Array<{ id: string; reason: string }> = [];
+        for (const f of doomed) {
+          const storageKey = keys.get(f.id)!;
+          try {
+            // A photo that is an answer on a form is left alone.
+            if (formKeys.has(storageKey)) {
+              skipped.push({ id: f.id, reason: 'The photo is an answer on a form.' });
+              continue;
+            }
+            if (kept.has(storageKey)) {
+              // A form submission still names the object: the row goes, the object stays (nothing to undo).
+              await this.deleteRowAndObject(getOwner, { id: f.id, storageKey }, true, undefined);
+            } else {
+              await this.moveToTrash(await getOwner(), rowsById.get(f.id)!, userId, { itemId, layerId });
+            }
+            removed += 1;
+            removedIds.push(f.id);
+          } catch (err) {
+            // Another run removed it first.
+            if (!(err instanceof Error) || !/Record to delete does not exist|not found/i.test(err.message)) throw err;
+          }
         }
-        if (kept.has(storageKey)) {
-          // A form submission still names the object: the row goes, the object stays (nothing to undo).
-          await this.deleteRowAndObject(getOwner, { id: f.id, storageKey }, true, undefined);
-        } else {
-          await this.moveToTrash(await getOwner(), rowsById.get(f.id)!, userId, { itemId, layerId });
-        }
-        removed += 1;
-        removedIds.push(f.id);
-      } catch (err) {
-        // Another run removed it first.
-        if (!(err instanceof Error) || !/Record to delete does not exist|not found/i.test(err.message)) throw err;
-      }
-    }
+        return { removed, removedIds, skipped };
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
     return {
       removed,
       /** Every file removed in this page: they wait 7 days and can be restored. */

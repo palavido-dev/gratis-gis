@@ -394,4 +394,46 @@ d('move attachments clean-up', () => {
     const now = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
     expect(now.stale.map((f) => f.id)).toContain(file(30));
   });
+
+  it('reads the state and the run id again under the item lock right before removing, so a switch in between loses nothing', async () => {
+    await att(40, LIVE, JOB_OLD);
+    await att(41, GONE, JOB_NOW); // a copy orphan: the clean-up removes it without being asked
+    const internals = svc as unknown as { featuresWithoutRow: (...a: unknown[]) => Promise<Set<string>> };
+    const real = internals.featuresWithoutRow.bind(svc);
+    try {
+      for (const flip of [
+        () => setMove(SAME_MOVE, 'verified'), // the move went on to verified, then switched
+        () => setMove(SAME_MOVE, 'copying', 'a-newer-run'), // another computer started a new run
+        () => setMove(SAME_MOVE, 'abandoned'),
+      ]) {
+        internals.featuresWithoutRow = async (...a: unknown[]) => {
+          const gone = await real(...a);
+          await flip(); // between the plan and the removal
+          return gone;
+        };
+        const before = await remaining();
+        await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(40)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+        expect(await remaining()).toEqual(before);
+        await setMove(SAME_MOVE);
+      }
+    } finally {
+      internals.featuresWithoutRow = real;
+      await setMove(SAME_MOVE);
+    }
+    // And with nothing changing in between, the same call removes them.
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(40)], agreeOwnFileIds: [] });
+    expect(res.removedIds).toEqual(expect.arrayContaining([file(40), file(41)]));
+  });
+
+  it('takes the cut-off from the database clock and refuses one in the future', async () => {
+    const first = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
+    const db = (await pool.query<{ now: Date }>('SELECT clock_timestamp() AS now')).rows[0]!.now;
+    // The cut-off is the database's own time (to the millisecond, rounded up), a moment before this read.
+    expect(Math.abs(new Date(first.until).getTime() - db.getTime())).toBeLessThan(5000);
+    const future = new Date(db.getTime() + 60_000);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: future })).rejects.toThrow(/in the future/);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: future }, { staleIds: [], agreeOwnFileIds: [] })).rejects.toThrow(/in the future/);
+    // The value the first page gave back is accepted.
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: new Date(first.until) })).resolves.toBeDefined();
+  });
 });
