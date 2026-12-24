@@ -15,6 +15,7 @@ import { HousekeepingScheduleService } from './housekeeping-schedule.service.js'
 import { HousekeepingCronService } from './housekeeping-cron.service.js';
 import { ImportedInviteService } from './imported-invite.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
+import { ProviderAddressCheckService } from './provider-address-check.service.js';
 import { KeycloakSyncService } from './keycloak-sync.service.js';
 import { BackupModule } from '../backup/backup.module.js';
 import { AdminAuditController } from './admin-audit.controller.js';
@@ -98,6 +99,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     HousekeepingService,
     HousekeepingScheduleService,
     HousekeepingCronService,
+    ProviderAddressCheckService,
     DiagnosticsService,
     OnboardingService,
     JobsMonitorService,

@@ -131,6 +131,21 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/restore/restore-apply.service.ts": {
+      "prisma": 33,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/data-layer/restore/restore-diff.service.ts": {
+      "prisma": 9,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/data-layer/restore/restore-search.service.ts": {
+      "prisma": 23,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/search-index-jobs.service.ts": {
       "prisma": 1,
       "pg": 0,
@@ -234,6 +249,11 @@
     "apps/portal-api/src/import-jobs/import-jobs.service.ts": {
       "prisma": 1,
       "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/import-jobs/import-jobs.worker.ts": {
+      "prisma": 0,
+      "pg": 4,
       "raw": 0
     },
     "apps/portal-api/src/items/credential-rekey.ts": {

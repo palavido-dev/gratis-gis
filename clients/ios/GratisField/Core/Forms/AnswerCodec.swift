@@ -40,6 +40,47 @@ enum AnswerCodec {
         return nil
     }
 
+    /// A ticked consent box: `{ acknowledged: true, at }` with the moment it was ticked as an ISO instant to the
+    /// millisecond, as the web stores it. Unticked is `{ acknowledged: false }`.
+    static func acknowledge(_ checked: Bool, body: String? = nil, agreeLabel: String? = nil, now: Date = Date()) -> JSONValue {
+        guard checked else { return .object(["acknowledged": .bool(false)]) }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        f.timeZone = TimeZone(identifier: "UTC")
+        var out: [String: JSONValue] = ["acknowledged": .bool(true), "at": .string(f.string(from: now))]
+        // The words that were on screen, kept with the stamp so a later edit of the text cannot change what was agreed to.
+        if let body { out["body"] = .string(body) }
+        if let agreeLabel { out["agreeLabel"] = .string(agreeLabel) }
+        return .object(out)
+    }
+
+    /// Whether a stored consent answer is ticked.
+    static func toAcknowledged(_ value: JSONValue?) -> Bool {
+        if case .object(let o)? = value, case .bool(true)? = o["acknowledged"] { return true }
+        return false
+    }
+
+    /// When a stored consent answer was ticked (the stored text), or nil.
+    static func acknowledgedAt(_ value: JSONValue?) -> String? {
+        if case .object(let o)? = value, case .string(let at)? = o["at"] { return at }
+        return nil
+    }
+
+    /// The parts of a name or an address as `{ part: text }`, the web's shape. A part left empty is left out, and no
+    /// parts at all means no answer (nil).
+    static func fromParts(_ parts: [String: String]) -> JSONValue? {
+        let kept = parts.filter { !$0.value.isEmpty }
+        return kept.isEmpty ? nil : .object(kept.mapValues { .string($0) })
+    }
+
+    /// A stored name or address as `{ part: text }`.
+    static func toParts(_ value: JSONValue?) -> [String: String] {
+        guard case .object(let o)? = value else { return [:] }
+        var out: [String: String] = [:]
+        for (k, v) in o { if case .string(let s) = v { out[k] = s } }
+        return out
+    }
+
     static func fromBoolean(_ value: Bool?) -> JSONValue? { value.map { .bool($0) } }
 
     static func fromChoice(_ value: String?) -> JSONValue? { value.map { .string($0) } }

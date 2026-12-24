@@ -47,7 +47,7 @@ import {
   matchesIfNoneMatch,
   tileOverloadRetryAfterSeconds,
 } from '../engine/tile-cache.service.js';
-import { parsePhotoAppend } from './form-photo-append.js';
+import { formPhotoQuestionNames, formsForPhotoAppend, parsePhotoAppend } from './form-photo-append.js';
 import { assertKeysAttachable } from '../storage/key-ownership.js';
 import { requestAbortSignal } from '../common/request-signal.js';
 import { parseIntEnv } from '../common/env.js';
@@ -122,7 +122,7 @@ import {
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { extractDependencies } from '../items/dependency-extractor.js';
-import { compositeExportColumns, linkedFormQuestions, orphanAnswerQuestions } from './composite-export.js';
+import { resolveExtraColumns } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
@@ -1606,27 +1606,22 @@ export class DataLayerFeaturesController {
 
     // Consent, name, address and grid answers have no declared field;
     // columns for them come from the form(s) that write to this layer, and
-    // from answers whose question is gone, so records already collected
-    // export too. A failure here is logged, never silent, and does not
-    // stop the export.
+    // from answers whose question is gone (every page is read for them
+    // before the header, with the export's own access limits), so records
+    // already collected export too. A failure here is logged, never
+    // silent, and does not stop the export.
     try {
-      const questions = await linkedFormQuestions(
-        this.prisma,
-        item.orgId,
+      const extra = await resolveExtraColumns({
+        prisma: this.prisma,
+        orgId: item.orgId,
         itemId,
-        layerId,
-        (data) => extractDependencies({ type: 'map', data }).itemIds,
-        (m) => csvExportLog.warn(`${itemId}/${layerId}: ${m}`),
-      );
-      const known = new Set<string>();
-      for (const q of questions) {
-        const id = (q as { id?: unknown } | null)?.id;
-        if (typeof id === 'string') known.add(id);
-      }
-      const firstPage = step.done ? [] : (step.value as Array<{ properties?: unknown }>);
-      const all = [...questions, ...orphanAnswerQuestions(firstPage, known, fields.map((f) => f.name))];
-      const reserved = [...fields.map((f) => f.label || f.name), 'geometry_lon', 'geometry_lat', 'geometry_wkt'];
-      const extra = compositeExportColumns(all, fields.map((f) => f.name), reserved);
+        layerKey: layerId,
+        declared: fields.map((f) => f.name),
+        reservedHeaders: [...fields.map((f) => f.label || f.name), 'geometry_lon', 'geometry_lat', 'geometry_wkt'],
+        mapItemIds: (data) => extractDependencies({ type: 'map', data }).itemIds,
+        batches: () => this.v3.iterateFeatures(itemId, layerId, iterOpts),
+        log: (m) => csvExportLog.warn(`${itemId}/${layerId}: ${m}`),
+      });
       if (extra.length > 0) csvOpts.extraColumns = extra;
     } catch (err) {
       csvExportLog.error(
@@ -2502,7 +2497,19 @@ export class DataLayerFeaturesController {
       collection: { id: dataCollectionId, op: 'attach' },
       addOnly: true,
     });
-    const added = parsePhotoAppend(body, new Set((layer.fields ?? []).map((f) => f.name)));
+    // A file question need not be bound to a column, so the form that writes to this layer names its own too.
+    const forms = await formsForPhotoAppend(
+      this.prisma,
+      this.items,
+      user,
+      dataCollectionId,
+      (item as { orgId: string }).orgId,
+      itemId,
+      layerId,
+    );
+    const questionNames = new Set((layer.fields ?? []).map((f) => f.name));
+    for (const name of formPhotoQuestionNames(forms)) questionNames.add(name);
+    const added = parsePhotoAppend(body, questionNames);
     // Only uploads issued to this caller, as every other route that takes a storage key.
     await assertKeysAttachable(
       this.prisma,

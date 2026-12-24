@@ -144,6 +144,15 @@ d('FeatureServer queries', () => {
     expect(await svc.count(layer(), q({ where: "seen >= DATE '2026-01-01'" }))).toBe(1);
   });
 
+  it('returns ObjectIDs in the order the query asks for, which is how Pro sorts its attribute table', async () => {
+    const asc = await svc.ids(layer(), q({ orderByFields: 'n ASC' }));
+    const desc = await svc.ids(layer(), q({ orderByFields: 'n DESC' }));
+    expect(asc).toEqual([await oidOf(E(1)), await oidOf(E(2)), await oidOf(E(3)), await oidOf(E(4))]);
+    expect(desc).toEqual([...asc].reverse());
+    // OBJECTID DESC must also come back descending, not ascending.
+    expect(await svc.ids(layer(), q({ orderByFields: 'OBJECTID DESC' }))).toEqual([...asc].sort((a, b) => b - a));
+  });
+
   it('narrows to objectIds and to a geometry', async () => {
     const two = await oidOf(E(2));
     expect(await svc.ids(layer(), q({ objectIds: `${two},999999999` }))).toEqual([two]);

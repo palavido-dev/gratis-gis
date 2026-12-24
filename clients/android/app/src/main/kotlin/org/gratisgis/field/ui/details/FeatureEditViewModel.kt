@@ -34,6 +34,7 @@ import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.ui.BlobInfo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -529,6 +530,8 @@ class FeatureEditViewModel(
                 ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }
               }
             }
+            // An entry the person took out of a record not yet sent takes its files with it.
+            val removedEntries = EntryIds.all(feature.properties) - EntryIds.all(out.properties)
             if (changed.isNotEmpty() || out.blobs.isNotEmpty() || trimmed.isNotEmpty()) {
               loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release)
             } else {
@@ -544,6 +547,7 @@ class FeatureEditViewModel(
                 )
               }
             }
+            runCatching { app.blobStore.deleteEntryFiles(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId, removedEntries) }
             closed = true
             persist(null)
             photoWatch?.cancel()

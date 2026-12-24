@@ -2,6 +2,7 @@
 package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -65,8 +66,9 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
     tonalElevation = androidx.compose.ui.unit.Dp(6f),
   ) {
+    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
     Row(
-      Modifier.padding(start = Spacing.s16, end = Spacing.s8).semantics { liveRegion = LiveRegionMode.Polite },
+      Modifier.padding(start = Spacing.s16, end = Spacing.s8),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
@@ -83,6 +85,14 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
           Text(stringResource(R.string.undo_capture_action), color = MaterialTheme.colorScheme.inversePrimary)
         }
       }
+    }
+    if (current.leftBlank.isNotEmpty() && !tooLate) {
+      Text(
+        stringResource(R.string.undo_capture_left_blank, current.leftBlank.joinToString(", ")),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(start = Spacing.s16, end = Spacing.s16, bottom = Spacing.s12).testTag("capture.left_blank"),
+      )
+    }
     }
   }
 }

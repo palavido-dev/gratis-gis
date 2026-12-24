@@ -536,8 +536,11 @@ d('CopyWriter on PostGIS', () => {
       });
       await new Promise((resolve) => setTimeout(resolve, 200));
       const advisory = await pool.query<{ n: string }>(
+        // Advisory locks are counted server-wide by default, so a suite running in parallel in another
+        // database would show up here. Count only this test's own database.
         `SELECT count(*)::text AS n FROM pg_locks
-         WHERE locktype = 'advisory' AND granted`,
+         WHERE locktype = 'advisory' AND granted
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
       );
       expect(settled).toBe(false);
       expect(Number(advisory.rows[0]?.n)).toBe(0);

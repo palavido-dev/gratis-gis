@@ -49,3 +49,5 @@ e8b46a987819447ad99a5352839bb31f0e5bc1a4:apps/portal-api/src/auth/esri-provider-
 3eef9164658780e7e2303ff95c2ff1d0680d836c:apps/portal-api/src/common/request-log.spec.ts:generic-api-key:14
 # Test-only WebSocket handshake nonce in infra/chromium/gateway.test.mjs (PR 2054); replaced by a generated one.
 a9222eb52ecbda0a1cf6c6d5fc070644b1402cdb:infra/chromium/gateway.test.mjs:generic-api-key:32
+# 2026-12-24: a CI cache key (pgjdbc-42.7.7-<first 8 of the jar checksum>), not a credential. Later commits allow the line inline.
+ff1055a1b1048412bdb5a1043c329369c19f3fe9:.github/workflows/ci.yml:generic-api-key:418

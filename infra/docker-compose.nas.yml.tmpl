@@ -96,6 +96,8 @@ services:
       # 1 = no setup questions on the status page (scripted installs):
       # the first admin password is printed in this container's log.
       GRATIS_UNATTENDED: ${GRATIS_UNATTENDED:-}
+      # Set to false to send mail through a relay that offers no TLS.
+      SMTP_REQUIRE_ENCRYPTION: ${SMTP_REQUIRE_ENCRYPTION:-}
       GRATIS_HTTP_PORT: *GRATIS_HTTP_PORT
       GRATIS_S3_PORT: *GRATIS_S3_PORT
       GRATIS_S3_URL: ${GRATIS_S3_URL:-}
@@ -314,6 +316,7 @@ __NAS_INIT_BODY__
       POSTGIS_LIVE_DENY_HOSTS: ${POSTGIS_LIVE_DENY_HOSTS:-}
       POSTGIS_LIVE_ALLOW_HOSTS: ${POSTGIS_LIVE_ALLOW_HOSTS:-}
       SMTP_ALLOW_PLAINTEXT_AUTH: ${SMTP_ALLOW_PLAINTEXT_AUTH:-}
+      SMTP_REQUIRE_ENCRYPTION: ${SMTP_REQUIRE_ENCRYPTION:-}
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
       OGC_RENDER_WORKERS: ${OGC_RENDER_WORKERS:-}
       OGC_RENDER_QUEUE: ${OGC_RENDER_QUEUE:-}
@@ -359,6 +362,8 @@ __NAS_INIT_BODY__
       # `1` turns off the sample data and showcase seeders (API refuses,
       # buttons hidden). Needed by portal-web too.
       PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
+      # `1` turns on the Restore to a time API (off until its screens ship).
+      PORTAL_RESTORE_TO_A_TIME: ${PORTAL_RESTORE_TO_A_TIME:-}
       # DNS servers for custom-address checks (comma list, or `system`).
       GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
       # Sign-in through one provider only (single organization). Empty means

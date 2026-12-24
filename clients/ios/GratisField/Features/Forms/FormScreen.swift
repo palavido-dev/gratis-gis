@@ -21,6 +21,10 @@ struct FormScreen: View {
     /// A hands-free session's microphone, and what to do after "point" has saved this record.
     var voiceSession: VoiceMic?
     var onNextPoint: (() -> Void)?
+    /// A hands-free session stopped before this form opened: said once on the form, then handed back as shown.
+    var voiceStopped: VoiceProblem?
+    var onStopShown: (() -> Void)?
+    @State private var stopShown: VoiceProblem?
 
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
@@ -34,7 +38,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
-                if voice.supported { VoiceBar(mic: voice.mic) { voice.toggle() } }
+                if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {
@@ -55,6 +59,9 @@ struct FormScreen: View {
         .onChange(of: scenePhase) { phase in
             voice.mic.appVisible = phase == .active
             if phase != .active { voice.stopOwn() }
+        }
+        .onAppear {
+            if let v = voiceStopped, stopShown == nil { stopShown = v; onStopShown?() }
         }
         .onDisappear { voice.detach() }
         .background(Contour.surface0.ignoresSafeArea())
@@ -119,6 +126,7 @@ struct FormScreen: View {
                         .font(FieldFont.title)
                         .foregroundStyle(Contour.ink)
                 }
+                if pageIndex == 0, !blockedNames.isEmpty { webBlockedNote }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
                 if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
@@ -126,6 +134,17 @@ struct FormScreen: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// The required questions the phone cannot answer, named at the top of the first page and again above Submit.
+    private var blockedNames: [String] { WebOnlyQuestions.blocking(WebOnlyQuestions.of(controller.model, controller.snapshot)) }
+
+    private var webBlockedNote: some View {
+        Text(String(format: String(localized: "form_web_blocked"), blockedNames.joined(separator: ", ")))
+            .font(FieldFont.secondary)
+            .foregroundStyle(Contour.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("form.web_blocked")
     }
 
     private var visibleQuestions: [FormQuestion] {
@@ -137,6 +156,8 @@ struct FormScreen: View {
     /// Submit, 56 pt tall (Android).
     private var footer: some View {
         VStack(spacing: 0) {
+            // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
+            if isLastPage, !blockedNames.isEmpty { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
             footerRow
             if let onSaveDraft {
                 // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.

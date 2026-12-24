@@ -34,7 +34,7 @@ final class NetworkTests: XCTestCase {
         XCTAssertEqual(list.items.map(\.id), ["b"])
         XCTAssertTrue(list.whole)
         let comps = URLComponents(url: try XCTUnwrap(seen.first?.url), resolvingAgainstBaseURL: false)
-        XCTAssertEqual(Set(comps?.queryItems ?? []), [URLQueryItem(name: "type", value: "network"), URLQueryItem(name: "limit", value: "200")])
+        XCTAssertEqual(Set(comps?.queryItems ?? []), [URLQueryItem(name: "type", value: "network"), URLQueryItem(name: "limit", value: "100"), URLQueryItem(name: "offset", value: "0")])
     }
 
     func testAPackageStreamsItsLinesAndEndsDoneWithItsVersion() async throws {

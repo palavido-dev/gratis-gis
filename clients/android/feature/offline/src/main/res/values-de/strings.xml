@@ -62,6 +62,10 @@
     <string name="account_signed_out">Abgemeldet</string>
     <string name="account_session_ok">Angemeldet</string>
     <string name="account_storage_title">Speicher auf diesem Gerät</string>
+    <string name="account_networks_title">Gespeicherte Versorgungsnetze</string>
+    <string name="account_networks_hint">Versorgungsnetze, die auf diesem Telefon für das Verfolgen ohne Verbindung gespeichert sind. Das Entfernen gibt Speicher frei; das Netz wird beim nächsten Öffnen mit Verbindung erneut geladen.</string>
+    <string name="account_network_remove_title">Dieses Netz entfernen?</string>
+    <string name="account_network_remove_body">%1$s ist auf diesem Telefon gespeichert und belegt %2$s. Das Entfernen gibt den Speicher frei. Es wird beim nächsten Öffnen mit Verbindung erneut geladen.</string>
     <string name="account_storage_loading">Wird berechnet…</string>
     <string name="account_storage_total">%1$s belegt</string>
     <string name="account_storage_empty">Auf diesem Gerät ist noch nichts gespeichert.</string>

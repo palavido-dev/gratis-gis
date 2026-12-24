@@ -15,6 +15,13 @@ recorded in infra/azure/customdata.default.sha256.
 Run --update only when you mean to change what a new VM boots with, and say
 in the change that installs deployed earlier cannot take the new custom
 data (they need a rebuilt VM, or the file copied over by hand).
+
+Known, low priority: gg-seed-keyvault.sh (part of the custom data) builds each
+request with `jq -n --arg v "$value"`, which puts a secret's value on jq's
+command line, readable in the process list for a moment. It is run once by an
+administrator on the VM, so only a process on the VM itself could see it. It
+gets fixed the next time the custom data has to change anyway (printf the
+value into `jq -Rs`, as gg-vault-update.sh does).
 """
 import base64, hashlib, pathlib, re, sys
 

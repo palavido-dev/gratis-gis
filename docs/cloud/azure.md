@@ -206,14 +206,24 @@ vCPUs, or `az quota` if you use it. Small requests are often approved
 within minutes. If your region has nothing open, try a nearby region
 (the Bastion Developer SKU is not in every region; see `bastionMode`).
 
+With a managed database (`databaseMode=flexible`), the region must allow both
+the VM size and the database size. A region can refuse new managed servers for
+a subscription even when VMs are fine. Check the database before creating
+anything:
+
+```bash
+az postgres flexible-server list-skus -l eastus2 -o table
+az vm list-skus -l eastus2 --size Standard_D4as_v7 -o table
+```
+
 Set the size in `vmSize`. Sizes in the v3 to v5 series use SCSI disks
 and need `diskControllerType` `SCSI`, the default. The v6 and v7 series
 only take NVMe: set `diskControllerType` to `NVMe`, and the
 template attaches the data disk by its NVMe path
 (`/dev/disk/azure/data/by-lun/0`, from the azure-vm-utils package that
-Ubuntu 24.04 images ship). NVMe is untested here: check on first deploy
-that the data disk is mounted at `/var/lib/docker`
-(`findmnt /var/lib/docker`).
+Ubuntu 24.04 images ship). A Standard_D4as_v7 VM with NVMe booted and
+mounted the data disk correctly in a trial; still check on first deploy
+that it is mounted at `/var/lib/docker` (`findmnt /var/lib/docker`).
 
 Azure does not let you change a single VM's custom data (the first-boot
 text) after it is created. The template keeps the default text the same
@@ -294,6 +304,19 @@ sudo -E /usr/local/sbin/gg-seed-keyvault
 sudo systemctl restart gratisgis-secrets
 unset GG_KV_TOKEN
 ```
+
+`--dry-run` does not read the vault: it lists every secret it would
+store and counts them as "stored" (for example "35 stored, 0 already
+there"), even when all of them exist already. The real run leaves existing
+secrets alone. To see what the vault holds against the files, run
+`sudo infra/azure/scripts/gg-secrets-check.sh` (names only; it exits 0 when
+they agree).
+
+To check what is stored, list the secrets from the VM, not from your own
+computer. Key Vault only accepts traffic from the VM's subnet (and the ranges
+in `adminAllowedIpRanges`), so `az keyvault secret list` from an
+administrator's PC fails with `ForbiddenByFirewall` unless that address is
+allowed.
 
 Each variable becomes one secret: `POSTGRES_PASSWORD` is stored as
 `prod-postgres-password`, `PGBACKREST_REPO1_TYPE` in `.env.pitr` as
@@ -384,6 +407,13 @@ sudo systemctl restart gratisgis-secrets
 cd /opt/gratis-gis && sudo ./infra/deploy.sh
 ```
 
+The same applies to settings you edit in `infra/.env.prod` (for example
+`POSTGRES_URL_PARAMS`): the vault replaces the file at every boot, so a
+setting changed only in the file is undone silently. Store it with
+`sudo infra/azure/scripts/gg-vault-update.sh NAME[,NAME]` (existing
+secrets are otherwise left alone). `doctor.sh` lists, by name, the variables
+that differ between the vault and the file.
+
 Some secrets need more than a new value: the credential encryption key
 has a re-encrypt procedure that must run first
 ([secret-rotation.md](../operations/secret-rotation.md)). Never change
@@ -403,6 +433,11 @@ does not enforce one.
   Microsoft Entra ID) are covered in [sign-in-providers.md](../sign-in-providers.md).
 
 ## Certificates and DNS
+
+Create the three A records and wait until they resolve to the VM's public
+IP before the first deploy (`getent hosts <name>` on the VM). Caddy's first
+certificate attempts fail while a name does not resolve, and Let's Encrypt
+then rate-limits retries.
 
 Caddy gets certificates from Let's Encrypt for all three names, which
 needs inbound 80 and 443 from the internet and the three A records to
@@ -510,6 +545,12 @@ A deallocated VM stops compute billing only. Disks, the public IP, VM
 backups, Key Vault and the storage account keep billing. For a test,
 set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
 `budgetAmount`), and use `infra/azure/gg-azure.sh stop` and `start`.
+
+**What it costs to leave a managed database server stopped.** Azure starts a
+stopped Flexible Server again by itself after 7 days, and it then bills like
+a running one. To keep one off, stop it again every week, or delete it
+(after you have a backup you trust). The same applies to a server made by a
+point-in-time restore.
 
 ## Tearing down a test install
 

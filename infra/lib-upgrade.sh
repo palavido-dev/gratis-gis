@@ -204,11 +204,24 @@ gg_restore_volumes() {
   local image="$1" dir="$2" key vol mode
   local merge=" ${GG_MERGE_VOLUMES-portal-api-backups} "
   [[ -s "$dir/MANIFEST" ]] || { echo "No MANIFEST in $dir." >&2; return 1; }
+  # The image comes first: without it nothing can be unpacked, and that says
+  # nothing about the copy.
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    echo "  The helper image ($image) that unpacks the copy is not on this server. The copy itself was not checked." >&2
+    echo "  Nothing was changed. Load or pull any image that has tar and sh, then run the rollback again with it set:" >&2
+    echo "  GG_HELPER_IMAGE=<image> (the portal's own image works)." >&2
+    return 1
+  fi
+  local out
   while IFS=$'\t' read -r key vol; do
     [[ -z "$key" ]] && continue
-    docker run --rm --user 0:0 --entrypoint tar \
-      -v "$dir":/in:ro "$image" -tf "/in/$key.tar" >/dev/null 2>&1 || {
-      echo "  $key: the saved copy ($dir/$key.tar) is missing or damaged. Nothing was changed." >&2
+    if [[ ! -s "$dir/$key.tar" ]]; then
+      echo "  $key: the saved copy ($dir/$key.tar) is missing or empty. Nothing was changed." >&2
+      return 1
+    fi
+    out="$(docker run --rm --user 0:0 --entrypoint tar \
+      -v "$dir":/in:ro "$image" -tf "/in/$key.tar" 2>&1 >/dev/null)" || {
+      echo "  $key: the saved copy ($dir/$key.tar) cannot be read: ${out%%$'\n'*}. Nothing was changed." >&2
       return 1
     }
   done < "$dir/MANIFEST"

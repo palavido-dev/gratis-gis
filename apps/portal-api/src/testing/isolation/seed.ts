@@ -599,6 +599,35 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     `INSERT INTO assistant_edit_row (batch_id, org_id, entity) VALUES ($1, $2, $3)`,
     [editBatch, id, randomUUID()],
   );
+  // A frozen restore search of the org's admin, with one record in it.
+  const restoreSearch = await ins(
+    `INSERT INTO restore_search (org_id, item_id, layer_key, user_id, from_time, to_time, candidates, expires_at)
+     VALUES ($1, $2, $3, $4, now() - interval '2 hours', now() - interval '1 hour', 1, now() + interval '1 day') RETURNING id`,
+    [id, layer, fx.layerId, admin.id],
+  );
+  fx.jobs.restoreSearch = restoreSearch;
+  const restoreEntity = randomUUID();
+  fx.jobs.restoreEntity = restoreEntity;
+  await pool.query(
+    `INSERT INTO restore_candidate (search_id, org_id, entity, kind, first_tx, last_tx, edit_count, editors, last_obs, loc)
+     VALUES ($1, $2, $3, 'changed', now() - interval '90 minutes', now() - interval '80 minutes', 1, ARRAY[$4::text], $5, ST_SetSRID(ST_MakePoint(1, 1), 4326))`,
+    [restoreSearch, id, restoreEntity, admin.id, randomUUID()],
+  );
+  // A finished restore of the org's admin, with one record in it.
+  const restoreRun = await ins(
+    `INSERT INTO restore_run (org_id, item_id, layer_key, user_id, from_time, to_time, mode, status, finished_at)
+     VALUES ($1, $2, $3, $4, now() - interval '2 hours', now() - interval '1 hour', 'fields', 'applied', now()) RETURNING id`,
+    [id, layer, fx.layerId, admin.id],
+  );
+  fx.jobs.restoreRun = restoreRun;
+  await pool.query(
+    `INSERT INTO restore_run_row (run_id, org_id, entity, action, written_obs) VALUES ($1, $2, $3, 'update', $4)`,
+    [restoreRun, id, randomUUID(), randomUUID()],
+  );
+  await pool.query(
+    `INSERT INTO restore_run_pick (run_id, org_id, picked) VALUES ($1, $2, '[]'::jsonb)`,
+    [restoreRun, id],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;
@@ -704,6 +733,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
       `INSERT INTO layer_storage_usage (item_id, layer_key, org_id) VALUES ($1, $2, $3)
        ON CONFLICT (item_id, layer_key) DO NOTHING`,
       [layer, LAYER_ID, id],
+    ],
+    [
+      `INSERT INTO item_source_fingerprint (item_id, org_id, fingerprint) VALUES ($1, $2, $3)
+       ON CONFLICT (item_id) DO NOTHING`,
+      [layer, id, `seed-${id}`],
     ],
     [`INSERT INTO search_index_build (org_id, status) VALUES ($1, 'succeeded')`, [id]],
     [

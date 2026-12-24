@@ -341,6 +341,23 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/init-external-db.pg.test.sh
 
+      - name: Moving an existing install (dump, restore list, restore as the owner)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: |
+          # pg_dump and pg_restore must match the server's major version.
+          # The runner image's own repository stops at an older major version.
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          PATH=/usr/lib/postgresql/17/bin:$PATH bash infra/restore-list.pg.test.sh
+
+      - name: Real prisma migrate deploy from the guarded migrations
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/external-db-prisma.test.sh
+
       - name: Upgrade safety gate (real migrations table)
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
@@ -389,6 +406,16 @@ jobs:
             PGPASSWORD=tlspw psql "host=db.test.local user=postgres dbname=tlsdb sslmode=require" -c 'select 1' >/dev/null 2>&1 && break
             sleep 2
           done
+
+      # The JDBC driver comes from Maven Central, which rate-limits busy
+      # runners (HTTP 429). Restore it from the cache; the test downloads it
+      # (checksum pinned, three sources) only when the cache is empty.
+      - name: Cache the JDBC driver
+        id: jdbc-cache
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/tls/pgjdbc.jar
+          key: pgjdbc-42.7.7-157963d6 # gitleaks:allow
 
       - name: Check each client
         env:

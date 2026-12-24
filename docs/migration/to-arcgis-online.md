@@ -148,7 +148,29 @@ Findings and what was done about each:
 2. **Pick lists did not arrive.** The layer reader shared with the organization export dropped each field's pick list or range before the export saw it, so none was sent (the yes/no lists, which are built on the way, did arrive). The reader now keeps them, and a field that uses a shared pick list item gets that list's entries as its pick list (a list that is missing or empty is named in the dry run and not sent). A field that holds several choices as one text is sent without a list, and the dry run says so. Not yet confirmed live.
 3. **Blank web map.** A web map with an empty list of base layers draws nothing, so when the map has no basemap of its own the web map now names ArcGIS's topographic basemap. That alone was not enough: the map still opened blank. Test web maps in the same account showed the cause was the starting view, written as a point and a scale. Map Viewer shows nothing for that. It now writes the starting view as an extent, as Map Viewer itself saves it, and a test web map written that way drew the layer with its colours.
 
-Fix 2 and the full fix 3 are **not yet confirmed in a send from the portal** (the extent view was confirmed on a hand-made test map). Fields that hold several choices carry the list of choices in their field description (also unconfirmed live). Still to check after a run with them: the pick lists on the fields, the web map drawing the layer with its colours, the popup fields, and the starting view, and a long text value over 4000 characters (unlimited text is sent as 4000 characters, so check what happens to a longer one).
+### Third run, with fixes 2 and 3
+
+Same layer item and map, sent from the demo portal after the fixes were merged. It succeeded: 78 features and 19 attachments, nothing failed or skipped.
+
+| Check | Result |
+| --- | --- |
+| Web map | Fixed. It opens in Map Viewer with the Topographic basemap, the trees drawn in colour by condition, and the start view on the town. |
+| Pick lists | Fixed. Species (a shared pick list item, 14 entries), condition, planting site, action needed and the yes/no field arrive as lists. A number range (trunk diameter) arrives as a range. Fields that had no pick list stay plain text. |
+| Multiple choice field | Sent as one text of 4000 characters, with no list. Its choices in a plain text field description did **not** show in the Data tab, which reads "A brief description of the item is not available". The description is now written in the JSON text format Map Viewer keeps; confirmed in the fourth run. |
+
+### Fourth run, with the final fixes
+
+A made-up test layer with four points, a pick list item of 5,001 entries used by one text field, one stored value that is not in the list, one empty value, and two multiple choice fields (one with the labels "<5 cm", ">=30 cm" and "≤ 2 m", one with 300 choices). It succeeded: 4 features, nothing failed.
+
+| Check | Result |
+| --- | --- |
+| Pick list of 5,001 entries | Accepted. The field shows as "List (5001)" and the table shows the labels. The dry run says that ArcGIS may refuse or slow down with a list that long. |
+| Value that is not in its list | Sent as it is and kept. The table shows the raw value, and ArcGIS raised no error. The dry run counts such values and says so. |
+| Multiple choice field | Arrives as one text with no list. Its choices show in the field description in the Data tab, with the value type "Type or Category", once the description is written as JSON (a value and a value type). |
+| Angle brackets in a description | Replaced by single angle quotation marks (‹ ›), so "<5 cm" keeps its meaning. The signs for less or equal and greater or equal pass through. |
+| Long choice list | The description is cut at the end of an entry and ends with "and more", within the length limit. |
+
+Anyone who can see the ArcGIS layer can see every label in its pick lists. Still to check live: the popup fields, a long text value over 4000 characters, and a layer with a very large number of features.
 
 Not yet run live: uploaded files, groups, sharing, a second run that sends nothing, a deleted service created again, and markup in a text value. The steps for those are the list below, which remains the plan for the next live run.
 

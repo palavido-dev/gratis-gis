@@ -36,7 +36,9 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("insp")?.kind, .repeatGroup)
         XCTAssertEqual(model.find("insp")?.minEntries, 1)
         XCTAssertEqual(model.find("insp")?.addLabel, "Add one")
-        XCTAssertEqual(model.find("pic")?.kind, .unsupported, "files inside a repeating group stay web rows")
+        XCTAssertEqual(model.find("pic")?.kind, .photo, "a photo in an entry is answered: its files are keyed to the entry's own id")
+        let editing = FormModelParser.parse(obj(formText), filesInRepeats: false)
+        XCTAssertEqual(editing.find("pic")?.kind, .unsupported, "editing a record that may hold entry files leaves them to the web")
         XCTAssertEqual(model.find("photos")?.maxCount, 3)
         XCTAssertEqual(model.find("pl")?.kind, .unsupported, "a pick list not resolved yet stays a web row")
         XCTAssertEqual(model.find("odd")?.kind, .unsupported)
@@ -69,6 +71,22 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("n")?.kind, .nps)
         XCTAssertEqual(model.find("n")?.caption, "How likely?")
         XCTAssertEqual(model.find("m")?.kind, .unsupported)
+    }
+
+    func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"a","type":"acknowledge","label":"Consent","body":"Long text","agreeLabel":"I agree"},
+          {"id":"n","type":"name","label":"N","components":["first","middle","last"]},
+          {"id":"d","type":"address","label":"D"}]}
+        """))
+        XCTAssertEqual(model.find("a")?.kind, .acknowledge)
+        XCTAssertEqual(model.find("a")?.body, "Long text")
+        XCTAssertEqual(model.find("a")?.agreeLabel, "I agree")
+        XCTAssertEqual(model.find("n")?.kind, .name)
+        XCTAssertEqual(PartsQuestionView.parts(for: model.find("n")!), ["first", "middle", "last"])
+        XCTAssertEqual(model.find("d")?.kind, .address)
+        XCTAssertEqual(PartsQuestionView.parts(for: model.find("d")!), ["street1", "street2", "city", "region", "postal", "country"])
     }
 
     func testAFormWithoutBreaksIsOnePageEvenWhenEmpty() {

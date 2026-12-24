@@ -8,6 +8,7 @@ import {
   normalizeStatementTimeout,
   pgSslOption,
   safeConnectionError,
+  testAttempts,
 } from './postgis-live.service.js';
 
 describe('compileFilter (#158 Phase 1.5)', () => {
@@ -170,8 +171,8 @@ describe('statement timeout and connection errors', () => {
         message: 'password authentication failed for user "gratisgis"',
       }),
     ).toBe('The database rejected that role or password.');
-    expect(safeConnectionError(new Error('connect ECONNREFUSED 172.18.0.2:5432'))).toBe(
-      'Could not connect. Check the host, port, database, role, and password.',
+    expect(safeConnectionError(new Error('connect ECONNREFUSED 172.18.0.2:5432'))).toMatch(
+      /^Could not reach a PostGIS database at that host and port/,
     );
   });
 });
@@ -199,5 +200,31 @@ describe('SSL modes', () => {
     expect(isSslUnsupported(noSsl)).toBe(true);
     expect(safeConnectionError(noSsl)).toMatch(/does not accept SSL/);
     expect(safeConnectionError({ code: 'SELF_SIGNED_CERT_IN_CHAIN' })).toMatch(/certificate/);
+  });
+});
+
+describe('connection error messages', () => {
+  it('reads refused, timed out and non-Postgres answers the same', () => {
+    const same = safeConnectionError(new Error('connect ECONNREFUSED 10.0.0.1:5432'));
+    expect(same).toMatch(/Could not reach a PostGIS database/);
+    expect(safeConnectionError({ code: 'ECONNREFUSED' })).toBe(same);
+    expect(safeConnectionError({ code: 'ETIMEDOUT' })).toBe(same);
+    expect(safeConnectionError({ code: 'CONNECT_TIMEOUT' })).toBe(same);
+    expect(safeConnectionError(new Error('Received invalid response: 48'))).toBe(same);
+  });
+
+  it('still tells an author about a wrong password or database', () => {
+    expect(safeConnectionError({ code: '28P01' })).toMatch(/role or password/);
+    expect(safeConnectionError({ code: '3D000' })).toMatch(/database does not exist/);
+  });
+});
+
+describe('testAttempts', () => {
+  it('lets 6 a minute through per person and says how long to wait', () => {
+    const now = 1_000_000;
+    for (let i = 0; i < 6; i += 1) expect(testAttempts.take('u1', now + i)).toBe(0);
+    expect(testAttempts.take('u1', now + 10)).toBeGreaterThan(0);
+    expect(testAttempts.take('u2', now + 10)).toBe(0);
+    expect(testAttempts.take('u1', now + 61_000)).toBe(0);
   });
 });

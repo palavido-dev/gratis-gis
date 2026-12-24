@@ -210,6 +210,10 @@
     <string name="collection_remove_title">Von diesem Gerät entfernen?</string>
     <string name="collection_remove_body">Die heruntergeladenen Objekte, Offline-Kartenbereiche und Fotos dieser Sammlung werden von diesem Telefon gelöscht. Sie bleibt auf dem Server und kann erneut heruntergeladen werden.</string>
     <string name="collection_remove_frees">Gibt etwa %1$s frei.</string>
+    <string name="collection_remove_network">Auch das gespeicherte Versorgungsnetz entfernen (%1$s)</string>
+    <string name="collection_remove_with_network">Entfernen, mit seinem Versorgungsnetz (%1$s)</string>
+    <string name="collection_remove_keep_network">Entfernen, Versorgungsnetz behalten</string>
+    <string name="collection_remove_network_kept">Das Versorgungsnetz bleibt auf dem Telefon, weil eine andere heruntergeladene Sammlung es nutzt.</string>
     <string name="collection_remove_unsent">Noch nicht gesendet: Änderungen %1$d, Entwürfe %2$d, Fotos %3$d. Sie gehen verloren, wenn Sie entfernen.</string>
     <string name="collection_remove_confirm">Entfernen</string>
     <string name="collection_remove_next">Weiter</string>
@@ -342,6 +346,7 @@
     <string name="undo_capture_saved">Gespeichert</string>
     <string name="undo_capture_action">Rückgängig</string>
     <string name="undo_capture_too_late">Bereits gesendet. Öffnen Sie den Datensatz, um ihn zu ändern oder zu löschen.</string>
+    <string name="undo_capture_left_blank">Leer gelassen, weil das Telefon sie noch nicht beantworten kann: %1$s</string>
     <string name="link_sign_in_first">Dieser Link öffnet eine Sammlung auf %1$s. Melden Sie sich an, um fortzufahren.</string>
     <string name="link_unreachable">Das Portal war nicht erreichbar und die Sammlung ist noch nicht auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
     <string name="link_not_available">Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen.</string>

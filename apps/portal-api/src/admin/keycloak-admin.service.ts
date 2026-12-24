@@ -232,6 +232,19 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         `Could not update the qgis-plugin redirect URIs: ${String(err)}.`,
       );
     }
+    // Rules for portal passwords on realms made before the template had
+    // them. Never overwrites a policy the operator set. Idempotent.
+    // Only the cron leader writes: a realm update replaces the whole attribute
+    // map, so two replicas could undo each other's settings.
+    if (this.leader.holdsLock()) {
+      try {
+        await this.ensurePasswordPolicy();
+      } catch (err) {
+        // Any failure is worth another try (Keycloak not up yet, a 5xx, a refusal).
+        refused = true;
+        failed(err, `Could not set the password rules on the realm: ${String(err)}. Retrying.`);
+      }
+    }
     // An operator who forces provider-only sign-in with the environment gets
     // the same Keycloak side as an admin who turns it on in the app: no
     // password reset link, and no way to link a provider identity to an
@@ -779,6 +792,49 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Give a realm that has no password rules the standard ones: 12 to 128
+   * characters, not the username, not the email. Runs at start-up so
+   * installs made before the realm template carried the rules get them on
+   * upgrade.
+   *
+   * It never overwrites: a realm that already has any rule is left alone,
+   * and so is a realm where this ran once (or was opted out) before, so an
+   * operator who removes the rules on purpose keeps it that way. Existing
+   * passwords keep working; the rules apply when one is set or changed.
+   * Returns true when the realm was changed.
+   */
+  async ensurePasswordPolicy(): Promise<boolean> {
+    const token = await this.getAccessToken();
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+    const res = await fetch(this.adminUrl(''), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    if (!res.ok) throw new BadGatewayException(`Could not read the realm (${res.status}).`);
+    const realm = (await res.json()) as {
+      passwordPolicy?: string | null;
+      attributes?: Record<string, string>;
+    };
+    if ((realm.passwordPolicy ?? '').trim() !== '') return false;
+    const attrs = realm.attributes ?? {};
+    if (attrs[PASSWORD_POLICY_MARK] !== undefined) return false;
+    // Keycloak replaces the whole attribute map on a realm update, so every
+    // attribute read above goes back with the mark added.
+    const put = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      body: JSON.stringify({
+        passwordPolicy: DEFAULT_PASSWORD_POLICY,
+        attributes: { ...attrs, [PASSWORD_POLICY_MARK]: 'set' },
+      }),
+    });
+    if (!put.ok) throw new BadGatewayException(`Could not set the password rules (${put.status}).`);
+    this.logger.log(`Set password rules on realm '${this.realm}': ${DEFAULT_PASSWORD_POLICY}`);
+    return true;
+  }
+
+  /**
    * PUT /admin/realms/{realm} with smtpServer drawn from SMTP_* env.
    * Called from onModuleInit so Keycloak's invite + forgot-password
    * flows share our SMTP relay and Matt only configures it once.
@@ -1165,6 +1221,80 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
       }));
+  }
+
+  /**
+   * Every sign-in method with the addresses Keycloak calls for it, for the
+   * scheduled address re-check.
+   */
+  async listProviderAddresses(): Promise<
+    Array<{ alias: string; enabled: boolean; urls: string[]; owner: ProviderOwner }>
+  > {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const res = await fetch(this.adminUrl('/identity-provider/instances'), {
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in methods (${res.status}).`);
+    const rows = (await res.json()) as Array<{
+      alias?: string;
+      enabled?: boolean;
+      config?: Record<string, string>;
+    }>;
+    const keys = ['authorizationUrl', 'tokenUrl', 'jwksUrl', 'userInfoUrl', 'logoutUrl'];
+    const out: Array<{ alias: string; enabled: boolean; urls: string[]; owner: ProviderOwner }> = [];
+    for (const row of rows) {
+      if (typeof row.alias !== 'string' || row.alias.length === 0) continue;
+      // The organization a method belongs to is the one its "org" mapper
+      // assigns. Anything but a clear answer is "unknown", never "none".
+      let owner: ProviderOwner = { state: 'unknown' };
+      try {
+        const m = await fetch(
+          this.adminUrl(`/identity-provider/instances/${encodeURIComponent(row.alias)}/mappers`),
+          { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
+        );
+        if (m.ok) {
+          const mappers: unknown = await m.json();
+          if (Array.isArray(mappers)) {
+            const org = (mappers as Array<{ config?: Record<string, string> } | null>).find(
+              (x) => x?.config?.attribute === 'org',
+            );
+            if (!org) owner = { state: 'none' };
+            else {
+              const slug = org.config?.['attribute.value'];
+              if (typeof slug === 'string' && slug.trim() !== '') owner = { state: 'bound', slug: slug.trim() };
+            }
+          }
+        }
+      } catch {
+        owner = { state: 'unknown' };
+      }
+      out.push({
+        alias: row.alias,
+        enabled: row.enabled !== false,
+        urls: keys.map((k) => row.config?.[k]?.trim() ?? '').filter(Boolean),
+        owner,
+      });
+    }
+    return out;
+  }
+
+  /** Turn one sign-in method off, leaving the rest of it as it is. */
+  async disableIdentityProvider(alias: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const rep = (await got.json()) as Record<string, unknown>;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      body: JSON.stringify({ ...rep, enabled: false }),
+    });
+    if (!put.ok) throw new BadGatewayException(`Could not turn off the sign-in method (${put.status}).`);
   }
 
   /**
@@ -1815,6 +1945,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Which organization a sign-in method belongs to, as far as Keycloak could tell. */
+export type ProviderOwner = { state: 'bound'; slug: string } | { state: 'none' } | { state: 'unknown' };
+
+/** Rules for portal passwords: length, and not the username or email. */
+export const DEFAULT_PASSWORD_POLICY = 'length(12) and maxLength(128) and notUsername and notEmail';
+/** Realm attribute: present once the rules were set (or opted out), so a removal stays removed. */
+export const PASSWORD_POLICY_MARK = 'gratis.passwordPolicy';
 
 /** Name of the first-broker-login flow provider-only sign-in switches to. */
 const PROVIDER_ONLY_FLOW = 'gratis provider-only first login';

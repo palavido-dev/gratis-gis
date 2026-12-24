@@ -133,6 +133,10 @@ fun AccountScreen(
   fieldPolicy: org.gratisgis.field.core.network.FieldPolicy = org.gratisgis.field.core.network.FieldPolicy.DEFAULT,
   /** Shown just above Sign out: the About row, which the app module supplies (it owns the About screen). */
   aboutRow: @Composable () -> Unit = {},
+  /** The utility networks saved on this phone (the app module owns them); empty hides the section. */
+  savedNetworks: suspend () -> List<SavedNetwork> = { emptyList() },
+  /** Deletes one saved network by hand. */
+  onRemoveNetwork: (suspend (String) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -285,6 +289,8 @@ fun AccountScreen(
         report = StorageReader.read(environment)
       }
     })
+
+    SavedNetworksCard(savedNetworks, onRemoveNetwork, removeEnabled = !jobsRunning, accountKey = name to host)
 
     Card(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
@@ -589,6 +595,64 @@ private fun SendModeField(value: Int, onChange: (Int) -> Unit) {
       ) {
         androidx.compose.material3.RadioButton(selected = choice == value, onClick = null)
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Spacing.s12))
+      }
+    }
+  }
+}
+
+/** A utility network saved on the phone: its id, its name, and the space it takes. */
+data class SavedNetwork(val id: String, val title: String, val bytes: Long)
+
+/**
+ * The utility networks saved on this phone, each with its size and a Remove. A network no collection links to any
+ * more is never tidied up on its own, so this is where the person takes one off. Hidden when there are none.
+ */
+@Composable
+private fun SavedNetworksCard(list: suspend () -> List<SavedNetwork>, onRemove: (suspend (String) -> Unit)?, removeEnabled: Boolean, accountKey: Any?) {
+  val scope = rememberCoroutineScope()
+  var networks by remember(accountKey) { mutableStateOf<List<SavedNetwork>>(emptyList()) }
+  // Read off the main thread, and again if the screen outlives a switch of account.
+  LaunchedEffect(accountKey) { networks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { list() } }
+  var toRemove by remember { mutableStateOf<SavedNetwork?>(null) }
+  toRemove?.let { n ->
+    AlertDialog(
+      onDismissRequest = { toRemove = null },
+      title = { Text(stringResource(R.string.account_network_remove_title)) },
+      text = { Text(stringResource(R.string.account_network_remove_body, n.title, StorageModel.formatBytes(n.bytes))) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            toRemove = null
+            scope.launch {
+              onRemove?.invoke(n.id)
+              networks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { list() }
+            }
+          },
+          modifier = Modifier.testTag("account.network.remove.confirm"),
+        ) { Text(stringResource(R.string.account_shared_remove)) }
+      },
+      dismissButton = { TextButton(onClick = { toRemove = null }) { Text(stringResource(R.string.offline_cancel)) } },
+    )
+  }
+  if (networks.isEmpty() || onRemove == null) return
+  Card(Modifier.fillMaxWidth().testTag("account.networks")) {
+    Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Text(stringResource(R.string.account_networks_title), style = MaterialTheme.typography.titleSmall)
+      Text(
+        stringResource(R.string.account_networks_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      networks.forEach { n ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+          Column(Modifier.weight(1f)) {
+            Text(n.title, style = MaterialTheme.typography.bodyMedium)
+            Text(StorageModel.formatBytes(n.bytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+          TextButton(onClick = { toRemove = n }, enabled = removeEnabled, modifier = Modifier.testTag("account.network.remove")) {
+            Text(stringResource(R.string.account_shared_remove))
+          }
+        }
       }
     }
   }

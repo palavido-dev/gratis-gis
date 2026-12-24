@@ -57,17 +57,61 @@ GG_SNAPSHOT_ROOT="${GG_SNAPSHOT_DIR:-/var/backups/gratisgis}"
 # volumes are skipped on purpose: deleting them only costs a rebuild.
 GG_KEEP_VOLUMES=(pgdata miniodata portal-api-backups caddy-data)
 
+# The tag that keeps the helper image alive. With a database outside the
+# stack the helper is an image of the portal, and an upgrade replaces that
+# image (an on-box build or a pull untags the old one, and the next
+# `docker image prune` removes it). A tag makes it a named image, which the
+# prune leaves alone, so a rollback with everything stopped and no internet
+# can still unpack the copy.
+GG_HELPER_TAG="gratis-gis-upgrade-helper:keep"
+
 # An image with tar and sh that is on this server, to copy volumes with.
-# The bundled database image is used when there is one; with a database
-# outside the stack there is none, so use the image the portal runs.
+# The bundled database image is used when there is one (it is a tag, so a
+# new build does not remove it). With a database outside the stack there is
+# none: use the kept tag, else the image the portal runs, else an image of
+# any container of the stack (stopped ones count), else an image the compose
+# files name that is already here.
 gg_pick_helper_image() {
+  # An image named by the person (GG_HELPER_IMAGE) wins when it is here.
+  if [[ -n "${GG_HELPER_IMAGE:-}" ]] && gg_helper_image "$GG_HELPER_IMAGE"; then
+    return 0
+  fi
   if [[ "${GG_DB_EXTERNAL:-0}" == "1" ]]; then
-    local ctr img
+    local ctr id img=() cands
+    # The start of an upgrade (GG_HELPER_FRESH=1) looks at the portal that is
+    # running now first, so the kept tag moves to it; a rollback keeps the
+    # tag, which holds the image the safety copy was made with.
+    [[ "${GG_HELPER_FRESH:-0}" == "1" ]] || img+=("$GG_HELPER_TAG")
     ctr="$("${COMPOSE[@]}" ps -q portal-api 2>/dev/null | head -n 1)"
-    [[ -n "$ctr" ]] && img="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
-    gg_helper_image "${img:-}"
+    [[ -n "$ctr" ]] && img+=("$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)")
+    # Only the portal's own image: the others (Keycloak, MinIO) may have no
+    # tar or sh. Stopped containers count.
+    while IFS= read -r ctr; do
+      [[ -n "$ctr" ]] || continue
+      id="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
+      [[ -n "$id" ]] && img+=("$id")
+    done < <("${COMPOSE[@]}" ps -aq portal-api 2>/dev/null || true)
+    cands="$("${COMPOSE[@]}" config --images portal-api 2>/dev/null || true)"
+    while IFS= read -r id; do [[ -n "$id" ]] && img+=("$id"); done <<<"$cands"
+    [[ "${GG_HELPER_FRESH:-0}" == "1" ]] && img+=("$GG_HELPER_TAG")
+    gg_helper_image "${img[@]}"
   else
     gg_helper_image gratis-gis-postgres:prod
+  fi
+}
+
+# Keep the helper image under a tag (see above). Prints the name to use from
+# now on: the tag when it exists after tagging, else the image itself. A
+# no-op for the bundled database, whose helper is already a tag.
+gg_keep_helper_image() {
+  if [[ "${GG_DB_EXTERNAL:-0}" != "1" || "$1" == "$GG_HELPER_TAG" ]]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  if docker tag "$1" "$GG_HELPER_TAG" >/dev/null 2>&1 && docker image inspect "$GG_HELPER_TAG" >/dev/null 2>&1; then
+    printf '%s\n' "$GG_HELPER_TAG"
+  else
+    printf '%s\n' "$1"
   fi
 }
 
@@ -423,7 +467,7 @@ gg_external_db_gate() {
   else
     say "      $n database migration(s) ran since the site stopped. Your database is outside this server,"
   fi
-  say "      so putting the files back did not undo them, and the old version must not start on that schema."
+  say "      so putting the files back does not undo them, and the old version must not start on that schema."
   say "      The site stopped at ${at:-an unknown time} UTC. Two ways forward:"
   say "        a) Restore the database server to just before $at UTC (on Azure a point-in-time restore"
   say "           makes a NEW server: set POSTGRES_HOST, and the certificate if its name changes, in"
@@ -431,6 +475,90 @@ gg_external_db_gate() {
   say "           version: ${COMPOSE[*]} up -d"
   say "        b) Fix the problem and run the upgrade again; it will go on from the migrated database."
   return 4
+}
+
+# --rollback puts the saved infra/.env.prod back. After a point-in-time
+# restore to a NEW database server, the saved file still names the OLD one, so
+# rolling back would quietly point the site at the old database (and the next
+# upgrade would run there). When the saved and the current database address
+# differ, say so and make the person choose, with no prompt, by setting
+#   GG_ROLLBACK_DATABASE=current   keep the database settings now in .env.prod
+#   GG_ROLLBACK_DATABASE=saved     use the ones in the safety copy
+# Returns 0 when there is nothing to choose or a choice was made (and sets
+# GG_KEEP_CURRENT_DB=1 for "current"), 5 when the person has to choose first.
+#   $1 safety copy folder
+gg_rollback_db_choice() {
+  GG_KEEP_CURRENT_DB=0
+  GG_USE_SAVED_DB=0
+  [[ "${GG_DB_EXTERNAL:-0}" == "1" ]] || return 0
+  local saved cur vault=""
+  [[ -f "${GG_AZURE_CONF:-/etc/gratisgis/azure.env}" ]] && vault=1
+  saved="$(gg_env_file_value "$1/env.prod" POSTGRES_HOST)"
+  cur="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
+  [[ -n "$saved" && -n "$cur" && "$saved" != "$cur" ]] || return 0
+  case "${GG_ROLLBACK_DATABASE:-}" in
+    current) GG_KEEP_CURRENT_DB=1; say "Keeping the database settings now in infra/.env.prod ($cur), not the copy's ($saved)."; gg_vault_reminder "$vault"; return 0 ;;
+    saved) GG_USE_SAVED_DB=1; say "Using the database settings from the safety copy ($saved), not the current ones ($cur). Migrations are counted on that database."; gg_vault_reminder "$vault"; return 0 ;;
+  esac
+  say ""
+  say "The database address differs, so the site was NOT started and nothing was changed."
+  say "  now in infra/.env.prod:  POSTGRES_HOST=$cur"
+  say "  in the safety copy:      POSTGRES_HOST=$saved"
+  say "A rollback puts the copy's infra/.env.prod back. If the database was moved to a new server"
+  say "(for example by a point-in-time restore), the copy still names the old one, and the site would"
+  say "start on the old database. Choose, then run the same command again with one of:"
+  say "  GG_ROLLBACK_DATABASE=current   keep $cur (the database you use now)"
+  say "  GG_ROLLBACK_DATABASE=saved     go back to $saved"
+  gg_vault_reminder "$vault"
+  return 5
+}
+
+# On a Key Vault install the vault, not the file, decides the database at the
+# next boot. Say so when a rollback changes which database the file names.
+gg_vault_reminder() {
+  [[ -n "${1:-}" ]] || return 0
+  say "This install keeps its settings in Key Vault, which replaces infra/.env.prod at every boot."
+  say "After this, make the vault agree with the file for every database setting that changed (host,"
+  say "logins, passwords, URLs). infra/azure/scripts/gg-secrets-check.sh lists the differences by name;"
+  say "infra/azure/scripts/gg-vault-update.sh NAME,NAME stores them. Otherwise a reboot mixes or reverts them."
+}
+
+# Build, in $3, the safety copy's env file $1 with the database settings of
+# the current env file $2 (where the database is and how to reach it: logins
+# and passwords included; nothing is printed). A listed setting the current
+# file does not have is removed from the result, so an old address cannot
+# survive in a setting the current file builds some other way. Returns
+# non-zero if any step fails.
+gg_merged_env() {
+  local k line keys=(POSTGRES_HOST POSTGRES_PORT POSTGRES_URL_PARAMS POSTGRES_MIGRATE_URL_PARAMS POSTGRES_CA_FILE POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD DATABASE_URL MIGRATE_DATABASE_URL APP_DATABASE_URL SYSTEM_DATABASE_URL)
+  # Files holding passwords are never readable by others, even for a moment.
+  local old_umask rc=0
+  old_umask="$(umask)"; umask 077
+  cp "$1" "$3" || rc=1
+  if [[ "$rc" == 0 ]]; then
+    for k in "${keys[@]}"; do
+      line="$(grep "^$k=" "$2" | tail -1 || true)"
+      { grep -v "^$k=" "$3" || true; } > "$3.next" || { rc=1; break; }
+      [[ -z "$line" ]] || printf '%s\n' "$line" >> "$3.next" || { rc=1; break; }
+      mv "$3.next" "$3" || { rc=1; break; }
+    done
+  fi
+  umask "$old_umask"
+  return "$rc"
+}
+
+# Put the safety copy's .env.prod back with the database settings now in use
+# (GG_ROLLBACK_DATABASE=current). The merged file is built next to the target
+# and moved over it in one step, so an error or an interrupt leaves either the
+# file as it was or the finished one, never a half-written file or the plain
+# copy (which would name the old database).
+gg_put_env_current() {
+  local tmp
+  tmp="$(mktemp infra/.env.prod.XXXXXX)" || return 1
+  GG_TMP+=("$tmp" "$tmp.next")
+  chmod 600 "$tmp" || return 1
+  gg_merged_env "$1/env.prod" infra/.env.prod "$tmp" || { unlink "$tmp" 2>/dev/null; unlink "$tmp.next" 2>/dev/null; return 1; }
+  mv "$tmp" infra/.env.prod
 }
 
 # Put the old version back. Used after a failed or interrupted upgrade
@@ -452,6 +580,22 @@ gg_recover() {
   gg_emergency_space "$dir"
   say "      stopping the site"
   gg_logged "$log" "${COMPOSE[@]}" --profile '*' stop || true
+  # External database: say now whether the old version may start on it. The
+  # instructions must not wait behind the file restore, which can fail. The
+  # count reads the database through infra/.env.prod as it is now (the failed
+  # upgrade's), not the saved one. They differ only if the upgrade changed the
+  # database address or login; if the read fails the answer is "unknown",
+  # which keeps the site stopped.
+  local gate_rc=0
+  if [[ "${GG_USE_SAVED_DB:-0}" == "1" ]]; then
+    # The site will start on the database named in the safety copy, so that
+    # is the one whose migrations are counted.
+    local COMPOSE=("${COMPOSE[@]}") i
+    for i in "${!COMPOSE[@]}"; do
+      if [[ "${COMPOSE[$i]}" == "infra/.env.prod" ]]; then COMPOSE[i]="$dir/env.prod"; fi
+    done
+  fi
+  gg_external_db_gate "$dir" || gate_rc=$?
   if [[ "$restore" == "1" ]]; then
     say "      putting your data back from the safety copy, to be sure it is as it was"
     gg_logged "$log" gg_restore_volumes "$HELPER_IMAGE" "$dir" \
@@ -461,10 +605,15 @@ gg_recover() {
   fi
   gg_logged "$log" git reset --hard --quiet "$prev_commit" \
     || { say "      could not put the old code back; see $log"; return 1; }
-  cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
-  chmod 600 infra/.env.prod
+  if [[ "${GG_KEEP_CURRENT_DB:-0}" == "1" ]]; then
+    gg_put_env_current "$dir" || { say "      could not put .env.prod back with the database settings you use now; it was left as it is"; return 1; }
+    say "      kept the database settings you use now"
+  else
+    cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
+    chmod 600 infra/.env.prod
+  fi
 
-  gg_external_db_gate "$dir" || return 4
+  [[ "$gate_rc" -eq 0 ]] || return 4
 
   if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
     say "      starting the old site again"
@@ -700,6 +849,9 @@ EOF
     else
       say "That copy was never finished, so your data is left as it is and the old site is started again."
     fi
+    local dbrc=0
+    gg_rollback_db_choice "$ROLLBACK_DIR" || dbrc=$?
+    [[ "$dbrc" -eq 0 ]] || exit "$dbrc"
     gg_confirm
     say ""
     say "Going back"
@@ -770,8 +922,11 @@ EOF
   say "  Upgrading to: $to_ref"
 
   gg_load_lib
-  HELPER_IMAGE="$(gg_pick_helper_image)" \
+  HELPER_IMAGE="$(GG_HELPER_FRESH=1 gg_pick_helper_image)" \
     || die "the image used to copy volumes is not on this server, so a safety copy cannot be made. Run ./infra/deploy.sh once, then try again."
+  # Moves the tag to the portal image that runs now; the image of the
+  # previous upgrade is then free to be pruned.
+  HELPER_IMAGE="$(gg_keep_helper_image "$HELPER_IMAGE")"
   if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
     say ""
     say "  Your database is outside this server. The safety copy covers files, backups and"
@@ -1007,7 +1162,8 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
     if [[ "$rrc" -eq 4 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
-      say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      # Stopped on purpose for the database step above: nothing broke here, so
+      # there is no bug report to ask for.
       exit 4
     fi
     if [[ "$rrc" -eq 0 ]]; then

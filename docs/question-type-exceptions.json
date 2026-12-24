@@ -1,0 +1,62 @@
+{
+  "_about": "Question types that cannot be answered yet, per surface (web, android, ios), and the pick-list situations (a select question whose list never reached the phone, and a file question inside a repeating group on the edit screen of an existing record), under situations. type@repeat means inside a repeating group. scripts/check-question-type-parity.mjs fails when a gap is missing from this list, when a listed gap is answerable now, or when the two phones differ, and the form tests on each phone check the same list. Delete an entry the moment it works. The goal is an empty list.",
+  "web": [
+    "area-buffer",
+    "geoshape",
+    "geotrace",
+    "pick-feature",
+    "route"
+  ],
+  "android": [
+    "area-buffer",
+    "geoshape",
+    "geotrace",
+    "image-choice",
+    "image-display",
+    "image-hotspot",
+    "matrix-dropdown",
+    "matrix-multi",
+    "matrix-rating",
+    "matrix-single",
+    "pick-feature",
+    "ranking",
+    "route",
+    "sketch",
+    "video"
+  ],
+  "ios": [
+    "area-buffer",
+    "geoshape",
+    "geotrace",
+    "image-choice",
+    "image-display",
+    "image-hotspot",
+    "matrix-dropdown",
+    "matrix-multi",
+    "matrix-rating",
+    "matrix-single",
+    "pick-feature",
+    "ranking",
+    "route",
+    "sketch",
+    "video"
+  ],
+  "situations": {
+    "android": [
+      "audio@entry-files-edit",
+      "file@entry-files-edit",
+      "photo@entry-files-edit",
+      "select-many@picklist-offline",
+      "select-one@picklist-offline",
+      "signature@entry-files-edit"
+    ],
+    "ios": [
+      "audio@entry-files-edit",
+      "file@entry-files-edit",
+      "photo@entry-files-edit",
+      "select-many@picklist-offline",
+      "select-one@picklist-offline",
+      "signature@entry-files-edit"
+    ]
+  }
+}

@@ -190,12 +190,13 @@ export class FeatureServerQueryService {
     };
   }
 
-  /** Every matching ObjectID, ascending. Not paged: clients that ask
-   *  for ids alone (QGIS, Pro's selection) expect all of them. */
+  /** Every matching ObjectID, in the query's orderByFields order (ObjectID ascending when none).
+   *  Not paged: clients that ask for ids alone (QGIS, Pro's attribute table and selection)
+   *  expect all of them, and Pro sorts its table by this order. */
   async ids(layer: QueryLayer, q: EsriQuery): Promise<number[]> {
     const rows = await this.prepare(layer, q);
     const raw = await this.prisma.$queryRaw<Array<{ oid: bigint }>>`
-      SELECT oid FROM ${rows} ORDER BY oid`;
+      SELECT oid FROM ${rows} ORDER BY ${orderBySql(q.orderBy)}`;
     return raw.map((r) => Number(r.oid));
   }
 

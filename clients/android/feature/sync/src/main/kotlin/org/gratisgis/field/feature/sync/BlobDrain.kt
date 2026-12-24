@@ -236,6 +236,7 @@ internal class BlobDrain(
 
   /** [uploadFormPhotos], also naming the files that went up, so only those are deleted once the write lands. */
   suspend fun uploadFormPhotosTracked(row: QueueEntity, scope: AccountScope): UploadedPhotos {
+    flagOrphanEntryFiles(row, scope)
     val photos = formPhotos(row, scope)
     if (photos.isEmpty()) return UploadedPhotos(JsonObject(emptyMap()), emptyList())
     // Mark them before anything goes out, so an insert whose answer is lost can name exactly its photos.
@@ -267,6 +268,8 @@ internal class BlobDrain(
    * access this phone never learned keeps the old order: photos, then record.
    */
   suspend fun recordFirst(row: QueueEntity): Boolean {
+    // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
+    if (db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).any { it.fieldKey?.let(EntryFiles::isEntryKey) == true }) return false
     val access = CollectionFieldAccess.load(db, row.collectionId) ?: return false
     if (!access.photosAfterRecord) {
       if (access.hasOwnEditWindow) return false
@@ -289,11 +292,37 @@ internal class BlobDrain(
   }
 
   /** An update never takes a photo an insert already carried; an insert takes it again when it is retried. */
-  private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> =
-    db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
+  private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> {
+    val present = if (row.op == "insert") entryIdsOf(row) else emptySet()
+    return db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
       it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD &&
-        (row.op == "insert" || it.state != BlobStates.INSERT_SENT)
+        (row.op == "insert" || it.state != BlobStates.INSERT_SENT) &&
+        // A file of an entry goes with the record that holds the entry, and only while the entry is still there.
+        (if (EntryFiles.isEntryKey(it.fieldKey!!)) row.op == "insert" && EntryFiles.idsInKey(it.fieldKey!!).all { id -> id in present } else true)
     }
+  }
+
+  private fun entryIdsOf(row: QueueEntity): Set<String> =
+    row.propertiesJson?.let { runCatching { EntryFiles.all(Json.parseToJsonElement(it)) }.getOrNull() }.orEmpty()
+
+  /**
+   * Files held for an entry the record no longer has, for a reason other than the person removing that entry
+   * (removing it deletes its files). They are not uploaded and not deleted: each is marked failed, with a plain
+   * reason, so it shows as needing attention and stays on the phone. Returns how many.
+   */
+  suspend fun flagOrphanEntryFiles(row: QueueEntity, scope: AccountScope): Int {
+    if (row.op != "insert") return 0
+    val present = entryIdsOf(row)
+    var n = 0
+    for (b in db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)) {
+      val key = b.fieldKey ?: continue
+      if (!EntryFiles.isEntryKey(key) || !scope.ownsBlob(b) || b.state == BlobStates.HELD) continue
+      if (EntryFiles.idsInKey(key).all { it in present }) continue
+      if (b.state != BlobStates.FAILED) db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message("sync.unexpected", "error" to JsonPrimitive("The entry this file was taken for is no longer in the record.")).toString())
+      n += 1
+    }
+    return n
+  }
 
   /** The form photos an earlier attempt of this insert took with it: they went up with the feature that is now on the server. */
   suspend fun insertSentPhotoIds(row: QueueEntity, scope: AccountScope): List<String> =

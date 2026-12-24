@@ -66,6 +66,17 @@ const msg = (e: unknown): string => {
   }
   return String(e);
 };
+/** The stack for the log, on its own lines, so a failure inside the page can be traced. */
+export const stackOf = (e: unknown): string =>
+  e instanceof Error && e.stack
+    ? `\n${e.stack
+        .split('\n')
+        .filter((line) => /^\s+at /.test(line))
+        .slice(0, 8)
+        .join('\n')
+        // The preview page's address carries the one-time render token.
+        .replace(/renderToken=[^&\s)]+/g, 'renderToken=...')}`
+    : '';
 
 /**
  * The preview page throws its own sentences for the person; only those are shown. Anything else
@@ -244,7 +255,7 @@ export class MapBookWorker implements OnModuleInit {
       if (err instanceof Cancelled) {
         await this.jobs.finish(job.id, 'cancelled');
       } else {
-        this.log.warn(`Map book ${job.id} failed: ${msg(err)}`);
+        this.log.warn(`Map book ${job.id} failed: ${msg(err)}${stackOf(err)}`);
         await this.jobs.finish(
           job.id,
           'failed',
@@ -394,7 +405,9 @@ export class MapBookWorker implements OnModuleInit {
           if (result.incomplete) throw new Error('the map was still loading tiles');
         } catch (first) {
           if (first instanceof BookError && first.message === MAP_GONE) throw first;
-          this.log.warn(`Map book ${job.id} ${name} needs another try: ${msg(first)}`);
+          this.log.warn(
+            `Map book ${job.id} ${name} needs another try: ${msg(first)}${stackOf(first)}`,
+          );
           await fresh(name, partOf(sheet));
           try {
             result = await draw(sheet);
@@ -406,7 +419,9 @@ export class MapBookWorker implements OnModuleInit {
               });
             }
             if (second instanceof BookError) throw second;
-            this.log.warn(`Map book ${job.id} ${name} could not be drawn: ${msg(second)}`);
+            this.log.warn(
+              `Map book ${job.id} ${name} could not be drawn: ${msg(second)}${stackOf(second)}`,
+            );
             throw new BookError(
               `${name} could not be drawn. Try again, pick a closer setting (fewer feet per inch), or use a lighter basemap. If it keeps failing, ask your administrator.`,
               { code: 'pageDraw', params: { ...partOf(sheet) } },

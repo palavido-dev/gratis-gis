@@ -68,6 +68,18 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
+   * Remove the files taken for entries of a repeating group that the person removed (an edit of a record not yet
+   * sent). A file is keyed to its entry by id (`visits[~3f9a].photo`), so [entryIds] names the entries that went.
+   */
+  suspend fun deleteEntryFiles(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String, entryIds: Set<String>) {
+    if (entryIds.isEmpty()) return
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      val key = row.fieldKey ?: continue
+      if (entryIds.any { key.contains("[~$it]") } && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
    * Remove the held layer attachments of one feature (photos added to a
    * record that exists, in an edit that was left without saving). Photos
    * already released belong to the drain and stay.

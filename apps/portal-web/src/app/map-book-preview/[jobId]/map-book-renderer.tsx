@@ -52,7 +52,7 @@ import {
   fetchLayerGeoJson,
   layerRequest,
 } from '../../print-preview/[templateId]/map-snapshot';
-import { addLabelLayer, addPaintForLayer } from '../../print-preview/[templateId]/snapshot-paint';
+import { addLabelLayer, addPaintForLayer, resolveLayerStyle } from '../../print-preview/[templateId]/snapshot-paint';
 
 export interface MapBookPageSpec {
   page: number;
@@ -822,10 +822,10 @@ type LegendRow = {
 
 /** The colour a layer paints with when it has no classes. */
 function simpleColor(layer: MapLayer, family: GeometryFamily): string {
-  const st = layer.style;
-  if (family === 'point') return st?.point?.color ?? '#6b8f71';
-  if (family === 'line') return st?.line?.color ?? '#6b8f71';
-  return st?.polygon?.fillColor ?? '#6b8f71';
+  const st = resolveLayerStyle(layer.style);
+  if (family === 'point') return st.point.color;
+  if (family === 'line') return st.line.color;
+  return st.polygon.fillColor;
 }
 
 /** One row per drawn layer, or a title and one row per class when a layer is coloured by value. */

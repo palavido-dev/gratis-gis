@@ -5,7 +5,10 @@ import {
   formatAddress,
   formatName,
   linkedFormQuestions,
+  extraProperties,
   orphanAnswerQuestions,
+  resolveExtraColumns,
+  scanOrphanQuestions,
 } from './composite-export.js';
 import { featuresToCsv } from './csv-export.js';
 
@@ -104,7 +107,9 @@ describe('composite answer export columns', () => {
             known: { first: 'X' },
             note: 'text',
             _edited_by: { first: 'no' },
-            other: { foo: 1 },
+            place: { lat: 1, lng: 2 },
+            gone_grid: { r1: 'yes', r2: 'no' },
+            gone_spots: [{ x: 0.1, y: 0.2 }],
           },
         },
       ],
@@ -112,6 +117,8 @@ describe('composite answer export columns', () => {
       ['note'],
     );
     expect(orphans).toEqual([
+      { id: 'gone_grid', type: 'orphan-json', label: 'gone_grid' },
+      { id: 'gone_spots', type: 'orphan-json', label: 'gone_spots' },
       { id: 'old_addr', type: 'address', label: 'old_addr' },
       { id: 'old_consent', type: 'acknowledge', label: 'old_consent' },
       { id: 'old_name', type: 'name', label: 'old_name' },
@@ -156,5 +163,72 @@ describe('composite answer export columns', () => {
     expect(qs.map((q) => (q as { id: string }).id)).toEqual(['a', 'b']);
     // A deleted form still counts: no deletedAt filter anywhere.
     for (const w of wheres) expect('deletedAt' in w).toBe(false);
+  });
+
+  it('scans every page, so an answer that first appears late is found', async () => {
+    async function* pages() {
+      yield [{ properties: { note: 'a' } }];
+      yield [{ properties: { note: 'b' } }];
+      yield [{ properties: { late: { first: 'Z' } } }];
+    }
+    const found = await scanOrphanQuestions(pages(), [], ['note']);
+    expect(found).toEqual([{ id: 'late', type: 'name', label: 'late' }]);
+  });
+
+  it('adds the extra values to the properties, keyed by header, leaving the originals alone', () => {
+    const extra = compositeExportColumns(
+      [{ id: 'who', type: 'name', label: 'Name' }],
+      [],
+      [],
+    );
+    const props = { who: { first: 'Jane', last: 'Smith' }, note: 'x' };
+    const out = extraProperties(props, extra);
+    expect(out['Name']).toBe('Smith, Jane');
+    expect(out['who']).toEqual(props.who);
+    expect(props).not.toHaveProperty('Name');
+  });
+
+  it('adds no column for nested properties on a layer that has no form', async () => {
+    const prisma = { item: { findMany: async () => [], findFirst: async () => null } };
+    async function* rows() {
+      yield [{ properties: { barcode: { value: 'x', format: 'qr' }, meta: { a: 'b' }, spots: [{ x: 1, y: 2 }] } }];
+    }
+    const extra = await resolveExtraColumns({
+      prisma,
+      orgId: 'o',
+      itemId: 'i',
+      layerKey: 'l',
+      declared: [],
+      reservedHeaders: [],
+      mapItemIds: () => [],
+      batches: rows,
+    });
+    expect(extra).toEqual([]);
+  });
+
+  it('keeps a removed question\'s grid answer as JSON text on a layer that has a form', async () => {
+    const prisma = {
+      item: {
+        findMany: async (a: unknown) =>
+          (a as { where: { type: string } }).where.type === 'form'
+            ? [{ id: 'f1', data: { linkedLayerId: 'i', questions: [{ id: 'who', type: 'name', label: 'Name' }] } }]
+            : [],
+        findFirst: async () => null,
+      },
+    };
+    async function* rows() {
+      yield [{ properties: { gone_grid: { r1: 'yes' } } }];
+    }
+    const extra = await resolveExtraColumns({
+      prisma,
+      orgId: 'o',
+      itemId: 'i',
+      layerKey: 'l',
+      declared: [],
+      reservedHeaders: [],
+      mapItemIds: () => [],
+      batches: rows,
+    });
+    expect(extra.map((c) => c.questionId)).toContain('gone_grid');
   });
 });

@@ -464,6 +464,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             savedPortals = homeState.savedPortals.filter {
               org.gratisgis.field.feature.offline.SavedPortals.key(it.url) != org.gratisgis.field.feature.offline.SavedPortals.key(homeState.portalUrl)
             },
+            savedNetworks = { app.networks.savedCopies().map { org.gratisgis.field.feature.offline.SavedNetwork(it.id, it.title, it.bytes) } },
+            onRemoveNetwork = { app.networks.removeCopy(it) },
             onSwitchPortal = { switchTo = it },
             onForgetPortal = viewModel::forgetPortal,
             leftHanded = leftHanded,

@@ -36,6 +36,7 @@
     <string name="form_draft_saved">Borrador guardado</string>
     <string name="form_unsupported_title">Responde esta pregunta en la web</string>
     <string name="form_web_required">Esta pregunta es obligatoria, así que este formulario aún no se puede enviar desde el teléfono. Rellénalo en la web.</string>
+    <string name="form_web_blocked">Este formulario aún no se puede enviar desde el teléfono. Pide una respuesta que el teléfono no puede tomar: %1$s. Puedes guardar un borrador.</string>
     <string name="form_discard">Descartar</string>
     <string name="form_save_changes">Guardar cambios</string>
     <string name="form_add_entry">Añadir una entrada</string>
@@ -91,4 +92,16 @@
     <string name="voice_channel_name">Voz manos libres</string>
     <string name="voice_notification_title">Voz manos libres</string>
     <string name="voice_notification_text">Escuchando «point». Abra la app para soltar puntos o detener.</string>
+    <string name="form_agree_default">He leído y acepto.</string>
+    <string name="form_name_prefix">Tratamiento</string>
+    <string name="form_name_first">Nombre</string>
+    <string name="form_name_middle">Segundo nombre</string>
+    <string name="form_name_last">Apellido</string>
+    <string name="form_name_suffix">Sufijo</string>
+    <string name="form_address_street1">Dirección</string>
+    <string name="form_address_street2">Apartamento / oficina</string>
+    <string name="form_address_city">Ciudad</string>
+    <string name="form_address_region">Estado / región</string>
+    <string name="form_address_postal">Código postal</string>
+    <string name="form_address_country">País</string>
 </resources>

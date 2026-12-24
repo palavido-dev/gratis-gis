@@ -493,3 +493,134 @@ describe('KeycloakAdminService.createOidcProvider default role', () => {
     expect(roleMapperValue()).toBe('contributor');
   });
 });
+
+describe('KeycloakAdminService.ensurePasswordPolicy', () => {
+  const realFetch = globalThis.fetch;
+  let svc: KeycloakAdminService;
+  let puts: Array<Record<string, unknown>>;
+
+  beforeEach(() => {
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = {
+      accessToken: 'token',
+      expiresAt: Date.now() + 60_000,
+    };
+    puts = [];
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  function realm(rep: Record<string, unknown>, putStatus = 204): void {
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(null, { status: putStatus });
+      }
+      return new Response(JSON.stringify(rep), { status: 200 });
+    }) as unknown as typeof fetch;
+  }
+
+  it('sets the rules on a realm without any, keeping its other attributes', async () => {
+    realm({ attributes: { frontendUrl: 'https://x' } });
+    await expect(svc.ensurePasswordPolicy()).resolves.toBe(true);
+    expect(puts).toHaveLength(1);
+    expect(puts[0]!.passwordPolicy).toBe('length(12) and maxLength(128) and notUsername and notEmail');
+    expect(puts[0]!.attributes).toEqual({ frontendUrl: 'https://x', 'gratis.passwordPolicy': 'set' });
+  });
+
+  it('leaves a policy the operator already set', async () => {
+    realm({ passwordPolicy: 'length(8)', attributes: {} });
+    await expect(svc.ensurePasswordPolicy()).resolves.toBe(false);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('does not set the rules again after they were set or opted out', async () => {
+    realm({ passwordPolicy: '', attributes: { 'gratis.passwordPolicy': 'off' } });
+    await expect(svc.ensurePasswordPolicy()).resolves.toBe(false);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('reports a refused update', async () => {
+    realm({}, 403);
+    await expect(svc.ensurePasswordPolicy()).rejects.toThrow(/403/);
+  });
+});
+
+describe('KeycloakAdminService.listProviderAddresses owner lookup', () => {
+  const realFetch = globalThis.fetch;
+  let svc: KeycloakAdminService;
+  let mappers: () => Promise<Response>;
+
+  beforeEach(() => {
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = {
+      accessToken: 'token',
+      expiresAt: Date.now() + 60_000,
+    };
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).endsWith('/mappers')) return mappers();
+      return new Response(
+        JSON.stringify([{ alias: 'corp', enabled: true, config: { authorizationUrl: 'https://login.example.org/auth' } }]),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const ownerOf = async () => (await svc.listProviderAddresses())[0]!.owner;
+  const json = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
+
+  it('is bound when an org mapper has a value', async () => {
+    mappers = json([{ config: { attribute: 'org', 'attribute.value': ' acme ' } }]);
+    await expect(ownerOf()).resolves.toEqual({ state: 'bound', slug: 'acme' });
+  });
+
+  it('is none only when the lookup worked and there is no org mapper', async () => {
+    mappers = json([{ config: { attribute: 'other', 'attribute.value': 'x' } }]);
+    await expect(ownerOf()).resolves.toEqual({ state: 'none' });
+    mappers = json([]);
+    await expect(ownerOf()).resolves.toEqual({ state: 'none' });
+  });
+
+  it('is unknown when the call fails', async () => {
+    mappers = async () => {
+      throw new Error('connection reset');
+    };
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+  });
+
+  it('is unknown when the call times out', async () => {
+    mappers = async () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    };
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+  });
+
+  it('is unknown when Keycloak answers with an error status', async () => {
+    mappers = json({ error: 'boom' }, 500);
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+  });
+
+  it('is unknown when the body is not a list', async () => {
+    mappers = json({ not: 'a list' });
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+    mappers = async () => new Response('not json', { status: 200 });
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+  });
+
+  it('is unknown when the org mapper has an empty value', async () => {
+    mappers = json([{ config: { attribute: 'org', 'attribute.value': '  ' } }]);
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+    mappers = json([{ config: { attribute: 'org' } }]);
+    await expect(ownerOf()).resolves.toEqual({ state: 'unknown' });
+  });
+});

@@ -62,6 +62,10 @@
     <string name="account_signed_out">Signed out</string>
     <string name="account_session_ok">Signed in</string>
     <string name="account_storage_title">Storage on this device</string>
+    <string name="account_networks_title">Saved utility networks</string>
+    <string name="account_networks_hint">Utility networks saved on this phone for tracing without a connection. Removing one frees its space; it downloads again the next time you open it while online.</string>
+    <string name="account_network_remove_title">Remove this network?</string>
+    <string name="account_network_remove_body">%1$s is saved on this phone and takes %2$s. Removing it frees the space. It downloads again the next time you open it while online.</string>
     <string name="account_storage_loading">Counting…</string>
     <string name="account_storage_total">%1$s used</string>
     <string name="account_storage_empty">Nothing is stored on this device yet.</string>

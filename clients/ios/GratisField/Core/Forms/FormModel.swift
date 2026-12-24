@@ -15,6 +15,8 @@ enum QuestionKind: Hashable {
     case signature, geopoint, barcode, audio, file
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
+    /// A consent box with long text, a name in parts and an address in parts.
+    case acknowledge, name, address
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
@@ -77,6 +79,11 @@ struct FormQuestion: Equatable {
     var rightLabel: String?
     /// The line an NPS question shows above its scale.
     var caption: String?
+    /// The text an acknowledge question shows above its box, and the words beside the box (nil reads as the default).
+    var body: String?
+    var agreeLabel: String?
+    /// The parts a name or address question asks for, in the schema's names; empty reads as the web's default set.
+    var components: [String] = []
 }
 
 /// One screen of a form in form mode: a title and the questions up to the next page break.
@@ -127,21 +134,23 @@ struct FormModel: Equatable {
 /// Reads the questions out of a cached `FormSchema` (see `packages/form-schema`). Pure data extraction: it
 /// keeps what a renderer needs to draw a control and nothing the engine decides.
 enum FormModelParser {
-    static func parse(_ schema: JSONObject, withoutQuestionId: String? = nil, keepGeometryQuestion: Bool = false) -> FormModel {
+    /// `filesInRepeats` is false for a session that cannot keep the files of a repeating group's entries (the edit of a
+    /// record that already holds them): those questions stay web rows there rather than lose what is stored.
+    static func parse(_ schema: JSONObject, withoutQuestionId: String? = nil, keepGeometryQuestion: Bool = false, filesInRepeats: Bool = true) -> FormModel {
         let skip = keepGeometryQuestion ? nil : (withoutQuestionId ?? str(schema["geometryQuestionId"]))
-        return FormModel(title: str(schema["title"]) ?? "", questions: parseList(schema["questions"], skipId: skip, insideRepeat: false))
+        return FormModel(title: str(schema["title"]) ?? "", questions: parseList(schema["questions"], skipId: skip, insideRepeat: false, filesInRepeats: filesInRepeats))
     }
 
-    private static func parseList(_ value: JSONValue?, skipId: String?, insideRepeat: Bool) -> [FormQuestion] {
+    private static func parseList(_ value: JSONValue?, skipId: String?, insideRepeat: Bool, filesInRepeats: Bool) -> [FormQuestion] {
         guard case .array(let items)? = value else { return [] }
         var out: [FormQuestion] = []
         for item in items {
-            if case .object(let q) = item, let parsed = parseQuestion(q, skipId: skipId, insideRepeat: insideRepeat) { out.append(parsed) }
+            if case .object(let q) = item, let parsed = parseQuestion(q, skipId: skipId, insideRepeat: insideRepeat, filesInRepeats: filesInRepeats) { out.append(parsed) }
         }
         return out
     }
 
-    private static func parseQuestion(_ q: JSONObject, skipId: String?, insideRepeat: Bool) -> FormQuestion? {
+    private static func parseQuestion(_ q: JSONObject, skipId: String?, insideRepeat: Bool, filesInRepeats: Bool) -> FormQuestion? {
         guard let id = str(q["id"]) else { return nil }
         // The map supplies the geometry in the field app; the form's own location question would be a
         // second, required way to say it.
@@ -157,7 +166,8 @@ enum FormModelParser {
         // A pick list's entries are put into `choices` before the form is parsed (see PickListResolver).
         // Choices still empty here means the list is not on this device, and the question stays a web row.
         let calculated: Bool = { if let c = q["calculate"], c != .null { return true } else { return false } }()
-        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat)
+        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat,
+                          entryFilesOnWeb: insideRepeat && !filesInRepeats)
         var repeatObj: JSONObject?
         if case .object(let o)? = q["repeat"] { repeatObj = o }
         var question = FormQuestion(id: id, type: type, kind: kind, label: str(q["label"]) ?? id)
@@ -165,7 +175,7 @@ enum FormModelParser {
         question.placeholder = str(q["placeholder"])
         question.choices = choices
         question.dropdown = str(q["appearance"]) == "dropdown"
-        if type == "group" { question.children = parseList(q["children"], skipId: skipId, insideRepeat: insideRepeat || isRepeat) }
+        if type == "group" { question.children = parseList(q["children"], skipId: skipId, insideRepeat: insideRepeat || isRepeat, filesInRepeats: filesInRepeats) }
         question.isRepeat = type == "group" && isRepeat
         question.maxCount = int(q["maxCount"])
         question.minEntries = int(repeatObj?["min"])
@@ -185,12 +195,16 @@ enum FormModelParser {
         question.centerLabel = str(q["centerLabel"])
         question.rightLabel = str(q["rightLabel"])
         question.caption = str(q["caption"])
+        question.body = str(q["body"])
+        question.agreeLabel = str(q["agreeLabel"])
+        if case .array(let parts)? = q["components"] { question.components = parts.compactMap { str($0) } }
         question.pickListId = str(q["pickListId"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
     }
 
-    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false) -> QuestionKind {
+    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false,
+                       entryFilesOnWeb: Bool = false) -> QuestionKind {
         switch type {
         case "text", "regex": return .text
         case "multiline": return .multiline
@@ -208,14 +222,17 @@ enum FormModelParser {
         case "note": return .note
         case "divider": return .divider
         case "calculated": return .calculated
-        // Files are kept on the device and uploaded with the record, which is one record: an entry of a
-        // repeating group has no record of its own to hang them on, so those stay web rows.
-        case "photo": return insideRepeat ? .unsupported : .photo
-        case "signature": return insideRepeat ? .unsupported : .signature
-        case "audio": return insideRepeat ? .unsupported : .audio
-        case "file": return insideRepeat ? .unsupported : .file
+        // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is keyed to
+        // the entry's own id (see EntryIds) and put into that entry when the record is sent.
+        case "photo": return entryFilesOnWeb ? .unsupported : .photo
+        case "signature": return entryFilesOnWeb ? .unsupported : .signature
+        case "audio": return entryFilesOnWeb ? .unsupported : .audio
+        case "file": return entryFilesOnWeb ? .unsupported : .file
         case "geopoint": return .geopoint
         case "barcode": return .barcode
+        case "acknowledge": return .acknowledge
+        case "name": return .name
+        case "address": return .address
         case "slider": return .slider
         case "rating": return .rating
         case "likert": return .likert

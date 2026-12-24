@@ -213,6 +213,10 @@
     <string name="collection_remove_title">Retirer de cet appareil ?</string>
     <string name="collection_remove_body">Les entités téléchargées, les zones de carte hors ligne et les photos de cette collection sont supprimées de ce téléphone. Elle reste sur le serveur et vous pouvez la télécharger à nouveau.</string>
     <string name="collection_remove_frees">Libère environ %1$s.</string>
+    <string name="collection_remove_network">Supprimer aussi son réseau de services publics enregistré (%1$s)</string>
+    <string name="collection_remove_with_network">Supprimer avec son réseau de services publics (%1$s)</string>
+    <string name="collection_remove_keep_network">Supprimer, garder son réseau de services publics</string>
+    <string name="collection_remove_network_kept">Son réseau de services publics reste sur le téléphone, car une autre collection téléchargée l’utilise.</string>
     <string name="collection_remove_unsent">Pas encore envoyé : modifications %1$d, brouillons %2$d, photos %3$d. Elles sont perdues si vous la retirez.</string>
     <string name="collection_remove_confirm">Retirer</string>
     <string name="collection_remove_next">Continuer</string>
@@ -346,6 +350,7 @@
     <string name="undo_capture_saved">Enregistré</string>
     <string name="undo_capture_action">Annuler</string>
     <string name="undo_capture_too_late">Déjà envoyé. Ouvrez l\'enregistrement pour le modifier ou le supprimer.</string>
+    <string name="undo_capture_left_blank">Laissé en blanc, car le téléphone ne peut pas encore y répondre : %1$s</string>
     <string name="link_sign_in_first">Ce lien ouvre une collection sur %1$s. Connectez-vous pour continuer.</string>
     <string name="link_unreachable">Le portail est injoignable et cette collection n\'est pas encore sur ce téléphone. Réessayez quand vous aurez une connexion.</string>
     <string name="link_not_available">Cette collection n\'est pas disponible pour ce compte. Demandez à la personne qui a envoyé le lien de la partager avec vous.</string>

@@ -773,7 +773,7 @@ def ask_address_in_browser(port: str) -> str:
     return _ask_in_browser("/__gg_setup/address", "need-address", accept, port=port)
 
 
-ADMIN_PASSWORD_MIN = 10
+ADMIN_PASSWORD_MIN = 12
 
 
 def check_admin_password(password: str, confirm: str) -> str:
@@ -784,7 +784,7 @@ def check_admin_password(password: str, confirm: str) -> str:
         return "That password is too long."
     if password != confirm:
         return "The two passwords are not the same. Type them again."
-    if password.strip().lower() in ("admin12345", "password12", "1234567890", "qwertyuiop"):
+    if password.strip().lower() in ("password1234", "123456789012", "qwertyuiop12", "admin1234567"):
         return "That password is too easy to guess. Pick another one."
     return ""
 
@@ -860,7 +860,16 @@ def set_admin_password(values: dict[str, str], password: str, wait_seconds: int 
                     user_url = f"{internal}/admin/realms/gratis-gis/users/{users[0]['id']}"
                     put = {**auth, "Content-Type": "application/json"}
                     body = json.dumps({"type": "password", "value": password, "temporary": False}).encode()
-                    status, _ = _request(f"{user_url}/reset-password", "PUT", body, put)
+                    status, answer = _request(f"{user_url}/reset-password", "PUT", body, put)
+                    if status == 400:
+                        # Keycloak refused the password itself (its rules). Waiting
+                        # would not change that, so say why and stop.
+                        try:
+                            reason = json.loads(answer).get("error_description") or ""
+                        except (ValueError, AttributeError):
+                            reason = ""
+                        print(f"The admin password was refused: {reason or 'it does not meet the password rules'}", flush=True)
+                        return False
                     if status in (200, 204):
                         # The first-start password was temporary, which left
                         # a forced password change on the account. Clear it.
@@ -1104,7 +1113,7 @@ STATUS_PAGE_HTML = """<!doctype html>
     view.appendChild(el('p', null, 'You will sign in to GratisGIS with the user name admin and this password. Write it down somewhere safe.'));
     var form = el('form');
     var label1 = el('label', { 'for': 'gg-pw' }, 'Password');
-    var pw = el('input', { id: 'gg-pw', type: 'password', autocomplete: 'new-password', minlength: '10', required: 'required' });
+    var pw = el('input', { id: 'gg-pw', type: 'password', autocomplete: 'new-password', minlength: '12', required: 'required' });
     var label2 = el('label', { 'for': 'gg-pw2' }, 'Type it again');
     var pw2 = el('input', { id: 'gg-pw2', type: 'password', autocomplete: 'new-password', required: 'required' });
     var showRow = el('label', { 'class': 'check' });
@@ -1112,14 +1121,14 @@ STATUS_PAGE_HTML = """<!doctype html>
     show.addEventListener('change', function () { pw.type = pw2.type = show.checked ? 'text' : 'password'; });
     showRow.appendChild(show);
     showRow.appendChild(document.createTextNode(' Show the password'));
-    var tip = el('p', { 'class': 'muted' }, 'At least 10 characters. A short sentence works well, for example: my garden map 2026');
+    var tip = el('p', { 'class': 'muted' }, 'At least 12 characters. A short sentence works well, for example: my garden map 2026');
     var msg = el('p', { 'class': 'bad', role: 'alert' });
     var btn = el('button', { type: 'submit' }, 'Save and finish setup');
     [label1, pw, label2, pw2, showRow, tip, btn, msg].forEach(function (n) { form.appendChild(n); });
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       msg.textContent = '';
-      if (pw.value.length < 10) { msg.textContent = 'Use at least 10 characters.'; pw.focus(); return; }
+      if (pw.value.length < 12) { msg.textContent = 'Use at least 12 characters.'; pw.focus(); return; }
       if (pw.value !== pw2.value) { msg.textContent = 'The two passwords are not the same. Type them again.'; pw2.focus(); return; }
       btn.disabled = true;
       btn.textContent = 'Saving';
@@ -1504,6 +1513,16 @@ def saved_secrets(previous: dict[str, str]) -> dict[str, str]:
     for key, make in ADDED_SECRETS.items():
         secret[key] = previous.get(key) or make()
     return secret
+
+
+def smtp_require_encryption_setting(env: dict, previous: dict[str, str] | None) -> str:
+    """The value for SMTP_REQUIRE_ENCRYPTION in /boot/env, or '' for none."""
+    chosen = str(env.get("SMTP_REQUIRE_ENCRYPTION", "")).strip()
+    if chosen:
+        return chosen
+    if previous is None:
+        return "true"
+    return previous.get("SMTP_REQUIRE_ENCRYPTION", "")
 
 
 def assemble(urls: dict[str, str], secret: dict[str, str]) -> dict[str, str]:
@@ -2116,6 +2135,14 @@ def main() -> None:
         write_boot_status("setting-up" if previous is None else "starting")
         urls = resolve_urls(None)
     values = assemble(urls, secret)
+    # The operator's own SMTP_REQUIRE_ENCRYPTION (set on this service) always
+    # wins, so a relay without TLS can be allowed by setting it to false. When
+    # it is unset: a new install refuses unencrypted mail; an existing one
+    # keeps whatever it had (nothing, so it keeps sending, with a warning in
+    # the log) and carries the setting forward once present.
+    mail_setting = smtp_require_encryption_setting(os.environ, previous)
+    if mail_setting:
+        values["SMTP_REQUIRE_ENCRYPTION"] = mail_setting
     # First start only: let the person choose the admin password on the
     # status page instead of copying a random one out of a log.
     chosen_password = ""

@@ -209,12 +209,22 @@ class ResolveUrlsTests(unittest.TestCase):
             worker.join(timeout=5)
             self.assertEqual(result.get("url"), "http://192.168.1.20:8080")
 
+    def test_smtp_require_encryption_setting(self):
+        pick = self.mod.smtp_require_encryption_setting
+        # The operator's own value wins, on a new and on an existing install.
+        self.assertEqual(pick({"SMTP_REQUIRE_ENCRYPTION": "false"}, None), "false")
+        self.assertEqual(pick({"SMTP_REQUIRE_ENCRYPTION": "false"}, {"SMTP_REQUIRE_ENCRYPTION": "true"}), "false")
+        # Unset: a new install refuses, an existing one keeps what it had.
+        self.assertEqual(pick({}, None), "true")
+        self.assertEqual(pick({}, {}), "")
+        self.assertEqual(pick({}, {"SMTP_REQUIRE_ENCRYPTION": "true"}), "true")
+
     def test_check_admin_password(self):
         check = self.mod.check_admin_password
         self.assertEqual(check("my garden map 2026", "my garden map 2026"), "")
-        self.assertIn("10", check("short", "short"))
+        self.assertIn("12", check("short", "short"))
         self.assertIn("not the same", check("my garden map 2026", "my garden map 2025"))
-        self.assertIn("easy to guess", check("password12", "password12"))
+        self.assertIn("easy to guess", check("password1234", "password1234"))
 
     def test_setup_questions_only_for_interactive_lan(self):
         import os

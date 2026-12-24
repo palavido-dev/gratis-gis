@@ -57,6 +57,7 @@
 # not for whoever runs the script, so tables that later migrations
 # create are covered.
 #
+# ROLES_ONLY=1 creates the two logins and stops (see the note in the script).
 # Optional: DB_NAME (default: the database in OWNER_DATABASE_URL),
 # APP_ROLE and SYSTEM_ROLE (default gratisgis_app, gratisgis_system).
 set -euo pipefail
@@ -196,6 +197,20 @@ SELECT EXISTS (
      AND c.relnamespace NOT IN (SELECT oid FROM pg_namespace WHERE nspname LIKE 'pg\_%' OR nspname = 'information_schema')
    LIMIT 20;
   DO $$ BEGIN RAISE EXCEPTION 'the app or system login owns objects'; END $$;
+\endif
+
+-- ROLES_ONLY=1 stops here: the logins exist, with no grants and no default
+-- privileges. Use it before restoring a dump into an empty database (the
+-- dump grants to these logins, so they must exist), then run the whole
+-- script again after the restore. Granting before the restore would give the
+-- logins default privileges on every table the restore creates, which
+-- undoes the revokes below for feature_current and its partitions.
+\set roles_only 0
+\getenv roles_only ROLES_ONLY
+SELECT (:'roles_only' = '1') AS stop_here \gset
+\if :stop_here
+  \echo 'create-db-roles: logins created, no grants (ROLES_ONLY=1). Run again without it after the restore.'
+  \quit
 \endif
 
 GRANT CONNECT ON DATABASE :"db" TO :"app", :"sys";

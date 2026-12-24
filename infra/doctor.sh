@@ -224,6 +224,34 @@ else
   fi
 fi
 
+# Azure installs keep secrets and settings in Key Vault, and the vault values
+# replace .env.prod at every boot. A setting changed only in the file (for
+# example POSTGRES_URL_PARAMS) is silently undone by the next reboot.
+AZURE_CONF="${GG_AZURE_CONF:-/etc/gratisgis/azure.env}"
+SYNC_SCRIPT="${SCRIPT_DIR}/azure/scripts/gg-secrets-check.sh"
+[ -x "$SYNC_SCRIPT" ] || SYNC_SCRIPT=""
+if [ -f "$AZURE_CONF" ] && [ -n "$SYNC_SCRIPT" ]; then
+  section "Key Vault"
+  _rc=0
+  _kv="$("$SYNC_SCRIPT" 2>&1)" || _rc=$?
+  if [ "$_rc" -eq 0 ]; then
+    pass "the vault and .env.prod agree"
+  elif [ "$_rc" -eq 3 ]; then
+    while IFS= read -r _l; do
+      case "$_l" in
+        *" differs between"* | *"in the vault but not in"*)
+          fail "${_l#gg-secrets-check: } (a reboot replaces the file with the vault value; change the vault too: infra/azure/scripts/gg-vault-update.sh NAME)" ;;
+        *"but not in the vault"*)
+          warn "${_l#gg-secrets-check: } (a reboot keeps it, but seed it so a rebuilt VM has it)" ;;
+      esac
+    done <<KV
+$_kv
+KV
+  else
+    warn "could not compare the vault with .env.prod: $(printf '%s' "$_kv" | tail -1)"
+  fi
+fi
+
 section "DNS"
 if [ -f "$ENV_FILE" ]; then
   # shellcheck disable=SC1090
@@ -512,6 +540,40 @@ else
   warn "skipped migrate status (stack down)"
 fi
 
+# Azure managed server: the template sets 20 server parameters, and a server
+# restored from a backup (a new server, outside the template) comes back with
+# Azure's defaults. Compare what the server reports with the template's list.
+PARAMS_SCRIPT="${SCRIPT_DIR}/azure/scripts/gg-pg-params.sh"
+if [ "$DB_EXTERNAL" -eq 1 ] && [ -f "${GG_AZURE_CONF:-/etc/gratisgis/azure.env}" ] && [ -f "$PARAMS_SCRIPT" ] && [ -n "${PG_CTR:-}" ]; then
+  section "Database server settings"
+  _want="$(bash "$PARAMS_SCRIPT" --list 2>/dev/null || true)"
+  _names="$(printf '%s\n' "$_want" | cut -d= -f1 | paste -sd, -)"
+  if [ -z "$_want" ]; then
+    warn "could not read the template's parameter list"
+  elif _got="$(pgx "${POSTGRES_PASSWORD:-}" -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At \
+      -v "names=${_names}" \
+      -c "SELECT name || '=' || setting FROM pg_settings WHERE name = ANY(string_to_array(:'names', ','))" 2>/dev/null)"; then
+    _bad=0
+    while IFS='=' read -r _n _w; do
+      [ -n "$_n" ] || continue
+      _g="$(printf '%s\n' "$_got" | grep -m1 "^${_n}=" | cut -d= -f2- || true)"
+      if [ "$_g" != "$_w" ]; then
+        _bad=$((_bad + 1))
+        if [ "$_n" = "log_parameter_max_length" ]; then
+          fail "$_n is ${_g:-unknown}, the template sets $_w (logged statements can carry people's data); run infra/azure/scripts/gg-pg-params.sh --apply"
+        else
+          warn "$_n is ${_g:-unknown}, the template sets $_w"
+        fi
+      fi
+    done <<WANT
+$_want
+WANT
+    [ "$_bad" -gt 0 ] || pass "the server settings match the template"
+  else
+    warn "could not read the server settings"
+  fi
+fi
+
 section "Partition maintenance"
 # #758: pg_partman's background worker errors on every run on Postgres
 # 17.12, so check that partitions still run ahead of the data. Rows in
@@ -540,6 +602,33 @@ RUNWAY
   fi
 else
   warn "skipped partition check (postgres not running or $RUNWAY_SQL missing)"
+fi
+
+# Multi-organization installs: the restricted logins must not get around the
+# row policy on feature_current (see postgres/multi-grants-check.sql).
+_mr="$(gg_multi_roles "$ENV_FILE")"
+if [ -n "$_mr" ]; then
+  section "Row-level isolation grants"
+  GRANTS_SQL="${SCRIPT_DIR}/postgres/multi-grants-check.sql"
+  if [ -n "${PG_CTR:-}" ] && [ -f "$GRANTS_SQL" ]; then
+    if _out="$(pgx "${POSTGRES_PASSWORD:-}" -i \
+        -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At \
+        -v ON_ERROR_STOP=1 -v "app=${_mr% *}" -v "sys=${_mr#* }" < "$GRANTS_SQL" 2>/dev/null)"; then
+      if [ -z "$_out" ]; then
+        pass "the app and system logins cannot write feature_current or read its partitions"
+      else
+        while IFS= read -r _l; do
+          [ -n "$_l" ] && fail "$_l (remediation: run infra/postgres/create-db-roles.sh again; it repeats the revokes)"
+        done <<GRANTS
+$_out
+GRANTS
+      fi
+    else
+      fail "could not read the grants of the app and system logins"
+    fi
+  else
+    warn "skipped the isolation grants check (postgres not running or $GRANTS_SQL missing)"
+  fi
 fi
 
 section "Identity realm"

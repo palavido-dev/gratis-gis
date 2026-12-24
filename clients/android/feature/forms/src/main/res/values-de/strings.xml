@@ -36,6 +36,7 @@
     <string name="form_draft_saved">Entwurf gespeichert</string>
     <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
     <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
+    <string name="form_web_blocked">Dieses Formular kann noch nicht vom Telefon gesendet werden. Es verlangt eine Antwort, die das Telefon nicht aufnehmen kann: %1$s. Sie können einen Entwurf speichern.</string>
     <string name="form_discard">Verwerfen</string>
     <string name="form_save_changes">Änderungen speichern</string>
     <string name="form_add_entry">Eintrag hinzufügen</string>
@@ -91,4 +92,16 @@
     <string name="voice_channel_name">Freihändige Sprache</string>
     <string name="voice_notification_title">Freihändige Sprache</string>
     <string name="voice_notification_text">Hört auf „Point“. App öffnen, um Punkte zu setzen oder zu beenden.</string>
+    <string name="form_agree_default">Ich habe gelesen und stimme zu.</string>
+    <string name="form_name_prefix">Anrede</string>
+    <string name="form_name_first">Vorname</string>
+    <string name="form_name_middle">Zweiter Vorname</string>
+    <string name="form_name_last">Nachname</string>
+    <string name="form_name_suffix">Namenszusatz</string>
+    <string name="form_address_street1">Straße und Hausnummer</string>
+    <string name="form_address_street2">Wohnung / Zusatz</string>
+    <string name="form_address_city">Ort</string>
+    <string name="form_address_region">Bundesland / Region</string>
+    <string name="form_address_postal">Postleitzahl</string>
+    <string name="form_address_country">Land</string>
 </resources>

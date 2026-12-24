@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 final class VoiceInput: ObservableObject {
     @Published private(set) var mic: VoiceMic
-    private var ownsMic: Bool
+    private(set) var ownsMic: Bool
     private var pointStartsNext: Bool
     private var vocab = VoiceVocabulary.empty
     private var controller: VoiceFormController
@@ -33,10 +33,9 @@ final class VoiceInput: ObservableObject {
     /// listening carries on when it closes, and "point" saves the record and calls `onNextPoint`.
     func attach(form: FormController, session: VoiceMic? = nil, onNextPoint: (() -> Void)? = nil,
                 submit: @escaping () async -> Bool, close: @escaping () -> Void) {
-        if let session, session !== mic {
-            mic.clearHandler(self)
-            mic = session
-        }
+        useMic(session)
+        // Ignored above when over: the form stays on the microphone it has.
+        let session = (session?.sessionOver == true) ? nil : session
         let sameForm = self.form === form && pointStartsNext == (session != nil)
         ownsMic = session == nil
         pointStartsNext = session != nil
@@ -50,6 +49,8 @@ final class VoiceInput: ObservableObject {
         }
         controller.paused = mic.paused
         supported = !vocab.fields.isEmpty && VoiceSupport.available
+        // UI tests: a form the recognizer cannot serve (no voiceable questions, or speech recognition gone unavailable).
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form_unsupported" { supported = false }
         mic.setHints(vocab.hints)
         mic.setHandler(self) { [weak self] heard in self?.process(heard) }
         // Words said right after "point" were carried from the last record: they are for this one.
@@ -59,7 +60,39 @@ final class VoiceInput: ObservableObject {
         }
     }
 
+    /// Take the hands-free session's microphone (or, with none, keep the form's own).
+    func useMic(_ session: VoiceMic?) {
+        // A session that is over is not borrowed from again: the form stays as it is.
+        if let session, session.sessionOver { return }
+        // The form's own microphone is closed before it lets go.
+        if let session, session !== mic {
+            mic.clearHandler(self)
+            if ownsMic { mic.stop() }
+            mic = session
+        }
+        if session != nil { ownsMic = false }
+    }
+
+    /// The session this form borrowed its microphone from has stopped: the form moves to a microphone of its own,
+    /// so tapping the mic button can never start (and leave open) a microphone nothing else is watching.
+    /// Returns true when it moved.
+    @discardableResult
+    func leaveEndedSession() -> Bool {
+        guard !ownsMic, mic.stopped != nil || mic.sessionOver else { return false }
+        mic.clearHandler(self)
+        mic = VoiceMic()
+        ownsMic = true
+        pointStartsNext = false
+        // A plain form from here: "point" is no longer a command to save and start the next, and nothing follows a save.
+        controller = VoiceFormController(vocab: vocab, pointStartsNext: false)
+        onNextPoint = nil
+        mic.setHints(vocab.hints)
+        mic.setHandler(self) { [weak self] heard in self?.process(heard) }
+        return true
+    }
+
     func toggle() {
+        leaveEndedSession()
         if mic.active { mic.stop() } else { mic.start() }
     }
 
@@ -117,9 +150,27 @@ final class VoiceInput: ObservableObject {
     }
 }
 
+/// Says that a hands-free session stopped listening. Shown on any open form, voiceable or not: the person is talking
+/// to the form and must know at once that it is no longer listening.
+struct VoiceStoppedLine: View {
+    @ObservedObject var mic: VoiceMic
+    /// A stop that happened before this form opened, handed over as a plain value (never the ended session's microphone).
+    var notice: VoiceProblem?
+
+    var body: some View {
+        if let stopped = mic.stopped ?? notice {
+            Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
+                .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("voice.stopped")
+        }
+    }
+}
+
 /// The strip under the form's title: the mic button and what was just heard.
 struct VoiceBar: View {
     @ObservedObject var mic: VoiceMic
+    var notice: VoiceProblem?
     let toggle: () -> Void
 
     var body: some View {
@@ -134,10 +185,7 @@ struct VoiceBar: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
             }
             .accessibilityIdentifier("form.voice.toggle")
-            if let stopped = mic.stopped {
-                Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
-                    .accessibilityIdentifier("voice.stopped")
-            }
+            VoiceStoppedLine(mic: mic, notice: notice)
             if let status = mic.status {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")

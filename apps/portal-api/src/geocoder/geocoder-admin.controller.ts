@@ -121,7 +121,7 @@ export class GeocoderAdminController {
   /** Download size of the picked regions, for the estimate before a build. */
   @Get('regions/size')
   async regionSize(@Query('ids') ids?: string) {
-    const wanted = (ids ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_REGIONS);
+    const wanted = (typeof ids === 'string' ? ids : '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_REGIONS);
     const all = await geofabrikRegions().catch(() => []);
     const sizes = await Promise.all(
       wanted.map(async (id) => {
@@ -308,7 +308,7 @@ export class GeocoderAdminController {
   /** Try the managed geocoder from the admin page. */
   @Get('test')
   async test(@Query('q') q?: string) {
-    const text = (q ?? '').trim().slice(0, 200);
+    const text = (typeof q === 'string' ? q : '').trim().slice(0, 200);
     if (text.length < 3) return { results: [] };
     const base = managedGeocoderBase();
     if (!base) throw new ServiceUnavailableException('MANAGED_GEOCODER_URL is not set.');

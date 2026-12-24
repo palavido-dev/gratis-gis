@@ -148,7 +148,10 @@ function parseStatistics(raw: string, schema: EsriLayerSchema): OutStatistic[] {
       throw bad(`statisticType "${String(s?.statisticType)}" is not supported. Use count, sum, min, max, avg, stddev or var.`);
     }
     if (typeof s.onStatisticField !== 'string') throw bad('Each statistic needs onStatisticField.');
-    const field = lookupField(schema, s.onStatisticField.trim());
+    const onField = s.onStatisticField.trim();
+    // ArcGIS Pro counts rows with onStatisticField "*"; that is a count of the ObjectID.
+    const star = onField === '*' && type === 'count';
+    const field = star ? schema.fields.find((x) => x.kind === 'oid') ?? lookupField(schema, onField) : lookupField(schema, onField);
     const numeric = field.kind === 'integer' || field.kind === 'double' || field.kind === 'oid' || field.kind === 'boolean';
     if (!numeric && type !== 'count' && type !== 'min' && type !== 'max') {
       throw bad(`${type} needs a number field; ${field.name} is not one.`);

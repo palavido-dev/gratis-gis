@@ -21,9 +21,18 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## 2026-12-24 - Phone forms say what they cannot ask
+
+When a form has a required question the phone cannot answer yet, the Android and iPhone apps now say so as soon as the form opens and name the question, so nobody fills in a whole form first. If an optional question the phone cannot answer is left out, the confirmation after Submit names it as left blank.
+
 ## 2026-12-23 - Sliders and ratings in the phone apps
 
 The Android and iPhone field apps can now answer slider, rating, likert and 0 to 10 scale questions, so a question like "How much ground does it cover, in percent" no longer waits for a computer. A wrong portal address on the sign-in screen now gets a plain message instead of a technical error, and the Android form for a collection without a map has a single Back button.
+
+## [2.6.1] - 2026-12-24
+
+## 2026-12-24 - Safer PostGIS Live connections
+The portal now connects a PostGIS Live database only to an address it has checked, every time the connection opens. A saved connection whose host points at an address the portal may not use stops and tells you what to change. Testing a connection is limited to 6 a minute for each person.
 
 ## [2.6.0] - 2026-12-22
 

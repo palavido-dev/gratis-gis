@@ -155,7 +155,59 @@ final class FieldFlowTests: FieldUITestCase {
     /// The microphone gives out while a point's form is open: the form says listening stopped, and the map says it
     /// again, as an alert, once the form is closed (an alert cannot show from the map while the form covers it).
     func testHandsFreeStopWhileTheFormIsOpenIsSaid() {
-        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_in_form"
+        // Also with a form the recognizer cannot serve (no voiceable questions, or speech recognition unavailable): the
+        // person is talking to that form too.
+        for mode in ["stop_in_form", "stop_in_form_unsupported"] {
+            app.launchEnvironment["GG_UITEST_VOICE"] = mode
+            launchAndSignIn()
+            openMap()
+            app.buttons["More"].tap()
+            let row = element("more.voice_points")
+            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+            row.tap()
+            let pick = button(startingWith: "Sample points")
+            if waitFor(pick, 3) { pick.tap() }
+            XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+            startPointForm()
+            XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
+            let name = app.textFields.firstMatch
+            if name.exists { enter("UI test point", into: name) }
+            app.buttons["Submit"].tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(waitFor(alert, 30), "the stop was not said on the map once the form closed")
+            XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+            XCTAssertFalse(element("voice.points.bar").exists, "the session stayed on with nothing listening")
+            app.terminate()
+        }
+    }
+
+    /// Listening stops while the map's own location alert is up: the stop is said right after that alert is closed.
+    func testHandsFreeStopBehindTheLocationAlertIsStillSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_locate_dialog"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        let first = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(first, 10), "the location alert did not show")
+        // Give the stop time to arrive while that alert is still up.
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(first.staticTexts["Voice points stopped"].exists, "the stop replaced the location alert")
+        first.buttons.firstMatch.tap()
+        let stop = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(stop, 10), "the stop was lost behind the location alert")
+        XCTAssertTrue(stop.staticTexts["Voice points stopped"].exists, "the alert after the location one did not say the session stopped")
+        app.terminate()
+    }
+
+    /// Listening stops while a sheet of the map is up (the Layers sheet stands for any of them): the stop is said once
+    /// the sheet has been closed, not lost under it.
+    func testHandsFreeStopWhileASheetIsUpIsSaidAfterIt() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
         launchAndSignIn()
         openMap()
         app.buttons["More"].tap()
@@ -165,15 +217,69 @@ final class FieldFlowTests: FieldUITestCase {
         let pick = button(startingWith: "Sample points")
         if waitFor(pick, 3) { pick.tap() }
         XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
-        startPointForm()
-        XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
-        let name = app.textFields.firstMatch
-        if name.exists { enter("UI test point", into: name) }
-        app.buttons["Submit"].tap()
+        app.buttons["Layers"].tap()
+        let close = app.buttons["OK"].firstMatch
+        XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")
+        close.tap()
         let alert = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(alert, 30), "the stop was not said on the map once the form closed")
+        XCTAssertTrue(waitFor(alert, 15), "the stop was lost behind the sheet")
         XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
-        XCTAssertFalse(element("voice.points.bar").exists, "the session stayed on with nothing listening")
+        app.terminate()
+    }
+
+    /// The location alert asked for while a sheet is up is held and shown once the sheet is closed (an alert asked for from
+    /// under a sheet is dropped by SwiftUI). The test mode asks for it as the list sheet opens.
+    func testTheLocationAlertAskedForUnderASheetIsShownAfterIt() {
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_with_sheet"
+        launchAndSignIn()
+        openMap()
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        list.tap()
+        let close = element("inview.close")
+        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the alert was asked for from under the sheet")
+        close.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 15), "the location alert was lost: it was never shown after the sheet closed")
+        app.terminate()
+    }
+
+    /// A stop message and a location alert both wait behind the same sheet: once it is closed both are said, one after the
+    /// other, and neither is lost.
+    func testAStopAndALocationAlertBehindOneSheetAreBothSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_with_sheet"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        list.tap()
+        let close = element("inview.close")
+        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
+        // The stop arrives about a second and a half after the sheet opened.
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "an alert was shown over the sheet")
+        close.tap()
+        let first = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(first, 15), "neither alert was shown once the sheet was closed")
+        // Both have one button here (no Settings): the one on screen is answered, then the other must follow.
+        first.buttons.firstMatch.tap()
+        let second = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(second, 15), "the second alert was lost")
+        app.terminate()
     }
 
     /// With several pictures the larger view moves between them by swipe and by the arrows.
@@ -286,7 +392,8 @@ final class FieldFlowTests: FieldUITestCase {
         let remove = element("form.stored.remove.doc.0")
         for _ in 0..<6 where !remove.exists { app.swipeUp() }
         XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
-        XCTAssertTrue(app.staticTexts["survey-1.pdf"].exists && app.staticTexts["survey-2.pdf"].exists, "the stored files are not listed by name")
+        // Listed with their Remove, but their names can still be on their way on a slow runner: wait for each.
+        XCTAssertTrue(waitFor(app.staticTexts["survey-1.pdf"], 15) && waitFor(app.staticTexts["survey-2.pdf"], 15), "the stored files are not listed by name")
         shot("stored-files-listed")
         // Keep leaves the file where it is.
         remove.tap()
@@ -318,6 +425,47 @@ final class FieldFlowTests: FieldUITestCase {
             return ((json["properties"] as? [String: Any]) ?? json)["doc"] as? [[String: Any]]
         }
         XCTAssertTrue(docs.contains { $0.map { $0["name"] as? String } == ["survey-2.pdf"] }, "the update did not carry exactly the file that stayed: \(sent)")
+    }
+
+    /// A slider adjusted the way VoiceOver does it (no finger down, no lift) must still be an answer: it is kept in the
+    /// draft, and the draft opens again with the value in place instead of "not answered".
+    func testASliderAdjustedLikeVoiceOverIsKeptInTheDraft() {
+        FixtureHooks.call("set", query: "slider=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let slider = element("form.slider.ratio")
+        for _ in 0..<8 where !slider.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(slider, 10, "the form has no slider question"))
+        let value = element("form.slider.value.ratio")
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        let numeric = NSPredicate(format: "label MATCHES '[0-9.]+'")
+        wait(for: [XCTNSPredicateExpectation(predicate: numeric, object: value)], timeout: 10)
+        XCTAssertNotNil(Double(value.label), "the slider shows no value after an adjust: \(value.label)")
+        shot("slider-adjusted")
+        // Save the draft by hand, leave the form, and open the draft again from the map.
+        let save = element("form.save_draft")
+        for _ in 0..<8 where !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(save, 10, "the form has no Save draft"))
+        save.tap()
+        sleep(2)
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(waitFor(back, 10, "the form has no Back"))
+        back.tap()
+        let chip = app.buttons["Drafts"]
+        XCTAssertTrue(waitFor(chip, 20, "the map does not offer the saved draft"))
+        chip.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sample points'")).firstMatch
+        XCTAssertTrue(waitFor(row, 15, "the drafts list has no row for the draft"))
+        row.tap()
+        let carryOn = element("draft.continue")
+        if carryOn.waitForExistence(timeout: 5) { carryOn.tap() } else if app.buttons["Edit"].exists { app.buttons["Edit"].tap() }
+        let again = element("form.slider.ratio")
+        for _ in 0..<8 where !again.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(again, 30, "the draft did not open again with its slider"))
+        let kept = element("form.slider.value.ratio")
+        XCTAssertNotNil(Double(kept.label), "the draft lost the slider's answer: \(kept.label)")
+        shot("slider-kept-in-draft")
     }
 
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
@@ -418,21 +566,37 @@ final class FieldFlowTests: FieldUITestCase {
         launchAndSignIn()
         openMap()
         app.buttons["Layers"].tap()
-        let lines = app.switches["Sample lines"]
+        let lines = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        // The row's middle is its label; the knob is at the right end of the toggle, a fixed distance from its edge (a share of the
-        // width lands beside it on a wide iPad row). The frame is read once the sheet has stopped moving, right before the tap.
+        // Wait until the sheet has stopped moving and the row has a real frame, then tap the switch itself (the toggle
+        // inside the row), so the tap lands on the knob and not on the row's label. A frame of zero height is a row that
+        // is not laid out yet: two equal readings of it are not "stopped" (a tap there landed on the screen's top edge).
         var frame = lines.frame
-        for _ in 0..<10 {
+        var settled = false
+        for _ in 0..<30 {
             Thread.sleep(forTimeInterval: 0.3)
             let now = lines.frame
-            if now == frame { break }
+            if now == frame, now.height > 0, lines.isHittable { settled = true; break }
             frame = now
         }
-        lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
+        let before = lines.frame
+        let knob = lines.switches.firstMatch
         let off = NSPredicate(format: "value == '0'")
-        wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
+        func tapKnob() {
+            if knob.exists { knob.tap() } else {
+                // The row's middle is its label; the knob is at the right end, a fixed distance from the edge.
+                lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
+            }
+        }
+        if !settled { note("Layer switch: the row had not settled before the tap (frame \(before))") }
+        tapKnob()
+        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5) != .completed {
+            // A tap that did nothing is said in the run's notes, not hidden by trying again.
+            note("Layer switch: the first tap did not turn Sample lines off, so it was tapped once more (inner switch found: \(knob.exists); frame before \(before), after \(lines.frame))")
+            tapKnob()
+            wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
+        }
         XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")
         shot("lines-off")
         app.buttons["OK"].tap()
@@ -447,7 +611,7 @@ final class FieldFlowTests: FieldUITestCase {
 
         XCTAssertTrue(waitFor(element("capture.add"), 15), "did not return to the map")
         app.buttons["Layers"].tap()
-        let after = app.switches["Sample lines"]
+        let after = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(after, 10))
         shot("lines-after-outbox")
         XCTAssertEqual(after.value as? String, "0", "Sample lines came back on after a trip to the Outbox")
@@ -489,6 +653,9 @@ final class FieldFlowTests: FieldUITestCase {
         if !pressed { shot("outbox-never-ready") }
         XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 5), "the record never left the Outbox")
         shot("outbox-sent")
+        // The record has left the Outbox, so the portal accepted it: wait for the log to say so rather than read it once.
+        let acceptedBy = Date().addingTimeInterval(20)
+        while FixtureHooks.featurePosts().accepted < 1 && Date() < acceptedBy { sleep(2) }
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }
 }

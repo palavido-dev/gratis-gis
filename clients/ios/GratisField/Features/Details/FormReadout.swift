@@ -114,6 +114,15 @@ enum FormReadout {
         switch q.kind {
         case .boolean:
             if let b = AnswerCodec.toBoolean(answer) { shown = b ? words.yes : words.no } else { shown = AnswerCodec.toText(answer) }
+        case .acknowledge:
+            if !AnswerCodec.toAcknowledged(answer) { return words.notSet }
+            shown = words.yes
+        case .name:
+            let parts = AnswerCodec.toParts(answer)
+            shown = nameOrder.compactMap { parts[$0] }.joined(separator: " ")
+        case .address:
+            let parts = AnswerCodec.toParts(answer)
+            shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
         case .selectMany:
@@ -124,6 +133,10 @@ enum FormReadout {
         }
         return shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? words.notSet : shown
     }
+
+    /// The parts of a name and of an address in the order a person reads them, as the web lays them out.
+    static let nameOrder = ["prefix", "first", "middle", "last", "suffix"]
+    static let addressOrder = ["street1", "street2", "city", "region", "postal", "country"]
 
     private static func label(_ q: FormQuestion, _ value: String) -> String {
         q.choices.first(where: { $0.value == value })?.label ?? value

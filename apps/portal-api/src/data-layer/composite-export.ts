@@ -14,6 +14,8 @@ export interface ExtraColumn {
   /** The question the column comes from, added to the header when two headers would match. */
   questionId: string;
   header: string;
+  /** How a typed column holds it: true/false, a number, or text. */
+  type: 'string' | 'number' | 'boolean';
   /** The cell's value for one feature's properties; null for no answer. */
   get: (props: Record<string, unknown>) => string | number | boolean | null;
 }
@@ -73,7 +75,9 @@ function columnLabels(q: QuestionLike): Map<string, string> {
   return m;
 }
 
-function columnsFor(q: QuestionLike, taken: Set<string>): Array<Omit<ExtraColumn, 'questionId'>> {
+type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] };
+
+function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
   const id = typeof q.id === 'string' ? q.id : null;
   if (!id || taken.has(id)) return [];
   const label = typeof q.label === 'string' && q.label !== '' ? q.label : id;
@@ -83,6 +87,7 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Array<Omit<ExtraColumn
       return [
         {
           header: label,
+          type: 'boolean',
           get: (p) => (isObject(p[id]) ? (p[id] as Record<string, unknown>).acknowledged === true : null),
         },
         {
@@ -116,6 +121,7 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Array<Omit<ExtraColumn
       const cols = columnLabels(q);
       return rowsOf(q).map((row) => ({
         header: `${label} / ${row.label}`,
+        ...(q.type === 'matrix-rating' ? { type: 'number' as const } : {}),
         get: (p) => {
           const grid = p[id];
           if (!isObject(grid)) return null;
@@ -146,6 +152,15 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Array<Omit<ExtraColumn
             const v = p[id];
             return Array.isArray(v) && v.length > 0 ? JSON.stringify(v) : null;
           },
+        },
+      ];
+    case 'orphan-json':
+      // A grid or hotspot answer whose question is gone: the stored
+      // answer as JSON text, so it is not lost.
+      return [
+        {
+          header: label,
+          get: (p) => (p[id] === null || p[id] === undefined ? null : JSON.stringify(p[id])),
         },
       ];
     default:
@@ -186,7 +201,7 @@ export function compositeExportColumns(
         if (used.has(header.toLowerCase())) header = `${c.header} [${id}]`;
         for (let n = 2; used.has(header.toLowerCase()); n++) header = `${c.header} [${id}] ${n}`;
         used.add(header.toLowerCase());
-        out.push({ ...c, header, questionId: id });
+        out.push({ ...c, type: c.type ?? 'string', header, questionId: id });
       }
       if (id) taken.add(id);
     }
@@ -199,34 +214,91 @@ const NAME_PARTS = new Set(['prefix', 'first', 'middle', 'last', 'suffix']);
 const ADDRESS_PARTS = new Set(['street1', 'street2', 'city', 'region', 'postal', 'country']);
 
 /**
- * Questions for answers that are stored but whose question is no longer
- * on any form (the question was removed, or the form deleted): a consent
- * record must stay exportable. Read from the properties of the rows given
- * (the first page of the export): an undeclared key whose value has the
- * shape of a consent, name or address answer gets an id-named question.
+ * A stored answer that looks like a matrix grid (`{ rowId: choice | [choices]
+ * | number | { column: choice } }`) or a hotspot (`[{ x, y }]`). A guess from
+ * the shape, used only for answers whose question is gone, so they are kept
+ * as JSON text rather than lost. A location, a GeoJSON value and file
+ * descriptors are not mistaken for one.
  */
+function looksLikeGrid(v: unknown): boolean {
+  if (Array.isArray(v)) {
+    return v.length > 0 && v.every((p) => isObject(p) && typeof p.x === 'number' && typeof p.y === 'number' && Object.keys(p).length === 2);
+  }
+  if (!isObject(v)) return false;
+  const keys = Object.keys(v);
+  if (keys.length === 0 || (keys.includes('lat') && keys.includes('lng')) || keys.includes('coordinates')) return false;
+  const cell = (c: unknown): boolean =>
+    typeof c === 'string' ||
+    typeof c === 'number' ||
+    (Array.isArray(c) && c.every((x) => typeof x === 'string')) ||
+    (isObject(c) && Object.values(c).every((x) => typeof x === 'string' || typeof x === 'number'));
+  return keys.every((k) => cell(v[k]));
+}
+
+/** Which kind of orphaned answer a stored value is, or null when it is not one. */
+function orphanKind(value: unknown): string | null {
+  if (Array.isArray(value)) return looksLikeGrid(value) ? 'orphan-json' : null;
+  if (!isObject(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length === 0) return null;
+  if (typeof value.acknowledged === 'boolean') return 'acknowledge';
+  if (keys.every((k) => NAME_PARTS.has(k))) return 'name';
+  if (keys.every((k) => ADDRESS_PARTS.has(k))) return 'address';
+  return looksLikeGrid(value) ? 'orphan-json' : null;
+}
+
+/**
+ * Collects answers whose question is no longer on any form (the question
+ * was removed, or the form deleted), from the property keys of the rows
+ * fed to it. A consent record, a name, an address, a grid or a hotspot
+ * must stay exportable. Feed it every page of the export, before the
+ * header is written, so an answer that first appears late is not dropped.
+ */
+export class OrphanScanner {
+  private readonly skip: Set<string>;
+  private readonly found = new Map<string, string>();
+
+  constructor(knownIds: Iterable<string>, declared: Iterable<string>) {
+    this.skip = new Set<string>([...knownIds, ...declared]);
+  }
+
+  add(rows: Array<{ properties?: unknown }>): void {
+    for (const row of rows) {
+      const props = row.properties;
+      if (!isObject(props)) continue;
+      for (const [key, value] of Object.entries(props)) {
+        if (this.skip.has(key) || key.startsWith('_') || this.found.has(key)) continue;
+        const kind = orphanKind(value);
+        if (kind) this.found.set(key, kind);
+      }
+    }
+  }
+
+  questions(): Array<Record<string, unknown>> {
+    return [...this.found.keys()].sort().map((id) => ({ id, type: this.found.get(id), label: id }));
+  }
+}
+
+/** Every page of `batches` scanned for orphaned answers (see {@link OrphanScanner}). */
+export async function scanOrphanQuestions(
+  batches: AsyncIterable<Array<{ properties?: unknown }>>,
+  knownIds: Iterable<string>,
+  declared: Iterable<string>,
+): Promise<Array<Record<string, unknown>>> {
+  const scanner = new OrphanScanner(knownIds, declared);
+  for await (const batch of batches) scanner.add(batch);
+  return scanner.questions();
+}
+
+/** The orphaned answers in one set of rows (see {@link OrphanScanner}). */
 export function orphanAnswerQuestions(
   rows: Array<{ properties?: unknown }>,
   knownIds: Iterable<string>,
   declared: Iterable<string>,
 ): Array<Record<string, unknown>> {
-  const skip = new Set<string>([...knownIds, ...declared]);
-  const found = new Map<string, string>();
-  for (const row of rows) {
-    const props = row.properties;
-    if (!isObject(props)) continue;
-    for (const [key, value] of Object.entries(props)) {
-      if (skip.has(key) || key.startsWith('_') || found.has(key) || !isObject(value)) continue;
-      const keys = Object.keys(value);
-      if (keys.length === 0) continue;
-      if (typeof value.acknowledged === 'boolean') found.set(key, 'acknowledge');
-      else if (keys.every((k) => NAME_PARTS.has(k))) found.set(key, 'name');
-      else if (keys.every((k) => ADDRESS_PARTS.has(k))) found.set(key, 'address');
-    }
-  }
-  return [...found.keys()]
-    .sort()
-    .map((id) => ({ id, type: found.get(id), label: id }));
+  const scanner = new OrphanScanner(knownIds, declared);
+  scanner.add(rows);
+  return scanner.questions();
 }
 
 /** The part of Prisma the lookup uses. */
@@ -254,8 +326,9 @@ async function collectionWritesLayer(
 ): Promise<boolean> {
   const d = data as { mapId?: unknown; targets?: unknown } | null;
   if (typeof d?.mapId === 'string' && d.mapId.length > 0) {
+    // A map in the trash still counts: the collection's records were written through it and keep their answers.
     const map = await prisma.item.findFirst({
-      where: { id: d.mapId, orgId, type: 'map', deletedAt: null },
+      where: { id: d.mapId, orgId, type: 'map' },
       select: { data: true },
     });
     if (!map) return false;
@@ -338,6 +411,61 @@ export async function linkedFormQuestions(
       }
       out.push(q);
     }
+  }
+  return out;
+}
+
+/**
+ * The extra columns for one layer's export: from the forms that write to
+ * it, plus answers whose question is gone (found by reading every page of
+ * `batches`, the same read the export itself makes, so the same access
+ * limits apply). Shared by every export format.
+ */
+export async function resolveExtraColumns(args: {
+  prisma: FormFinder;
+  orgId: string;
+  itemId: string;
+  layerKey: string;
+  /** The layer's declared field names. */
+  declared: string[];
+  /** Headers already in the file: the declared fields' labels and any geometry columns. */
+  reservedHeaders: string[];
+  mapItemIds: (mapData: unknown) => string[];
+  /** A fresh read of every feature the export will write. */
+  batches: () => AsyncIterable<Array<{ properties?: unknown }>>;
+  log?: (message: string) => void;
+}): Promise<ExtraColumn[]> {
+  const questions = await linkedFormQuestions(
+    args.prisma,
+    args.orgId,
+    args.itemId,
+    args.layerKey,
+    args.mapItemIds,
+    args.log,
+  );
+  const known = new Set<string>();
+  for (const q of questions) {
+    const id = (q as { id?: unknown } | null)?.id;
+    if (typeof id === 'string') known.add(id);
+  }
+  // Name, address and consent shapes are specific. A grid or hotspot is only a guess from the shape, so it is
+  // taken only on a layer that has (or had) a form: any other layer's nested properties (imported data, a barcode
+  // object) must export exactly as they did before.
+  const orphans = (await scanOrphanQuestions(args.batches(), known, args.declared)).filter(
+    (o) => o['type'] !== 'orphan-json' || questions.length > 0,
+  );
+  return compositeExportColumns([...questions, ...orphans], args.declared, args.reservedHeaders);
+}
+
+/** The properties a row gets for the extra columns, keyed by header. */
+export function extraProperties(
+  props: Record<string, unknown>,
+  extra: ExtraColumn[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...props };
+  for (const c of extra) {
+    const v = c.get(props);
+    if (v !== null) out[c.header] = v;
   }
   return out;
 }

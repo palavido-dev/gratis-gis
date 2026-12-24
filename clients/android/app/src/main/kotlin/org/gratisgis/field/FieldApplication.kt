@@ -293,6 +293,8 @@ class FieldApplication : Application() {
     val dataLayerId: String,
     val layerKey: String,
     val globalId: String,
+    /** The names of questions the phone could not ask, so the record has no answer for them. Empty for most forms. */
+    val leftBlank: List<String> = emptyList(),
     /** [android.os.SystemClock.elapsedRealtime] when it was saved, so the bar never outlives its window. */
     val atMs: Long = android.os.SystemClock.elapsedRealtime(),
   ) {

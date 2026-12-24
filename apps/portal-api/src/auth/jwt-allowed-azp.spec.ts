@@ -3,6 +3,7 @@ import { UnauthorizedException } from '@nestjs/common';
 
 import {
   DEFAULT_JWT_ALLOWED_AZP,
+  addinAzpWarning,
   arcgisProAddinEnabled,
   assertAllowedAzp,
   parseJwtAllowedAzp,
@@ -42,6 +43,13 @@ describe('jwt-allowed-azp', () => {
     expect(arcgisProAddinEnabled(' TRUE ')).toBe(true);
   });
 
+  it('words the refusal so the ArcGIS Pro add-in can recognise it', () => {
+    // The add-in tells "this portal is not set up for the add-in" from a plain bad token
+    // by the text "allowed client" in the 401 answer. Change that text and the add-in's
+    // sign-in help silently stops showing (clients/arcgis-pro, PortalClient.SendAsync).
+    expect(() => assertAllowedAzp('portal-api-admin')).toThrow(/allowed client/);
+  });
+
   it('rejects missing or unknown azp', () => {
     expect(() => assertAllowedAzp(undefined)).toThrow(UnauthorizedException);
     expect(() => assertAllowedAzp('')).toThrow(UnauthorizedException);
@@ -51,5 +59,16 @@ describe('jwt-allowed-azp', () => {
     expect(() =>
       assertAllowedAzp('portal-web', new Set(['field-app'])),
     ).toThrow(UnauthorizedException);
+  });
+
+  it('warns when the add-in is on but an explicit list leaves it out', () => {
+    expect(addinAzpWarning('portal-web,field-app', true)).toContain('arcgis-pro-addin');
+  });
+
+  it('does not warn when the flag is off, the list is empty, or it names the add-in', () => {
+    expect(addinAzpWarning('portal-web', false)).toBeNull();
+    expect(addinAzpWarning('', true)).toBeNull();
+    expect(addinAzpWarning(undefined, true)).toBeNull();
+    expect(addinAzpWarning('portal-web, arcgis-pro-addin', true)).toBeNull();
   });
 });

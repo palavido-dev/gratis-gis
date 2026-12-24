@@ -327,6 +327,24 @@ class ExternalDatabaseTests(unittest.TestCase):
                 f"{name} still waits for postgres in docker-compose.external-db.yml",
             )
 
+    def test_migrate_runs_guarded_copy_and_otherwise_matches_the_bundled_command(self):
+        # The override replaces portal-migrate's command. It must stay the same
+        # steps as the bundled one, with only the extension guard added, or a
+        # later change to the bundled command would be lost for external databases.
+        prod = service_block("portal-migrate")
+        steps = re.findall(r"^        (\S.*?)(?: &&)?$", prod.split("      - >\n", 1)[1], re.M)
+        steps = [x for x in steps if x.startswith(("node ", "/app/"))]
+        over = self.OVERRIDE.split("  portal-migrate:", 1)[1].split("\n  portal-api:", 1)[0]
+        osteps = re.findall(r"^        (\S.*?)(?: &&)?$", over.split("      - >\n", 1)[1], re.M)
+        guard = "node /app/prisma/guard-extensions.mjs /app/prisma/migrations /tmp/gg-migrations"
+        self.assertIn(guard, osteps)
+        self.assertEqual([x for x in osteps if x != guard], steps)
+        self.assertLess(osteps.index(guard), osteps.index(steps[-1]))
+        self.assertIn("PRISMA_MIGRATIONS_DIR: /tmp/gg-migrations", over)
+        config = (INFRA.parent / "apps/portal-api/prisma.config.ts").read_text(encoding="utf-8")
+        self.assertIn("process.env.PRISMA_MIGRATIONS_DIR", config)
+        self.assertTrue((INFRA.parent / "apps/portal-api/prisma/guard-extensions.mjs").exists())
+
     def test_override_parks_the_bundled_service(self):
         self.assertRegex(self.OVERRIDE, r'(?m)^  postgres:\n    profiles: \["bundled-db"\]\n')
 
@@ -407,6 +425,21 @@ class ExternalDatabaseTests(unittest.TestCase):
             finally:
                 os.unlink(f.name)
             self.assertEqual(rc == 0, want, text)
+
+
+class MultiGrantsCheckTests(unittest.TestCase):
+    def test_deploy_and_doctor_run_the_isolation_grants_check_in_multi_mode(self):
+        for name in ("deploy.sh", "doctor.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            self.assertIn("multi-grants-check.sql", text, name)
+            self.assertIn("gg_multi_roles", text, name)
+        self.assertTrue((INFRA / "postgres" / "multi-grants-check.sql").is_file())
+
+    def test_deploy_warns_when_the_grants_check_cannot_run_and_passes_names_as_arguments(self):
+        text = (INFRA / "deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("could not check the grants", text)
+        self.assertIn('-v "app=$1" -v "sys=$2"', text)
+        self.assertNotIn("app=${GG_MULTI_ROLES", text)
 
 
 if __name__ == "__main__":

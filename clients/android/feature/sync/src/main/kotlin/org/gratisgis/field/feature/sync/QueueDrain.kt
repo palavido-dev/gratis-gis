@@ -316,7 +316,8 @@ class QueueDrain(
           // answer, as the web runtime does.
           val uploaded = if (blobDrain.recordFirst(r)) UploadedPhotos(JsonObject(emptyMap()), emptyList()) else blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
-          val withPhotos = JsonObject(properties + uploaded.answers)
+          // A file taken for an entry of a repeating group goes into the entry its id names; then no id leaves the phone.
+          val withPhotos = EntryFiles.strip(EntryFiles.place(properties, uploaded.answers))
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),
@@ -331,7 +332,8 @@ class QueueDrain(
           val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
           val withPhotos = uploaded.answers
-          val patch = if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos))
+          // No entry id leaves the phone: an edit of a record not yet sent starts from entries that hold them.
+          val patch = EntryFiles.strip(if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos)))
           sent = patch
           // Dry-run first so a conflict / schema refusal parks the
           // row without applying (mirrors portal-web offline-sync).

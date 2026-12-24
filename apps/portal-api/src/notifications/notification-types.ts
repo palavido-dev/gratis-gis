@@ -182,6 +182,15 @@ export const NOTIFICATION_TYPES: NotificationTypeMeta[] = [
     channels: ALL_CHANNELS,
     defaultByChannel: ALL_DEFAULT_ON,
   },
+  {
+    type: 'sign_in_address',
+    category: 'account',
+    label: 'Sign-in method address changed',
+    description:
+      'The address of a sign-in method now answers a private address, could not be checked for days, or is back to normal. Sent to admins.',
+    channels: ALL_CHANNELS,
+    defaultByChannel: ALL_DEFAULT_ON,
+  },
 ];
 
 /** Lookup by NotificationType. */

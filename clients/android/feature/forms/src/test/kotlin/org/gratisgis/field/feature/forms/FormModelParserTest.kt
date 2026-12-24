@@ -45,6 +45,21 @@ class FormModelParserTest {
   }
 
   @Test
+  fun consentNameAndAddressKeepTheirWords() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"a","type":"acknowledge","label":"Consent","body":"Long text","agreeLabel":"I agree"},
+        {"id":"n","type":"name","label":"N","components":["first","middle","last"]},
+        {"id":"d","type":"address","label":"D"}]}""",
+    )
+    val (a, n, d) = m.questions
+    assertEquals("Long text", a.body)
+    assertEquals("I agree", a.agreeLabel)
+    assertEquals(listOf("first", "middle", "last"), n.components)
+    assertEquals(emptyList<String>(), d.components)
+  }
+
+  @Test
   fun everySupportedTypeGetsAKind() {
     val kinds = mapOf(
       "text" to QuestionKind.TEXT,
@@ -67,6 +82,9 @@ class FormModelParserTest {
       "barcode" to QuestionKind.BARCODE,
       "audio" to QuestionKind.AUDIO,
       "file" to QuestionKind.FILE,
+      "acknowledge" to QuestionKind.ACKNOWLEDGE,
+      "name" to QuestionKind.NAME,
+      "address" to QuestionKind.ADDRESS,
       "slider" to QuestionKind.SLIDER,
       "rating" to QuestionKind.RATING,
       "likert" to QuestionKind.LIKERT,
@@ -128,10 +146,18 @@ class FormModelParserTest {
     assertEquals(1, r.minEntries)
     assertEquals(3, r.maxEntries)
     assertEquals("Add a visit", r.addLabel)
-    // An entry has no record of its own to keep a photo for, so that stays a web row.
+    // A photo in an entry is answered: its files are keyed to the entry's own id.
     assertEquals(QuestionKind.TEXT, r.children[0].kind)
-    assertEquals(QuestionKind.UNSUPPORTED, r.children[1].kind)
+    assertEquals(QuestionKind.PHOTO, r.children[1].kind)
     assertEquals(QuestionKind.GEOPOINT, r.children[2].kind)
+    // Editing a record that may already hold files in its entries leaves them to the web.
+    val editing = FormModelParser.parse(
+      Json.parseToJsonElement(
+        "{\"title\":\"T\",\"questions\":[{\"id\":\"r\",\"type\":\"group\",\"label\":\"R\",\"repeat\":{},\"children\":[{\"id\":\"ph\",\"type\":\"photo\",\"label\":\"P\"}]}]}",
+      ).jsonObject,
+      filesInRepeats = false,
+    )
+    assertEquals(QuestionKind.UNSUPPORTED, editing.questions[0].children[0].kind)
   }
 
   @Test

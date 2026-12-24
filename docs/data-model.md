@@ -114,15 +114,19 @@ members and the query path stays simple.
 Note that sharing to a **specific user** (not just a group) is supported
 natively, which is a deliberate improvement over portals that only allow
 group-based sharing. For column-level and row-level scoping within a
-feature-service, see the `feature-view` pattern in
-[sharing-granularity.md](./sharing-granularity.md).
+feature-service, see [item-permissions.md](./item-permissions.md) (row and
+area limits on a share) and [sharing-granularity.md](./sharing-granularity.md)
+(what is not built).
 
 | field | type | notes |
 | --- | --- | --- |
 | item\_id | uuid → Item | PK part |
 | principal\_type | enum | `user` \| `group`. PK part |
 | principal\_id | uuid | references `user.id` or `group.id` per type. PK part |
-| permission | enum | `view` \| `edit` \| `admin` |
+| permission | enum | `view` \| `download` \| `edit` \| `admin`. What each allows: [item-permissions.md](./item-permissions.md) |
+| row\_scope, edit\_row\_scope | enum | `all` \| `own`; limits to the person's own records. See item-permissions.md |
+| geo\_limit, geo\_boundary\_id | json, uuid | optional area limit. See item-permissions.md |
+| expires\_at | timestamptz | optional; after it the share grants nothing |
 | created\_at | timestamptz | |
 
 Referential integrity between `principal_id` and the right table is
@@ -167,11 +171,14 @@ Given a user `U` and an item `I`, access is granted iff any of:
 3. `I.access == 'org' && I.org_id == U.org_id`
 4. There exists an `ItemShare` row with `item_id = I.id` and either
    `(principal_type='user', principal_id=U.id)` or
-   `(principal_type='group', principal_id âˆˆ groups(U))`.
+   `(principal_type='group', principal_id in groups(U))`.
 
-`groups(U)` is the set of groups the user is a member of. Admin permission
-on an item is granted to the owner and any org admin; edit is granted to
-owner + org admin + users with `ItemShare.permission âˆˆ {edit, admin}`.
+`groups(U)` is the set of groups the user is a member of. This list is
+about who can *read*. What a share allows beyond that (download, edit,
+change settings, delete) is in [item-permissions.md](./item-permissions.md),
+which is the one place those levels are defined. Org-wide (`org`) and
+`public` access also allow download, never edit. Guests are excluded from
+the org-wide tier.
 
 ## Spatial Storage Layout
 

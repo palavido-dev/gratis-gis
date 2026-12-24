@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.forms
 
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -215,5 +216,123 @@ class FormSessionTest {
     s.submit(snap)
     val seen = e.validated.last()["sig"] as kotlinx.serialization.json.JsonArray
     assertEquals(1, seen.size)
+  }
+
+  private val entryFilesSchema = Json.parseToJsonElement(
+    """{"title":"T","questions":[
+      {"id":"visits","type":"group","label":"Visits","repeat":{"min":0},"children":[
+        {"id":"note","type":"text","label":"Note"},
+        {"id":"photo","type":"photo","label":"Photo"}]},
+      {"id":"p","type":"photo","label":"P"}
+    ]}""",
+  ).jsonObject
+
+  private fun keyOf(snap: FormSnapshot, path: String) = org.gratisgis.field.feature.forms.model.EntryIds.keyFor(snap.response, path)
+
+  @Test
+  fun everyEntryGetsAnIdAndAFilesKeyThatSurvivesRemovingAnEarlierEntry() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine(), entryFiles = true)
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.addEntry(snap, "visits")
+    snap = s.addEntry(snap, "visits")
+    snap = s.addEntry(snap, "visits")
+    val key = s.entryKey(snap.response, "visits[1].photo")
+    assertTrue(key, key.startsWith("visits[~"))
+    snap = s.set(snap, "visits[1].photo", AnswerCodec.fromBlobIds(listOf("b2")))
+    // The first entry goes: the same key names the same entry, now at position 0.
+    assertEquals(listOf<String>(), s.entryBlobIds(snap.response, "visits", 0))
+    snap = s.removeEntry(snap, "visits", 0)
+    assertEquals("visits[0].photo", org.gratisgis.field.feature.forms.model.EntryIds.pathFor(snap.response, key))
+    assertEquals(mapOf("visits[0].photo" to listOf("b2")), (s.submit(snap) as SubmitOutcome.Valid).blobs)
+  }
+
+  @Test
+  fun theFilesOfARemovedEntryAreNamedForDeleting() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine(), entryFiles = true)
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.addEntry(snap, "visits")
+    snap = s.addEntry(snap, "visits")
+    snap = s.set(snap, "visits[0].photo", AnswerCodec.fromBlobIds(listOf("a1", "a2")))
+    snap = s.set(snap, "visits[1].photo", AnswerCodec.fromBlobIds(listOf("b1")))
+    assertEquals(listOf("a1", "a2"), s.entryBlobIds(snap.response, "visits", 0))
+    assertEquals(listOf("b1"), s.entryBlobIds(snap.response, "visits", 1))
+  }
+
+  @Test
+  fun theRecordKeepsEntryIdsAndLeavesTheFileIdsOut() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine(), entryFiles = true)
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.addEntry(snap, "visits")
+    snap = s.set(snap, "visits[0].note", JsonPrimitive("x"), "x")
+    snap = s.set(snap, "visits[0].photo", AnswerCodec.fromBlobIds(listOf("b1")))
+    snap = s.set(snap, "p", AnswerCodec.fromBlobIds(listOf("t1")))
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    val entry = ((out.properties["visits"] as JsonArray)[0]) as JsonObject
+    assertEquals("x", (entry["note"] as JsonPrimitive).content)
+    assertFalse(entry.containsKey("photo"))
+    assertTrue(entry.containsKey("_eid"))
+    assertFalse(out.properties.containsKey("p"))
+    assertEquals(mapOf("visits[0].photo" to listOf("b1"), "p" to listOf("t1")), out.blobs)
+  }
+
+  @Test
+  fun anEngineThatRebuildsTheResponseDoesNotLoseTheEntryIds() = runTest {
+    val e = FakeEngine()
+    // Pruning keeps only what the engine knows: no entry id.
+    e.prune = { r -> org.gratisgis.field.feature.forms.model.EntryIds.strip(r) }
+    val s = FormSession(entryFilesSchema, e, entryFiles = true)
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.addEntry(snap, "visits")
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    assertTrue(((out.properties["visits"] as JsonArray)[0] as JsonObject).containsKey("_eid"))
+  }
+
+  @Test
+  fun aDraftFromBeforeEntriesHadIdsOpensWithIdsAndKeepsItsAnswers() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine(), entryFiles = true)
+    val old = Json.parseToJsonElement("""{"visits":[{"note":"a"},{"note":"b"}],"p":["t1"]}""").jsonObject
+    val snap = s.open(old)
+    val list = snap.response["visits"] as JsonArray
+    assertEquals(2, list.size)
+    assertEquals("b", ((list[1] as JsonObject)["note"] as JsonPrimitive).content)
+    assertTrue(keyOf(snap, "visits[1].photo")!!.startsWith("visits[~"))
+    assertEquals(AnswerCodec.fromBlobIds(listOf("t1")), snap.response["p"])
+  }
+
+  @Test
+  fun editingLeavesAnEntryFileAnswerAloneAndGivesNoEntryIds() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine())
+    val stored = Json.parseToJsonElement("""{"visits":[{"note":"a","photo":[{"name":"x.jpg","key":"k"}]}]}""").jsonObject
+    val snap = s.open(stored)
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    assertEquals(stored["visits"], out.properties["visits"])
+    assertTrue(out.blobs.isEmpty())
+  }
+
+  @Test
+  fun anEditOfARecordNotYetSentKeepsTheEntryIdsEvenWhenTheEngineDropsThem() = runTest {
+    // The record on the phone still holds the ids its held files are keyed to. The edit session (no entry files of
+    // its own) must send them back, or the files would find no entry when the record goes out.
+    val e = FakeEngine()
+    e.calc = { r -> org.gratisgis.field.feature.forms.model.EntryIds.strip(r) }
+    e.prune = { r -> org.gratisgis.field.feature.forms.model.EntryIds.strip(r) }
+    val s = FormSession(entryFilesSchema, e)
+    val unsent = Json.parseToJsonElement("""{"visits":[{"_eid":"aaa","note":"a"},{"_eid":"bbb","note":"b"}]}""").jsonObject
+    var snap = s.open(unsent)
+    snap = s.set(snap, "visits[1].note", JsonPrimitive("changed"), "changed")
+    val out = s.submit(snap) as SubmitOutcome.Valid
+    val list = out.properties["visits"] as JsonArray
+    assertEquals("aaa", ((list[0] as JsonObject)["_eid"] as JsonPrimitive).content)
+    assertEquals("bbb", ((list[1] as JsonObject)["_eid"] as JsonPrimitive).content)
+    assertEquals("changed", ((list[1] as JsonObject)["note"] as JsonPrimitive).content)
+  }
+
+  @Test
+  fun theEngineIsNeverShownAnEntryId() = runTest {
+    val e = FakeEngine()
+    val s = FormSession(entryFilesSchema, e)
+    val snap = s.open(Json.parseToJsonElement("""{"visits":[{"_eid":"aaa","note":"a"}]}""").jsonObject)
+    s.submit(snap)
+    assertFalse(e.validated.joinToString().contains("_eid"))
   }
 }

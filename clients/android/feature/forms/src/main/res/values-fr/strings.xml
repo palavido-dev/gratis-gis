@@ -36,6 +36,7 @@
     <string name="form_draft_saved">Brouillon enregistré</string>
     <string name="form_unsupported_title">Répondez à cette question sur le web</string>
     <string name="form_web_required">Cette question est obligatoire, donc ce formulaire ne peut pas encore être envoyé depuis le téléphone. Remplissez-le sur le web.</string>
+    <string name="form_web_blocked">Ce formulaire ne peut pas encore être envoyé depuis le téléphone. Il demande une réponse que le téléphone ne peut pas saisir : %1$s. Vous pouvez enregistrer un brouillon.</string>
     <string name="form_discard">Supprimer</string>
     <string name="form_save_changes">Enregistrer les modifications</string>
     <string name="form_add_entry">Ajouter une entrée</string>
@@ -91,4 +92,16 @@
     <string name="voice_channel_name">Voix mains libres</string>
     <string name="voice_notification_title">Voix mains libres</string>
     <string name="voice_notification_text">À l\'écoute de « point ». Ouvrez l\'app pour poser des points ou arrêter.</string>
+    <string name="form_agree_default">J\'ai lu et j\'accepte.</string>
+    <string name="form_name_prefix">Titre</string>
+    <string name="form_name_first">Prénom</string>
+    <string name="form_name_middle">Deuxième prénom</string>
+    <string name="form_name_last">Nom</string>
+    <string name="form_name_suffix">Suffixe</string>
+    <string name="form_address_street1">Adresse</string>
+    <string name="form_address_street2">Appartement / bureau</string>
+    <string name="form_address_city">Ville</string>
+    <string name="form_address_region">État / région</string>
+    <string name="form_address_postal">Code postal</string>
+    <string name="form_address_country">Pays</string>
 </resources>

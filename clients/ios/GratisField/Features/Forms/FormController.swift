@@ -80,12 +80,18 @@ final class FormController: ObservableObject {
 
     func addEntry(_ groupPath: String) {
         touched = true
-        snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)
+        snapshot.response = session.withEntryIds(ResponsePath.addEntry(snapshot.response, groupPath))
         recalculate()
     }
 
+    /// Called with the files of an entry that was just removed, so the screen can take them off the device.
+    var onFilesDropped: (([String]) -> Void)?
+
     func removeEntry(_ groupPath: String, index: Int) {
         touched = true
+        // The entry's files go with it.
+        let gone = session.entryBlobIds(snapshot.response, groupPath: groupPath, index: index)
+        if !gone.isEmpty { onFilesDropped?(gone) }
         snapshot.response = ResponsePath.removeEntry(snapshot.response, groupPath, index)
         snapshot.raw = snapshot.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         recalculate()
