@@ -1,0 +1,687 @@
+using System.Net;
+using System.Text.Json;
+using GratisGIS.Client.Auth;
+using GratisGIS.Client.Publish;
+
+namespace GratisGIS.Client.Tests;
+
+public class DiscoveryTests
+{
+    [Theory]
+    [InlineData("portal.example.org", "https://portal.example.org")]
+    [InlineData("  https://portal.example.org/  ", "https://portal.example.org")]
+    [InlineData("https://portal.example.org/api", "https://portal.example.org")]
+    [InlineData("http://127.0.0.1:3000/", "http://127.0.0.1:3000")]
+    [InlineData("https://host.org/gis/", "https://host.org/gis")]
+    public void NormalizesWhatPeopleType(string input, string expected) => Assert.Equal(expected, PortalDiscovery.NormalizeUrl(input));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ftp://x.org")]
+    [InlineData("http://portal.example.org")]
+    public void RejectsNonsense(string input) => Assert.Throws<PortalException>(() => PortalDiscovery.NormalizeUrl(input));
+
+    [Fact]
+    public async Task ReadsPortalInfo()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/portal-info", T.PortalInfoJson);
+        var (info, url) = await PortalDiscovery.DiscoverAsync(new HttpClient(h), "portal.test");
+        Assert.Equal("https://portal.test", url);
+        Assert.Equal("https://portal.test/api", info.ApiBaseUrl);
+        Assert.Equal("https://portal.test/auth/realms/gg", info.OidcIssuer);
+    }
+
+    [Fact]
+    public async Task SaysSoWhenItIsNotAPortal()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/portal-info", "<html>", HttpStatusCode.OK);
+        var ex = await Assert.ThrowsAsync<PortalException>(() => PortalDiscovery.DiscoverAsync(new HttpClient(h), "portal.test"));
+        Assert.Contains("does not look like a GratisGIS portal", ex.Message);
+    }
+
+    [Fact]
+    public void RefusesAnUnknownSignInBackend() =>
+        Assert.Throws<FormatException>(() => PortalInfo.Parse("""{"name":"n","version":"1","api":{"baseUrl":"https://a"},"auth":{"type":"saml","issuer":"https://i"}}"""));
+}
+
+public class PkceTests
+{
+    [Fact] // RFC 7636 appendix B
+    public void MatchesTheRfcVector() =>
+        Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", PkceChallenge.ChallengeFor("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
+
+    [Fact]
+    public void VerifierIsLongEnoughAndUrlSafe()
+    {
+        var p = PkceChallenge.Generate();
+        Assert.InRange(p.Verifier.Length, 43, 128);
+        Assert.Matches("^[A-Za-z0-9_-]+$", p.Verifier);
+        Assert.Equal(PkceChallenge.ChallengeFor(p.Verifier), p.Challenge);
+        Assert.NotEqual(p.Verifier, PkceChallenge.Generate().Verifier);
+    }
+
+    [Fact]
+    public void AuthorizeUrlCarriesEverythingKeycloakNeeds()
+    {
+        var url = OAuthClient.BuildAuthorizeUrl("https://p/auth/realms/gg/protocol/openid-connect/auth", "http://127.0.0.1:5555/callback", "st", new PkceChallenge("v", "c"));
+        Assert.Contains("client_id=arcgis-pro-addin", url);
+        Assert.Contains("code_challenge=c", url);
+        Assert.Contains("code_challenge_method=S256", url);
+        Assert.Contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A5555%2Fcallback", url);
+        Assert.Contains("scope=openid%20profile%20email%20offline_access", url);
+    }
+}
+
+public class SignInTests
+{
+    private const string Oidc = """{"authorization_endpoint":"https://portal.test/auth/authorize","token_endpoint":"https://portal.test/auth/token"}""";
+
+    [Fact]
+    public async Task BrowserFlowEndToEnd()
+    {
+        string? form = null;
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "openid-configuration", Oidc)
+            .On(HttpMethod.Post, "/auth/token", r => { form = r.Content!.ReadAsStringAsync().Result; return FakeHandler.Json("""{"access_token":"A","refresh_token":"R","expires_in":300,"refresh_expires_in":1800}"""); });
+        var oauth = new OAuthClient(new HttpClient(h), T.Info, () => new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var tokens = await oauth.SignInAsync(authUrl =>
+        {
+            var q = LoopbackListener.ParseQuery(new Uri(authUrl).Query);
+            // The "browser": a wrong state first (must be ignored), then the right one.
+            _ = Task.Run(async () =>
+            {
+                using var c = new HttpClient();
+                await c.GetAsync($"{q["redirect_uri"]}?code=evil&state=nope");
+                await c.GetAsync($"{q["redirect_uri"]}?code=GOOD&state={q["state"]}");
+            });
+        }, TimeSpan.FromSeconds(10));
+        Assert.Equal("A", tokens.AccessToken);
+        Assert.Equal("R", tokens.RefreshToken);
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 5, 0, TimeSpan.Zero), tokens.AccessExpiresAt);
+        Assert.Contains("code=GOOD", form);
+        Assert.Contains("code_verifier=", form);
+        Assert.DoesNotContain("evil", form);
+    }
+
+    [Fact]
+    public async Task AnErrorWithoutOurStateIsIgnored()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "openid-configuration", Oidc);
+        var oauth = new OAuthClient(new HttpClient(h), T.Info);
+        // A stray request must not end the sign-in; it then just times out.
+        var ex = await Assert.ThrowsAsync<PortalException>(() => oauth.SignInAsync(authUrl =>
+        {
+            var q = LoopbackListener.ParseQuery(new Uri(authUrl).Query);
+            _ = Task.Run(async () => await new HttpClient().GetAsync($"{q["redirect_uri"]}?error=x&state=wrong"));
+        }, TimeSpan.FromMilliseconds(800)));
+        Assert.Contains("timed out", ex.Message);
+    }
+
+    [Fact]
+    public async Task SignOutForgetsTheSavedSignInEvenWhenThePortalCannotBeReached()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var h = new FakeHandler().On(HttpMethod.Get, "openid-configuration", _ => throw new HttpRequestException("network down"));
+        var store = new MemoryTokenStore();
+        store.Save("https://portal.test", new TokenSet("A", "R1", now.AddMinutes(5), now.AddMinutes(30)));
+        var cred = new OAuthCredential(new OAuthClient(new HttpClient(h), T.Info, () => now), store, "https://portal.test", now: () => now);
+        await cred.SignOutAsync(); // does not throw and does not wait on the portal
+        Assert.Null(store.Load("https://portal.test"));
+        Assert.False(cred.HasSession);
+    }
+
+    [Fact]
+    public async Task SignOutRevokesTheRefreshToken()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "openid-configuration", """{"authorization_endpoint":"https://portal.test/a","token_endpoint":"https://portal.test/t","revocation_endpoint":"https://portal.test/revoke"}""")
+            .On(HttpMethod.Post, "/revoke", "{}");
+        var store = new MemoryTokenStore();
+        store.Save("https://portal.test", new TokenSet("A", "R1", now.AddMinutes(5), now.AddMinutes(30)));
+        var cred = new OAuthCredential(new OAuthClient(new HttpClient(h), T.Info, () => now), store, "https://portal.test", now: () => now);
+        await cred.SignOutAsync();
+        Assert.Contains("token=R1", h.Calls.Single(c => c.Url.EndsWith("/revoke")).Body);
+        Assert.Null(store.Load("https://portal.test"));
+    }
+
+    [Fact]
+    public async Task ABrowserErrorStopsTheWait()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "openid-configuration", Oidc);
+        var oauth = new OAuthClient(new HttpClient(h), T.Info);
+        var ex = await Assert.ThrowsAsync<PortalException>(() => oauth.SignInAsync(authUrl =>
+        {
+            var q = LoopbackListener.ParseQuery(new Uri(authUrl).Query);
+            _ = Task.Run(async () => await new HttpClient().GetAsync($"{q["redirect_uri"]}?error=access_denied&error_description=No&state={q["state"]}"));
+        }, TimeSpan.FromSeconds(10)));
+        Assert.Contains("No", ex.Message);
+    }
+
+    [Fact]
+    public async Task TimesOutWhenNobodyComesBack()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "openid-configuration", Oidc);
+        var oauth = new OAuthClient(new HttpClient(h), T.Info);
+        var ex = await Assert.ThrowsAsync<PortalException>(() => oauth.SignInAsync(_ => { }, TimeSpan.FromMilliseconds(300)));
+        Assert.Contains("timed out", ex.Message);
+    }
+
+    [Fact]
+    public async Task RefreshesAStaleTokenAndKeepsTheOldRefreshTokenWhenNoneComesBack()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "openid-configuration", Oidc)
+            .On(HttpMethod.Post, "/auth/token", """{"access_token":"A2","expires_in":300}""");
+        var store = new MemoryTokenStore();
+        store.Save("https://portal.test", new TokenSet("A1", "R1", now.AddSeconds(-5), now.AddMinutes(30)));
+        var cred = new OAuthCredential(new OAuthClient(new HttpClient(h), T.Info, () => now), store, "https://portal.test", now: () => now);
+        Assert.Equal("A2", await cred.GetBearerAsync(default));
+        Assert.Equal("R1", store.Load("https://portal.test")!.RefreshToken);
+    }
+
+    [Fact]
+    public async Task AnExpiredRefreshTokenAsksForANewSignIn()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var store = new MemoryTokenStore();
+        store.Save("https://portal.test", new TokenSet("A1", "R1", now.AddSeconds(-5), now.AddSeconds(-1)));
+        var cred = new OAuthCredential(new OAuthClient(new HttpClient(new FakeHandler()), T.Info, () => now), store, "https://portal.test", now: () => now);
+        Assert.False(cred.HasSession);
+        var ex = await Assert.ThrowsAsync<PortalException>(() => cred.GetBearerAsync(default));
+        Assert.Contains("Sign in again", ex.Message);
+    }
+}
+
+public class PortalClientTests
+{
+    private static PortalClient Client(FakeHandler h, ICredentialProvider? cred = null) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, cred ?? new ApiKeyCredential("ggk_abc"));
+
+    [Fact]
+    public async Task SendsTheBearerAndListsItems()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", """
+            {"items":[{"id":"i1","type":"data_layer","title":"Parcels","access":"org","owner":{"fullName":"Pat Lee"},"updatedAt":"2026-12-01T10:00:00Z"}],"nextCursor":"c2"}
+            """);
+        var page = await new ItemsApi(Client(h)).ListAsync("par cels", new[] { "data_layer", "map" }, limit: 20);
+        Assert.Equal("Bearer ggk_abc", h.Calls[0].Auth);
+        Assert.Contains("q=par%20cels", h.Calls[0].Url);
+        Assert.Contains("type=data_layer&type=map", h.Calls[0].Url);
+        Assert.Equal("c2", page.NextCursor);
+        Assert.Equal("Pat Lee", page.Items[0].OwnerName);
+        Assert.True(page.Items[0].IsDataLayer);
+    }
+
+    [Fact]
+    public async Task AcceptsABareArray()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", """[{"id":"i1","type":"map","title":"M"}]""");
+        var page = await new ItemsApi(Client(h)).ListAsync();
+        Assert.Single(page.Items);
+        Assert.Null(page.NextCursor);
+    }
+
+    private sealed class Flaky : ICredentialProvider
+    {
+        public int Refreshes;
+        public string Token = "old";
+        public Task<string> GetBearerAsync(CancellationToken ct) => Task.FromResult(Token);
+        public Task<bool> RefreshAfterUnauthorizedAsync(CancellationToken ct) { Refreshes++; Token = "new"; return Task.FromResult(true); }
+    }
+
+    [Fact]
+    public async Task AClientThePortalDoesNotAllowGetsAPlainExplanation()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ =>
+            FakeHandler.Json("{\"message\":\"JWT azp is not an allowed client\"}", HttpStatusCode.Unauthorized));
+        var ex = await Assert.ThrowsAsync<PortalException>(() => new ItemsApi(Client(h, new Flaky())).ListAsync());
+        Assert.True(ex.ClientNotAllowed);
+        Assert.Contains("administrator", ex.Message);
+        Assert.Contains("API key", ex.Message);
+        Assert.DoesNotContain("Sign in again", ex.Message);
+    }
+
+    [Fact]
+    public async Task RetriesOnceAfterA401WithARefreshedToken()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", r =>
+            r.Headers.Authorization!.Parameter == "new" ? FakeHandler.Json("[]") : FakeHandler.Json("{}", HttpStatusCode.Unauthorized));
+        var cred = new Flaky();
+        await new ItemsApi(Client(h, cred)).ListAsync();
+        Assert.Equal(1, cred.Refreshes);
+        Assert.Equal(2, h.Calls.Count);
+    }
+
+    [Fact]
+    public async Task AnUploadRetriedAfter401ReadsTheFileAgain()
+    {
+        var bodies = new List<int>();
+        var h = new FakeHandler().On(HttpMethod.Post, "/ingest/stage", r =>
+        {
+            bodies.Add(r.Content!.ReadAsByteArrayAsync().Result.Length);
+            return r.Headers.Authorization!.Parameter == "new" ? FakeHandler.Json("{}") : FakeHandler.Json("{}", HttpStatusCode.Unauthorized);
+        });
+        var cred = new Flaky();
+        var data = new byte[1000];
+        await Client(h, cred).UploadAsync("/ingest/stage", "file", "a.bin", () => new MemoryStream(data));
+        Assert.Equal(2, bodies.Count);
+        Assert.True(bodies[1] >= 1000);
+    }
+
+    [Fact]
+    public async Task PermissionErrorsSayWhatTheServerSaid()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/api/items", """{"message":"Viewers cannot create items."}""", HttpStatusCode.Forbidden);
+        var ex = await Assert.ThrowsAsync<PortalException>(() => new ItemsApi(Client(h)).CreateAsync("data_layer", "x", new { }, null));
+        Assert.Equal(403, ex.StatusCode);
+        Assert.Contains("Viewers cannot create items.", ex.Message);
+    }
+}
+
+public class FeatureServerTests
+{
+    // Same cases as the portal-api serviceName() so the URLs match.
+    [Theory]
+    [InlineData("Parcels", "Parcels_ID")]
+    [InlineData("Storm drains (2026)!", "Storm_drains_2026_ID")]
+    [InlineData("  --  ", "ID")]
+    [InlineData("Café Réseau", "Cafe_Re_seau_ID")]
+    public void ServiceNameMatchesThePortal(string title, string expected) => Assert.Equal(expected, FeatureServer.ServiceName("ID", title));
+
+    [Fact]
+    public void LongTitlesAreCutAt60() =>
+        Assert.Equal(new string('a', 60) + "_ID", FeatureServer.ServiceName("ID", new string('a', 90)));
+
+    [Fact]
+    public void BuildsTheLayerUrl() =>
+        Assert.Equal("https://p.org/api/geoservices/rest/services/Parcels_ID/FeatureServer/0", FeatureServer.LayerUrl("https://p.org/", "ID", "Parcels", 0));
+
+    [Theory]
+    [InlineData("https://p.org/api/geoservices/rest/services/Parcels_0193f2a4-1111-4222-8333-444455556666/FeatureServer/2?token=x", 2)]
+    [InlineData("https://p.org/api/geoservices/rest/services/Parcels_0193f2a4-1111-4222-8333-444455556666/FeatureServer", null)]
+    public void ReadsTheItemOutOfALayerUrl(string url, int? layer)
+    {
+        var r = FeatureServer.ParseLayerUrl("https://p.org", url);
+        Assert.Equal("0193f2a4-1111-4222-8333-444455556666", r!.Value.ItemId);
+        Assert.Equal(layer, r.Value.LayerIndex);
+    }
+
+    [Theory]
+    [InlineData("https://other.org/api/geoservices/rest/services/X_0193f2a4-1111-4222-8333-444455556666/FeatureServer/0")]
+    [InlineData("https://p.org/api/geoservices/rest/services/NoId/FeatureServer/0")]
+    [InlineData(@"C:\data\roads.gdb\roads")]
+    public void IgnoresLayersThatAreNotThisPortals(string url) => Assert.Null(FeatureServer.ParseLayerUrl("https://p.org", url));
+
+    [Theory]
+    [InlineData("URL=https://p.org/api/geoservices/rest/services/Parcels_0193f2a4-1111-4222-8333-444455556666/FeatureServer", "3", 3)]
+    [InlineData("URL=https://p.org/api/geoservices/rest/services/Parcels_0193f2a4-1111-4222-8333-444455556666/FeatureServer;TOKEN=abc", "0", 0)]
+    [InlineData("URL=https://p.org/api/geoservices/rest/services/Parcels_0193f2a4-1111-4222-8333-444455556666/FeatureServer/1?token=x", "", 1)]
+    public void ReadsProsConnectionString(string conn, string dataset, int layer)
+    {
+        var r = FeatureServer.ParseConnection("https://p.org", conn, dataset);
+        Assert.Equal("0193f2a4-1111-4222-8333-444455556666", r!.Value.ItemId);
+        Assert.Equal(layer, r.Value.LayerIndex);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(@"DATABASE=C:\\data\\x.gdb")]
+    [InlineData("URL=https://elsewhere.com/rest/services/X/FeatureServer")]
+    public void LocalConnectionsAreNotPortalLayers(string? conn) => Assert.Null(FeatureServer.ParseConnection("https://p.org", conn, "0"));
+
+    [Fact]
+    public async Task GenerateTokenUsesTheKeyAsPassword()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "generateToken", """{"token":"ggesri.x.y","expires":1767225600000,"ssl":true}""");
+        var (token, exp) = await FeatureServer.GenerateTokenAsync(new HttpClient(h), "https://p.org", "pat", "ggk_k");
+        Assert.Equal("ggesri.x.y", token);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1767225600000), exp);
+        Assert.Contains("password=ggk_k", h.Calls[0].Body);
+        Assert.Contains("username=pat", h.Calls[0].Body);
+    }
+
+    [Fact]
+    public async Task GenerateTokenFailsPlainly()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "generateToken", """{"error":{"code":400,"message":"Unable to generate token."}}""");
+        await Assert.ThrowsAsync<PortalException>(() => FeatureServer.GenerateTokenAsync(new HttpClient(h), "https://p.org", "pat", "bad"));
+    }
+}
+
+public class EnvelopeTests
+{
+    [Theory]
+    [InlineData("Storm Drains", "storm_drains")]
+    [InlineData("2026 parcels", "l_2026_parcels")]
+    [InlineData("***", "layer")]
+    [InlineData("", "layer")]
+    public void LayerIds(string raw, string expected) => Assert.Equal(expected, DataLayerEnvelope.SanitizeLayerId(raw));
+
+    [Fact]
+    public void LayerIdsAreCappedAt40() => Assert.Equal(40, DataLayerEnvelope.SanitizeLayerId(new string('x', 100)).Length);
+
+    [Theory]
+    [InlineData("OID", "string")]
+    [InlineData("Double", "number")]
+    [InlineData("SmallInteger", "number")]
+    [InlineData("DateOnly", "date")]
+    [InlineData("Blob", "string")]
+    public void FieldTypes(string raw, string expected) => Assert.Equal(expected, DataLayerEnvelope.NormalizeFieldType(raw));
+
+    [Fact]
+    public void BuildsAV3Envelope()
+    {
+        var probe = new ProbeLayer("Hydrants", "Point", new[] { new ProbeField("ID", "number"), new ProbeField(" ", "string"), new ProbeField("Note", "string") }, 3);
+        var env = DataLayerEnvelope.Build(new[] { DataLayerEnvelope.LayerFromProbe(probe) });
+        var json = JsonSerializer.Serialize(env);
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal(3, doc.RootElement.GetProperty("version").GetInt32());
+        var layer = doc.RootElement.GetProperty("layers")[0];
+        Assert.Equal("hydrants", layer.GetProperty("id").GetString());
+        Assert.Equal("point", layer.GetProperty("geometryType").GetString());
+        Assert.Equal(2, layer.GetProperty("fields").GetArrayLength());
+    }
+}
+
+public class PipelineTests
+{
+    private static (FakeHandler, PublishPipeline) Setup(string jobAnswer)
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/ingest/stage", """{"stagingId":"s1","driver":"GeoJSON","layers":[{"name":"roads","geometryType":"line","fields":[{"name":"Name","type":"string"}],"featureCount":10}]}""")
+            .On(HttpMethod.Post, "/api/items", """{"id":"item1","type":"data_layer","title":"Roads","access":"private"}""")
+            .On(HttpMethod.Post, "/import-jobs", """{"id":"j1","status":"queued"}""")
+            .On(HttpMethod.Get, "/import-jobs/j1", jobAnswer)
+            .On(HttpMethod.Delete, "/api/items/item1", "{}");
+        var client = new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("ggk_abc"));
+        return (h, new PublishPipeline(client));
+    }
+
+    private static string TempGeoJson()
+    {
+        var p = Path.Combine(Path.GetTempPath(), $"gg-{Guid.NewGuid():N}.geojson");
+        File.WriteAllText(p, """{"type":"FeatureCollection","features":[]}""");
+        return p;
+    }
+
+    [Fact]
+    public async Task PublishesAFileFromStageToDone()
+    {
+        var (h, pipe) = Setup("""{"id":"j1","status":"succeeded","totalFeatures":10,"processedFeatures":10}""");
+        var f = TempGeoJson();
+        try
+        {
+            var outcome = await pipe.PublishFileAsync(f, "Roads", null, "private", null, TimeSpan.FromMilliseconds(5));
+            Assert.Equal("item1", outcome.ItemId);
+            Assert.Equal(new[] { "roads" }, outcome.LayerIds);
+            Assert.Contains(h.Calls, c => c.Url.EndsWith("/items/item1/layers/roads/import-jobs") && c.Body.Contains("\"stagingId\":\"s1\"") && c.Body.Contains("\"mode\":\"replace\""));
+            Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Delete);
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Fact]
+    public async Task RemovesTheHalfMadeItemWhenTheImportFails()
+    {
+        var (h, pipe) = Setup("""{"id":"j1","status":"failed","errorMessage":"bad geometry"}""");
+        var f = TempGeoJson();
+        try
+        {
+            var ex = await Assert.ThrowsAsync<PortalException>(() => pipe.PublishFileAsync(f, "Roads", null, "private", null, TimeSpan.FromMilliseconds(5)));
+            Assert.Contains("bad geometry", ex.Message);
+            Assert.Contains(h.Calls, c => c.Method == HttpMethod.Delete && c.Url.EndsWith("/items/item1"));
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Fact]
+    public async Task CancelCancelsTheJobAndRemovesTheItem()
+    {
+        var (h, pipe) = Setup("""{"id":"j1","status":"running","totalFeatures":10,"processedFeatures":2}""");
+        h.On(HttpMethod.Post, "/import-jobs/j1/cancel", """{"id":"j1","status":"cancelled"}""");
+        var f = TempGeoJson();
+        using var cts = new CancellationTokenSource();
+        try
+        {
+            var task = pipe.PublishFileAsync(f, "Roads", null, "private", new Progress<(double, string)>(p => { if (p.Item2 == "Importing features") cts.Cancel(); }), TimeSpan.FromMilliseconds(5), cts.Token);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+            Assert.Contains(h.Calls, c => c.Url.EndsWith("/import-jobs/j1/cancel"));
+            Assert.Contains(h.Calls, c => c.Method == HttpMethod.Delete);
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Fact]
+    public async Task AnEmptyProbeIsTheUsersToFix()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/ingest/stage", """{"stagingId":"s1","layers":[]}""");
+        var pipe = new PublishPipeline(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var f = TempGeoJson();
+        try { await Assert.ThrowsAsync<NoLayersProbedException>(() => pipe.PublishFileAsync(f, "x", null, "private", null)); }
+        finally { File.Delete(f); }
+    }
+}
+
+public class MapBuilderTests
+{
+    [Fact]
+    public void BuildsACompleteMapDocument()
+    {
+        var data = MapBuilder.Build(new[]
+        {
+            new MapBuilder.MapLayer("Storm Drains", "i1", "drains", false, 0.5),
+            new MapBuilder.MapLayer("Storm Drains", "i2", "other"),
+        }, -77.9, 34.2, 11.5);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(data));
+        var r = doc.RootElement;
+        Assert.Equal(1, r.GetProperty("version").GetInt32());
+        Assert.Equal(11.5, r.GetProperty("zoom").GetDouble());
+        Assert.Equal(-77.9, r.GetProperty("center")[0].GetDouble());
+        Assert.False(r.TryGetProperty("view", out _));
+        foreach (var k in new[] { "bearing", "pitch", "search" }) Assert.True(r.TryGetProperty(k, out _), k);
+        var l0 = r.GetProperty("layers")[0];
+        Assert.Equal("drains", l0.GetProperty("source").GetProperty("layerKey").GetString());
+        Assert.False(l0.GetProperty("visible").GetBoolean());
+        foreach (var k in new[] { "style", "renderer", "popup", "interactions", "labels", "search", "filter", "scale", "access" }) Assert.True(l0.TryGetProperty(k, out _), k);
+        Assert.NotEqual(l0.GetProperty("id").GetString(), r.GetProperty("layers")[1].GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public void KeepsTheOrderItWasGiven()
+    {
+        var data = MapBuilder.Build(new[] { new MapBuilder.MapLayer("Top", "i1", "a"), new MapBuilder.MapLayer("Bottom", "i2", "b") }, 0, 0, 3);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(data));
+        Assert.Equal("Top", doc.RootElement.GetProperty("layers")[0].GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public void ZoomForScaleMatchesThePortal()
+    {
+        // The portal's zoomForScale: MapLibre zoom on 512 px tiles at 96 dpi.
+        Assert.Equal(13.2, MapBuilder.ZoomForScale(24000, 40), 1);
+        Assert.Equal(11.15, MapBuilder.ZoomForScale(100000, 40), 2);
+        Assert.Equal(0.0, MapBuilder.ZoomForScale(295829355.45, 0), 1);   // zoom 0 shows the world at 1:295,829,355 at the equator
+        Assert.Equal(22.0, MapBuilder.ZoomForScale(1, 0), 3);
+        Assert.True(MapBuilder.ZoomForScale(24000, 34) > MapBuilder.ZoomForScale(100000, 34));
+    }
+}
+
+public class SourceKeyTests
+{
+    private const string Sde1 = "ENCRYPTED_PASSWORD=00abc;SERVER=gisdb01;INSTANCE=sde:sqlserver:gisdb01;DBCLIENT=sqlserver;DATABASE=Infra;USER=alice;VERSION=dbo.DEFAULT;AUTHENTICATION_MODE=DBMS";
+    private const string Sde2 = "SERVER=GISDB01;INSTANCE=sde:sqlserver:gisdb01;DATABASE=infra;USER=bob;VERSION=sde.DEFAULT;AUTHENTICATION_MODE=OSA";
+
+    [Fact]
+    public void DifferentPeoplesConnectionsToOneFeatureClassGiveOneName()
+    {
+        var a = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels");
+        Assert.NotNull(a);
+        Assert.Equal(a, SourceKey.Identity("SDE", Sde2, "infra.DBO.parcels"));
+        Assert.DoesNotContain("alice", a!);
+        Assert.DoesNotContain("00abc", a!);
+    }
+
+    [Fact]
+    public void ADifferentFeatureClassOrDatabaseIsADifferentSource()
+    {
+        var a = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels");
+        Assert.NotEqual(a, SourceKey.Identity("SDE", Sde1, "Infra.dbo.Roads"));
+        Assert.NotEqual(a, SourceKey.Identity("SDE", Sde1.Replace("DATABASE=Infra", "DATABASE=Other"), "Infra.dbo.Parcels"));
+    }
+
+    [Fact]
+    public void ANetworkFileGeodatabaseIsNamedByPathAndClass()
+    {
+        var a = SourceKey.Identity("FileGDB", @"DATABASE=\\fileserver\gis\City.gdb", "Parcels");
+        Assert.NotNull(a);
+        Assert.Equal(a, SourceKey.Identity("FileGDB", @"DATABASE=\\FILESERVER/gis/city.gdb/", "PARCELS"));
+        Assert.NotEqual(a, SourceKey.Identity("FileGDB", @"DATABASE=\\fileserver\gis\Other.gdb", "Parcels"));
+    }
+
+    [Theory]
+    [InlineData("FileGDB", @"DATABASE=C:\Data\City.gdb", "Parcels")] // a local drive is a different folder on every computer
+    [InlineData("Shapefile", @"DATABASE=C:\data", "roads")]
+    [InlineData("SDE", "SERVER=gisdb01;INSTANCE=sde:sqlserver:gisdb01;DATABASE=infra;VERSION=USER1.Edits", "Infra.dbo.Parcels")] // a named version
+    [InlineData("SDE", "VERSION=dbo.DEFAULT", "Infra.dbo.Parcels")] // nothing says where the database is
+    [InlineData("SDE", Sde1, "")]
+    [InlineData("SDE", "", "Parcels")]
+    [InlineData(null, null, null)]
+    public void WhatCannotBeNamedSoEveryoneAgreesIsNotNamed(string? factory, string? conn, string? dataset) =>
+        Assert.Null(SourceKey.Identity(factory, conn, dataset));
+
+    [Fact]
+    public void AnUnversionedSourceHasNoVersionKey() =>
+        Assert.NotNull(SourceKey.Identity("SDE", "SERVER=gisdb01;INSTANCE=sde:sqlserver:gisdb01;DATABASE=infra", "Infra.dbo.Parcels"));
+
+    private static SourceMatch M(string id, bool mine, int layers, string when) =>
+        new(id, "T" + id, "org", mine ? "me" : "other", null, mine, DateTimeOffset.Parse(when), layers);
+
+    [Fact]
+    public void OffersSingleLayerItemsOwnFirstThenNewest()
+    {
+        var o = SourceMatch.Offerable(new[] { M("a", false, 1, "2026-09-01"), M("b", true, 1, "2026-01-01"), M("c", true, 2, "2026-12-01"), M("d", false, 1, "2026-10-01") });
+        Assert.Equal(new[] { "b", "d", "a" }, o.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void ReuseIsTheDefaultOnlyForExactlyOneLayerOfYourOwn()
+    {
+        Assert.Equal("b", SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("b", true, 1, "2026-01-01") }))!.Id);
+        Assert.Null(SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("a", false, 1, "2026-09-01") }))); // someone else's: the person chooses
+        Assert.Null(SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("a", true, 1, "2026-09-01"), M("b", true, 1, "2026-01-01") }))); // several: ask
+        Assert.Null(SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("a", true, 3, "2026-09-01") }))); // not a single-layer item
+    }
+
+    [Fact]
+    public void DescribesWhoOwnsItAndWhenItWasPublished()
+    {
+        var d = new SourceMatch("i", "Parcels", "org", "kim", "Kim Lee", false, new DateTimeOffset(2026, 6, 3, 12, 0, 0, TimeSpan.Zero), 1).Describe();
+        Assert.Contains("Parcels", d);
+        Assert.Contains("Kim Lee", d);
+        Assert.Contains("2026", d);
+    }
+
+    [Fact]
+    public async Task LookupSendsTheIdentityAndReadsTheMatches()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """
+            {"results":[{"matches":[{"id":"a","title":"Parcels","access":"org","ownerUsername":"kim","ownerName":"Kim Lee","mine":false,"copiedAt":"2026-06-03T12:00:00Z","layerCount":1},
+                        {"id":"b","title":"Two layers","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"copiedAt":"2026-06-04T12:00:00Z","layerCount":2}]}]}
+            """);
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var found = await api.FindAsync("sde|x|y|z|w");
+        Assert.Equal(new[] { "a" }, found.Select(m => m.Id));
+        Assert.Contains("\"identities\":[\"sde|x|y|z|w\"]", h.Calls[0].Body);
+    }
+
+    [Fact]
+    public async Task ManySourcesGoInOneCallAndComeBackInOrder()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """
+            {"results":[{"matches":[]},{"matches":[{"id":"b","title":"B","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"copiedAt":"2026-06-04T12:00:00Z","layerCount":1}]},{"matches":[]}]}
+            """);
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var r = await api.FindManyAsync(new[] { "s1", "s2", "s3" });
+        Assert.Single(h.Calls);
+        Assert.Equal(new[] { 0, 1, 0 }, r.Select(x => x.Count));
+        Assert.Equal("b", r[1][0].Id);
+    }
+
+    [Fact]
+    public async Task AnAnswerOfTheWrongLengthIsNoMatchRatherThanTheWrongLayer()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"results":[{"matches":[]}]}""");
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var r = await api.FindManyAsync(new[] { "s1", "s2" });
+        Assert.Equal(2, r.Count);
+        Assert.All(r, x => Assert.Empty(x));
+    }
+
+    [Fact]
+    public async Task ALookupThatFailsIsNoMatchAndNeverStopsPublishing()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"message":"boom"}""", System.Net.HttpStatusCode.InternalServerError);
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        Assert.Empty(await api.FindAsync("x"));
+    }
+
+    [Fact]
+    public async Task RecordingTheSourcePutsItOnTheItem()
+    {
+        var h = new FakeHandler().On(HttpMethod.Put, "/source-fingerprints/i1", "{}");
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        await api.TrySetAsync("i1", "sde|x");
+        Assert.Contains("\"identity\":\"sde|x\"", h.Calls[0].Body);
+    }
+}
+
+
+public class RestoreLinkTests
+{
+    [Theory]
+    [InlineData("https://p.org", "0193f2a4-1111-4222-8333-444455556666", "sites", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore?layer=sites")]
+    [InlineData("https://p.org/", "0193f2a4-1111-4222-8333-444455556666", "Pump stations", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore?layer=Pump%20stations")]
+    [InlineData("https://host.org/gis", "0193f2a4-1111-4222-8333-444455556666", null, "https://host.org/gis/items/0193f2a4-1111-4222-8333-444455556666/restore")]
+    [InlineData("https://p.org", "0193f2a4-1111-4222-8333-444455556666", "", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore")]
+    public void BuildsThePortalPage(string portal, string item, string? layer, string expected) =>
+        Assert.Equal(expected, RestoreLink.PageUrl(portal, item, layer));
+
+    private static (PortalClient, FakeHandler) Portal(string json, HttpStatusCode code)
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/restore/available", json, code);
+        return (new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")), h);
+    }
+
+    [Fact]
+    public async Task OpensThePageWhenThePortalSaysTheLayerCanBeRestored()
+    {
+        var (c, h) = Portal("""{"available":true,"maxRecords":20000,"directRecords":500}""", HttpStatusCode.OK);
+        Assert.Null(await RestoreLink.CheckAsync(c, "item-1", "pump stations", "Pumps"));
+        Assert.Contains("/api/items/item-1/layers/pump%20stations/restore/available", h.Calls[0].Url);
+    }
+
+    [Fact]
+    public async Task SaysOnlyTheOwnerOrAnAdminMayRestoreWhenThePortalRefuses()
+    {
+        var (c, _) = Portal("""{"message":"Forbidden"}""", HttpStatusCode.Forbidden);
+        var why = await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps");
+        Assert.Contains("owner of \"Pumps\" or a portal administrator", why);
+    }
+
+    [Fact]
+    public async Task SaysTheFeatureIsOffWhenThePortalAnswersNotFound()
+    {
+        var (c, _) = Portal("""{"message":"Not found"}""", HttpStatusCode.NotFound);
+        Assert.Equal(RestoreLink.NotAvailableMessage, await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps"));
+    }
+
+    [Fact]
+    public async Task SaysTheFeatureIsOffWhenTheAnswerIsNotAvailable()
+    {
+        var (c, _) = Portal("""{"available":false}""", HttpStatusCode.OK);
+        Assert.Equal(RestoreLink.NotAvailableMessage, await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps"));
+    }
+}

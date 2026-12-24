@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// UNVERIFIED against ArcGIS Pro: written from the Pro SDK reference without Pro to compile in.
+using System.Globalization;
+using ArcGIS.Core.CIM;
+using ArcGIS.Core.Data;
+using ArcGIS.Core.Geometry;
+using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.Mapping;
+using GratisGIS.Client.Move;
+
+namespace GratisGIS.ProAddIn;
+
+/// <summary>
+/// Reads a feature class for the Check screen. Read only: it opens the feature class, its definition and one search
+/// cursor, and writes, locks and compacts nothing. The rules that judge what it finds are in <see cref="MoveCheck"/>
+/// and are tested without Pro.
+///
+/// A fact the reader does not read is left unset, never filled with a value that looks like a pass: the rules turn
+/// every unset fact into a "not checked" finding, so a layer is never shown as ready on what was not looked at.
+/// A read that fails is recorded as a failure (a stop), never as "none".
+/// </summary>
+internal static class MoveCheckReader
+{
+    private const double MaxExactInteger = 9007199254740992d; // 2^53
+
+    /// <summary>
+    /// The scan reads every row with one cursor on one connection for as long as the table takes. It takes only short
+    /// read locks and does not block people who edit, but it does keep a connection busy; a person can cancel at any time.
+    /// </summary>
+    public const string ConnectionNote =
+        "The check reads every row of the layer with one database connection for as long as it takes. It takes only short read locks and does not block anyone who is editing, but it keeps that connection busy. You can cancel at any time.";
+
+    public static Task<LayerFacts> ReadAsync(FeatureLayer layer, CancelableProgressor progressor) =>
+        QueuedTask.Run(() =>
+        {
+            // A join or a query layer gives a virtual class, not the feature class itself: say so instead of checking the wrong thing.
+            if (layer.GetDataConnection() is not CIMStandardDataConnection)
+                throw new InvalidOperationException($"\"{layer.Name}\" is a joined or query layer. Check the feature class itself, not a layer built on it.");
+            if (!string.IsNullOrWhiteSpace(layer.DefinitionQuery))
+            {
+                // The check reads the whole table on purpose: a move copies the feature class, not the filtered view.
+            }
+
+            var ct = progressor.CancellationToken;
+            using var fc = layer.GetFeatureClass();
+            using var def = fc.GetDefinition();
+            var fields = def.GetFields();
+            var subtypes = def.GetSubtypes();
+            var subtypeField = def.GetSubtypeField();
+            var failures = new List<ReadFailure>();
+
+            // Each domain's code set is built once, not once per value. A subtype can have its own.
+            var codeSets = new Dictionary<(string Field, int? Subtype), HashSet<string>>();
+            var domainsSeen = new List<(string Name, Domain Domain, string Field)>();
+            foreach (var f in fields)
+            {
+                AddDomain(f, null, f.GetDomain());
+                foreach (var st in subtypes) AddDomain(f, st.GetCode(), f.GetDomain(st));
+            }
+            void AddDomain(Field f, int? code, Domain? d)
+            {
+                if (d is null) return;
+                domainsSeen.Add((d.GetName(), d, f.Name));
+                if (d is CodedValueDomain cv)
+                    codeSets[(f.Name, code)] = cv.GetCodedValuePairs().Keys.Select(Key).ToHashSet(StringComparer.Ordinal);
+            }
+
+            var stats = fields.ToDictionary(f => f.Name, _ => new Counts(), StringComparer.OrdinalIgnoreCase);
+            var scanned = fields.Where(f => IsScanned(f.FieldType)).Select(f => f.Name).ToList();
+            var total = Math.Max(1, fc.GetCount());
+            long rows = 0;
+            progressor.Max = 100;
+            progressor.Message = "Reading the rows";
+            if (scanned.Count > 0)
+            {
+                var sub = subtypeField is { Length: > 0 } && !scanned.Contains(subtypeField, StringComparer.OrdinalIgnoreCase)
+                    ? scanned.Append(subtypeField) : scanned;
+                using var cursor = fc.Search(new QueryFilter { SubFields = string.Join(",", sub) }, false);
+                while (cursor.MoveNext())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    using var row = cursor.Current;
+                    rows++;
+                    int? code = subtypeField is { Length: > 0 } && row[subtypeField] is { } sv and not DBNull ? Convert.ToInt32(sv, CultureInfo.InvariantCulture) : null;
+                    foreach (var name in scanned)
+                    {
+                        var s = stats[name];
+                        var value = row[name];
+                        Tally(s, value);
+                        if (value is null or DBNull) continue;
+                        // The row's subtype list when it has one, else the field's own.
+                        if (codeSets.TryGetValue((name, code), out var set) || codeSets.TryGetValue((name, null), out set))
+                            if (!set.Contains(Key(value))) s.OutsideDomain++;
+                    }
+                    if (rows % 5000 == 0)
+                    {
+                        progressor.Value = (uint)Math.Min(99, rows * 100 / total);
+                        progressor.Message = $"Read {rows:N0} of {total:N0} rows";
+                    }
+                }
+            }
+            else rows = fc.GetCount();
+
+            var fieldFacts = new List<FieldFacts>();
+            foreach (var f in fields)
+            {
+                if (f.FieldType is FieldType.Geometry) continue;
+                var s = stats[f.Name];
+                fieldFacts.Add(new FieldFacts(
+                    f.Name, Kind(f.FieldType), f.Length, f.Precision, f.Scale, f.GetDomain()?.GetName(),
+                    BigNumbers: s.Big, NotANumber: s.NotANumber, EmptyText: s.Empty, OutsideDomain: s.OutsideDomain));
+            }
+
+            var domainFacts = domainsSeen.GroupBy(d => d.Name).Select(g =>
+            {
+                var d = g.First().Domain;
+                return new DomainFacts(g.Key, d is RangeDomain ? DomainKind.Range : DomainKind.Coded,
+                    d is CodedValueDomain cv ? cv.GetCodedValuePairs().Count : 0, g.Select(x => x.Field).Distinct().Count());
+            }).ToList();
+
+            var (relationships, relFailure) = ReadRelationships(fc);
+            if (relFailure is not null) failures.Add(relFailure);
+            var (attachments, attachRead, attachFailure) = ReadAttachments(fc);
+            if (attachFailure is not null) failures.Add(attachFailure);
+
+            var sr = def.GetSpatialReference();
+            return new LayerFacts
+            {
+                Name = layer.Name,
+                FeatureCount = rows,
+                Fields = fieldFacts,
+                Domains = domainFacts,
+                HasGeometry = def.GetShapeType() != GeometryType.Unknown,
+                HasZ = def.HasZ(),
+                HasM = def.HasM(),
+                SourceWkid = sr is null ? null : (int)sr.Wkid,
+                SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
+                Relationships = relationships,
+                Attachments = attachments,
+                AttachmentsRead = attachRead,
+                Failures = failures,
+                // Left unset on purpose, so each shows as "not checked": curves, versioning, topology, network, archive,
+                // time zones, text length, the portal's pick lists, copies already on the portal, disk and storage.
+            };
+        }, progressor);
+
+    private static string Key(object value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+
+    private static bool IsScanned(FieldType t) =>
+        t is FieldType.String or FieldType.BigInteger or FieldType.Double or FieldType.Single or FieldType.SmallInteger or FieldType.Integer or FieldType.OID;
+
+    private sealed class Counts { public long Big, NotANumber, Empty, OutsideDomain; }
+
+    private static void Tally(Counts c, object? value)
+    {
+        switch (value)
+        {
+            case string s when s.Length == 0: c.Empty++; break;
+            case long l when Math.Abs((double)l) > MaxExactInteger: c.Big++; break;
+            case double d when double.IsNaN(d) || double.IsInfinity(d): c.NotANumber++; break;
+            case float g when float.IsNaN(g) || float.IsInfinity(g): c.NotANumber++; break;
+        }
+    }
+
+    private static FieldKind Kind(FieldType t) => t switch
+    {
+        FieldType.String => FieldKind.Text,
+        FieldType.SmallInteger => FieldKind.SmallInteger,
+        FieldType.Integer => FieldKind.Integer,
+        FieldType.BigInteger => FieldKind.BigInteger,
+        FieldType.Single => FieldKind.Single,
+        FieldType.Double => FieldKind.Double,
+        FieldType.Date => FieldKind.Date,
+        FieldType.DateOnly => FieldKind.DateOnly,
+        FieldType.TimeOnly => FieldKind.TimeOnly,
+        FieldType.TimestampOffset => FieldKind.TimestampOffset,
+        FieldType.GUID => FieldKind.Guid,
+        FieldType.OID => FieldKind.ObjectId,
+        FieldType.GlobalID => FieldKind.GlobalId,
+        FieldType.Blob => FieldKind.Blob,
+        FieldType.Raster => FieldKind.Raster,
+        FieldType.XML => FieldKind.Xml,
+        _ => FieldKind.Other,
+    };
+
+    /// <summary>
+    /// Relationship classes in the same geodatabase that name this feature class, attachment relationships left out.
+    /// Attributed (and so every many to many) classes are separate definitions in the SDK, so both lists are read and merged.
+    /// Whether the attributed list really holds them is to be confirmed in Pro (see the click test).
+    /// </summary>
+    private static (IReadOnlyList<RelationshipFacts>? Found, ReadFailure? Failure) ReadRelationships(FeatureClass fc)
+    {
+        try
+        {
+            if (fc.GetDatastore() is not Geodatabase gdb) return (Array.Empty<RelationshipFacts>(), null);
+            var mine = fc.GetName();
+            var found = new Dictionary<string, RelationshipFacts>(StringComparer.OrdinalIgnoreCase);
+            void Add(string name, string origin, string dest, RelationshipCardinality card, bool attributed)
+            {
+                var isOrigin = string.Equals(origin, mine, StringComparison.OrdinalIgnoreCase);
+                var isDest = string.Equals(dest, mine, StringComparison.OrdinalIgnoreCase);
+                if (!isOrigin && !isDest) return;
+                if (name.EndsWith("__ATTACHREL", StringComparison.OrdinalIgnoreCase)) return;
+                var c = card switch
+                {
+                    RelationshipCardinality.OneToOne => Cardinality.OneToOne,
+                    RelationshipCardinality.ManyToMany => Cardinality.ManyToMany,
+                    _ => Cardinality.OneToMany,
+                };
+                found[name] = new RelationshipFacts(name, isOrigin ? dest : origin, isOrigin, c, attributed);
+            }
+            foreach (var rel in gdb.GetDefinitions<RelationshipClassDefinition>())
+                Add(rel.GetName(), rel.GetOriginClass(), rel.GetDestinationClass(), rel.GetCardinality(), false);
+            foreach (var rel in gdb.GetDefinitions<AttributedRelationshipClassDefinition>())
+                Add(rel.GetName(), rel.GetOriginClass(), rel.GetDestinationClass(), rel.GetCardinality(), true);
+            return (found.Values.ToList(), null);
+        }
+        catch (Exception ex) { return (null, new ReadFailure("Relationships", ex.Message)); }
+    }
+
+    /// <summary>How many attachments the feature class holds, from its attachment table (<c>NAME__ATTACH</c>). Sizes are not read yet.</summary>
+    private static (AttachmentFacts? Facts, bool Read, ReadFailure? Failure) ReadAttachments(FeatureClass fc)
+    {
+        try
+        {
+            if (fc.GetDatastore() is not Geodatabase gdb) return (null, true, null);
+            var name = fc.GetName() + "__ATTACH";
+            if (!gdb.GetDefinitions<TableDefinition>().Any(d => string.Equals(d.GetName(), name, StringComparison.OrdinalIgnoreCase)))
+                return (null, true, null);
+            using var table = gdb.OpenDataset<Table>(name);
+            return (new AttachmentFacts(table.GetCount(), null, null), true, null);
+        }
+        catch (Exception ex) { return (null, false, new ReadFailure("Attachments", ex.Message)); }
+    }
+}

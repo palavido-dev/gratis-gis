@@ -1,0 +1,119 @@
+<UserControl x:Class="GratisGIS.ProAddIn.CatalogView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GratisGIS.ProAddIn"
+             d:DataContext="{d:DesignInstance Type=local:CatalogViewModel}"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="d"
+             d:DesignHeight="560" d:DesignWidth="330">
+  <!-- The Gg.* brushes and the shared styles are merged in the constructor, before this is built. -->
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="B2V" />
+  </UserControl.Resources>
+  <Border Background="{DynamicResource Gg.Bg}" TextElement.Foreground="{DynamicResource Gg.Text}">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- Error banner, signed in or out -->
+      <Border Grid.Row="0" Visibility="{Binding HasError, Converter={StaticResource B2V}}" Margin="10,10,10,0" Padding="10,8"
+              Background="{DynamicResource Gg.Err}" BorderBrush="{DynamicResource Gg.ErrBorder}" BorderThickness="1" CornerRadius="2">
+        <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" />
+      </Border>
+
+      <!-- Signed out -->
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsSignedOut, Converter={StaticResource B2V}}">
+        <StackPanel Margin="18,22,18,12">
+          <Image Source="/GratisGIS.ProAddIn;component/Images/Catalog32.png" Width="40" Height="40" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+          <TextBlock Text="Connect to a GratisGIS portal" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,14" />
+          <TextBlock Text="Portal address" Foreground="{DynamicResource Gg.Text2}" Margin="0,0,0,3" />
+          <TextBox Text="{Binding PortalAddress, UpdateSourceTrigger=PropertyChanged}" />
+          <Button Content="Sign in with your browser" Command="{Binding SignInCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,10,0,0" />
+          <Button Content="Cancel" Command="{Binding CancelCommand}" Margin="0,6,0,0" />
+          <Expander Header="Use a personal API key instead" Margin="0,14,0,0" Foreground="{DynamicResource Gg.Accent}" IsExpanded="{Binding KeyOptionOpen, Mode=TwoWay}">
+            <StackPanel Margin="0,6,0,0">
+              <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Gg.Text2}" Text="For accounts that cannot use the browser. Make a key under your profile in the portal." />
+              <PasswordBox x:Name="KeyBox" PasswordChanged="OnKeyChanged" Margin="0,6,0,0" />
+              <Button Content="Sign in with key" Command="{Binding SignInKeyCommand}" Margin="0,6,0,0" />
+            </StackPanel>
+          </Expander>
+          <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Gg.Text2}" Margin="0,18,0,0"
+                     Text="Works with any GratisGIS portal. Your sign-in stays on this computer." />
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Signed in -->
+      <Grid Grid.Row="1" Visibility="{Binding IsSignedIn, Converter={StaticResource B2V}}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Margin="10,10,10,6">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource Gg.Teal}">
+              <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Margin="8,0,0,0">
+              <TextBlock Text="{Binding UserName}" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding PortalHost}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" />
+            </StackPanel>
+          </StackPanel>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Search" Command="{Binding SearchCommand}" Margin="6,0,0,0" IsDefault="True" />
+            <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" />
+          </DockPanel>
+          <WrapPanel Margin="0,8,0,0">
+            <CheckBox Content="Only mine" IsChecked="{Binding OnlyMine}" Margin="0,0,14,0" />
+            <CheckBox Content="Include maps" IsChecked="{Binding IncludeMaps}" />
+          </WrapPanel>
+        </StackPanel>
+
+        <Border Grid.Row="1" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="0,1,0,0">
+          <Grid>
+            <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal">
+                    <ContentControl Content="{Binding IconKey}" Style="{StaticResource Gg.TypeIcon}" VerticalAlignment="Top" Margin="0,2,9,0" />
+                    <StackPanel>
+                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                      <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                    </StackPanel>
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- Loading -->
+            <StackPanel Visibility="{Binding IsLoading, Converter={StaticResource B2V}}" Background="{DynamicResource Gg.Bg}" VerticalAlignment="Top">
+              <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Gg.Text2}" HorizontalAlignment="Center" Margin="0,14,0,8" />
+              <ProgressBar IsIndeterminate="True" Margin="40,0" />
+            </StackPanel>
+
+            <!-- Nothing found -->
+            <StackPanel Visibility="{Binding ShowEmpty, Converter={StaticResource B2V}}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+              <TextBlock Text="{Binding EmptyTitle}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+              <TextBlock Text="Check the spelling, or untick Only mine to search everything you can see." Foreground="{DynamicResource Gg.Text2}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,10" MaxWidth="240" />
+              <Button Content="Clear search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- Footer -->
+      <Border Grid.Row="2" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="0,1,0,0" Padding="10,8" Visibility="{Binding IsSignedIn, Converter={StaticResource B2V}}">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Foreground="{DynamicResource Gg.Text2}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <StackPanel Orientation="Horizontal">
+            <Button Content="Add to map" Command="{Binding AddCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
+            <Button Content="Open in portal" Command="{Binding OpenCommand}" Margin="0,0,6,0" />
+            <Button Content="More" Command="{Binding MoreCommand}" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

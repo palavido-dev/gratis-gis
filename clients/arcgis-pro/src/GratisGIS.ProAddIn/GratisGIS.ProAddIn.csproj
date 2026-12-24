@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    ArcGIS Pro add-in. Needs Windows, ArcGIS Pro 3.3 or newer, and the
+    ArcGIS Pro SDK for .NET (Visual Studio extension) installed: the SDK
+    supplies the Esri.ArcGISPro.Extensions30 targets that reference Pro's
+    assemblies and package the .esriAddinX.
+
+    This project is not built by CI (a hosted runner has no Pro). The
+    portal client it uses, GratisGIS.Client, is, and carries the tests.
+    See README.md for how to build and load it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <RootNamespace>GratisGIS.ProAddIn</RootNamespace>
+    <AssemblyName>GratisGIS.ProAddIn</AssemblyName>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Esri.ArcGISPro.Extensions30" Version="3.3.3.52636" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GratisGIS.Client\GratisGIS.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Esri.ArcGISPro.Extensions30 packages only Content items. AddInContent builds
+         without error and writes no .esriAddinX. -->
+    <Content Include="Config.daml" />
+    <Content Include="Images\*.png" />
+  </ItemGroup>
+
+  <!-- Fail loudly when the Esri packaging step wrote nothing, instead of reporting success. -->
+  <Target Name="RequireAddInPackage" AfterTargets="PackageArcGISContents" Condition="'$(OS)' == 'Windows_NT'">
+    <ItemGroup>
+      <_AddInPackage Include="$(OutDir)*.esriAddinX" />
+    </ItemGroup>
+    <Error Condition="'@(_AddInPackage)' == ''"
+           Text="No .esriAddinX was written to $(OutDir). Build with Visual Studio's MSBuild (not dotnet build) and check that the Esri.ArcGISPro.Extensions30 package is restored." />
+  </Target>
+
+</Project>

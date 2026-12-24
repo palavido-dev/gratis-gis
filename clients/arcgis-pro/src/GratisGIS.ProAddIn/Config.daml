@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UNVERIFIED: written without ArcGIS Pro to load it in. Check the ids and
+     the Share tab placement the first time it is built on a machine with Pro. -->
+<ArcGIS defaultAssembly="GratisGIS.ProAddIn.dll"
+        defaultNamespace="GratisGIS.ProAddIn"
+        xmlns="http://schemas.esri.com/DADF/Registry"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
+
+  <AddInInfo id="{6b7c1c2e-4f0a-4c3e-9a55-0a1f6d3b8e11}" version="0.1.0" desktopVersion="3.3.0">
+    <Name>GratisGIS</Name>
+    <Description>Browse a GratisGIS portal, add its layers to your map, and publish layers and maps back.</Description>
+    <Image>Images\AddinDesktop32.png</Image>
+    <Author>GratisGIS</Author>
+    <Company>GratisGIS</Company>
+    <Date>2026-12-21</Date>
+    <Subject>Framework</Subject>
+  </AddInInfo>
+
+  <modules>
+    <insertModule id="GratisGIS_Module" className="GratisModule" autoLoad="true" caption="GratisGIS">
+
+      <conditions>
+        <!-- Set by GratisModule when a portal sign-in is active. -->
+        <insertCondition id="gratis_signed_in_condition" caption="Signed in to a GratisGIS portal">
+          <state id="gratis_signed_in_state" />
+        </insertCondition>
+        <insertCondition id="gratis_signed_out_condition" caption="Not signed in to a GratisGIS portal">
+          <not><state id="gratis_signed_in_state" /></not>
+        </insertCondition>
+      </conditions>
+
+      <tabs>
+        <tab id="GratisGIS_Tab" caption="GratisGIS" keytip="GG">
+          <group refID="GratisGIS_SignedOutGroup" />
+          <group refID="GratisGIS_PortalGroup" />
+          <group refID="GratisGIS_PublishGroup" />
+          <group refID="GratisGIS_RestoreGroup" />
+          <group refID="GratisGIS_MoveGroup" />
+        </tab>
+      </tabs>
+
+      <groups>
+        <!-- A group's condition shows or hides it; a button's condition only enables or disables it. -->
+        <group id="GratisGIS_SignedOutGroup" caption="Portal" appearsOnAddInTab="false" condition="gratis_signed_out_condition">
+          <button refID="GratisGIS_SignIn" size="large" />
+        </group>
+        <group id="GratisGIS_PortalGroup" caption="Portal" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
+          <button refID="GratisGIS_ShowCatalog" size="large" />
+          <button refID="GratisGIS_SignOut" size="large" />
+        </group>
+        <group id="GratisGIS_PublishGroup" caption="Publish" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
+          <button refID="GratisGIS_PublishLayer" size="large" />
+          <button refID="GratisGIS_PublishMap" size="large" />
+        </group>
+        <group id="GratisGIS_MoveGroup" caption="Move" appearsOnAddInTab="false">
+          <button refID="GratisGIS_CheckBeforeMoving" size="large" />
+        </group>
+        <group id="GratisGIS_RestoreGroup" caption="Restore" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
+          <button refID="GratisGIS_RestoreToTime" size="large" />
+        </group>
+      </groups>
+
+      <controls>
+        <button id="GratisGIS_ShowCatalog" caption="GratisGIS Catalog" className="ShowCatalogButton" loadOnClick="true"
+                smallImage="Images\Catalog16.png" largeImage="Images\Catalog32.png">
+          <tooltip heading="GratisGIS Catalog">Browse and search a GratisGIS portal and add its layers to your map.</tooltip>
+        </button>
+        <button id="GratisGIS_SignIn" caption="Sign in" className="SignInButton" loadOnClick="true"
+                smallImage="Images\SignIn16.png" largeImage="Images\SignIn32.png">
+          <tooltip heading="Sign in">Sign in to a GratisGIS portal. Opens the GratisGIS Catalog pane.</tooltip>
+        </button>
+        <button id="GratisGIS_SignOut" caption="Sign out" className="SignOutButton" loadOnClick="true"
+                smallImage="Images\SignOut16.png" largeImage="Images\SignOut32.png">
+          <tooltip heading="Sign out">Sign out of the portal and remove this computer's saved sign-in.</tooltip>
+        </button>
+        <button id="GratisGIS_PublishLayer" caption="Publish layer" className="PublishLayerButton" loadOnClick="true"
+                smallImage="Images\PublishLayer16.png" largeImage="Images\PublishLayer32.png">
+          <tooltip heading="Publish layer">Send the selected layer to your GratisGIS portal as a data layer.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
+        </button>
+        <button id="GratisGIS_PublishMap" caption="Publish map" className="PublishMapButton" loadOnClick="true"
+                smallImage="Images\PublishMap16.png" largeImage="Images\PublishMap32.png">
+          <tooltip heading="Publish map">Create a portal map from this map's GratisGIS layers.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
+        </button>
+        <button id="GratisGIS_CheckBeforeMoving" caption="Check before moving" className="CheckBeforeMovingButton" loadOnClick="true"
+                smallImage="Images\Catalog16.png" largeImage="Images\Catalog32.png">
+          <tooltip heading="Check before moving">Read the selected feature class and say what would stop a move to GratisGIS, what changes and what comes across. Changes nothing.</tooltip>
+        </button>
+        <button id="GratisGIS_RestoreToTime" caption="Restore to a time" className="RestoreToTimeButton" loadOnClick="true"
+                smallImage="Images\RestoreToTime16.png" largeImage="Images\RestoreToTime32.png">
+          <tooltip heading="Restore to a time">Open the portal page that puts a layer's records back to an earlier time, after a mistake. Only for the layer's owner and admins, and only when the portal has it switched on.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
+        </button>
+      </controls>
+
+      <dockPanes>
+        <dockPane id="GratisGIS_Catalog" caption="GratisGIS Catalog" className="CatalogViewModel"
+                  dock="group" dockWith="esri_core_projectDockPane">
+          <content className="CatalogView" />
+        </dockPane>
+      </dockPanes>
+
+    </insertModule>
+  </modules>
+
+</ArcGIS>
