@@ -44,8 +44,9 @@ echo "ok: gg-pg-params lists the template's parameters, reports differences and 
 # instead of reporting "all parameters match" (az is not even reached).
 head -c 600 "$HERE/../main.bicep" >"$T/short.bicep"
 for mode in "--list" "--check rg srv" "--apply rg srv"; do
+  read -r -a margs <<< "$mode"
   for b in "$T/short.bicep" "$T/missing.bicep"; do
-    rc=0; GG_BICEP="$b" bash "$HERE/gg-pg-params.sh" $mode >"$T/out" 2>&1 || rc=$?
+    rc=0; GG_BICEP="$b" bash "$HERE/gg-pg-params.sh" "${margs[@]}" >"$T/out" 2>&1 || rc=$?
     [ "$rc" = 1 ] || fail "$mode with $(basename "$b") should exit 1 (got $rc)"
     grep -q 'all parameters match' "$T/out" && fail "$mode said all match on a bad template"
   done
