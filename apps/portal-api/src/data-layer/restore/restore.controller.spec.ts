@@ -57,6 +57,7 @@ describe('RestoreController access', () => {
     ['summary', (c, u) => c.summary(u, ITEM, 'obs', body)],
     ['changes', (c, u) => c.changes(u, ITEM, 'obs', body)],
     ['sessions', (c, u) => c.sessions(u, ITEM, 'obs', body)],
+    ['available', (c, u) => c.available(u, ITEM, 'obs')],
   ];
 
   it.each(calls)(

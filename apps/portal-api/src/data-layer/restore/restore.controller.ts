@@ -49,7 +49,11 @@ import { authorizeRestore } from './restore-access.js';
 import { assertRestoreEnabled } from './restore-enabled.js';
 import { RestoreDiffService } from './restore-diff.service.js';
 import { RestoreSearchService, type SearchFilters } from './restore-search.service.js';
-import { RestoreApplyService, type RestoreSelection } from './restore-apply.service.js';
+import {
+  RESTORE_APPLY_MAX,
+  RestoreApplyService,
+  type RestoreSelection,
+} from './restore-apply.service.js';
 
 export class RestoreSearchDto {
   @IsISO8601({ strict: true }) from!: string;
@@ -216,6 +220,23 @@ export class RestoreController {
     // Off by default until the screens exist: every route answers 404, before anything is read.
     assertRestoreEnabled();
     return authorizeRestore(this.items, this.sharing, user, itemId, layerId);
+  }
+
+  /**
+   * Whether the portal should offer Restore to a time for this layer to this
+   * person: the switch is on and they are the layer's owner or an admin.
+   * Everyone else gets the same 404 as any other restore route.
+   */
+  @AllowWhenReadOnly()
+  @Get('available')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async available(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    return { available: true, maxRecords: RESTORE_APPLY_MAX };
   }
 
   @AllowWhenReadOnly()
