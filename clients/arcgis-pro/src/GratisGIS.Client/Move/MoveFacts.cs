@@ -59,7 +59,7 @@ public enum Cardinality { OneToOne, OneToMany, ManyToMany }
 /// <param name="OtherDatastore">The other table lives in a different geodatabase.</param>
 public sealed record RelationshipFacts(string Name, string OtherTable, bool ThisIsParent, Cardinality Cardinality, bool Attributed = false, bool OtherDatastore = false);
 
-public enum MoveState { Copying, Copied, Verified, Switched, SwitchedBack }
+public enum MoveState { Copying, Copied, Verified, Switched, SwitchedBack, Abandoned }
 
 public sealed record ExistingCopy(string ItemId, string Title, string MovedBy, DateTime MovedOn, MoveState State);
 
