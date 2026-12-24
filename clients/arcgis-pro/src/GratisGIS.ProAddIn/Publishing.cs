@@ -2,6 +2,8 @@
 // UNVERIFIED against ArcGIS Pro: written from the Pro SDK reference without Pro to compile in.
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using ArcGIS.Core.CIM;
 using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Core.Geoprocessing;
