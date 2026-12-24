@@ -1946,10 +1946,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 }
 
-/** Rules for portal passwords: length, and not the username or email. */
 /** Which organization a sign-in method belongs to, as far as Keycloak could tell. */
 export type ProviderOwner = { state: 'bound'; slug: string } | { state: 'none' } | { state: 'unknown' };
 
+/** Rules for portal passwords: length, and not the username or email. */
 export const DEFAULT_PASSWORD_POLICY = 'length(12) and maxLength(128) and notUsername and notEmail';
 /** Realm attribute: present once the rules were set (or opted out), so a removal stays removed. */
 export const PASSWORD_POLICY_MARK = 'gratis.passwordPolicy';
