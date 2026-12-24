@@ -27213,6 +27213,41 @@
         }
       }
     },
+    "outbox_keep_copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep a copy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder une copie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar copia"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie sichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cópia"
+          }
+        }
+      }
+    },
     "outbox_mode_every": {
       "extractionState": "manual",
       "localizations": {
@@ -27854,6 +27889,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O envio demorou demais e foi interrompido. Ele tentará de novo."
+          }
+        }
+      }
+    },
+    "outbox_photo_unplaced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file has no place left in its record, so it was not sent: %1$@ on %2$@ %3$@. Keep a copy off the phone, then discard it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$@ dans %2$@ %3$@. Gardez une copie hors du téléphone, puis supprimez-le."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo ya no tiene lugar en su registro, así que no se envió: %1$@ en %2$@ %3$@. Guarde una copia fuera del teléfono y luego descártelo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei hat in ihrem Datensatz keinen Platz mehr und wurde nicht gesendet: %1$@ bei %2$@ %3$@. Sichern Sie eine Kopie außerhalb des Telefons und verwerfen Sie sie dann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não tem mais lugar no registro e não foi enviado: %1$@ em %2$@ %3$@. Guarde uma cópia fora do telefone e depois descarte."
           }
         }
       }
@@ -28803,181 +28873,6 @@
         }
       }
     },
-    "outbox_keep_copy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep a copy"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garder une copie"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardar copia"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kopie sichern"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardar cópia"
-          }
-        }
-      }
-    },
-    "outbox_send_without": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send without the missing file"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoyer sans le fichier manquant"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar sin el archivo que falta"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ohne die fehlende Datei senden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar sem o arquivo ausente"
-          }
-        }
-      }
-    },
-    "outbox_send_without_go": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoyer"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Senden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar"
-          }
-        }
-      }
-    },
-    "outbox_send_without_note": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These questions lose their file: %@. The rest of the record is sent."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ces questions perdent leur fichier : %@. Le reste de l'enregistrement est envoyé."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estas preguntas pierden su archivo: %@. El resto del registro se envía."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Fragen verlieren ihre Datei: %@. Der Rest des Datensatzes wird gesendet."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estas perguntas perdem o arquivo: %@. O restante do registro é enviado."
-          }
-        }
-      }
-    },
-    "outbox_photo_unplaced": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file has no place left in its record, so it was not sent: %1$@ on %2$@ %3$@. Keep a copy off the phone, then discard it."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$@ dans %2$@ %3$@. Gardez une copie hors du téléphone, puis supprimez-le."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este archivo ya no tiene lugar en su registro, así que no se envió: %1$@ en %2$@ %3$@. Guarde una copia fuera del teléfono y luego descártelo."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Datei hat in ihrem Datensatz keinen Platz mehr und wurde nicht gesendet: %1$@ bei %2$@ %3$@. Sichern Sie eine Kopie außerhalb des Telefons und verwerfen Sie sie dann."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este arquivo não tem mais lugar no registro e não foi enviado: %1$@ em %2$@ %3$@. Guarde uma cópia fora do telefone e depois descarte."
-          }
-        }
-      }
-    },
     "outbox_retry": {
       "extractionState": "manual",
       "localizations": {
@@ -29079,6 +28974,111 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "outbox_send_without": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send without the missing file"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer sans le fichier manquant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar sin el archivo que falta"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne die fehlende Datei senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar sem o arquivo ausente"
+          }
+        }
+      }
+    },
+    "outbox_send_without_go": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        }
+      }
+    },
+    "outbox_send_without_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These questions lose their file: %1$@. The rest of the record is sent."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces questions perdent leur fichier : %1$@. Le reste de l'enregistrement est envoyé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas preguntas pierden su archivo: %1$@. El resto del registro se envía."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Fragen verlieren ihre Datei: %1$@. Der Rest des Datensatzes wird gesendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas perguntas perdem o arquivo: %1$@. O restante do registro é enviado."
           }
         }
       }
