@@ -425,7 +425,7 @@ describe('createStackResolver', () => {
       own,
       now,
     });
-    expect([...(await get())].sort()).toEqual(['172.18.0.3', '172.18.0.4', '172.18.0.5']);
+    expect([...(await get())!].sort()).toEqual(['172.18.0.3', '172.18.0.4', '172.18.0.5']);
   });
 
   it('is empty on a host-network or NAS install where a LAN server is called postgres', async () => {
@@ -434,18 +434,18 @@ describe('createStackResolver', () => {
       own,
       now,
     });
-    expect((await get()).size).toBe(0);
+    expect((await get())!.size).toBe(0);
     const lanDb = createStackResolver({
       resolve: dns({ 'portal-api': ['192.168.1.9'], postgres: ['192.168.1.50'] }),
       own,
       now,
     });
-    expect((await lanDb()).size).toBe(0);
+    expect((await lanDb())!.size).toBe(0);
   });
 
   it('is empty outside Docker where no stack name exists', async () => {
     const get = createStackResolver({ resolve: dns({}), own, now });
-    expect((await get()).size).toBe(0);
+    expect((await get())!.size).toBe(0);
   });
 
   it('keeps the last good set when a refresh times out, and refreshes in the background', async () => {
@@ -454,21 +454,59 @@ describe('createStackResolver', () => {
       postgres: ['172.18.0.3'],
     };
     const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
-    expect((await get()).has('172.18.0.3')).toBe(true);
+    expect((await get())!.has('172.18.0.3')).toBe(true);
     clock += 31_000;
     table = { 'portal-api': ['172.18.0.5'], postgres: 'ETIMEOUT' };
     // Stale: served at once, refresh runs behind it.
-    expect((await get()).has('172.18.0.3')).toBe(true);
+    expect((await get())!.has('172.18.0.3')).toBe(true);
     await new Promise((r) => setImmediate(r));
     await new Promise((r) => setImmediate(r));
-    expect((await get()).has('172.18.0.3')).toBe(true);
+    expect((await get())!.has('172.18.0.3')).toBe(true);
     // Later, with the network answering again, the set follows it.
     clock += 31_000;
     table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.8'] };
     await get();
     await new Promise((r) => setImmediate(r));
     await new Promise((r) => setImmediate(r));
-    expect([...(await get())]).toContain('172.18.0.8');
+    expect([...(await get())!]).toContain('172.18.0.8');
+  });
+
+  it('answers null until a first complete set exists, warns once, and retries after 5 s', async () => {
+    let table: Record<string, string[] | string> = { 'portal-api': 'ETIMEOUT' };
+    const warn = jest.fn();
+    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now, warn });
+    expect(await get()).toBeNull();
+    clock += 1_000;
+    expect(await get()).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'] };
+    clock += 5_000;
+    expect((await get())!.has('172.18.0.3')).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('before the stack addresses are known', () => {
+  const none = currentHostDenials({}, {});
+  const unknown = async () => null;
+
+  it('refuses a new connection with a plain message', async () => {
+    await expect(
+      assertPostgisHost('db.example.org', async () => [{ address: '10.1.2.3' }], none, unknown),
+    ).rejects.toThrow(/Try again in a moment/);
+  });
+
+  it('lets a saved connection carry on', async () => {
+    const ask = (mode: 'new' | 'saved') =>
+      new Promise<NodeJS.ErrnoException | null>((r) =>
+        guardedPostgisLookup(mode, async () => [{ address: '10.1.2.3' }], () => none, unknown)(
+          'db.example.org',
+          {},
+          (e) => r(e),
+        ),
+      );
+    expect((await ask('new'))?.code).toBe('ESTACKPENDING');
+    expect(await ask('saved')).toBeNull();
   });
 });
 

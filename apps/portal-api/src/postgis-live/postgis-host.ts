@@ -20,11 +20,11 @@
  * is left alone when its host does not change, so an upgrade does
  * not drop a database that was already working.
  */
-import { lookup as dnsLookup } from 'node:dns/promises';
+import { Resolver, lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
 import { networkInterfaces } from 'node:os';
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 
 /** Service names this compose stack uses. A short LAN hostname that
  *  is not in this set is still allowed. */
@@ -201,13 +201,20 @@ export async function assertPostgisHost(
       throw new BadRequestException('That host could not be resolved.');
     }
   }
-  if (!answersAllowed(trimmed, answers, denials, 'new', await stack())) {
+  const known = await stack();
+  if (known === null) throw new BadRequestException(STACK_PENDING);
+  if (!answersAllowed(trimmed, answers, denials, 'new', known)) {
     throw new BadRequestException(REFUSAL);
   }
 }
 
-/** The addresses the stack's own services answer with right now. */
-export type StackAddresses = () => Promise<ReadonlySet<string>>;
+/**
+ * The addresses the stack's own services answer with right now, or
+ * null while no complete answer has been found yet.
+ */
+export type StackAddresses = () => Promise<ReadonlySet<string> | null>;
+
+const STACK_PENDING = "Checking this portal's own addresses. Try again in a moment.";
 
 const STACK_CACHE_MS = 30_000;
 const STACK_RETRY_MS = 5_000;
@@ -219,6 +226,8 @@ interface StackDeps {
   /** The API's own interface addresses. */
   own: () => ReadonlySet<string>;
   now: () => number;
+  /** Called once when a refresh could not finish and no good set exists. */
+  warn?: (message: string) => void;
 }
 
 const NOT_HERE = new Set(['ENOTFOUND', 'ENODATA']);
@@ -232,12 +241,14 @@ const NOT_HERE = new Set(['ENOTFOUND', 'ENODATA']);
  * may be a real database server on the LAN, so the set stays empty.
  * A name that does not exist is skipped. A refresh that times out or
  * fails any other way keeps the last good set. A query never waits on
- * a refresh once there is a set to serve.
+ * a refresh once there is a set to serve. Until a first complete set
+ * exists the answer is null, and callers refuse new connections.
  */
 export function createStackResolver(deps: StackDeps): StackAddresses {
   let value: ReadonlySet<string> | null = null;
   let freshUntil = 0;
   let inFlight: Promise<void> | null = null;
+  let warned = false;
 
   const lookup = async (name: string) =>
     Promise.race([
@@ -284,8 +295,13 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
       );
     }
     if (incomplete) {
-      // Keep the last good set; try again soon.
-      if (value === null) value = new Set();
+      // Keep the last good set (none yet means null); try again soon.
+      if (value === null && !warned) {
+        warned = true;
+        deps.warn?.(
+          "Could not look up this stack's service names yet; new PostGIS Live connections wait until it can.",
+        );
+      }
       freshUntil = deps.now() + STACK_RETRY_MS;
       return;
     }
@@ -302,11 +318,12 @@ export function createStackResolver(deps: StackDeps): StackAddresses {
 
   return async () => {
     if (value === null) {
-      await start();
+      // Retry at most every few seconds; in between, answer "not yet".
+      if (freshUntil === 0 || deps.now() >= freshUntil) await start();
     } else if (deps.now() >= freshUntil) {
       void start();
     }
-    return value ?? new Set();
+    return value;
   };
 }
 
@@ -317,10 +334,31 @@ export function setStackAddressesForTests(fn: StackAddresses | null): void {
 }
 const defaultStack: StackAddresses = () => (stackOverride ?? stackServiceAddresses)();
 
+/**
+ * Look the names up with c-ares and the container's own resolver, off
+ * libuv's thread pool, so a slow lookup of a name an author typed
+ * cannot delay this one.
+ */
+async function resolveWithResolver(name: string): Promise<Array<{ address: string }>> {
+  const resolver = new Resolver({ timeout: STACK_LOOKUP_MS, tries: 1 });
+  const [v4, v6] = await Promise.allSettled([resolver.resolve4(name), resolver.resolve6(name)]);
+  const out: Array<{ address: string }> = [];
+  for (const r of [v4, v6]) {
+    if (r.status === 'fulfilled') out.push(...r.value.map((address) => ({ address })));
+  }
+  if (out.length > 0) return out;
+  const failure = [v4, v6].find((r) => r.status === 'rejected' && !NOT_HERE.has((r.reason as { code?: string })?.code ?? ''));
+  if (failure && failure.status === 'rejected') throw failure.reason;
+  throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+}
+
+const stackLog = new Logger('PostgisHost');
+
 export const stackServiceAddresses: StackAddresses = createStackResolver({
-  resolve: (name) => dnsLookup(name, { all: true, verbatim: true }),
+  resolve: resolveWithResolver,
   own: () => currentHostDenials().own,
   now: () => Date.now(),
+  warn: (message) => stackLog.warn(message),
 });
 
 /**
@@ -406,7 +444,9 @@ export function guardedPostgisLookup(
       if (answers.length === 0) {
         return fail('ENOTFOUND', 'That host could not be resolved.');
       }
-      if (!answersAllowed(hostname, answers, denials, mode, await stack())) {
+      const known = await stack();
+      if (known === null && mode === 'new') return fail('ESTACKPENDING', STACK_PENDING);
+      if (!answersAllowed(hostname, answers, denials, mode, known ?? new Set())) {
         return fail('EHOSTREFUSED', REFUSAL);
       }
       const list = answers.map((a) => ({
@@ -471,7 +511,12 @@ export function postgisGuardedStream(
           void (async () => {
             const denials = (getDenials ?? currentHostDenials)();
             const set = await (stack ?? defaultStack)();
-            if (!answersAllowed(host, [{ address: ip }], denials, mode, set)) return refuse();
+            if (set === null && mode === 'new') {
+              const err = new Error(STACK_PENDING) as NodeJS.ErrnoException;
+              err.code = 'ESTACKPENDING';
+              return void socket.destroy(err);
+            }
+            if (!answersAllowed(host, [{ address: ip }], denials, mode, set ?? new Set())) return refuse();
             connect(port, dialHost);
           })();
           return socket;
