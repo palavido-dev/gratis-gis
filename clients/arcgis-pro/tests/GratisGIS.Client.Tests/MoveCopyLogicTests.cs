@@ -295,7 +295,7 @@ public class AttachmentPlannerTests
         Assert.Equal(new[] { "IMG_0001.jpg", "IMG_0001 (2).jpg" }, p.Upload.Select(u => u.FileName).ToArray());
         var r = Assert.Single(p.Renamed);
         Assert.Equal("IMG_0001.jpg", r.OriginalName);
-        Assert.Contains("Record OID-a: two files were called IMG_0001.jpg. The second (2 bytes) is stored as IMG_0001 (2).jpg", Assert.Single(p.Messages()));
+        Assert.Contains("Record OID-a: the record already holds a file called IMG_0001.jpg, so this one (2 bytes) is stored as IMG_0001 (2).jpg", Assert.Single(p.Messages()));
     }
 
     [Fact]
@@ -335,6 +335,158 @@ public class AttachmentPlannerTests
     {
         var p = Plan(new[] { S("a", "Readme", 1, "h1", id: 1), S("a", "README", 2, "h2", id: 2) }, Array.Empty<LedgerEntry>());
         Assert.Contains(p.Upload, u => u.FileName == "README (2)");
+    }
+
+    // ---- earlier moves: only the move in progress may have stale files
+
+    [Fact]
+    public void A_file_an_earlier_move_uploaded_is_never_stale_even_when_the_source_no_longer_has_it()
+    {
+        var earlierMove = L("a", "gone.jpg", 10, "h9", job: "old-move-job");
+        var thisMove = L("a", "gone-too.jpg", 10, "h8", job: "j1");
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { earlierMove, thisMove });
+        Assert.Equal(new[] { thisMove.Id }, p.StaleIds());
+    }
+
+    [Fact]
+    public void The_jobs_of_the_current_move_start_at_the_last_copying_step_from_nothing_abandoned_or_switched_back()
+    {
+        var history = new[]
+        {
+            new MoveStepInfo(MoveState.Copying, null, null),
+            new MoveStepInfo(MoveState.Copied, MoveState.Copying, "first-move"),
+            new MoveStepInfo(MoveState.Verified, MoveState.Copied, "first-move"),
+            new MoveStepInfo(MoveState.Switched, MoveState.Verified, "first-move"),
+            new MoveStepInfo(MoveState.SwitchedBack, MoveState.Switched, null),
+            new MoveStepInfo(MoveState.Copying, MoveState.SwitchedBack, null),
+            new MoveStepInfo(MoveState.Copied, MoveState.Copying, "second-move"),
+            new MoveStepInfo(MoveState.Copying, MoveState.Copied, null),
+        };
+        var jobs = MoveRuns.CurrentMoveJobs(history, "running-now");
+        Assert.Equal(new[] { "running-now", "second-move" }, jobs.OrderBy(x => x).ToArray());
+        Assert.DoesNotContain("first-move", jobs);
+    }
+
+    [Fact]
+    public void A_restart_inside_one_move_keeps_the_runs_of_that_move()
+    {
+        var history = new[]
+        {
+            new MoveStepInfo(MoveState.Copying, null, null),
+            new MoveStepInfo(MoveState.Copied, MoveState.Copying, "run-1"),
+            new MoveStepInfo(MoveState.Copying, MoveState.Copied, null),
+        };
+        Assert.Equal(new[] { "run-1" }, MoveRuns.CurrentMoveJobs(history, null).ToArray());
+    }
+
+    [Fact]
+    public void An_abandoned_move_s_jobs_are_not_part_of_the_next_move()
+    {
+        var history = new[]
+        {
+            new MoveStepInfo(MoveState.Copying, null, null),
+            new MoveStepInfo(MoveState.Copied, MoveState.Copying, "dead"),
+            new MoveStepInfo(MoveState.Abandoned, MoveState.Copied, null),
+            new MoveStepInfo(MoveState.Copying, MoveState.Abandoned, null),
+        };
+        Assert.Empty(MoveRuns.CurrentMoveJobs(history, null));
+    }
+
+    // ---- the source changes between runs: matching follows the content, not the number
+
+    private static (SourceAttachment[] Src, LedgerEntry[] Ledger) ThreeIdenticalNames(long size = 10, bool big = false)
+    {
+        var src = new[]
+        {
+            S("a", "IMG.jpg", size, "hA", id: 1), S("a", "IMG.jpg", size, "hB", id: 2), S("a", "IMG.jpg", size, "hC", id: 3),
+        };
+        var first = Plan(src, Array.Empty<LedgerEntry>());
+        var ledger = first.Upload.Select(u => L(u.FeatureKey, u.FileName, u.SizeBytes, big ? null : u.Sha256)).ToArray();
+        return (src, ledger);
+    }
+
+    [Fact]
+    public void A_file_removed_from_the_middle_of_a_group_uploads_nothing_and_removes_only_that_file()
+    {
+        var (src, ledger) = ThreeIdenticalNames();
+        var remaining = new[] { src[0], src[2] };
+        var p = Plan(remaining, ledger);
+        Assert.Empty(p.Upload);
+        Assert.Equal(2, p.AlreadyThere.Count);
+        var stale = ledger.Single(l => l.Sha256 == "hB");
+        Assert.Equal(new[] { stale.Id }, p.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_removed_from_the_front_of_a_group_does_not_shift_the_others()
+    {
+        var (src, ledger) = ThreeIdenticalNames();
+        var p = Plan(new[] { src[1], src[2] }, ledger);
+        Assert.Empty(p.Upload);
+        Assert.Equal(new[] { ledger.Single(l => l.Sha256 == "hA").Id }, p.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_added_to_a_group_is_the_only_upload_and_takes_a_free_number()
+    {
+        var (src, ledger) = ThreeIdenticalNames();
+        var added = S("a", "IMG.jpg", 10, "hD", id: 4);
+        var p = Plan(src.Append(added), ledger);
+        var up = Assert.Single(p.Upload);
+        Assert.Equal("IMG (4).jpg", up.FileName);
+        Assert.Empty(p.StaleIds());
+    }
+
+    [Fact]
+    public void Big_files_in_a_group_that_lost_a_member_are_uploaded_again_never_paired_by_name_and_size()
+    {
+        // Three big files of one size, no server hash. The first one is removed from the source.
+        var (src, ledger) = ThreeIdenticalNames(30_000_000, big: true);
+        var p = Plan(new[] { src[1], src[2] }, ledger);
+        // Both remaining files are uploaded again (an extra copy), and nothing weak-matches.
+        Assert.Equal(2, p.Upload.Count);
+        Assert.Empty(p.MatchedWithoutHash);
+        Assert.Empty(p.AlreadyThere);
+    }
+
+    [Fact]
+    public void A_big_file_whose_record_has_only_one_file_of_that_name_still_matches_its_own_earlier_upload()
+    {
+        var p = Plan(new[] { S("a", "big.tif", 30_000_000, "src") }, new[] { L("a", "big.tif", 30_000_000, null) });
+        Assert.Empty(p.Upload);
+        Assert.Single(p.MatchedWithoutHash);
+    }
+
+    [Fact]
+    public void A_big_file_never_loses_its_copy_when_a_removed_file_of_the_same_size_had_the_plain_name()
+    {
+        // Run 1 stored A as BIG.tif and B as BIG (2).tif (same size, no hash). A is removed from the source.
+        // Run 2 sees B as BIG.tif. Pairing it with the old BIG.tif (A) would mark the copy of B stale and lose it.
+        var a = L("a", "BIG.tif", 30_000_000, null);
+        var b = L("a", "BIG (2).tif", 30_000_000, null);
+        var p = Plan(new[] { S("a", "BIG.tif", 30_000_000, "hB") }, new[] { a, b });
+        Assert.Single(p.Upload);
+        Assert.Empty(p.MatchedWithoutHash);
+    }
+
+    // ---- names on the portal record
+
+    [Fact]
+    public void A_number_a_person_already_used_on_the_portal_record_is_left_out()
+    {
+        var mine = L("a", "IMG (2).jpg", 10, "person", job: null);
+        var p = Plan(new[] { S("a", "IMG.jpg", 1, "h1", id: 1), S("a", "IMG.jpg", 2, "h2", id: 2) }, new[] { mine, L("a", "IMG.jpg", 99, "gone") });
+        Assert.Contains(p.Upload, u => u.FileName == "IMG (3).jpg");
+        Assert.DoesNotContain(p.Upload, u => u.FileName == "IMG (2).jpg");
+    }
+
+    [Fact]
+    public void A_name_a_person_used_on_the_record_pushes_a_new_file_to_a_numbered_name()
+    {
+        var mine = L("a", "IMG.jpg", 10, "person", job: null);
+        var p = Plan(new[] { S("a", "IMG.jpg", 1, "h1") }, new[] { mine });
+        Assert.Equal("IMG (2).jpg", Assert.Single(p.Upload).FileName);
+        Assert.Empty(p.StaleIds());
     }
 
     [Fact]
