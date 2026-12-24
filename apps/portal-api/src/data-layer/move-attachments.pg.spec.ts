@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The clean-up at the end of a copy, against real rows: stale files of earlier copies, orphans left by a
+// replace, and a person's own files that are listed and removed only with their agreement.
+
+import { join } from 'node:path';
+import { BadRequestException } from '@nestjs/common';
+import { Pool } from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+
+import type { PrismaService } from '../prisma/prisma.service.js';
+import { applyTestMigrations } from '../testing/apply-test-migrations.js';
+import { DataLayerEngine } from '../engine/data-layer.js';
+import { EngineService } from '../engine/engine.service.js';
+import { TileCacheService } from '../engine/tile-cache.service.js';
+import { DataLayerAttachmentsService } from './attachments.service.js';
+import { sortFiles, type LedgerFile } from './move-attachments.js';
+
+const TEST_URL = process.env.TEST_DATABASE_URL;
+const d = TEST_URL ? describe : describe.skip;
+
+if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
+  throw new Error('REQUIRE_PG_SPECS=1 but TEST_DATABASE_URL is unset; the move attachments suite would silently skip.');
+}
+
+jest.setTimeout(120_000);
+
+const ORG = '23000000-0000-4000-8000-000000000001';
+const ME = '23000000-0000-4000-8000-000000000002';
+const OTHER = '23000000-0000-4000-8000-000000000003';
+const ITEM = '23000000-0000-4000-8000-000000000004';
+const LAYER = 'lyr';
+const SCOPE = `data_layer:${ITEM}:${LAYER}`;
+const JOB_OLD = '23000000-0000-4000-8000-0000000000a1';
+const JOB_NOW = '23000000-0000-4000-8000-0000000000a2';
+const JOB_OTHERS = '23000000-0000-4000-8000-0000000000a3';
+const LIVE = '23000000-0000-4000-8000-0000000000f1';
+const GONE = '23000000-0000-4000-8000-0000000000f2';
+const DELETED = '23000000-0000-4000-8000-0000000000f3';
+
+const file = (n: number): string => `23000000-0000-4000-8000-00000000${String(n).padStart(4, '0')}`;
+
+describe('sorting the files of a layer (pure)', () => {
+  const f = (id: string, featureId: string, copyJobId: string | null): LedgerFile => ({
+    id, featureId, fileName: id, sizeBytes: 1, sha256: null, copyJobId, createdBy: 'u', createdAt: new Date(0),
+  });
+  it('removes stale tagged files of live features, tagged orphans, and lists personal orphans apart', () => {
+    const files = [
+      f('kept', 'live', 'now'),
+      f('stale', 'live', 'old'),
+      f('mine-live', 'live', null),
+      f('orphan-owned', 'gone', 'old'),
+      f('orphan-personal', 'gone', null),
+      f('orphan-others-copy', 'gone', 'theirs'),
+      f('live-others-copy', 'live', 'theirs'),
+    ];
+    const plan = sortFiles(files, new Set(['gone']), 'now', new Set(['old', 'now']));
+    expect(plan.stale.map((x) => x.id)).toEqual(['stale']);
+    expect(plan.orphanOwned.map((x) => x.id)).toEqual(['orphan-owned']);
+    expect(plan.orphanPersonal.map((x) => x.id)).toEqual(['orphan-personal', 'orphan-others-copy']);
+  });
+});
+
+d('move attachments clean-up', () => {
+  let pool: Pool;
+  let prismaClient: PrismaClient;
+  let svc: DataLayerAttachmentsService;
+  const dbUrl = (() => {
+    const url = new URL(TEST_URL!);
+    url.pathname = '/gg_move_attach';
+    return url.toString();
+  })();
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+
+  async function att(n: number, featureId: string, jobId: string | null, createdBy = ME, sha: string | null = null) {
+    await pool.query(
+      `INSERT INTO feature_attachment (id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_by, copy_job_id, sha256)
+       VALUES ($1, $2, $3, $4, $5, 'image/jpeg', 10, $6, 'u', $7, $8, $9)`,
+      [file(n), ITEM, LAYER, featureId, `f${n}.jpg`, `feature-attachment/${ORG}/k${n}`, createdBy, jobId, sha],
+    );
+  }
+  const remaining = async (): Promise<string[]> =>
+    (await pool.query<{ id: string }>('SELECT id FROM feature_attachment ORDER BY id')).rows.map((r) => r.id);
+
+  async function job(id: string, createdBy: string, status = 'succeeded', guard = true) {
+    await pool.query(
+      `INSERT INTO import_job (id, item_id, layer_id, staging_id, source_file_name, source_layer_name, mode, guard_edits, created_by, org_id, status)
+       VALUES ($1, $2, $3, 's', 'x.gdb', 'x', 'replace', $4, $5, $6, $7::"ImportJobStatus")`,
+      [id, ITEM, LAYER, guard, createdBy, ORG, status],
+    );
+  }
+
+  async function obs(entity: string, kind: string, at: string) {
+    await pool.query(
+      `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, author_sub, source)
+       VALUES (gen_random_uuid(), $2, $2, $1, $3, $4, '{}'::jsonb, 'test', '{}'::jsonb)`,
+      [SCOPE, at, entity, kind],
+    );
+  }
+
+  beforeAll(async () => {
+    const admin = new Pool({ connectionString: TEST_URL, max: 1 });
+    await admin.query('DROP DATABASE IF EXISTS gg_move_attach');
+    await admin.query('CREATE DATABASE gg_move_attach');
+    await admin.end();
+    applyTestMigrations(dbUrl, join(__dirname, '../../prisma/migrations'));
+    process.env.DATABASE_URL = dbUrl;
+    pool = new Pool({ connectionString: dbUrl, max: 4 });
+    prismaClient = new PrismaClient({ adapter: new PrismaPg({ connectionString: dbUrl, max: 4 }) });
+    const prisma = prismaClient as unknown as PrismaService;
+    const engine = new DataLayerEngine(new EngineService(prisma), prisma, new TileCacheService());
+    svc = new DataLayerAttachmentsService(prisma, {} as never, engine);
+    const internals = svc as unknown as Record<string, unknown>;
+    internals.formReferencedKeys = async () => new Set();
+    internals.keptKeys = async () => new Set();
+    internals.deleteRowAndObject = async (_o: unknown, r: { id: string }) => {
+      await prisma.featureAttachment.delete({ where: { id: r.id } });
+    };
+    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'ma-org', 'Ma Org')`, [ORG]);
+    for (const [id, n] of [[ME, 'me'], [OTHER, 'other']] as const) {
+      await pool.query(
+        `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, $3, $4, $3, 'viewer')`,
+        [id, ORG, n, `${n}@example.test`],
+      );
+    }
+    await pool.query(
+      `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at) VALUES ($1, $2, $3, 'data-layer', 'L', $4::jsonb, now())`,
+      [ITEM, ORG, ME, JSON.stringify({ version: 3, layers: [{ id: LAYER, copyPoint: { copyJobId: JOB_NOW, syncVersion: 1, copiedAt: 'x', attachmentEdits: 0 } }] })],
+    );
+    await job(JOB_OLD, ME);
+    await job(JOB_NOW, ME);
+    await job(JOB_OTHERS, OTHER);
+    await obs(LIVE, 'create', '2026-12-01T00:00:00Z');
+    await obs(GONE, 'create', '2026-12-01T00:00:00Z');
+    await obs(GONE, 'delete', '2026-12-02T00:00:00Z');
+    await obs(DELETED, 'create', '2026-12-01T00:00:00Z');
+    await obs(DELETED, 'delete', '2026-12-02T00:00:00Z');
+    // 1 kept by this copy, 2 stale (earlier copy), 3 a person's own on a live feature, 4 an earlier copy's file
+    // on a gone feature, 5 a person's own on a gone feature, 6 another person's copy on a live feature,
+    // 7 another person's copy on a gone feature, 8 a file on a feature with no row at all (never existed).
+    await att(1, LIVE, JOB_NOW, ME, 'a'.repeat(64));
+    await att(2, LIVE, JOB_OLD);
+    await att(3, LIVE, null, OTHER);
+    await att(4, GONE, JOB_OLD);
+    await att(5, GONE, null, OTHER);
+    await att(6, LIVE, JOB_OTHERS, OTHER);
+    await att(7, DELETED, JOB_OTHERS, OTHER);
+    await att(8, '23000000-0000-4000-8000-0000000000f9', null, OTHER);
+  });
+
+  afterAll(async () => {
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+    await prismaClient?.$disconnect();
+    await pool?.end();
+  });
+
+  it('lists the ledger a page at a time, with the sha256 and the copy that uploaded each file', async () => {
+    const first = await svc.moveLedger(ITEM, LAYER, { limit: 3 });
+    expect(first.files).toHaveLength(3);
+    expect(first.nextCursor).toBe(first.files[2]!.id);
+    const rest = await svc.moveLedger(ITEM, LAYER, { limit: 100, after: first.nextCursor! });
+    expect(rest.files).toHaveLength(5);
+    expect(rest.nextCursor).toBeNull();
+    const one = first.files.find((f) => f.id === file(1))!;
+    expect(one).toMatchObject({ featureId: LIVE, sha256: 'a'.repeat(64), copyJobId: JOB_NOW });
+  });
+
+  it('plans the clean-up without removing anything, and only for this person\'s finished copy', async () => {
+    const plan = await svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_NOW);
+    expect(plan.stale.files.map((f) => f.id)).toEqual([file(2)]);
+    expect(plan.orphanOwned.files.map((f) => f.id)).toEqual([file(4)]);
+    expect(plan.orphanPersonal.files.map((f) => f.id).sort()).toEqual([file(5), file(7), file(8)].sort());
+    expect(await remaining()).toHaveLength(8);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, OTHER, JOB_NOW)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_OLD)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('keeps a file of an earlier copy that this copy still wants, and refuses to tag anyone else\'s', async () => {
+    // File 2 is wanted again. A person's own file (3) and another person's copy file (6) are not taken over.
+    const res = await svc.moveKeep(ITEM, LAYER, ME, JOB_NOW, [file(2), file(3), file(6)]);
+    expect(res.kept).toBe(1);
+    const tags = (await pool.query<{ id: string; copy_job_id: string | null }>(
+      'SELECT id, copy_job_id FROM feature_attachment WHERE id = ANY($1)', [[file(2), file(3), file(6)]],
+    )).rows;
+    expect(tags.find((t) => t.id === file(2))!.copy_job_id).toBe(JOB_NOW);
+    expect(tags.find((t) => t.id === file(3))!.copy_job_id).toBeNull();
+    expect(tags.find((t) => t.id === file(6))!.copy_job_id).toBe(JOB_OTHERS);
+    // Put it back for the next test.
+    await pool.query('UPDATE feature_attachment SET copy_job_id = $2 WHERE id = $1', [file(2), JOB_OLD]);
+  });
+
+  it('refuses an id that is not on the personal list, and removes nothing when it does', async () => {
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, [file(3)])).rejects.toBeInstanceOf(BadRequestException);
+    expect(await remaining()).toHaveLength(8);
+  });
+
+  it('removes the stale and the copy\'s own orphans, and a person\'s own files only as far as they agreed', async () => {
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, [file(5)]);
+    expect(res).toMatchObject({ removed: 3, stale: 1, orphanOwned: 1, orphanPersonalRemoved: 1, orphanPersonalLeft: 2, skipped: [] });
+    // Left: 1 (kept), 3 (a person's file on a live feature), 6 (another person's copy), 7 and 8 (not agreed).
+    expect(await remaining()).toEqual([file(1), file(3), file(6), file(7), file(8)]);
+  });
+
+  it('is safe to run again', async () => {
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, []);
+    expect(res).toMatchObject({ removed: 0, stale: 0, orphanOwned: 0, orphanPersonalLeft: 2 });
+  });
+});

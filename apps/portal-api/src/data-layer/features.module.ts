@@ -8,6 +8,7 @@ import { CollectorAccessBackfillService } from './collector-access-backfill.serv
 import { FormPhotoBackfillService } from './form-photo-backfill.service.js';
 import { DataLayerRuleListsController } from './rule-lists.controller.js';
 import { CollectionFieldAccessController } from './collection-field-access.controller.js';
+import { MoveAttachmentsController } from './move-attachments.controller.js';
 import { RestoreController } from './restore/restore.controller.js';
 import { RestoreDiffService } from './restore/restore-diff.service.js';
 import { RestoreSearchService } from './restore/restore-search.service.js';
@@ -56,6 +57,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     DataLayerRuleListsController,
     CollectionFieldAccessController,
     RestoreController,
+    MoveAttachmentsController,
   ],
   exports: [DataLayerFeaturesService, DataLayerAttachmentsService, RestoreApplyService],
 })

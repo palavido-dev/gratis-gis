@@ -171,3 +171,14 @@ Web-map layers choose a `feature-service` source and reference an
 item id. At render time the canvas passes the `/geojson` URL straight
 to MapLibre's geojson source, so authorization passes through the
 normal portal proxy and nothing new is invented.
+
+### Move attachments (the files side of a move to GratisGIS)
+
+Routes under `items/:id/layers/:layerId/move-attachments`, all needing the right a replace import needs (change every row of the layer):
+
+- `GET ?after&limit` is the ledger: every file on the layer a page at a time (feature id, name, size, `sha256` when the uploader gave one, which copy job uploaded it). The add-in plans its uploads from it, so a re-run uploads only what is missing.
+- `POST plan {copyJobId}` says what the clean-up would remove and removes nothing. Lists are cut at 500 entries; the counts are whole.
+- `POST keep {copyJobId, ids}` retags files an earlier finished copy of the same person uploaded, so this copy's clean-up leaves them.
+- `POST clean-up {copyJobId, agreeOwnFileIds}` removes files of earlier copies that this copy replaced, and files of features that are gone and were uploaded by a copy of the same person. A file added by a person (not by a copy) on a feature that is gone is removed only when its id is in `agreeOwnFileIds`, after the person has seen it listed. Nothing is counted as an edit, photos named by a form are skipped, and running it again is safe.
+
+The copy job must be the caller's own finished, guarded replace job on this layer. `register` accepts an optional `sha256` (64 hex characters).

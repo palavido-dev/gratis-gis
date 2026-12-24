@@ -1557,6 +1557,9 @@ model FeatureAttachment {
   /// part of the copy. The guard that refuses a replace after edits ignores these, and only these.
   /// Only the job's own creator can set it, on a job for this layer. Not a foreign key: job rows are pruned.
   copyJobId  String?  @map("copy_job_id") @db.Uuid
+  /// SHA-256 of the file's bytes (lowercase hex), when the uploader said. A move's ledger key; never used to
+  /// decide what to delete.
+  sha256     String?
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
