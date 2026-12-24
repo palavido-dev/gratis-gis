@@ -6,6 +6,18 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-24
+
+Patch release. Fixes a gap in the host checks for PostGIS Live connections. It affects signed-in people who are allowed to publish items, on every install that has PostGIS Live turned on. Upgrade when you can; nothing else in 2.6.0 changes.
+
+- Fixed (security): when a PostGIS Live connection was tested, created or opened, the portal checked the host name and then looked it up again to connect, so a name that answered differently the second time could reach an address the check refuses. The portal now connects only to an address that passed the check, and still checks the server certificate against the host name you typed. Saved connections are checked every time they open, not only when they are saved. Reported privately by an outside researcher, with our thanks.
+- Fixed (security): some other ways of writing a host name no longer get past the block on this stack's own service names. The portal also refuses the addresses those service names have on the Compose network, wherever the stack's containers run beside the API (the standard and NAS Compose files both do). On a host-network or no-Docker install, where the names would go to your own DNS, that address rule does not apply.
+- Breaking (security fix): a saved PostGIS Live connection whose host now points at a loopback or link-local address, at one of this portal's own services, or at an address on your `POSTGIS_LIVE_DENY_HOSTS` list stops working, and says why ("This connection's host now points at an address the portal may not use ... Edit the connection and use the database's own address."). A saved host written as `localhost` or a stack service name keeps working as before.
+- Changed: testing a connection and creating one are limited to 6 tests a minute and 30 an hour for each person. The message says how long to wait. Creating a connection counts as one test.
+- Changed: a connection that is refused, times out, or is answered by something that is not a PostGIS database now gets one message: "Could not reach a PostGIS database at that host and port." The messages for a wrong role or password and for a missing database still appear, once a PostgreSQL server has answered.
+- Changed: `POSTGIS_LIVE_ALLOW_HOSTS` now also exempts a saved connection, and a host listed there skips the rule against this stack's own addresses as well as the own-address rule. It still never overrides loopback, link-local or the deny list.
+- What to do: if authors should not use the portal's own database server for PostGIS Live, list its host in `POSTGIS_LIVE_DENY_HOSTS` (a separate database server is not blocked by default). Never reuse the portal's own database roles for a PostGIS Live connection. Open any PostGIS Live connection that now reports a blocked host and give it the database's own address.
+
 ## [2.6.0] - 2026-12-22
 
 Minor release. Utility network tracing (shut-off valves, flow, customers) in the portal and in the Android and iOS apps, hands-free voice capture in the apps, unsent records saved to a file, shared offline map files, a reworked field map in the web app, and two access-check tightenings.

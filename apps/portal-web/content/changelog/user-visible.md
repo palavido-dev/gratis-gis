@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.6.1] - 2026-12-24
+
+## 2026-12-24 - Safer PostGIS Live connections
+The portal now connects a PostGIS Live database only to an address it has checked, every time the connection opens. A saved connection whose host points at an address the portal may not use stops and tells you what to change. Testing a connection is limited to 6 a minute for each person.
+
 ## [2.6.0] - 2026-12-22
 
 ## 2026-12-22 - Trace a water, sewer or storm network
