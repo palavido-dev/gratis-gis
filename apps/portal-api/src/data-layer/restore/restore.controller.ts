@@ -229,8 +229,9 @@ export class RestoreController {
   }
 
   // --- Frozen searches (slice 2) ---------------------------------------
+  // Making and discarding a search write temporary copies, so a read-only
+  // organization cannot; reading one is allowed like the other read routes.
 
-  @AllowWhenReadOnly()
   @Post('searches')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
@@ -284,7 +285,6 @@ export class RestoreController {
     });
   }
 
-  @AllowWhenReadOnly()
   @Get('searches/:sid/tiles/:z/:x/:y.mvt')
   @Throttle({ default: { ttl: 60_000, limit: 1200 } })
   async searchTile(
@@ -317,7 +317,6 @@ export class RestoreController {
     res.status(200).send(tile);
   }
 
-  @AllowWhenReadOnly()
   @Delete('searches/:sid')
   @HttpCode(204)
   async discardSearch(

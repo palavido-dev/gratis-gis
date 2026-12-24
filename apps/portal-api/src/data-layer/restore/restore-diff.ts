@@ -151,6 +151,10 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
              array_agg(DISTINCT author_sub) AS editors
       FROM mine GROUP BY entity
     ),
+    lastv AS (
+      SELECT DISTINCT ON (entity) entity, id, tx_time, kind, attrs, geom
+      FROM mine ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+    ),
     diff AS (
       SELECT a.entity, a.first_tx, a.edit_count, a.editors,
              l.id AS last_obs, l.tx_time AS last_tx, l.kind AS last_kind,
@@ -174,10 +178,7 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
                ELSE 'none'
              END AS kind
       FROM agg a
-      CROSS JOIN LATERAL (
-        SELECT m.id, m.tx_time, m.kind, m.attrs, m.geom FROM mine m
-        WHERE m.entity = a.entity ORDER BY m.valid_from DESC, m.tx_time DESC, m.id DESC LIMIT 1
-      ) l
+      JOIN lastv l ON l.entity = a.entity
       LEFT JOIN LATERAL (
         SELECT o.id, o.kind, o.attrs, o.geom FROM observation o
         WHERE o.scope = ${scope} AND o.entity = a.entity AND o.tx_time < a.first_tx

@@ -1522,6 +1522,8 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/items/:id/layers/:layerId/restore/summary': READ,
   'POST /api/items/:id/layers/:layerId/restore/changes': READ,
   'POST /api/items/:id/layers/:layerId/restore/sessions': READ,
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/summary': READ,
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/changes': READ,
   'POST /api/admin/export-ago/oauth/start': SEND_OUT,
   'POST /api/admin/export-ago/oauth/callback': SEND_OUT,
   'POST /api/admin/export-ago/jobs/:id/plan': SEND_OUT,

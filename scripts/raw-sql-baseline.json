@@ -136,6 +136,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/restore/restore-search.service.ts": {
+      "prisma": 15,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/search-index-jobs.service.ts": {
       "prisma": 1,
       "pg": 0,
