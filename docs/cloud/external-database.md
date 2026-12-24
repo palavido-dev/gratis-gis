@@ -1,10 +1,15 @@
 # Using a database outside the stack
 
-> **Status: draft.** The compose layer, the setup script, `deploy.sh`,
-> `doctor.sh`, `upgrade.sh` and the certificate checks are in and tested
-> against a plain Postgres. Nothing here has been run against Azure
-> Database for PostgreSQL yet; points that need that are marked "Check on
-> first run". See "Limits" for what still does not work.
+> **Status.** Run against Azure Database for PostgreSQL Flexible Server
+> (PostgreSQL 17, private access, no high availability) in a trial: database
+> setup as the server administrator, all migrations as the plain owner login
+> over `sslmode=verify-full`, a moved install (dump and restore), partition
+> maintenance, a point-in-time restore, upgrades with a forced failure and
+> rollback, Key Vault re-seeding and a reboot, prints and map books, and the
+> organization isolation suite through the restricted logins. Not yet
+> measured: the round-trip time to the server over the private network, and
+> whether every server parameter takes effect without a restart. See "Limits"
+> for what still does not work.
 
 By default the stack runs its own Postgres in a container on the same
 machine. Some IT teams want the database on a separate server: a managed
@@ -204,9 +209,9 @@ Then, on the VM (through Bastion), as the installation steps above:
    keeps them.
 3. `./infra/deploy.sh`. It sees the external host and uses the override.
 
-Check on first run: that every server parameter the template sets is
-accepted at this version and size, and that the parameters take effect
-without a restart where the template assumes it.
+In the trial, all 20 server parameters the template sets were accepted and
+read back as set (`gg-pg-params.sh --check`). Not measured: whether each one
+takes effect without a restart where the template assumes it.
 
 ## Moving an existing install
 
@@ -283,6 +288,35 @@ time; the portal is unavailable from step 2 until step 6 finishes.
 
 For a deliberate fresh start on a new server, set `GG_EXTERNAL_DB_EMPTY_OK=1`
 for the first deploy.
+
+## Moving back to the bundled database
+
+To go from a managed server back to the database in the stack (for example
+after a test), dump from the server and restore into a new bundled database.
+The dump from Azure carries grants to Azure's own administrator role
+(`azure_pg_admin`), which does not exist in the bundled database, so
+`pg_restore` stops with `role "azure_pg_admin" does not exist`. Restore
+without privileges, and put the grants the portal needs in place afterwards:
+
+1. Stop every service that writes (as in "Moving an existing install", step 2).
+2. Dump both databases as their own logins, in custom format, over the same
+   TLS settings the portal uses (`pg_dump -Fc -d gratisgis`, and `-d keycloak`
+   with its login).
+3. Remove the external settings from `infra/.env.prod` (`POSTGRES_HOST` and
+   the other `POSTGRES_*` external settings), start only the bundled
+   `postgres` service on a fresh data volume, and restore into it with
+   `--no-owner --no-privileges --role=<owner login> --exit-on-error`
+   (`--role=keycloak` for the second one).
+4. If the install uses the multi-organization logins, now run the whole role
+   setup: `infra/postgres/create-db-roles.sh`. Because nothing was granted
+   during the restore, the order trap in "Moving an existing install" step 1
+   does not apply, but the restricted logins have no rights until this runs.
+   `doctor.sh` and `deploy.sh` fail or refuse while they are wide or missing.
+5. Compare counts as in step 5 of "Moving an existing install", then run
+   `./infra/deploy.sh`.
+
+Keep the managed server until the bundled database has been through a
+backup and a restore of its own.
 
 ## Extensions and the migrations
 
@@ -406,8 +440,10 @@ integration runs all migrations and partition maintenance this way
   skips itself otherwise, so a managed server's PostGIS version follows the
   provider's schedule.
 
-Check on first run (Azure): that `pg_partman` creates without
-`shared_preload_libraries` (if it refuses, add `pg_partman_bgw` to
+Verified on Azure in the trial: `pg_partman` creates without
+`shared_preload_libraries` (if a server ever refuses, add `pg_partman_bgw` to
 `shared_preload_libraries`, which needs a restart, and leave
-`pg_partman_bgw.dbname` unset so the background worker does nothing), that the migrations pass as a non-administrator
-owner, and the latency of a round trip over the private network.
+`pg_partman_bgw.dbname` unset so the background worker does nothing), the
+migrations pass as a non-administrator owner, and partition maintenance runs
+unattended as that owner. Not measured: the latency of a round trip over the
+private network.
