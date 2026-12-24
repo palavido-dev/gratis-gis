@@ -406,6 +406,8 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
     { name: 'from', label: 'Fingerprint of the replaced off-site key' },
     { name: 'to', label: 'Fingerprint of the new off-site key' },
     { name: 'name', label: 'Off-site copy set aside' },
+    { name: 'alias', label: 'Sign-in method' },
+    { name: 'host', label: 'Sign-in address host' },
   ],
 };
 
@@ -745,10 +747,36 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
       dated?: number;
       automatic?: boolean;
       oldKeyKept?: boolean;
+      host?: string;
+      alias?: string;
+      turnedOff?: boolean;
     },
     ctx,
   ) => {
     const runId = typeof payload.runId === 'string' ? payload.runId : '';
+    if (
+      payload.kind === 'sign_in_address' ||
+      payload.kind === 'sign_in_address_cannot_check' ||
+      payload.kind === 'sign_in_address_ok'
+    ) {
+      const alias = typeof payload.alias === 'string' ? payload.alias : '';
+      const host = typeof payload.host === 'string' ? payload.host : '';
+      const subject =
+        payload.kind === 'sign_in_address_ok'
+          ? `Sign-in method ${alias} is back on a public address`
+          : payload.kind === 'sign_in_address_cannot_check'
+            ? `The address of sign-in method ${alias} could not be checked`
+            : `Sign-in method ${alias} points at a private address`;
+      const line =
+        payload.kind === 'sign_in_address_ok'
+          ? `The address of the sign-in method ${alias} answers a public address again.`
+          : payload.kind === 'sign_in_address_cannot_check'
+            ? `The address ${host} of the sign-in method ${alias} has not answered for three days, so it could not be checked. Sign-in is not affected.`
+            : payload.turnedOff === true
+              ? `The sign-in method ${alias} was turned off because ${host} now answers a private address. Fix the address, then turn it on again in Admin, Security.`
+              : `The sign-in method ${alias} was left on, but ${host} now answers a private address. If you did not expect this, check the address in Admin, Security.`;
+      return { subject, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
+    }
     if (payload.kind === 'offsite_key_changed') {
       const from = typeof payload.from === 'string' ? payload.from : 'none';
       const to = typeof payload.to === 'string' ? payload.to : 'none';

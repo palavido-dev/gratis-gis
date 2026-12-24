@@ -7,25 +7,50 @@ const down = async () => {
   throw new Error('SERVFAIL');
 };
 
-function make(onlyWayIn = false) {
+const OP = '00000000-0000-4000-8000-0000000000a1';
+const ACME = '00000000-0000-4000-8000-0000000000b2';
+const OTHER = '00000000-0000-4000-8000-0000000000c3';
+
+/** Two organizations on a hosted install: the operator and "acme". */
+function make(orgSlug: string | null = null) {
   const keycloak = {
     isConfigured: () => true,
     listProviderAddresses: jest.fn(async () => [
-      { alias: 'corp', enabled: true, urls: ['https://login.example.org/auth', 'https://login.example.org/token'] },
+      { alias: 'corp', enabled: true, urls: ['https://login.example.org/auth', 'https://login.example.org/token'], orgSlug },
     ]),
     disableIdentityProvider: jest.fn(async () => undefined),
   };
+  const orgs: Record<string, string> = { acme: ACME, other: OTHER };
   const prisma = {
     organization: {
-      findFirst: jest.fn(async (args: { where?: { signInProviderOnly?: string } }) =>
-        args.where?.signInProviderOnly ? (onlyWayIn ? { id: 'o1' } : null) : { id: 'o1' },
+      findFirst: jest.fn(async (args: { where?: { slug?: string; id?: string } }) => {
+        if (args.where?.slug) return orgs[args.where.slug] ? { id: orgs[args.where.slug] } : null;
+        if (args.where?.id) return { id: args.where.id };
+        return { id: OP };
+      }),
+    },
+    user: {
+      findMany: jest.fn(async (args: { where: { orgId: { in: string[] } } }) =>
+        args.where.orgId.in.map((o) => ({ id: `admin-of-${o}` })),
       ),
     },
   };
   const audit = { record: jest.fn(async () => undefined) };
-  const svc = new ProviderAddressCheckService(keycloak as never, { shouldRun: () => true } as never, prisma as never, audit as never);
-  return { svc, keycloak, audit };
+  const notifications = { notifyMany: jest.fn(async () => undefined) };
+  const svc = new ProviderAddressCheckService(
+    keycloak as never,
+    { shouldRun: () => true } as never,
+    prisma as never,
+    audit as never,
+    notifications as never,
+  );
+  process.env.GRATIS_OPERATOR_ORG_ID = OP;
+  return { svc, keycloak, audit, notifications };
 }
+
+afterEach(() => {
+  delete process.env.GRATIS_OPERATOR_ORG_ID;
+});
 
 describe('answerFor', () => {
   it('tells public, private and no answer apart', async () => {
@@ -47,25 +72,57 @@ describe('ProviderAddressCheckService', () => {
     expect(keycloak.disableIdentityProvider).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
-  it('hosted: turns off after two matching private answers in a row', async () => {
-    const { svc, keycloak } = make();
+  it('hosted: turns off a method no organization is bound to after two matching private answers', async () => {
+    const { svc, keycloak } = make(null);
     expect(await svc.check(priv, true)).toEqual([]);
     expect(await svc.check(priv, true)).toEqual(['corp']);
     expect(keycloak.disableIdentityProvider).toHaveBeenCalledWith('corp');
   });
   it('hosted: a public answer between resets the count', async () => {
-    const { svc, keycloak } = make();
+    const { svc, keycloak } = make(null);
     await svc.check(priv, true);
     await svc.check(pub, true);
     await svc.check(priv, true);
     expect(keycloak.disableIdentityProvider).not.toHaveBeenCalled();
   });
-  it('hosted: leaves an organization\'s only way in on and reports it', async () => {
-    const { svc, keycloak, audit } = make(true);
-    await svc.check(priv, true);
-    await svc.check(priv, true);
+  it('hosted: a method bound to an organization whose people all sign in through it is never turned off', async () => {
+    const { svc, keycloak } = make('acme');
+    for (let i = 0; i < 6; i++) await svc.check(priv, true);
     expect(keycloak.disableIdentityProvider).not.toHaveBeenCalled();
-    expect(audit.record).toHaveBeenCalled();
+  });
+  it('hosted: the audit entry goes to the owning organization only, never to another one', async () => {
+    const { svc, audit } = make('acme');
+    await svc.check(priv, true);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ orgId: ACME }));
+    const orgs = (audit.record.mock.calls as unknown as Array<[{ orgId: string }]>).map((c) => c[0].orgId);
+    expect(orgs).not.toContain(OTHER);
+  });
+  it('hosted: a method no organization owns is audited to the operator', async () => {
+    const { svc, audit } = make(null);
+    await svc.check(priv, true);
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ orgId: OP }));
+  });
+  it('hosted: a method bound to a slug that matches no organization is audited to the operator, not the oldest', async () => {
+    const { svc, audit } = make('ghost');
+    await svc.check(priv, true);
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ orgId: OP }));
+  });
+  it('tells the operator admins and the owning organization admins, once a day at most', async () => {
+    const { svc, notifications } = make('acme');
+    for (let i = 0; i < 24; i++) await svc.check(priv, true);
+    // first sighting, then at the 24th hourly run
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(2);
+    const ids = (notifications.notifyMany.mock.calls[0] as unknown[])[0] as string[];
+    expect(ids.sort()).toEqual([`admin-of-${ACME}`, `admin-of-${OP}`].sort());
+  });
+  it('says when it is over', async () => {
+    const { svc, notifications } = make(null);
+    await svc.check(priv, false);
+    await svc.check(pub, false);
+    await svc.check(pub, false);
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(2);
+    expect((notifications.notifyMany.mock.calls[1] as unknown[])[2]).toMatchObject({ kind: 'sign_in_address_ok' });
   });
   it('no answer never changes anything, and is mentioned once after three days', async () => {
     const { svc, keycloak, audit } = make();
@@ -74,7 +131,7 @@ describe('ProviderAddressCheckService', () => {
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
   it('a no-answer run does not reset a private count', async () => {
-    const { svc, keycloak } = make();
+    const { svc, keycloak } = make(null);
     await svc.check(priv, true);
     await svc.check(down, true);
     expect(keycloak.disableIdentityProvider).not.toHaveBeenCalled();

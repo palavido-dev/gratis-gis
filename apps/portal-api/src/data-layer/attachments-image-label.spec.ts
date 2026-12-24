@@ -70,3 +70,26 @@ describe('a first-bytes read that runs past its limit', () => {
     }
   });
 });
+
+describe('a stream that arrives after the read was given up on', () => {
+  it('is closed at once', async () => {
+    jest.useFakeTimers();
+    try {
+      const { Readable: R } = await import('node:stream');
+      const late = new R({ read() {} });
+      const { labelForStoredFile } = await import('./image-label.js');
+      const done = labelForStoredFile(
+        { streamObject: () => new Promise((resolve) => setTimeout(() => resolve({ body: late }), 3000)) },
+        KEY,
+        { orgId: 'o' },
+        'image/jpeg',
+      );
+      await jest.advanceTimersByTimeAsync(2500);
+      expect(await done).toBe('image/jpeg');
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(late.destroyed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

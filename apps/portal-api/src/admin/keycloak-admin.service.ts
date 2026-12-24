@@ -1228,11 +1228,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * scheduled address re-check.
    */
   async listProviderAddresses(): Promise<
-    Array<{ alias: string; enabled: boolean; urls: string[] }>
+    Array<{ alias: string; enabled: boolean; urls: string[]; orgSlug: string | null }>
   > {
     const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
     const res = await fetch(this.adminUrl('/identity-provider/instances'), {
-      headers: { authorization: `Bearer ${token}` },
+      headers,
       signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
     if (!res.ok) throw new BadGatewayException(`Could not read the sign-in methods (${res.status}).`);
@@ -1242,13 +1243,32 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       config?: Record<string, string>;
     }>;
     const keys = ['authorizationUrl', 'tokenUrl', 'jwksUrl', 'userInfoUrl', 'logoutUrl'];
-    return rows
-      .filter((row) => typeof row.alias === 'string' && row.alias.length > 0)
-      .map((row) => ({
-        alias: row.alias!,
+    const out: Array<{ alias: string; enabled: boolean; urls: string[]; orgSlug: string | null }> = [];
+    for (const row of rows) {
+      if (typeof row.alias !== 'string' || row.alias.length === 0) continue;
+      // The organization a method belongs to is the one its "org" mapper assigns.
+      let orgSlug: string | null = null;
+      try {
+        const m = await fetch(
+          this.adminUrl(`/identity-provider/instances/${encodeURIComponent(row.alias)}/mappers`),
+          { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
+        );
+        if (m.ok) {
+          const mappers = (await m.json()) as Array<{ config?: Record<string, string> }>;
+          const org = mappers.find((x) => x.config?.attribute === 'org');
+          orgSlug = org?.config?.['attribute.value']?.trim() || null;
+        }
+      } catch {
+        orgSlug = null;
+      }
+      out.push({
+        alias: row.alias,
         enabled: row.enabled !== false,
         urls: keys.map((k) => row.config?.[k]?.trim() ?? '').filter(Boolean),
-      }));
+        orgSlug,
+      });
+    }
+    return out;
   }
 
   /** Turn one sign-in method off, leaving the rest of it as it is. */
