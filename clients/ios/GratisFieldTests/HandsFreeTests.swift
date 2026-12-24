@@ -167,6 +167,21 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.canShowProblem, "a cover holds it too")
     }
 
+    func testAStopStaysForAFormOpenForAsLongAsItTakes() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.covered = true
+        hands.micStopped(.noLanguagePack)
+        XCTAssertFalse(hands.needsRecheck, "no timer runs under a form, so none can give up on the message")
+        XCTAssertEqual(hands.problem, .noLanguagePack, "still there however long the form stays open")
+        hands.coverDismissed(stillCovered: false)
+        XCTAssertTrue(hands.canShowProblem, "released by the form leaving")
+        XCTAssertEqual(hands.problem, .noLanguagePack, "and still there to say")
+        hands.otherAlertUp = true
+        XCTAssertTrue(hands.needsRecheck, "only the map's own alert needs the backstop")
+        hands.mapClosed()
+        XCTAssertFalse(hands.needsRecheck, "the map closing ends it")
+    }
+
     func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
         let (hands, _, _, _) = await makeSession()
         XCTAssertFalse(hands.mic.sessionOver)
@@ -177,6 +192,32 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertTrue(input.leaveEndedSession(), "even with no stop message")
         hands.begin(layer)
         XCTAssertFalse(hands.mic.sessionOver)
+    }
+
+    func testAFormDoesNotGoBackToASessionThatIsOver() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.end()
+        let input = VoiceInput()
+        let own = input.mic
+        input.useMic(hands.mic)
+        XCTAssertTrue(input.mic === own, "an ended session is ignored")
+        XCTAssertTrue(input.ownsMic, "and the form still owns the microphone it has")
+        // Stop and start again: a form opened in the new session borrows its microphone once more.
+        hands.begin(layer)
+        input.useMic(hands.mic)
+        XCTAssertTrue(input.mic === hands.mic, "the restarted session is borrowed again")
+        XCTAssertFalse(input.ownsMic)
+    }
+
+    func testClosingTheMapClearsWhatWasHeld() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.otherAlertUp = true
+        hands.micStopped(.unavailable)
+        XCTAssertNotNil(hands.problem)
+        hands.mapClosed()
+        XCTAssertNil(hands.problem, "nothing is left for a re-check to repeat")
+        XCTAssertNil(hands.freshNotice())
+        XCTAssertNil(hands.mic.stopped)
     }
 
     func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {
