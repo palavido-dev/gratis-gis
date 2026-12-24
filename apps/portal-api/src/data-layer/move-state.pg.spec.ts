@@ -162,7 +162,6 @@ d('move state route', () => {
 
   it('refuses a step from a stale view, and another person\'s recent copy without take over', async () => {
     await expect(set('one', 'switched', 'copied')).rejects.toThrow(/Reload it/);
-    const oldRun = runId;
     await set('one', 'copying', 'verified');
     const other = { id: OTHER, orgId: ORG, username: 'other' } as unknown as AuthUser;
     await expect(set('one', 'copying', 'copying', {}, other)).rejects.toThrow(/takeOver/);

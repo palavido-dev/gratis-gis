@@ -955,6 +955,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/expressions/sources': read(),
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
+  // Where a layer stands in a move to GratisGIS (the ArcGIS Pro add-in).
+  'GET /api/items/:id/layers/:layerId/move-state': read(),
+  'POST /api/items/:id/layers/:layerId/move-state': write({ body: () => ({ state: 'copying', from: 'none' }) }),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
   // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
   'GET /api/items/:id/layers/:layerId/restore/available': read(),
