@@ -228,3 +228,25 @@ describe('testAttempts', () => {
     expect(testAttempts.take('u1', now + 61_000)).toBe(0);
   });
 });
+
+describe('compileFilter equals-loose and the database encoding', () => {
+  const filter = { combinator: 'all', clauses: [{ field: 'name', op: 'equals-loose', value: '\u0141ukasz' }] } as never;
+  const allowed = new Set(['name']);
+
+  it('uses the full folding on a UTF8 database', () => {
+    const out = compileFilter(filter, allowed, 0, true)!;
+    expect(out.sql).toContain('\u0142');
+    expect(out.sql).toContain('regexp_replace');
+    expect(out.params).toEqual(['lukasz']);
+  });
+
+  it('keeps the short list on a database that is not UTF8, with no letter that LATIN1 lacks in the query', () => {
+    const out = compileFilter(filter, allowed, 0, false)!;
+    expect(out.sql).not.toMatch(/[\u0142\u0151\u0161\u0141\u0150\u0160]/);
+    expect(out.sql).not.toContain('regexp_replace');
+    expect(out.sql).toContain('translate');
+    // Every letter in the query exists in LATIN1.
+    for (const ch of out.sql) expect(ch.codePointAt(0)!).toBeLessThanOrEqual(0xff);
+    expect(out.params).toEqual(['lukasz']);
+  });
+});

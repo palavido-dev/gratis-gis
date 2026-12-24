@@ -54,14 +54,20 @@ export const LOOSE_FROM =
 export const LOOSE_TO =
   'aaaaaaeeeeiiiiooooouuuucn' + 'AAAAAAEEEEIIIIOOOOOUUUUCN' + 'looys' + 'LOOYS';
 
+/** The first 50 letters of the lists above: all of them exist in LATIN1 and WIN1252 databases. */
+export const LOOSE_FROM_BASIC = LOOSE_FROM.slice(0, 50);
+export const LOOSE_TO_BASIC = LOOSE_TO.slice(0, 50);
+
 /** Combining accent marks (U+0300 to U+036F), which a loose comparison drops. */
 export const LOOSE_COMBINING_MARKS = '[\u0300-\u036f]';
 
 /**
- * The same folding as SQL text, for a caller that builds a query string: lower case, the letters above, ae and
- * oe ligatures spelled out, combining marks removed. `expr` is a column expression, never user text.
+ * The same folding as SQL text, for a caller that builds a query string: lower case, the letters above, the ae ligature spelled out, combining marks removed. `expr` is a column expression, never user text.
  */
-export function looseSqlExpr(expr: string): string {
+export function looseSqlExpr(expr: string, opts: { utf8?: boolean } = {}): string {
+  // A database that is not UTF8 (older Windows installs often use WIN1252 or LATIN1) cannot take letters like
+  // l-stroke in a query, so it keeps the shorter list and nothing else.
+  if (opts.utf8 === false) return `lower(translate(${expr}, '${LOOSE_FROM_BASIC}', '${LOOSE_TO_BASIC}'))`;
   return `lower(regexp_replace(replace(replace(translate(${expr}, '${LOOSE_FROM}', '${LOOSE_TO}'), '\u00c6', 'AE'), '\u00e6', 'ae'), '${LOOSE_COMBINING_MARKS}', '', 'g'))`;
 }
 
