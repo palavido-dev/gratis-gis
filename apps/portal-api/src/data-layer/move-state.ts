@@ -8,6 +8,7 @@
 // next step is refused when the layer no longer matches: a verified label cannot outlive the data it
 // described, and nothing is marked copied without a finished copy.
 
+import { ROW_HASH_SPEC } from './row-hash.js';
 import type {
   DataLayerMoveEvidence,
   DataLayerMoveState,
@@ -77,7 +78,7 @@ const REFUSALS: Partial<Record<DataLayerMoveStateName, string>> = {
 };
 
 /** The row hash spec this server knows. A client that compared with another one is refused. */
-export const MOVE_HASH_SPEC = '2';
+export const MOVE_HASH_SPEC = String(ROW_HASH_SPEC);
 
 /** What the server read from the layer and its copy job when the step arrived. */
 export interface MoveFacts {

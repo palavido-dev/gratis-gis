@@ -24,6 +24,7 @@ describe('cleanImportedItemData', () => {
               id: 'a',
               syncVersion: 9,
               attachmentEdits: 2,
+              moveState: { state: 'verified', history: [] },
               copyPoint: { syncVersion: 9, copiedAt: '2026-12-01T00:00:00Z', attachmentEdits: 2, copyJobId: 'j' },
               source: { format: 'fgdb', copySyncVersion: 9, copiedAt: '2026-12-01T00:00:00Z', fileName: 'x.zip' },
             },
@@ -34,6 +35,7 @@ describe('cleanImportedItemData', () => {
     );
     const layer = (data as { layers: Array<Record<string, unknown>> }).layers[0]!;
     expect(layer).not.toHaveProperty('copyPoint');
+    expect(layer).not.toHaveProperty('moveState');
     expect(layer.source).toEqual({ format: 'fgdb', fileName: 'x.zip' });
     expect(layer.syncVersion).toBe(9);
   });
