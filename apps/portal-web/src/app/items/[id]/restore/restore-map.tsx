@@ -210,7 +210,8 @@ export function RestoreMap(props: {
         'icon-image': kindIcon(prefix),
         'icon-size': ['interpolate', ['linear'], ['get', 'n'], 1, 1, 50, 1.7, 500, 2.4],
         'icon-allow-overlap': true,
-        'text-field': ['to-string', ['get', 'n']],
+        // A single record is just its shape; only a real group shows a count.
+        'text-field': ['case', ['>', ['get', 'n'], 1], ['to-string', ['get', 'n']], ''],
         'text-size': 11,
         'text-allow-overlap': true,
       },
@@ -407,7 +408,7 @@ export function RestoreMap(props: {
           The map failed to load. The list still works.
         </div>
       ) : null}
-      <div className="pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded border border-border bg-surface-0/95 px-2 py-1 text-2xs text-ink-1">
+      <div className="pointer-events-none absolute bottom-8 left-2 max-w-[calc(100%-1rem)] rounded border border-border bg-surface-0/95 px-2 py-1 text-2xs text-ink-1">
         {dimOthers ? (
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span className="inline-flex items-center gap-1">

@@ -142,7 +142,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/restore/restore-search.service.ts": {
-      "prisma": 21,
+      "prisma": 23,
       "pg": 0,
       "raw": 0
     },

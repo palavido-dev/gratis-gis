@@ -792,6 +792,36 @@ d('restore apply and undo', () => {
     expect(bare.items.every((r) => r.name === null)).toBe(true);
   });
 
+  it('compares one record: before, the mistaken version and now, field by field', async () => {
+    const id = await make({ condition: 'good', notes: 'n0' }, 65);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    await upd(id, { notes: 'n1' }, ana); // after the period
+    const s = await find(sam, from, to, SAM);
+    const c = await search.compare(ORG, `data_layer:${ITEM}:${SITES}`, s, id);
+    expect(c.kind).toBe('changed');
+    expect(c.before?.deleted).toBe(false);
+    expect(c.mistaken?.by?.id).toBe(SAM);
+    expect(c.now?.by?.id).toBe(ANA);
+    const byName = new Map(c.fields.map((f) => [f.name, f]));
+    expect(byName.get('condition')).toMatchObject({
+      before: 'good',
+      mistaken: 'poor',
+      now: 'poor',
+      changedInPeriod: true,
+      changedSince: false,
+    });
+    // Changed after the period, not in it.
+    expect(byName.get('notes')).toMatchObject({ changedInPeriod: false, changedSince: true });
+    expect(c.geometry.changedInPeriod).toBe(false);
+    // A record that is not in this search is not found.
+    const other = await make({ condition: 'x' }, 66);
+    await expect(
+      search.compare(ORG, `data_layer:${ITEM}:${SITES}`, s, other),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it('whole mode puts a record back as it was, but not one somebody else edited', async () => {
     const clean = await make({ condition: 'good', notes: 'n0' }, 41);
     const shared = await make({ condition: 'good', notes: 'n0' }, 42);

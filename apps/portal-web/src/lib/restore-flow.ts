@@ -61,6 +61,8 @@ export type Change = {
   editCount: number;
   editors: Person[];
   alsoEditedBy: Person[];
+  /** What the record is called, when the layer has a name-like field. */
+  name?: string | null;
   editedAfter: boolean;
   editedAfterBy: Person | null;
   editedAfterVia: 'person' | 'restore' | 'undo' | null;
@@ -112,6 +114,7 @@ export type RunRow = {
   leftBy: string | null;
   undoStatus: string | null;
   undoReason: string | null;
+  name?: string | null;
 };
 
 export type SearchFilters = {

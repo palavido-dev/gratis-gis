@@ -328,6 +328,21 @@ export class RestoreController {
   }
 
   @AllowWhenReadOnly()
+  @Get('searches/:sid/records/:entity')
+  @Throttle({ default: { ttl: 60_000, limit: 240 } })
+  async searchRecord(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('sid') sid: string,
+    @Param('entity') entity: string,
+  ) {
+    const scope = await this.authorize(user, itemId, layerId);
+    const s = await this.searches.get(user.id, sid, itemId, layerId);
+    return this.searches.compare(user.orgId, scope, s, entity);
+  }
+
+  @AllowWhenReadOnly()
   @Post('searches/:sid/changes')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 240 } })

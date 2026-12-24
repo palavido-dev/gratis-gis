@@ -994,6 +994,9 @@ export const ROUTES: Record<string, RouteEntry> = {
     ...NO_CONTROL('the control would rewrite the seeded layer'),
   }),
   'GET /api/items/:id/layers/:layerId/restore/runs': read(),
+  'GET /api/items/:id/layers/:layerId/restore/searches/:sid/records/:entity': read({
+    params: { sid: 'job:restoreSearch', entity: '=00000000-0000-4000-8000-000000000001' },
+  }),
   'GET /api/items/:id/layers/:layerId/restore/runs/:rid': read({
     params: { rid: 'job:restoreRun' },
   }),
