@@ -27,6 +27,8 @@ jest.setTimeout(120_000);
 const ORG = '22000000-0000-4000-8000-000000000001';
 const USER = '22000000-0000-4000-8000-000000000002';
 const ITEM = '22000000-0000-4000-8000-000000000003';
+const JOB = '22000000-0000-4000-8000-0000000000a1';
+const OTHER = '22000000-0000-4000-8000-000000000009';
 
 d('move state route', () => {
   let pool: Pool;
@@ -74,11 +76,16 @@ d('move state route', () => {
         JSON.stringify({
           version: 3,
           layers: [
-            { id: 'one', syncVersion: 4, fields: [] },
+            { id: 'one', syncVersion: 4, attachmentEdits: 0, copyPoint: { copyJobId: '22000000-0000-4000-8000-0000000000a1', syncVersion: 4, copiedAt: '2026-12-24T12:00:00Z', attachmentEdits: 0 }, fields: [] },
             { id: 'two', syncVersion: 1, fields: [] },
           ],
         }),
       ],
+    );
+    await pool.query(
+      `INSERT INTO import_job (id, item_id, layer_id, staging_id, source_file_name, source_layer_name, mode, guard_edits, created_by, org_id, status, created_at)
+       VALUES ($1, $2, 'one', 's', 'x.gdb', 'x', 'replace', true, $3, $4, 'succeeded'::"ImportJobStatus", now() + interval '1 hour')`,
+      [JOB, ITEM, USER, ORG],
     );
     const items = {
       get: async () => ({ type: 'data_layer', data: await stored() }),
@@ -96,36 +103,67 @@ d('move state route', () => {
     await pool?.end();
   });
 
+  const summary = { rowsCompared: 3, rowsDiffering: 0, hashSpec: '2' };
+  const set = (layer: string, state: string, from: string, extra: Record<string, unknown> = {}, who: AuthUser = user) =>
+    controller.set(who, ITEM, layer, { state, from, ...extra } as never);
+  const bump = (field: 'syncVersion' | 'attachmentEdits') =>
+    pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,${field}}', to_jsonb(COALESCE((data_json #>> '{layers,0,${field}}')::int, 0) + 1)) WHERE id = $1`,
+      [ITEM],
+    );
+
   it('starts with no state, and only copying may begin', async () => {
     expect(await controller.get(user, ITEM, 'one')).toEqual({ moveState: null, incomplete: false, next: ['copying'] });
-    await expect(controller.set(user, ITEM, 'one', { state: 'switched' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(set('one', 'switched', 'none')).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('records each step on the layer, who made it, and leaves the other layer and its fields alone', async () => {
-    const a = await controller.set(user, ITEM, 'one', { state: 'copying', note: 'gap rows read as the instant after' });
+  it('records each step with its evidence, and leaves the other layer alone', async () => {
+    const a = await set('one', 'copying', 'none', { note: 'gap rows read as the instant after' });
     expect(a.incomplete).toBe(true);
-    const b = await controller.set(user, ITEM, 'one', { state: 'copied' });
-    expect(b).toMatchObject({ incomplete: false, next: ['copying', 'verified'] });
+    const b = await set('one', 'copied', 'copying');
+    expect(b).toMatchObject({ incomplete: false, next: ['copying', 'verified', 'abandoned'] });
     const data = await stored();
     const one = data.layers.find((l) => l.id === 'one')! as { moveState: { state: string; history: Array<Record<string, unknown>> }; syncVersion: number };
     expect(one.syncVersion).toBe(4);
-    expect(one.moveState.state).toBe('copied');
     expect(one.moveState.history.map((h) => h.state)).toEqual(['copying', 'copied']);
-    expect(one.moveState.history[0]).toMatchObject({ by: USER, byName: 'mover', note: 'gap rows read as the instant after' });
+    expect(one.moveState.history[0]).toMatchObject({ by: USER, byName: 'mover', from: 'none', note: 'gap rows read as the instant after' });
+    expect(one.moveState.history[1]).toMatchObject({ evidence: { copyJobId: JOB, syncVersion: 4, attachmentEdits: 0 } });
     expect(data.layers.find((l) => l.id === 'two')).toEqual({ id: 'two', syncVersion: 1, fields: [] });
   });
 
-  it('refuses a switch before the copy is verified, then lets it through in order', async () => {
-    await expect(controller.set(user, ITEM, 'one', { state: 'switched' })).rejects.toThrow(/verified/);
-    await controller.set(user, ITEM, 'one', { state: 'verified' });
-    const s = await controller.set(user, ITEM, 'one', { state: 'switched' });
-    expect(s.moveState!.state).toBe('switched');
-    expect((await controller.get(user, ITEM, 'one')).next).toEqual(['switchedBack']);
+  it('answers a retried step without adding a second one', async () => {
+    const again = await set('one', 'copied', 'copying');
+    expect(again.moveState!.history).toHaveLength(2);
   });
 
-  it('refuses a person who cannot change the whole layer, and an unknown layer', async () => {
+  it('lets a verified label lapse when the layer changes, and refuses a switch on a changed layer', async () => {
+    await bump('syncVersion');
+    await expect(set('one', 'verified', 'copied', { summary })).rejects.toThrow(/changed since it was copied/);
+    // Copying again after the edit, then a fresh copied, verified.
+    await set('one', 'copying', 'copied');
+    await set('one', 'copied', 'copying');
+    await set('one', 'verified', 'copied', { summary });
+    await bump('attachmentEdits');
+    await expect(set('one', 'switched', 'verified')).rejects.toThrow(/changed since it was verified/);
+  });
+
+  it('refuses a step from a stale view, and another person\'s recent copy without take over', async () => {
+    await expect(set('one', 'switched', 'copied')).rejects.toThrow(/Reload it/);
+    await set('one', 'copying', 'verified');
+    const other = { id: OTHER, orgId: ORG, username: 'other' } as unknown as AuthUser;
+    await expect(set('one', 'copying', 'copying', {}, other)).rejects.toThrow(/takeOver/);
+    const taken = await set('one', 'copying', 'copying', { takeOver: true }, other);
+    expect(taken.moveState!.history.at(-1)).toMatchObject({ by: OTHER, note: 'Took over from mover.' });
+  });
+
+  it('lets a dead copy be abandoned, and hides who from a person who cannot change the layer', async () => {
+    const s = await set('one', 'abandoned', 'copying');
+    expect(s).toMatchObject({ incomplete: false, next: ['copying'] });
     allowed = false;
-    await expect(controller.set(user, ITEM, 'two', { state: 'copying' })).rejects.toBeInstanceOf(ForbiddenException);
+    const seen = await controller.get(user, ITEM, 'one');
+    expect(seen.moveState!.history.every((h) => h.by === '' && h.byName === undefined)).toBe(true);
+    expect(seen.moveState!.history.at(-1)!.state).toBe('abandoned');
+    await expect(set('two', 'copying', 'none')).rejects.toBeInstanceOf(ForbiddenException);
     allowed = true;
     await expect(controller.get(user, ITEM, 'nope')).rejects.toThrow(/not part of this item/);
     expect((await stored()).layers.find((l) => l.id === 'two')).not.toHaveProperty('moveState');

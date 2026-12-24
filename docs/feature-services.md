@@ -161,11 +161,25 @@ several ingest verbs (`POST /:id/features` for append,
 ### Move state
 
 `GET` and `POST /api/items/:id/layers/:layerId/move-state` keep where a layer stands in a move to GratisGIS (the
-ArcGIS Pro add-in): `copying`, `copied`, `verified`, `switched`, `switchedBack`, each step with who and when. A layer
-starts with no state and can only begin by copying. A step may not skip ahead: a layer is switched only after it is
-verified, and a layer in `copying` (a copy that stopped part way) is reported as `incomplete`, so it is not offered as
-already moved. A refused step answers 409 with the reason. Changing the state needs the same right as a replace import
-(change every row of the layer). A settings save never changes it.
+ArcGIS Pro add-in): `copying`, `copied`, `verified`, `switched`, `switchedBack`, `abandoned`, each step with who and
+when. A layer starts with no state and can only begin by copying. A step may not skip ahead, and a layer in `copying`
+(a copy that stopped part way) is reported as `incomplete`, so it is not offered as already moved. A refused step
+answers 409 with the reason. Changing the state needs the same right as a replace import (change every row of the
+layer). A settings save never changes it, and the archive importer drops it.
+
+- **Evidence.** `copied` is accepted only when the layer's copy point names a succeeded copy job that started after the
+  latest `copying` step. `copied`, `verified` and `switched` each record the copy job, the layer's `syncVersion` and its
+  `attachmentEdits`. `verified` is refused when any of those changed since `copied`, and `switched` when any changed
+  since `verified`, so a verified label cannot outlive the data it described. `verified` also carries the client's
+  summary (`rowsCompared`, `rowsDiffering`, `hashSpec`) and is refused when any row differs. The add-in remains the
+  judge of the row hashes.
+- **Races and retries.** Every step sends `from`, the state the client last saw. A mismatch is a 409 naming the current
+  state and who set it. The same person repeating a step from the same state gets the answer back and nothing is
+  added. Continuing another person's `copying` that was active in the last hour needs `takeOver: true`, which the
+  history records.
+- **Abandoned.** `abandoned` is reachable from copying, copied and verified. It keeps the history, counts as not moved,
+  and allows starting again.
+- **Names.** People who cannot change the whole layer see the steps without who made them.
 
 ## Vector tiles
 

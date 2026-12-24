@@ -10,7 +10,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import type { DataLayerMoveState } from '@gratis-gis/shared-types';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -20,21 +21,37 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { withLockedItem } from '../items/item-data-lock.js';
 import {
   MOVE_STATES,
+  MoveStaleError,
   MoveTransitionError,
   isIncompleteMove,
   nextMoveStates,
   stepMoveState,
 } from './move-state.js';
 
+class SummaryDto {
+  @IsInt() @Min(0) rowsCompared!: number;
+  @IsInt() @Min(0) rowsDiffering!: number;
+  @IsString() @MaxLength(20) hashSpec!: string;
+}
+
 class SetMoveStateDto {
   @IsIn([...MOVE_STATES]) state!: (typeof MOVE_STATES)[number];
+  /** The state the client last saw ('none' for a layer with no move). A mismatch is a 409. */
+  @IsIn(['none', ...MOVE_STATES]) from!: (typeof MOVE_STATES)[number] | 'none';
+  /** Continue another person's copy that was active in the last hour. */
+  @IsOptional() @IsBoolean() takeOver?: boolean;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** What was compared (verified only). */
+  @IsOptional() @ValidateNested() @Type(() => SummaryDto) summary?: SummaryDto;
 }
 
 interface LayerJson {
   id?: unknown;
   moveState?: DataLayerMoveState;
   editingPolicy?: unknown;
+  syncVersion?: number;
+  attachmentEdits?: number;
+  copyPoint?: { copyJobId?: string };
 }
 
 /**
@@ -61,9 +78,18 @@ export class MoveStateController {
     return { layer };
   }
 
-  private answer(state: DataLayerMoveState | undefined) {
+  /** Who did what is for people who can change the layer; everyone else sees the steps without names. */
+  private forReader(state: DataLayerMoveState | undefined, canSeeNames: boolean): DataLayerMoveState | undefined {
+    if (!state || canSeeNames) return state;
     return {
-      moveState: state ?? null,
+      ...state,
+      history: state.history.map(({ by: _by, byName: _byName, ...rest }) => ({ ...rest, by: '' })),
+    };
+  }
+
+  private answer(state: DataLayerMoveState | undefined, canSeeNames = true) {
+    return {
+      moveState: this.forReader(state, canSeeNames) ?? null,
       incomplete: isIncompleteMove(state),
       next: nextMoveStates(state),
     };
@@ -72,7 +98,13 @@ export class MoveStateController {
   @Get()
   async get(@CurrentUser() user: AuthUser, @Param('id') itemId: string, @Param('layerId') layerId: string) {
     const { layer } = await this.layerOf(user, itemId, layerId);
-    return this.answer(layer.moveState);
+    let canSeeNames = true;
+    try {
+      await this.items.assertCanImportAllRows(user, itemId, layer.editingPolicy);
+    } catch {
+      canSeeNames = false;
+    }
+    return this.answer(layer.moveState, canSeeNames);
   }
 
   @Post()
@@ -91,19 +123,43 @@ export class MoveStateController {
       const layers = Array.isArray(data?.layers) ? data!.layers!.slice() : [];
       const at = layers.findIndex((l) => l.id === layerId);
       if (at < 0) throw new NotFoundException(`Layer ${layerId} is not part of this item's schema.`);
-      let moved: DataLayerMoveState;
+      const cur = layers[at]!;
+      const copyJobId = cur.copyPoint?.copyJobId;
+      const job = copyJobId
+        ? await tx.importJob.findFirst({ where: { id: copyJobId, itemId, layerId }, select: { status: true, createdAt: true } })
+        : null;
+      let moved: { state: DataLayerMoveState; changed: boolean };
       try {
-        moved = stepMoveState(layers[at]!.moveState, dto.state, { id: user.id, name: user.username }, new Date(), dto.note);
+        moved = stepMoveState(
+          cur.moveState,
+          {
+            to: dto.state,
+            from: dto.from,
+            ...(dto.takeOver ? { takeOver: true } : {}),
+            ...(dto.note ? { note: dto.note } : {}),
+            ...(dto.summary ? { summary: dto.summary } : {}),
+          },
+          { id: user.id, name: user.username },
+          new Date(),
+          {
+            syncVersion: cur.syncVersion ?? 0,
+            attachmentEdits: cur.attachmentEdits ?? 0,
+            ...(copyJobId ? { copyJobId } : {}),
+            job: job ? { status: job.status, startedAt: job.createdAt.toISOString() } : null,
+          },
+        );
       } catch (e) {
-        if (e instanceof MoveTransitionError) throw new ConflictException(e.message);
+        if (e instanceof MoveStaleError || e instanceof MoveTransitionError) throw new ConflictException(e.message);
         throw e;
       }
-      layers[at] = { ...layers[at]!, moveState: moved };
-      await tx.item.update({
-        where: { id: itemId },
-        data: { data: { ...(data as object), layers } as never },
-      });
-      return moved;
+      if (moved.changed) {
+        layers[at] = { ...cur, moveState: moved.state };
+        await tx.item.update({
+          where: { id: itemId },
+          data: { data: { ...(data as object), layers } as never },
+        });
+      }
+      return moved.state;
     });
     return this.answer(next);
   }

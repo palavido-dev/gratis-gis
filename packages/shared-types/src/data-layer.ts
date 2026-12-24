@@ -369,11 +369,42 @@ export interface DataLayerSublayer {
 }
 
 /** Where a layer stands in a move to GratisGIS. */
-export type DataLayerMoveStateName = 'copying' | 'copied' | 'verified' | 'switched' | 'switchedBack';
+export type DataLayerMoveStateName =
+  | 'copying'
+  | 'copied'
+  | 'verified'
+  | 'switched'
+  | 'switchedBack'
+  | 'abandoned';
+
+/**
+ * What a move step saw on the layer when it was recorded. A later step is refused when the layer no longer
+ * matches, so a "verified" label cannot outlive the data it described.
+ */
+export interface DataLayerMoveEvidence {
+  /** The copy job named by the layer's copy point. */
+  copyJobId?: string;
+  syncVersion: number;
+  attachmentEdits: number;
+}
+
+/** What the client compared when it marked a copy verified. */
+export interface DataLayerMoveSummary {
+  rowsCompared: number;
+  rowsDiffering: number;
+  /** The row hash spec the comparison used, for example "2". */
+  hashSpec: string;
+}
 
 /** One step of a move, kept so the screen can say who did what and when. */
 export interface DataLayerMoveStep {
   state: DataLayerMoveStateName;
+  /** The state the layer was in before this step ('none' for the first). */
+  from: DataLayerMoveStateName | 'none';
+  /** The layer as this step saw it. Recorded on copied, verified and switched. */
+  evidence?: DataLayerMoveEvidence;
+  /** What the client compared (verified only). */
+  summary?: DataLayerMoveSummary;
   /** When the step was recorded (ISO time). */
   at: string;
   /** UserId of the person who moved the layer to this state. */
