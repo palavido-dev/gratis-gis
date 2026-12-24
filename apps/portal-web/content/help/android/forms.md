@@ -77,7 +77,9 @@ A few question types cannot be answered on the phone yet: grids
 (matrix questions), ranking, name and address, the "I agree" consent box, video, sketch, image choice
 and hotspot, and the line, area, route and feature-pick questions. They say
 **Fill this question on the web**. If one of them is required, the form
-cannot be sent from the phone yet.
+cannot be sent from the phone yet, and a note at the top of the form names
+the question as soon as you open it. If an optional one is skipped, the
+confirmation after **Submit** names it as left blank.
 
 ## Photos
 

@@ -126,6 +126,7 @@ struct FormScreen: View {
                         .font(FieldFont.title)
                         .foregroundStyle(Contour.ink)
                 }
+                if pageIndex == 0, !blockedNames.isEmpty { webBlockedNote }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
                 if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
@@ -133,6 +134,17 @@ struct FormScreen: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// The required questions the phone cannot answer, named at the top of the first page and again above Submit.
+    private var blockedNames: [String] { WebOnlyQuestions.blocking(WebOnlyQuestions.of(controller.model, controller.snapshot)) }
+
+    private var webBlockedNote: some View {
+        Text(String(format: String(localized: "form_web_blocked"), blockedNames.joined(separator: ", ")))
+            .font(FieldFont.secondary)
+            .foregroundStyle(Contour.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("form.web_blocked")
     }
 
     private var visibleQuestions: [FormQuestion] {
@@ -144,6 +156,8 @@ struct FormScreen: View {
     /// Submit, 56 pt tall (Android).
     private var footer: some View {
         VStack(spacing: 0) {
+            // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
+            if isLastPage, !blockedNames.isEmpty { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
             footerRow
             if let onSaveDraft {
                 // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
