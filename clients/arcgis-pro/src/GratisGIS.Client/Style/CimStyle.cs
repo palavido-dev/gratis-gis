@@ -130,7 +130,7 @@ public static class CimStyle
         foreach (var k in d.Keys) t.Style[k] = d[k];
     }
 
-    // ---------------------------------------------------------------------------------------------------------
+    // ==========================================================
     // Colors
 
     /// <summary>A CIM color as <c>#rrggbb</c> and an opacity from 0 to 1, or null for a color it cannot read.</summary>
@@ -194,7 +194,7 @@ public static class CimStyle
         return ((r + m) * 255, (g + m) * 255, (b + m) * 255);
     }
 
-    // ---------------------------------------------------------------------------------------------------------
+    // ==========================================================
     // Symbols
 
     /// <summary>What one Pro symbol says that the portal can use.</summary>
@@ -306,7 +306,7 @@ public static class CimStyle
         return null;
     }
 
-    // ---------------------------------------------------------------------------------------------------------
+    // ==========================================================
     // Renderers
 
     private sealed class Ctx
@@ -557,7 +557,7 @@ public static class CimStyle
             ctx.Add("Symbols", Fit.Approximated, $"Features with a value below Pro's lowest break ({Num(mb.GetDouble())}) are hidden in Pro. On the portal they are drawn in the first class.");
     }
 
-    // ---------------------------------------------------------------------------------------------------------
+    // ==========================================================
     // Labels
 
     private static void ReadLabels(JsonElement layer, Ctx ctx, double lat)
@@ -693,7 +693,7 @@ public static class CimStyle
         return parts.All(p => p.Trim().Length > 0) ? parts : null;
     }
 
-    // ---------------------------------------------------------------------------------------------------------
+    // ==========================================================
     // Pop-up
 
     private static readonly Regex Token = new(@"\{(?<n>[A-Za-z_][A-Za-z0-9_\.]*)\}", RegexOptions.Compiled);
@@ -867,7 +867,7 @@ public static class CimStyle
 
     private static string ToTemplate(string text) => Token.Replace(text, m => "{{" + m.Groups["n"].Value + "}}");
 
-    // ---------------------------------------------------------------------------------------------------------
+    // ==========================================================
     // Scale range, definition query
 
     private static void ReadScale(JsonElement layer, Ctx ctx, double lat)
