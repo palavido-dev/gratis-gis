@@ -5417,12 +5417,6 @@ export class ItemsService {
     },
   ) {
     const item = await this.prepareReassign(user, id, input.newOwnerId);
-    // A layer in an open move must not change hands: the new owner would get a half-made copy.
-    if (item.type === 'data_layer' && hasOpenMove(item.data)) {
-      throw new ConflictException(
-        'This layer is being moved to GratisGIS. Switch the move, or release it, before changing the owner.',
-      );
-    }
     if (input.newOwnerId === item.ownerId) {
       return item; // no-op: already owned by the target user
     }
@@ -5444,6 +5438,12 @@ export class ItemsService {
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException(
         'Only the current owner or an org admin can reassign ownership',
+      );
+    }
+    // A layer in an open move must not change hands: the new owner would get a half-made copy.
+    if (item.type === 'data_layer' && hasOpenMove(item.data)) {
+      throw new ConflictException(
+        'This layer is being moved to GratisGIS. Switch the move, or release it, before changing the owner.',
       );
     }
     if (input.newOwnerId === item.ownerId) {
