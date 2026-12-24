@@ -37,6 +37,17 @@ Build with Visual Studio's MSBuild, not `dotnet build`. The Esri packaging step 
 
 The add-in compiles with 0 errors on Pro 3.8 and the 65 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
 
+## Layers that are already on the portal
+
+When you publish a layer or a map, the add-in checks whether the same SDE or file geodatabase feature class was published before, and by anyone you can see. If it was:
+
+- **Publish layer** warns you that a second copy would not follow edits to the first.
+- **Publish map** points the map at the existing portal layer instead of uploading the data again. A box in the publish window ("Use the layers already on the portal") lets you upload new copies instead.
+
+Each layer the add-in publishes from one of these sources is tagged `gg-src:` plus a hash of the portal address and the source (server, instance, database and feature class, or the geodatabase path and feature class). The user name, password, version and connection file are left out, so two people's connections to the same database give the same tag. The tag is not a secret and the portal never sees the server name.
+
+A layer with a filter (definition query), a join, hidden fields, a query layer, or only a selection published is never treated as the whole feature class. The add-in only reads from the source. It never changes or deletes anything in SDE.
+
 ## Look and feel
 
 The ribbon, catalog panel and publish dialog follow Pro's light or dark theme (the choice is read when the pane or dialog opens). While nobody is signed in the ribbon shows only **Sign in**; once signed in it shows Catalog, Sign out and the Publish buttons. Publishing sends the whole layer by default, with a choice to send only the selected features. A layer filter (definition query) always applies.

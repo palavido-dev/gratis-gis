@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace GratisGIS.Client;
 
-public sealed record ItemSummary(string Id, string Type, string Title, string? Summary, string Access, string? OwnerName, string? ThumbnailUrl, DateTimeOffset? UpdatedAt)
+public sealed record ItemSummary(string Id, string Type, string Title, string? Summary, string Access, string? OwnerName, string? ThumbnailUrl, DateTimeOffset? UpdatedAt, IReadOnlyList<string>? Tags = null)
 {
     public bool IsDataLayer => Type == "data_layer";
     public bool IsMap => Type == "map";
@@ -17,7 +17,10 @@ public sealed record ItemSummary(string Id, string Type, string Title, string? S
             owner = (o.TryGetProperty("fullName", out var fn) && fn.ValueKind == JsonValueKind.String ? fn.GetString() : null)
                     ?? (o.TryGetProperty("username", out var un) && un.ValueKind == JsonValueKind.String ? un.GetString() : null);
         DateTimeOffset? upd = DateTimeOffset.TryParse(S("updatedAt"), out var d) ? d : null;
-        return new ItemSummary(id, S("type") ?? "", S("title") ?? id, S("summary") ?? S("description"), S("access") ?? "private", owner, S("thumbnailUrl"), upd);
+        var tags = e.TryGetProperty("tags", out var t) && t.ValueKind == JsonValueKind.Array
+            ? t.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+            : null;
+        return new ItemSummary(id, S("type") ?? "", S("title") ?? id, S("summary") ?? S("description"), S("access") ?? "private", owner, S("thumbnailUrl"), upd, tags);
     }
 }
 
@@ -49,10 +52,25 @@ public sealed class ItemsApi
     public async Task<JsonElement> GetAsync(string itemId, CancellationToken ct = default) =>
         await _c.JsonAsync(HttpMethod.Get, $"/items/{itemId}", null, null, ct).ConfigureAwait(false);
 
-    public async Task<ItemSummary> CreateAsync(string type, string title, object data, string? description, string access = "private", CancellationToken ct = default)
+    /// <summary>
+    /// Data layers on the portal that carry a source tag (see <see cref="SourceKey"/>), among what the
+    /// signed-in person can see. The portal's search also matches titles, so the tag is checked again here.
+    /// Newest first.
+    /// </summary>
+    public async Task<IReadOnlyList<ItemSummary>> FindBySourceAsync(string tag, CancellationToken ct = default)
+    {
+        var page = await ListAsync(tag, new[] { "data_layer" }, limit: 20, ct: ct).ConfigureAwait(false);
+        return page.Items
+            .Where(i => i.IsDataLayer && i.Tags is { } t && t.Contains(tag, StringComparer.Ordinal))
+            .OrderByDescending(i => i.UpdatedAt ?? DateTimeOffset.MinValue)
+            .ToList();
+    }
+
+    public async Task<ItemSummary> CreateAsync(string type, string title, object data, string? description, string access = "private", CancellationToken ct = default, IEnumerable<string>? tags = null)
     {
         var body = new Dictionary<string, object?> { ["type"] = type, ["title"] = title, ["data"] = data, ["access"] = access };
         if (description is not null) body["description"] = description;
+        if (tags is not null) body["tags"] = tags.ToList();
         return ItemSummary.FromJson(await _c.JsonAsync(HttpMethod.Post, "/items", body, null, ct).ConfigureAwait(false));
     }
 

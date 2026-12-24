@@ -118,6 +118,19 @@ public class SignInTests
     }
 
     [Fact]
+    public async Task SignOutForgetsTheSavedSignInEvenWhenThePortalCannotBeReached()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var h = new FakeHandler().On(HttpMethod.Get, "openid-configuration", _ => throw new HttpRequestException("network down"));
+        var store = new MemoryTokenStore();
+        store.Save("https://portal.test", new TokenSet("A", "R1", now.AddMinutes(5), now.AddMinutes(30)));
+        var cred = new OAuthCredential(new OAuthClient(new HttpClient(h), T.Info, () => now), store, "https://portal.test", now: () => now);
+        await cred.SignOutAsync(); // does not throw and does not wait on the portal
+        Assert.Null(store.Load("https://portal.test"));
+        Assert.False(cred.HasSession);
+    }
+
+    [Fact]
     public async Task SignOutRevokesTheRefreshToken()
     {
         var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -498,5 +511,83 @@ public class MapBuilderTests
         Assert.InRange(MapBuilder.ZoomForScale(559082264.0287178, 0), -0.01, 0.01);
         Assert.InRange(MapBuilder.ZoomForScale(1, 0), 22, 22);
         Assert.True(MapBuilder.ZoomForScale(24000, 34) > MapBuilder.ZoomForScale(100000, 34));
+    }
+}
+
+public class SourceKeyTests
+{
+    private const string Sde1 = "ENCRYPTED_PASSWORD=00abc;SERVER=gisdb01;INSTANCE=sde:sqlserver:gisdb01;DBCLIENT=sqlserver;DATABASE=Infra;USER=alice;VERSION=dbo.DEFAULT;AUTHENTICATION_MODE=DBMS";
+    private const string Sde2 = "SERVER=GISDB01;INSTANCE=sde:sqlserver:gisdb01;DATABASE=infra;USER=bob;VERSION=sde.DEFAULT;AUTHENTICATION_MODE=OSA";
+
+    [Fact]
+    public void DifferentPeoplesConnectionsToOneFeatureClassGiveOneName()
+    {
+        var a = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels");
+        var b = SourceKey.Identity("SDE", Sde2, "infra.DBO.parcels");
+        Assert.NotNull(a);
+        Assert.Equal(a, b);
+        Assert.DoesNotContain("alice", a!);
+        Assert.DoesNotContain("00abc", a!);
+    }
+
+    [Fact]
+    public void ADifferentFeatureClassOrDatabaseIsADifferentSource()
+    {
+        var a = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels");
+        Assert.NotEqual(a, SourceKey.Identity("SDE", Sde1, "Infra.dbo.Roads"));
+        Assert.NotEqual(a, SourceKey.Identity("SDE", Sde1.Replace("DATABASE=Infra", "DATABASE=Other"), "Infra.dbo.Parcels"));
+    }
+
+    [Fact]
+    public void FileGeodatabasesAreNamedByPathAndClass()
+    {
+        var a = SourceKey.Identity("FileGDB", @"DATABASE=C:\Data\City.gdb", "Parcels");
+        Assert.Equal(a, SourceKey.Identity("FileGDB", @"DATABASE=c:/data/city.gdb/", "PARCELS"));
+        Assert.NotEqual(a, SourceKey.Identity("FileGDB", @"DATABASE=C:\Data\Other.gdb", "Parcels"));
+    }
+
+    [Theory]
+    [InlineData("Shapefile", @"DATABASE=C:\data", "roads")]
+    [InlineData("SDE", "VERSION=dbo.DEFAULT", "Infra.dbo.Parcels")] // nothing says where the database is
+    [InlineData("SDE", Sde1, "")]
+    [InlineData("SDE", "", "Parcels")]
+    [InlineData(null, null, null)]
+    public void WhatCannotBeNamedReliablyIsNotNamed(string? factory, string? conn, string? dataset) =>
+        Assert.Null(SourceKey.Identity(factory, conn, dataset));
+
+    [Fact]
+    public void TheTagKeepsPortalsApartAndHidesTheServerName()
+    {
+        var id = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels")!;
+        var a = SourceKey.For("https://one.example.org", id);
+        Assert.Matches("^gg-src:[0-9a-f]{32}$", a);
+        Assert.NotEqual(a, SourceKey.For("https://two.example.org", id));
+        Assert.Equal(a, SourceKey.For("https://ONE.example.org/", id));
+        Assert.DoesNotContain("gisdb01", a);
+    }
+
+    [Fact]
+    public async Task FindsOnlyLayersThatCarryTheExactTagNewestFirst()
+    {
+        var tag = "gg-src:0123456789abcdef0123456789abcdef";
+        var h = new FakeHandler().On(HttpMethod.Get, "/items", """
+            [{"id":"a","type":"data_layer","title":"Old","access":"org","tags":["gg-src:0123456789abcdef0123456789abcdef"],"updatedAt":"2026-01-01T00:00:00Z"},
+             {"id":"b","type":"data_layer","title":"New","access":"org","tags":["gg-src:0123456789abcdef0123456789abcdef"],"updatedAt":"2026-06-01T00:00:00Z"},
+             {"id":"c","type":"data_layer","title":"gg-src:0123456789abcdef0123456789abcdef in a title","access":"org","tags":[]},
+             {"id":"d","type":"map","title":"Map","access":"org","tags":["gg-src:0123456789abcdef0123456789abcdef"]}]
+            """);
+        var api = new ItemsApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var found = await api.FindBySourceAsync(tag);
+        Assert.Equal(new[] { "b", "a" }, found.Select(i => i.Id));
+        Assert.Contains("q=gg-src", h.Calls[0].Url.Replace("%3A", ":"));
+    }
+
+    [Fact]
+    public async Task PublishingSendsTheTagWithTheItem()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/items", """{"id":"i1","type":"data_layer","title":"T","access":"private"}""");
+        var api = new ItemsApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        await api.CreateAsync("data_layer", "T", new { }, null, "private", default, new[] { "gg-src:abc" });
+        Assert.Contains("\"tags\":[\"gg-src:abc\"]", h.Calls[0].Body);
     }
 }

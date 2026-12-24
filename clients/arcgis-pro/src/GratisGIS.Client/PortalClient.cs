@@ -81,11 +81,21 @@ public sealed class OAuthCredential : ICredentialProvider
         return next;
     }
 
+    /// <summary>How long ending a sign-in on the server may take before we stop waiting.</summary>
+    public static readonly TimeSpan RevokeLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Forget the sign-in on this computer first, so it is gone even if the portal cannot be reached or Pro is
+    /// closed meanwhile; then ask the server to end it, for at most <see cref="RevokeLimit"/>.
+    /// </summary>
     public async Task SignOutAsync()
     {
-        if (_tokens is { } t) await _oauth.RevokeAsync(t).ConfigureAwait(false);
+        var t = _tokens;
         _tokens = null;
         _store.Clear(_portalUrl);
+        if (t is null) return;
+        using var cts = new CancellationTokenSource(RevokeLimit);
+        await _oauth.RevokeAsync(t, cts.Token).ConfigureAwait(false);
     }
 }
 

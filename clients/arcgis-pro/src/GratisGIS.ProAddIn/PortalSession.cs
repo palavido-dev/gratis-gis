@@ -83,6 +83,7 @@ internal sealed class PortalSession
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
         var oauth = new OAuthClient(Http, info);
         var tokens = await oauth.SignInAsync(u => Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }), TimeSpan.FromMinutes(3), ct);
+        ForgetPreviousPortal(url);
         _store.Save(url, tokens);
         try { await AttachAsync(url, info, new OAuthCredential(oauth, _store, url, tokens), ct); }
         catch { _store.Clear(url); throw; } // the portal refused a token it was just given: do not keep it
@@ -94,12 +95,15 @@ internal sealed class PortalSession
         // The module and the pane can both ask at startup; share one attempt.
         lock (_resumeLock)
         {
-            if (_resume is { IsCompleted: false }) return _resume;
+            // One attempt per portal address: a second portal asked for meanwhile must not get the first one's answer.
+            if (_resume is { IsCompleted: false } && string.Equals(_resumeUrl, portalUrl, StringComparison.OrdinalIgnoreCase)) return _resume;
+            _resumeUrl = portalUrl;
             return _resume = ResumeCoreAsync(portalUrl, ct);
         }
     }
     private readonly object _resumeLock = new();
     private Task<bool>? _resume;
+    private string? _resumeUrl;
 
     private async Task<bool> ResumeCoreAsync(string portalUrl, CancellationToken ct)
     {
@@ -122,6 +126,7 @@ internal sealed class PortalSession
     {
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
         await AttachAsync(url, info, new ApiKeyCredential(apiKey), ct);
+        ForgetPreviousPortal(url);
         await DropSavedBrowserSignInAsync(url, info); // otherwise the next Pro start resumes the old browser sign-in
     }
 
@@ -129,8 +134,36 @@ internal sealed class PortalSession
     private async Task DropSavedBrowserSignInAsync(string url, PortalInfo info)
     {
         var saved = _store.Load(url);
-        _store.Clear(url);
-        if (saved is not null) await new OAuthClient(Http, info).RevokeAsync(saved);
+        _store.Clear(url); // gone from this computer before we ask the server, which may not answer
+        if (saved is null) return;
+        using var cts = new CancellationTokenSource(OAuthCredential.RevokeLimit);
+        await new OAuthClient(Http, info).RevokeAsync(saved, cts.Token);
+    }
+
+    /// <summary>
+    /// Another portal is being signed in to: the browser sign-in saved for the one before it must not stay on disk.
+    /// The saved file is removed at once; ending it on that portal's server is tried in the background, and may fail.
+    /// </summary>
+    private void ForgetPreviousPortal(string newUrl)
+    {
+        foreach (var old in new[] { PortalUrl, LastPortalUrl }.Where(u => !string.IsNullOrEmpty(u)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.Equals(old, newUrl, StringComparison.OrdinalIgnoreCase)) continue;
+            var saved = _store.Load(old!);
+            _store.Clear(old!);
+            if (saved is null) continue;
+            var oldUrl = old!;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(OAuthCredential.RevokeLimit);
+                    var (info, _) = await PortalDiscovery.DiscoverAsync(Http, oldUrl, cts.Token);
+                    await new OAuthClient(Http, info).RevokeAsync(saved, cts.Token);
+                }
+                catch (Exception) { /* it expires on its own; the file is already gone */ }
+            });
+        }
     }
 
     private async Task AttachAsync(string url, PortalInfo info, ICredentialProvider cred, CancellationToken ct)
@@ -145,12 +178,20 @@ internal sealed class PortalSession
 
     public async Task SignOutAsync()
     {
-        var url = PortalUrl; var info = Info;
-        if (_oauth is not null) await _oauth.SignOutAsync();
-        // Whatever kind of sign-in is active, no saved browser sign-in may survive a sign-out.
-        if (url is not null && info is not null) await DropSavedBrowserSignInAsync(url, info);
+        var url = PortalUrl; var info = Info; var oauth = _oauth;
+        var saved = url is null ? null : _store.Load(url); // kept to end it on the server below
+        // The person is signed out the moment they click: saved sign-in removed, state cleared, buttons updated.
+        // Ending the sign-in on the server comes after, for at most 10 seconds, and may fail without mattering.
+        if (url is not null) _store.Clear(url);
         _oauth = null;
         Client = null; Info = null; Username = null; PortalUrl = null;
         RaiseChanged();
+        if (oauth is not null) await oauth.SignOutAsync();
+        // Whatever kind of sign-in was active, no saved browser sign-in may survive a sign-out (it is already gone from disk).
+        if (saved is not null && info is not null)
+        {
+            using var cts = new CancellationTokenSource(OAuthCredential.RevokeLimit);
+            await new OAuthClient(Http, info).RevokeAsync(saved, cts.Token);
+        }
     }
 }

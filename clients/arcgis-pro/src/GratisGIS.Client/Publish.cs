@@ -126,7 +126,7 @@ public sealed class PublishPipeline
 
     public async Task<PublishOutcome> PublishFileAsync(
         string filePath, string title, string? description, string access, IProgress<(double Percent, string Message)>? progress,
-        TimeSpan? pollEvery = null, CancellationToken ct = default, Action<string>? itemCreated = null)
+        TimeSpan? pollEvery = null, CancellationToken ct = default, Action<string>? itemCreated = null, IEnumerable<string>? tags = null)
     {
         progress?.Report((5, "Uploading the layer"));
         var staged = await PublishApi.StageAsync(_c, Path.GetFileName(filePath), () => File.OpenRead(filePath), ct).ConfigureAwait(false);
@@ -134,7 +134,7 @@ public sealed class PublishPipeline
         progress?.Report((40, "Creating the portal item"));
 
         var layers = staged.Layers.Select(p => DataLayerEnvelope.LayerFromProbe(p)).ToList();
-        var item = await _items.CreateAsync("data_layer", title, DataLayerEnvelope.Build(layers), description, access, ct).ConfigureAwait(false);
+        var item = await _items.CreateAsync("data_layer", title, DataLayerEnvelope.Build(layers), description, access, ct, tags).ConfigureAwait(false);
         itemCreated?.Invoke(item.Id);
         var jobs = new List<ImportJob>();
         try
