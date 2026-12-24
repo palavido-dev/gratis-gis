@@ -20,7 +20,7 @@ object PickListSchemas {
   suspend fun heal(app: FieldApplication, ids: Set<String>): Int = PickListRefs.healMissing(
     ids,
     have = { app.db.forms().get(PickListRefs.key(it)) != null },
-    fetch = { id -> app.portal.getItem(id).let { PickListRefs.Fetched(it.type, it.data) } },
+    fetch = { id -> app.portal?.getItem(id)?.let { PickListRefs.Fetched(it.type, it.data) } },
     store = { id, data ->
       app.db.forms().upsert(FormEntity(id = PickListRefs.key(id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
     },
