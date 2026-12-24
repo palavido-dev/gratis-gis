@@ -95,8 +95,6 @@ class FeatureEditViewModel(
   private val loader = FeatureLoader(app)
   private var loaded: LoadedFeature? = null
 
-  /** What the edit is reloaded from: the saved text at first, then the edit as it stood when a late pick list arrived. */
-  private var restoredNow: String? = restored
   private var session: FormSession? = null
 
   /** The properties the form opened with, to find what changed. */
@@ -147,7 +145,7 @@ class FeatureEditViewModel(
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
-      val back = restoredNow?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      val back = restored?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       if (back == null) {
         // A photo left over from an edit that was never saved is not this edit's.
         app.blobStore.deleteHeldFormPhotos(
@@ -327,37 +325,29 @@ class FeatureEditViewModel(
     persist(editText(s))
   }
 
-  /** The edit as it stands (answers, photos taken, record photos) as text, to keep it or to reopen it. */
-  private fun editText(s: FormSession): String {
-    val photos = app.photoResults.photos.value
-    return buildJsonObject {
-      put("answers", _state.value.snapshot.response)
-      put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
-      put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
-    }.toString()
-  }
-
   /**
    * The engine refused the edit and a required choice question waits only for a pick list the phone lacks. Ask for it:
-   * if it arrived, the edit is reopened with its choices and everything typed so far; if not, the form stays open and the
-   * person is told the change is not saved yet. Returns true when the edit was reopened.
+   * if it arrived, its choices go into the open form where it stands (the record and the version the edit began on are
+   * not read again, so the normal conflict check still guards the save); if not, the form stays open and the person is
+   * told the change is not saved yet.
    */
-  private suspend fun healAfterRefusal(): Boolean {
-    val s = session ?: return false
+  private suspend fun healAfterRefusal() {
+    val s = session ?: return
     val ids = org.gratisgis.field.feature.forms.WebOnlyQuestions.listsWaitedFor(
       org.gratisgis.field.feature.forms.WebOnlyQuestions.of(s.model, _state.value.snapshot),
     )
-    if (ids.isEmpty()) return false
-    org.gratisgis.field.ui.formcapture.PickListSchemas.heal(app, ids)
-    if (org.gratisgis.field.ui.formcapture.PickListSchemas.allHeld(app, ids)) {
-      restoredNow = editText(s)
-      photoWatch?.cancel()
-      blobWatch?.cancel()
-      load()
-      return true
+    if (ids.isEmpty()) return
+    val schemas = org.gratisgis.field.ui.formcapture.PickListSchemas
+    schemas.heal(app, ids)
+    if (schemas.allHeld(app, ids)) {
+      answerLock.withLock {
+        s.fillPickLists(schemas.choicesOf(app, s.pendingPickListIds()))
+        val next = s.recalculate(_state.value.snapshot)
+        _state.update { it.copy(model = s.model, snapshot = next) }
+      }
+      return
     }
     _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_edit_list_missing)) }
-    return false
   }
 
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
@@ -628,7 +618,7 @@ class FeatureEditViewModel(
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> {
             _state.update { it.copy(snapshot = out.snapshot) }
-            if (healAfterRefusal()) return@launch
+            healAfterRefusal()
           }
           is SubmitOutcome.Valid -> {
             // A file still on the phone is named in its entry's answer by a placeholder, so a new file changes the

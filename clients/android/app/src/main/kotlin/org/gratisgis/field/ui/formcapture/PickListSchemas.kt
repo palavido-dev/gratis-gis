@@ -30,6 +30,14 @@ object PickListSchemas {
   /** True when the phone now holds every one of [ids]. */
   suspend fun allHeld(app: FieldApplication, ids: Set<String>): Boolean = ids.all { app.db.forms().get(PickListRefs.key(it)) != null }
 
+  /** The choices of each of [ids] the phone holds. */
+  suspend fun choicesOf(app: FieldApplication, ids: Set<String>): Map<String, List<org.gratisgis.field.feature.forms.model.FormChoice>> =
+    ids.mapNotNull { id ->
+      val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
+      val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
+      id to PickListResolver.choicesOf(data)
+    }.toMap()
+
   /** [schema] with each referenced list's entries as that question's choices. */
   suspend fun resolve(app: FieldApplication, schema: JsonObject): JsonObject {
     val ids = PickListResolver.referencedIds(schema)

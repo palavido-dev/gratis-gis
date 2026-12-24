@@ -159,6 +159,26 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aListThatArrivesWhenSavingAnEditIsFilledInPlaceAndTheSaveKeepsTheVersionTheEditBeganOn() {
+    openMap(soilForm(required = true))
+    tapFirstPoint()
+    editName("Pool A renamed")
+    flow.waitForTag("form.message")
+    portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
+    app.connectivity.setOverride(null)
+    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    flow.waitForTag("form.choice.soil.clay")
+    // The record is not read again: what was typed is still there and the edit still begins on its first version.
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A renamed")
+    flow.tap("form.choice.soil.clay")
+    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    assertEquals("obs-feat-point-1", row.baseObservationId)
+    assertTrue(row.propertiesJson!!.contains("clay") && row.propertiesJson!!.contains("Pool A renamed"))
+  }
+
+  @Test
   fun editingAnAttributeQueuesAnUpdateAgainstTheObservationAndTheDrainSendsIt() {
     openMap()
     Screenshots.captureScreen("map-styled-layers")
