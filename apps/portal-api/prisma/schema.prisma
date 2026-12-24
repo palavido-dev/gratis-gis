@@ -353,6 +353,7 @@ model Organization {
   /// Privileged admin actions. Not the feature observation log.
   adminAuditEvents      AdminAuditEvent[]
   storageReservations   StorageReservation[]
+  restoreSearches       RestoreSearch[]
   entitlement           OrgEntitlement?
   storageHolds          OrgStorageHold[]
   usageEvents           OrgUsageEvent[]
@@ -703,6 +704,7 @@ model BackupRestoreTest {
 }
 
 model User {
+  restoreSearches RestoreSearch[]
   id            String    @id @db.Uuid // matches Keycloak sub
   orgId         String    @map("org_id") @db.Uuid
   /// Unique per organization, not per install. A person who belongs
@@ -910,6 +912,7 @@ model GroupMember {
 }
 
 model Item {
+  restoreSearches RestoreSearch[]
   id                  String     @id @default(uuid()) @db.Uuid
   orgId               String     @map("org_id") @db.Uuid
   ownerId             String     @map("owner_id") @db.Uuid
@@ -3225,4 +3228,62 @@ model AssistantEditRow {
   @@id([batchId, entity])
   @@index([orgId])
   @@map("assistant_edit_row")
+}
+
+/// Restore to a time: the records edited in a period, frozen when the
+/// person ran the search so the list, counts and map agree while others
+/// keep editing. Bound to the person who ran it; swept after expires_at.
+/// Written and read with raw SQL (restore-search.service.ts).
+model RestoreSearch {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  layerKey   String   @map("layer_key")
+  userId     String   @map("user_id") @db.Uuid
+  fromTime   DateTime @map("from_time") @db.Timestamptz(6)
+  toTime     DateTime @map("to_time") @db.Timestamptz(6)
+  editor     String?  @db.Uuid
+  candidates Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+
+  org        Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_search_org_id_fkey")
+  item       Item               @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_search_item_id_fkey")
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade, map: "restore_search_user_id_fkey")
+  candidateRows RestoreCandidate[]
+
+  @@index([expiresAt])
+  @@index([itemId, layerKey], map: "restore_search_item_layer_idx")
+  @@index([userId], map: "restore_search_user_idx")
+  @@map("restore_search")
+}
+
+model RestoreCandidate {
+  searchId        String   @map("search_id") @db.Uuid
+  orgId           String   @map("org_id") @db.Uuid
+  entity          String   @db.Uuid
+  kind            String
+  changedFields   String[] @default([]) @map("changed_fields")
+  geometryChanged Boolean  @default(false) @map("geometry_changed")
+  firstTx         DateTime @map("first_tx") @db.Timestamptz(6)
+  lastTx          DateTime @map("last_tx") @db.Timestamptz(6)
+  editCount       Int      @map("edit_count")
+  editors         String[] @default([])
+  beforeObs       String?  @map("before_obs") @db.Uuid
+  lastObs         String   @map("last_obs") @db.Uuid
+  headObs         String?  @map("head_obs") @db.Uuid
+  headAuthor      String?  @map("head_author")
+  oldGeom         Unsupported("geometry(Geometry, 4326)")? @map("old_geom")
+  newGeom         Unsupported("geometry(Geometry, 4326)")? @map("new_geom")
+  loc             Unsupported("geometry(Point, 4326)")?
+  prevLoc         Unsupported("geometry(Point, 4326)")?    @map("prev_loc")
+
+  search RestoreSearch @relation(fields: [searchId], references: [id], onDelete: Cascade, map: "restore_candidate_search_id_fkey")
+
+  @@id([searchId, entity])
+  @@index([loc], map: "restore_candidate_loc_gix", type: Gist)
+  @@index([prevLoc], map: "restore_candidate_prev_loc_gix", type: Gist)
+  @@index([searchId, kind], map: "restore_candidate_search_kind_idx")
+  @@index([orgId], map: "restore_candidate_org_id_idx")
+  @@map("restore_candidate")
 }
