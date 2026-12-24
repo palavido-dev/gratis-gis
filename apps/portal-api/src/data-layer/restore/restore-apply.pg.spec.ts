@@ -875,6 +875,189 @@ d('restore apply and undo', () => {
     expect((await rowOf(r1.run.id, edited)).reason).toBe('edited_by_others');
   });
 
+  describe('in the background (more than 500 records)', () => {
+    const seedMistakes = async (n: number, base: number) => {
+      const r = await svc.insertFeatures(
+        ITEM,
+        SITES,
+        Array.from({ length: n }, (_, j) => ({
+          geometry: point(base + j),
+          properties: { condition: 'good' },
+        })),
+        ana,
+      );
+      const from = await mark();
+      for (const id of r.globalIds) await upd(id, { condition: 'poor' }, sam);
+      const to = await mark();
+      return { ids: r.globalIds, from, to };
+    };
+    const conditions = async (ids: string[]) => {
+      const all = (await svc.listFeatures(ITEM, SITES, {})).features;
+      const want = new Set(ids);
+      return all
+        .filter((f) => want.has(String(f.id)))
+        .map((f) => (f.properties as { condition?: string }).condition);
+    };
+
+    it('queues a big restore, a worker writes it in chunks, and a big undo goes the same way', async () => {
+      const { ids, from, to } = await seedMistakes(600, 2000);
+      const s = await find(sam, from, to, SAM);
+      const out = await apply(sam, s, { entities: ids });
+      expect(out.run.status).toBe('queued');
+      expect(out.run.background).toBe(true);
+      expect(out.run.counts.selected).toBe(600);
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+      // A queued restore cannot be undone yet.
+      await expect(applier.undo(sam, out.run.id, ITEM, SITES)).rejects.toMatchObject({
+        status: 409,
+      });
+
+      const job = (await applier.claimJob())!;
+      expect(job).toMatchObject({ id: out.run.id, work: 'apply', userId: SAM, orgId: ORG });
+      expect(await applier.claimJob()).toBeNull();
+      expect((await applier.getRun(SAM, out.run.id, ITEM, SITES)).status).toBe('applying');
+      await applier.runJob(job, sam);
+      const done = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(done.status).toBe('applied');
+      expect(done.background).toBe(false);
+      expect(done.counts.restored).toBe(600);
+      expect(new Set(await conditions(ids))).toEqual(new Set(['good']));
+      const pick = await pool.query(`SELECT 1 FROM restore_run_pick WHERE run_id = $1`, [
+        out.run.id,
+      ]);
+      expect(pick.rowCount).toBe(0);
+
+      const undoing = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(undoing.run.status).toBe('undoing');
+      expect(undoing.run.background).toBe(true);
+      expect(undoing.run.undoProgress).toEqual({ done: 0, total: 600 });
+      const ujob = (await applier.claimJob())!;
+      expect(ujob).toMatchObject({ id: out.run.id, work: 'undo', userId: SAM });
+      await applier.runJob(ujob, sam);
+      const undone = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(undone.status).toBe('undone');
+      expect(undone.undoCounts).toEqual({ undone: 600, skipped: 0 });
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+    });
+
+    it('cancels a waiting restore, and a worker that lost its hold writes nothing more', async () => {
+      const { ids, from, to } = await seedMistakes(510, 4000);
+      const s = await find(sam, from, to, SAM);
+      const first = await apply(sam, s, { entities: ids });
+      const cancelled = await applier.cancel(sam, first.run.id, ITEM, SITES);
+      expect(cancelled.run.status).toBe('cancelled');
+      expect(cancelled.run.note).toMatch(/Stopped by/);
+      expect(await applier.claimJob()).toBeNull();
+      await expect(applier.cancel(sam, first.run.id, ITEM, SITES)).rejects.toMatchObject({
+        status: 409,
+      });
+
+      const s2 = await find(sam, from, to, SAM);
+      const out = await apply(sam, s2, { entities: ids });
+      const old = (await applier.claimJob())!;
+      // Its worker went quiet: another worker takes the run over.
+      await pool.query(
+        `UPDATE restore_run SET last_progress_at = now() - interval '5 minutes' WHERE id = $1`,
+        [out.run.id],
+      );
+      const fresh = (await applier.claimJob())!;
+      expect(fresh.id).toBe(out.run.id);
+      expect(fresh.claim).not.toBe(old.claim);
+      await applier.runJob(old, sam);
+      expect((await applier.getRun(SAM, out.run.id, ITEM, SITES)).counts.restored).toBe(0);
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+      await applier.runJob(fresh, sam);
+      const done = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(done.status).toBe('applied');
+      expect(done.counts.restored).toBe(510);
+      expect(new Set(await conditions(ids))).toEqual(new Set(['good']));
+    });
+
+    it('never says applied for a run whose chosen records are missing, and saves run and records together', async () => {
+      const { ids, from, to } = await seedMistakes(505, 8000);
+      const s = await find(sam, from, to, SAM);
+      // The records cannot be saved: nothing is left behind, so no worker can find a run without them.
+      const before = (await pool.query(`SELECT count(*)::int AS n FROM restore_run`)).rows[0].n;
+      await pool.query(`ALTER TABLE restore_run_pick RENAME TO restore_run_pick_off`);
+      try {
+        await expect(apply(sam, s, { entities: ids })).rejects.toBeDefined();
+      } finally {
+        await pool.query(`ALTER TABLE restore_run_pick_off RENAME TO restore_run_pick`);
+      }
+      expect((await pool.query(`SELECT count(*)::int AS n FROM restore_run`)).rows[0].n).toBe(
+        before,
+      );
+      expect(await applier.claimJob()).toBeNull();
+
+      // A run that somehow has no records (kept apart from the run) ends with a note, never as applied.
+      const out = await apply(sam, s, { entities: ids });
+      await pool.query(`DELETE FROM restore_run_pick WHERE run_id = $1`, [out.run.id]);
+      const job = (await applier.claimJob())!;
+      await applier.runJob(job, sam);
+      const run = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(run.status).toBe('partial');
+      expect(run.note).toMatch(/Nothing was changed/);
+      expect(run.counts.restored).toBe(0);
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+    });
+
+    it('asks again before each chunk whether the person may still restore, and a background undo can be stopped', async () => {
+      const { ids, from, to } = await seedMistakes(600, 10_000);
+      const s = await find(sam, from, to, SAM);
+      const out = await apply(sam, s, { entities: ids });
+      const job = (await applier.claimJob())!;
+      let asked = 0;
+      await expect(
+        applier.runJob(job, sam, async () => {
+          asked += 1;
+          return asked === 1; // yes before the first chunk, no before the second
+        }),
+      ).rejects.toThrow(/no longer has access/);
+      await applier.failJob(job, 'The restore stopped because the person no longer has access.');
+      const run = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(run.status).toBe('partial');
+      expect(run.counts.restored).toBe(250);
+      expect(run.note).toMatch(/no longer has access/);
+
+      // What it did can be undone (250 records, so in the request).
+      const undone = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(undone.run.status).toBe('undone');
+      expect(undone.run.undoCounts).toEqual({ undone: 250, skipped: 0 });
+    });
+
+    it('stops a waiting background undo, which stays as it was and can be undone again', async () => {
+      const { ids, from, to } = await seedMistakes(520, 12_000);
+      const s = await find(sam, from, to, SAM);
+      const out = await apply(sam, s, { entities: ids });
+      await applier.runJob((await applier.claimJob())!, sam);
+      const undoing = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(undoing.run).toMatchObject({ status: 'undoing', background: true });
+      const stopped = await applier.cancel(sam, out.run.id, ITEM, SITES);
+      expect(stopped.run.status).toBe('partial');
+      expect(stopped.run.note).toMatch(/undo was stopped/);
+      expect(await applier.claimJob()).toBeNull();
+      expect(new Set(await conditions(ids))).toEqual(new Set(['good']));
+      // Undo again: it goes to the worker and finishes.
+      const again = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(again.run.background).toBe(true);
+      await applier.runJob((await applier.claimJob())!, sam);
+      expect((await applier.getRun(SAM, out.run.id, ITEM, SITES)).status).toBe('undone');
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+    });
+
+    it('a job that cannot go on ends as partial with a note, and can still be undone', async () => {
+      const { ids, from, to } = await seedMistakes(505, 6000);
+      const s = await find(sam, from, to, SAM);
+      const out = await apply(sam, s, { entities: ids });
+      const job = (await applier.claimJob())!;
+      await applier.failJob(job, 'The restore stopped because the person no longer has access.');
+      const run = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(run.status).toBe('partial');
+      expect(run.note).toMatch(/no longer has access/);
+      expect(run.background).toBe(false);
+    });
+  });
+
   it('refuses more than it can restore at once, and an empty or doubled choice', async () => {
     const s = await find(
       sam,

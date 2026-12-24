@@ -101,7 +101,29 @@ export type RunView = {
   undoneAt: string | null;
   by?: { id: string; name: string };
   undoneBy?: { id: string; name: string } | null;
+  /** True while the background worker owns it (a restore or undo of more than 500 records). */
+  background?: boolean;
+  /** Why it stopped early, in the server's words. */
+  note?: string | null;
+  /** How far a background undo has got. */
+  undoProgress?: { done: number; total: number } | null;
 };
+
+/** Still going: waiting in the queue, being written, or being undone. */
+export function runIsActive(run: Pick<RunView, 'status'>): boolean {
+  return run.status === 'queued' || run.status === 'applying' || run.status === 'undoing';
+}
+
+/** How far a restore or undo has got, or null when it is not running. */
+export function runProgress(
+  run: Pick<RunView, 'status' | 'counts' | 'undoProgress'>,
+): { done: number; total: number } | null {
+  if (run.status === 'undoing') return run.undoProgress ?? null;
+  if (run.status !== 'queued' && run.status !== 'applying') return null;
+  const total = run.counts.selected ?? 0;
+  const done = (run.counts.restored ?? 0) + (run.counts.partly ?? 0) + (run.counts.skipped ?? 0);
+  return total > 0 ? { done: Math.min(done, total), total } : null;
+}
 
 export type RunRow = {
   id: string;
@@ -160,6 +182,8 @@ export function cornersOf(a: DrawnArea): Array<[number, number]> {
 
 /** More records than this are not restored in one go (the server refuses them too). */
 export const DEFAULT_MAX_RECORDS = 500;
+/** Up to this many records are restored while the person waits; more run in the background. */
+export const DIRECT_RECORDS = 500;
 /** Selections wider than this get a warning. */
 export const FAR_APART_KM = 25;
 /** A selection by more than one person and more than this many records needs its count typed. */

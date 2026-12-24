@@ -32,6 +32,7 @@ function make(item: Record<string, unknown>, canAdmin: boolean) {
       getRun: jest.fn().mockResolvedValue({ id: 'r' }),
       runRows: jest.fn().mockResolvedValue({ items: [], nextAfter: null }),
       undo: jest.fn().mockResolvedValue({ run: { id: 'r' } }),
+      cancel: jest.fn().mockResolvedValue({ run: { id: 'r' } }),
     } as unknown as RestoreApplyService,
   );
   return { c, diff, sharing };
@@ -68,6 +69,7 @@ describe('RestoreController access', () => {
     ['run', (c, u) => c.run(u, ITEM, 'obs', RUN)],
     ['runRows', (c, u) => c.runRows(u, ITEM, 'obs', RUN, {})],
     ['undo', (c, u) => c.undo(u, ITEM, 'obs', RUN)],
+    ['cancel', (c, u) => c.cancel(u, ITEM, 'obs', RUN)],
   ];
 
   it.each(calls)(
