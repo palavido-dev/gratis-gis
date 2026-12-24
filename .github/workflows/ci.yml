@@ -1169,6 +1169,7 @@ jobs:
       # A cloud thread cannot download Actions artifacts, but it can read a branch. Small JPEGs of the collection page
       # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/, replacing the last run's.
       - name: Publish the collection page pictures to the ci-screenshots branch
+        continue-on-error: true
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1185,7 +1186,10 @@ jobs:
           out="$RUNNER_TEMP/shots-out"
           rm -rf "$out"; mkdir -p "$out"
           for f in "${files[@]}"; do
-            convert "$f" -resize 800x -quality 60 "$out/$(basename "${f%.png}").jpg"
+            o="$out/$(basename "${f%.png}").jpg"
+            if command -v convert >/dev/null; then convert "$f" -resize 800x -quality 60 "$o"
+            elif command -v magick >/dev/null; then magick "$f" -resize 800x -quality 60 "$o"
+            else ffmpeg -loglevel error -y -i "$f" -vf scale=800:-1 -q:v 6 "$o"; fi
           done
           echo "commit ${GITHUB_SHA} run ${GITHUB_RUN_ID}" > "$out/commit.txt"
           repo="$RUNNER_TEMP/shots-repo"
