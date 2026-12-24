@@ -436,4 +436,37 @@ d('move attachments clean-up', () => {
     // The value the first page gave back is accepted.
     await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: new Date(first.until) })).resolves.toBeDefined();
   });
+
+  it('removes nothing when the page runs past its time limit, so a lost lock cannot leave half a page removed', async () => {
+    await att(91, GONE, JOB_NOW);
+    await att(92, GONE, JOB_NOW);
+    await att(93, GONE, JOB_NOW);
+    const internals = svc as unknown as {
+      moveToTrash: (...a: unknown[]) => Promise<void>;
+      cleanUpTimeoutMs: number;
+    };
+    const real = internals.moveToTrash.bind(svc);
+    const realLimit = internals.cleanUpTimeoutMs;
+    let calls = 0;
+    internals.cleanUpTimeoutMs = 400;
+    internals.moveToTrash = async (...a: unknown[]) => {
+      calls += 1;
+      // The second removal waits longer than the limit, like one stuck behind another person's delete.
+      if (calls === 2) await new Promise((r) => setTimeout(r, 1200));
+      return real(...a);
+    };
+    try {
+      const before = await remaining();
+      await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] })).rejects.toThrow();
+      // The first removal was rolled back with the rest, and the loop did not carry on without the lock.
+      expect(await remaining()).toEqual(before);
+      expect(calls).toBeLessThanOrEqual(3);
+    } finally {
+      internals.moveToTrash = real;
+      internals.cleanUpTimeoutMs = realLimit;
+    }
+    // Once nothing is slow the same page removes all three.
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    expect(res.removedIds).toEqual(expect.arrayContaining([file(91), file(92), file(93)]));
+  });
 });

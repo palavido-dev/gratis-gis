@@ -773,6 +773,9 @@ export class DataLayerAttachmentsService {
     return { stale: plan.stale, orphanOwned: plan.orphanOwned, orphanPersonal: plan.orphanPersonal, nextCursor, until: until.toISOString() };
   }
 
+  /** How long one clean-up page may hold the item lock. Settable so a test can shorten it. */
+  protected cleanUpTimeoutMs = 120_000;
+
   /**
    * The clean-up of one page of the layer's files, so a big layer finishes over several calls and carries on
    * after a stop. Removed:
@@ -820,9 +823,14 @@ export class DataLayerAttachmentsService {
     const formKeys = await this.formReferencedKeys(itemId, layerId, refs);
     const kept = await this.keptKeys(itemId, layerId, refs);
     const getOwner = this.ownerOnce(itemId);
+    const owner = await getOwner();
     // The checks above read the layer a moment ago. Right before anything is removed the item row is locked and
     // the state and run id are read again, so a switch, an abandon or a new run in between loses nothing. The
-    // lock stays until the page is done: no step of the move can interleave with the removals.
+    // lock stays until the page is done: no step of the move can interleave with the removals. Every removal
+    // runs on this same transaction, so a lock that is lost or a timeout rolls the whole page back and removes
+    // nothing, and the database can see any wait between this page and someone deleting the same file. No
+    // stored object is touched here at all (a trashed file keeps its object for the 7 days, and a file a form
+    // answer names keeps it for good), so there is nothing to delete after the commit.
     const { removed, removedIds, skipped } = await this.prisma.$transaction(
       async (tx) => {
         const locked = await this.lockItemForMove(tx, itemId);
@@ -840,9 +848,9 @@ export class DataLayerAttachmentsService {
             }
             if (kept.has(storageKey)) {
               // A form submission still names the object: the row goes, the object stays (nothing to undo).
-              await this.deleteRowAndObject(getOwner, { id: f.id, storageKey }, true, undefined);
+              await tx.featureAttachment.delete({ where: { id: f.id } });
             } else {
-              await this.moveToTrash(await getOwner(), rowsById.get(f.id)!, userId, { itemId, layerId });
+              await this.moveToTrash(tx, owner, rowsById.get(f.id)!, userId, { itemId, layerId });
             }
             removed += 1;
             removedIds.push(f.id);
@@ -853,7 +861,7 @@ export class DataLayerAttachmentsService {
         }
         return { removed, removedIds, skipped };
       },
-      { timeout: 120_000, maxWait: 10_000 },
+      { timeout: this.cleanUpTimeoutMs, maxWait: 10_000 },
     );
     return {
       removed,
@@ -872,6 +880,7 @@ export class DataLayerAttachmentsService {
    * trash row, so the removal can be undone.
    */
   private async moveToTrash(
+    tx: Pick<PrismaService, 'featureAttachment' | 'featureAttachmentTrash'>,
     owner: { orgId: string },
     row: {
       id: string;
@@ -889,7 +898,7 @@ export class DataLayerAttachmentsService {
     userId: string,
     ctx: { itemId: string; layerId: string },
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    {
       await tx.featureAttachment.delete({ where: { id: row.id } });
       await tx.featureAttachmentTrash.create({
         data: {
@@ -910,7 +919,7 @@ export class DataLayerAttachmentsService {
           deletedBy: userId,
         },
       });
-    });
+    }
   }
 
   /** One keyset page of the files the clean-up removed from this layer and that still wait in the trash. */
