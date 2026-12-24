@@ -345,7 +345,24 @@ integration runs all migrations and partition maintenance this way
   restore the server to just before that time. On Azure a point-in-time
   restore creates a **new server with a new name**, so you also need to:
   change `POSTGRES_HOST` (and the certificate, if its name changes) to the
-  new server; set up its private network access and firewall, which are not
+  new server. **On an install that keeps its settings in Key Vault, do this
+  in this order**: first store the new values in the vault, then edit
+  `infra/.env.prod`. The vault replaces `infra/.env.prod` at every boot, so if
+  the file is changed first and the machine restarts before the vault is, the
+  old server comes back, silently (the old server still exists after a
+  point-in-time restore, and `doctor.sh` then sees no difference). Put the new
+  lines (`POSTGRES_HOST=...`, and `POSTGRES_CA_FILE=...` or any other value
+  that changes) in a new file with mode 600, run
+  `sudo infra/azure/scripts/gg-vault-update.sh --from <that file> POSTGRES_HOST,POSTGRES_CA_FILE`,
+  then edit `infra/.env.prod` to the same values and remove the new file
+  with `shred -u`. The script refuses a file others can read, checks every
+  name before it stores anything, and stores the server settings first. If it
+  stops part way (a Key Vault or network error) it says so, and `doctor.sh`
+  fails while the vault and the file differ: run it again until it prints
+  `Done`, before you edit `infra/.env.prod`.
+  `infra/azure/scripts/gg-secrets-check.sh` (also run by `doctor.sh`, which
+  fails while the vault and the file differ) confirms that they agree.
+  Then set up its private network access and firewall, which are not
   copied; and check that the portal's logins came across (they do, because
   the whole server is restored). A restored server sits **outside the
   template**: its server parameters come back as Azure's defaults (in the

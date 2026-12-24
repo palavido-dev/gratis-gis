@@ -305,6 +305,13 @@ sudo systemctl restart gratisgis-secrets
 unset GG_KV_TOKEN
 ```
 
+`--dry-run` does not read the vault: it lists every secret it would
+store and counts them as "stored" (for example "35 stored, 0 already
+there"), even when all of them exist already. The real run leaves existing
+secrets alone. To see what the vault holds against the files, run
+`sudo infra/azure/scripts/gg-secrets-check.sh` (names only; it exits 0 when
+they agree).
+
 To check what is stored, list the secrets from the VM, not from your own
 computer. Key Vault only accepts traffic from the VM's subnet (and the ranges
 in `adminAllowedIpRanges`), so `az keyvault secret list` from an
