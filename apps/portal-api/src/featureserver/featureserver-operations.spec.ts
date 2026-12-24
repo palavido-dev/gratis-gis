@@ -62,7 +62,7 @@ describe('queryDomains', () => {
 
 describe('an operation the service does not offer', () => {
   it('answers 400 in Esri\'s error shape, not Nest\'s "Cannot GET"', async () => {
-    const err = await controller().unsupportedOperation(req, 'svc', '0', 'generateRenderer').catch((e: unknown) => e);
+    const err = await controller().unsupportedGet(req, 'svc', '0', 'generateRenderer').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(EsriHttpError);
     const e = err as EsriHttpError;
     expect(e.getStatus()).toBe(400);
@@ -71,8 +71,8 @@ describe('an operation the service does not offer', () => {
   });
 
   it('still says "layer not found" for a layer that does not exist, and cleans the operation name', async () => {
-    await expect(controller().unsupportedOperation(req, 'svc', '9', 'queryTopFeatures')).rejects.toBeInstanceOf(NotFoundException);
-    const e = (await controller().unsupportedOperation(req, 'svc', '0', 'x<script>').catch((x: unknown) => x)) as EsriHttpError;
+    await expect(controller().unsupportedGet(req, 'svc', '9', 'queryTopFeatures')).rejects.toBeInstanceOf(NotFoundException);
+    const e = (await controller().unsupportedGet(req, 'svc', '0', 'x<script>').catch((x: unknown) => x)) as EsriHttpError;
     expect(e.details[0]).not.toContain('<');
   });
 });

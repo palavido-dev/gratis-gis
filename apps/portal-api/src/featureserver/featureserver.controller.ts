@@ -2,7 +2,6 @@
 import {
   BadRequestException,
   Body,
-  All,
   Controller,
   Get,
   HttpCode,
@@ -533,13 +532,29 @@ export class FeatureServerController {
    * the service is decided first, so this reveals nothing about a private one.
    */
   @Public()
-  @All('services/:service/FeatureServer/:layer/:operation')
-  async unsupportedOperation(
+  @Get('services/:service/FeatureServer/:layer/:operation')
+  async unsupportedGet(
     @Req() req: Request,
     @Param('service') name: string,
     @Param('layer') layer: string,
     @Param('operation') operation: string,
   ) {
+    return this.unsupportedOperation(req, name, layer, operation);
+  }
+
+  @Public()
+  @Post('services/:service/FeatureServer/:layer/:operation')
+  @HttpCode(200)
+  async unsupportedPost(
+    @Req() req: Request,
+    @Param('service') name: string,
+    @Param('layer') layer: string,
+    @Param('operation') operation: string,
+  ) {
+    return this.unsupportedOperation(req, name, layer, operation);
+  }
+
+  private async unsupportedOperation(req: Request, name: string, layer: string, operation: string): Promise<never> {
     const svc = await this.serviceFor(req, name);
     await this.access.layer(svc, layer);
     throw new EsriHttpError(400, 400, 'Unable to complete operation.', [
