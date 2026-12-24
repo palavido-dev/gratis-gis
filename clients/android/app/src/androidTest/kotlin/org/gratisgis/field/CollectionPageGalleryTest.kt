@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.gratisgis.field.core.design.GratisGISFieldTheme
@@ -33,10 +35,11 @@ class CollectionPageGalleryTest {
   @get:Rule
   val compose = createComposeRule()
 
-  private val summary = "Downloaded Dec 24, 2:06 PM: 2 layers, 140 features."
+  private val summary = "2 layers, 140 features, downloaded Dec 24, 2:06 PM"
   private val notDownloaded = "Not on this device yet. Download it to work without a signal."
   private val base = CollectionPageState(
     title = "Invasive Species Sighting (example)",
+    description = "Report plants and insects that do not belong here.",
     formFirst = true,
     hasMap = false,
     targetLabels = listOf("Sighting"),
@@ -54,6 +57,8 @@ class CollectionPageGalleryTest {
     "no-add" to downloaded.copy(noAdd = true, targetLabels = emptyList()),
     "long-name" to downloaded.copy(
       title = "Stormwater Outfall Inspection and Illicit Discharge Reporting, North District (example)",
+      description = "Walk each outfall in the north district during dry weather and record flow, odor, colour and any staining. " +
+        "Take a photo of the pipe and of anything unusual nearby. Report suspected illicit discharges the same day.",
       toSend = 2,
       drafts = 1,
     ),
@@ -95,7 +100,14 @@ class CollectionPageGalleryTest {
     shown.value = Triple(states.getValue(key), dark, fontScale)
     compose.waitForIdle()
     compose.onNodeWithTag("collection.title").assertIsDisplayed()
-    Screenshots.captureScreen("collection-page-$key-${if (dark) "dark" else "light"}$suffix")
+    val name = "collection-page-$key-${if (dark) "dark" else "light"}$suffix"
+    Screenshots.captureScreen(name)
+    // The page is taller than the screen: a second picture of the bottom shows Remove.
+    if (suffix.isEmpty() && compose.onAllNodesWithTag("collection.remove").fetchSemanticsNodes().isNotEmpty()) {
+      compose.onNodeWithTag("collection.remove").performScrollTo()
+      compose.waitForIdle()
+      Screenshots.captureScreen("$name-bottom")
+    }
   }
 
   @Test

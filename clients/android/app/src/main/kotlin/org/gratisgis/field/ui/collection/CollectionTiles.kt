@@ -85,7 +85,7 @@ private fun Tile(spec: TileSpec, modifier: Modifier = Modifier) {
   }
   Surface(
     modifier = modifier
-      .heightIn(min = 112.dp)
+      .heightIn(min = if (spec.value != null) 112.dp else 0.dp)
       .then(press)
       .semantics(mergeDescendants = true) { contentDescription = spec.description }
       .testTag(spec.tag),

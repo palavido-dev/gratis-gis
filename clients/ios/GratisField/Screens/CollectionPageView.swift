@@ -5,6 +5,8 @@ import SwiftUI
 /// (the UI test gallery does) and the real screen only has to fill this in.
 struct CollectionPageState: Equatable {
     var title = ""
+    /// The owner's description of the collection, when there is one.
+    var description: String?
     var online = true
     /// A form-first collection starts a new record from here; a map collection opens its map.
     var formFirst = false
@@ -57,18 +59,21 @@ struct CollectionPageView<Extras: View>: View {
                 .padding(.top, Spacing.s8)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("collection.title")
+            if let text = state.description?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                CollectionDescription(text: text)
+            }
             notices
             primaryAction
             CollectionTileGrid(tiles: tiles)
             phoneSection
             extras()
-            if state.downloaded && !state.running {
+            if state.downloaded {
                 // Quiet and apart, in the danger colour: it deletes the copy (and any work not yet sent), so it is
                 // not next to the buttons a wet thumb reaches for.
                 Button(role: .destructive, action: actions.remove) {
                     Text("collection_remove").frame(maxWidth: .infinity, minHeight: 56)
                 }
-                .disabled(state.removeBusy)
+                .disabled(state.removeBusy || state.running)
                 .padding(.top, Spacing.s16)
                 .accessibilityIdentifier("collection.remove")
             }
@@ -93,7 +98,7 @@ struct CollectionPageView<Extras: View>: View {
             .accessibilityIdentifier("collection.notice.refused")
         }
         if state.hasLayers && !state.canAdd {
-            Banner("collection_notice_no_add", tone: .info, icon: FieldIcons.alertTriangle)
+            Banner("collection_notice_no_add", tone: .info, icon: FieldIcons.circleSlash)
                 .accessibilityIdentifier("collection.notice.no_add")
         }
         if let startError = state.startError { Banner(verbatim: startError, tone: .danger, icon: FieldIcons.alertTriangle) }
@@ -112,6 +117,7 @@ struct CollectionPageView<Extras: View>: View {
                         } } icon: { FieldIcon(FieldIcons.plus, size: 20) }
                     }
                     .buttonStyle(PrimaryButtonStyle())
+                    .disabled(state.running)
                     .accessibilityIdentifier("collection.new_record")
                 }
             } else if !state.hasLayers {
@@ -188,19 +194,41 @@ struct CollectionPageView<Extras: View>: View {
     private var phoneSection: some View {
         let title = String(localized: state.running ? "collection_tile_downloading" : state.downloaded ? "collection_tile_on_phone" : "collection_tile_not_on_phone")
         CollectionTile(spec: CollectionTileSpec(
-            id: "collection.status", title: title, icon: state.downloaded ? FieldIcons.check : FieldIcons.cloudOff,
+            id: "collection.status", title: title, icon: state.running ? FieldIcons.cloudDownload : state.downloaded ? FieldIcons.check : FieldIcons.cloudOff,
             detail: state.phoneDetail, spoken: "\(title). \(state.phoneDetail)"))
         if state.running {
             HStack(spacing: Spacing.s12) {
                 ProgressView()
                 Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
-        } else {
-            Button(action: actions.download) {
-                Label { Text(state.downloaded ? "offline_data_update" : "offline_data_download") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
+        }
+        Button(action: actions.download) {
+            Label { Text(state.downloaded ? "collection_update" : "collection_download") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .disabled(state.running || !state.online)
+        .accessibilityIdentifier("collection.download")
+        if !state.online && !state.running {
+            Text("collection_open_online_needs_connection").font(FieldFont.caption).foregroundStyle(Contour.muted)
+        }
+    }
+}
+
+/// The description, a few lines of it, with a way to read the rest.
+private struct CollectionDescription: View {
+    let text: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(verbatim: text).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                .lineLimit(open ? nil : 3)
+                .fixedSize(horizontal: false, vertical: true)
+            if text.count > 140 {
+                Button { open.toggle() } label: { Text(open ? "collection_description_less" : "collection_description_more").font(FieldFont.label) }
+                    .foregroundStyle(Contour.accent)
+                    .accessibilityIdentifier("collection.description.toggle")
             }
-            .buttonStyle(SecondaryButtonStyle())
-            .accessibilityIdentifier("collection.download")
         }
     }
 }

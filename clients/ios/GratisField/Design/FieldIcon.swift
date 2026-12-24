@@ -25,6 +25,7 @@ enum FieldIcons {
     static let plus = "lucide_plus"
     static let search = "lucide_search"
     static let cloudOff = "lucide_cloud_off"
+    static let circleSlash = "lucide_circle_slash"
     static let cloudDownload = "lucide_cloud_download"
     static let wifiOff = "lucide_wifi_off"
     static let clipboardList = "lucide_clipboard_list"

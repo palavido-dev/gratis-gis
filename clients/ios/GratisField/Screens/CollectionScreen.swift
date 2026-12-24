@@ -119,6 +119,7 @@ private struct CollectionContent: View {
     private func pageState(_ item: CollectionSummary?) -> CollectionPageState {
         var st = CollectionPageState()
         st.title = item?.title ?? ""
+        st.description = item?.description
         st.online = connectivity.online
         st.formFirst = item?.entry == .form
         st.hasMap = item?.hasMap ?? true
@@ -248,7 +249,7 @@ private struct CollectionContent: View {
 
     private var summary: String {
         guard let local = download.local, let when = local.downloadedAt else { return String(localized: "offline_data_none") }
-        return String(format: String(localized: "offline_data_summary"), local.layers, local.features, Self.display(when))
+        return String(format: String(localized: "collection_downloaded"), Self.display(when), local.layers, local.features)
     }
 
     private var progressText: String {
@@ -260,7 +261,7 @@ private struct CollectionContent: View {
             }
             return String(format: String(localized: "offline_downloading"), p.detail)
         }
-        return String(format: String(localized: "offline_downloading_features"), p.layers, p.features)
+        return String(format: String(localized: "collection_downloading"), p.layers, p.features)
     }
 
     /// The stored ISO stamp as a short date and time in the person's locale.

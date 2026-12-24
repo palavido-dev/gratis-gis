@@ -10,12 +10,13 @@ enum CollectionPageGalleryStates {
 
     static func state(_ key: String) -> CollectionPageState {
         var s = CollectionPageState(title: "Invasive Species Sighting (example)", formFirst: true, hasMap: false, targetLabels: ["Sighting"])
-        let summary = String(format: String(localized: "offline_data_summary"), 2, 140, "Dec 24, 2:06 PM")
+        s.description = "Report plants and insects that do not belong here."
+        let summary = String(format: String(localized: "collection_downloaded"), "Dec 24, 2:06 PM", 2, 140)
         s.phoneDetail = String(localized: "collection_not_downloaded")
         switch key {
         case "downloading":
             s.running = true
-            s.phoneDetail = String(format: String(localized: "offline_downloading_features"), 2, 61)
+            s.phoneDetail = String(format: String(localized: "collection_downloading"), 2, 61)
         case "downloaded":
             s.downloaded = true
             s.phoneDetail = summary
@@ -34,6 +35,7 @@ enum CollectionPageGalleryStates {
             s.canAdd = false; s.targetLabels = []
         case "long-name":
             s.title = "Stormwater Outfall Inspection and Illicit Discharge Reporting, North District (example)"
+            s.description = "Walk each outfall in the north district during dry weather and record flow, odor, colour and any staining. Take a photo of the pipe and of anything unusual nearby. Report suspected illicit discharges the same day."
             s.downloaded = true; s.phoneDetail = summary
             s.toSend = 2; s.drafts = 1
         case "map":

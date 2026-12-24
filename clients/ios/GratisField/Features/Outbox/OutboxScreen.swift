@@ -18,6 +18,19 @@ struct OutboxScreen: View {
     }
 
     /// Stable: this collection's items first, the rest in their own order.
+    /// The rows come grouped by status. Within each group this collection's go first, so another collection's failed
+    /// record never ends up below this one's waiting ones.
+    private func focusedByStatus(_ rows: [OutboxRow]) -> [OutboxRow] {
+        guard focusCollectionId != nil else { return rows }
+        var out: [OutboxRow] = []
+        var run: [OutboxRow] = []
+        for row in rows {
+            if let last = run.last, last.status != row.status { out += focused(run, { $0.collectionId }); run = [] }
+            run.append(row)
+        }
+        return out + focused(run, { $0.collectionId })
+    }
+
     private func focused<T>(_ items: [T], _ collection: (T) -> String) -> [T] {
         guard let focusCollectionId else { return items }
         return items.filter { collection($0) == focusCollectionId } + items.filter { collection($0) != focusCollectionId }
@@ -43,7 +56,7 @@ struct OutboxScreen: View {
                         .accessibilityIdentifier("outbox.focus_note")
                 }
                 List {
-                    ForEach(focused(model.rows, { $0.collectionId })) { row in rowView(row).listRowBackground(Contour.surface1) }
+                    ForEach(focusedByStatus(model.rows)) { row in rowView(row).listRowBackground(Contour.surface1) }
                     if !model.refusedPhotos.isEmpty {
                         Section(String(localized: "outbox_photos_refused")) {
                             ForEach(focused(model.refusedPhotos, { $0.collectionId }), id: \.id) { photo in photoView(photo).listRowBackground(Contour.surface1) }

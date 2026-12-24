@@ -54,9 +54,9 @@
     <string name="collections_empty">Aucune collection pour l’instant. Demandez à un administrateur d’en partager une avec vous.</string>
     <string name="collections_downloaded">Téléchargée pour un usage hors ligne</string>
     <string name="collection_not_downloaded">Pas encore sur cet appareil. Téléchargez-la pour travailler sans signal.</string>
-    <string name="collection_downloaded">Téléchargée le %1$s : %2$d couches, %3$d entités.</string>
-    <string name="collection_download">Télécharger pour un usage hors ligne</string>
-    <string name="collection_update">Mettre à jour la copie hors ligne</string>
+    <string name="collection_downloaded">%2$d couches, %3$d entités, téléchargée %1$s</string>
+    <string name="collection_download">Télécharger pour une utilisation hors ligne</string>
+    <string name="collection_update">Mettre à jour les données</string>
     <string name="collection_downloading">Téléchargement : %1$d couches, %2$d entités jusqu’ici</string>
     <string name="collection_open_map">Ouvrir sur la carte</string>
     <string name="collection_open_map_needs_download">Téléchargez-la d’abord pour y ajouter des entités.</string>
@@ -483,4 +483,7 @@
         <item quantity="one">Le portail a refusé %1$d photo de cette collection. Ouvrez la boîte d\'envoi pour la garder ou l\'écarter.</item>
         <item quantity="other">Le portail a refusé %1$d photos de cette collection. Ouvrez la boîte d\'envoi pour les garder ou les écarter.</item>
     </plurals>
+    <string name="collection_download_continues">Vous pouvez quitter cet écran. Le téléchargement continue tant que l\'app est ouverte.</string>
+    <string name="collection_description_more">Afficher plus</string>
+    <string name="collection_description_less">Afficher moins</string>
 </resources>

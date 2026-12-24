@@ -62,9 +62,9 @@
     <string name="collections_empty">No collections yet. Ask an admin to share one with you.</string>
     <string name="collections_downloaded">Downloaded for offline use</string>
     <string name="collection_not_downloaded">Not on this device yet. Download it to work without a signal.</string>
-    <string name="collection_downloaded">Downloaded %1$s: %2$d layers, %3$d features.</string>
+    <string name="collection_downloaded">%2$d layers, %3$d features, downloaded %1$s</string>
     <string name="collection_download">Download for offline use</string>
-    <string name="collection_update">Update the offline copy</string>
+    <string name="collection_update">Update data</string>
     <string name="collection_downloading">Downloading: %1$d layers, %2$d features so far</string>
     <string name="collection_open_map">Open on the map</string>
     <string name="collection_open_map_needs_download">Download it first to add features here.</string>
@@ -480,4 +480,7 @@
         <item quantity="one">The portal refused %1$d photo from this collection. Open the Outbox to keep or discard it.</item>
         <item quantity="other">The portal refused %1$d photos from this collection. Open the Outbox to keep or discard them.</item>
     </plurals>
+    <string name="collection_download_continues">You can leave this screen. The download carries on while the app is open.</string>
+    <string name="collection_description_more">Show more</string>
+    <string name="collection_description_less">Show less</string>
 </resources>

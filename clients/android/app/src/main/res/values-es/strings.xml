@@ -54,9 +54,9 @@
     <string name="collections_empty">Aún no hay colecciones. Pida a un administrador que comparta una con usted.</string>
     <string name="collections_downloaded">Descargada para uso sin conexión</string>
     <string name="collection_not_downloaded">Aún no está en este dispositivo. Descárguela para trabajar sin señal.</string>
-    <string name="collection_downloaded">Descargada el %1$s: %2$d capas, %3$d elementos.</string>
+    <string name="collection_downloaded">%2$d capas, %3$d entidades, descargada %1$s</string>
     <string name="collection_download">Descargar para uso sin conexión</string>
-    <string name="collection_update">Actualizar la copia sin conexión</string>
+    <string name="collection_update">Actualizar datos</string>
     <string name="collection_downloading">Descargando: %1$d capas, %2$d elementos hasta ahora</string>
     <string name="collection_open_map">Abrir en el mapa</string>
     <string name="collection_open_map_needs_download">Descárguela primero para añadir elementos aquí.</string>
@@ -483,4 +483,7 @@
         <item quantity="one">El portal rechazó %1$d foto de esta colección. Abra la bandeja de salida para conservarla o descartarla.</item>
         <item quantity="other">El portal rechazó %1$d fotos de esta colección. Abra la bandeja de salida para conservarlas o descartarlas.</item>
     </plurals>
+    <string name="collection_download_continues">Puedes salir de esta pantalla. La descarga continúa mientras la app esté abierta.</string>
+    <string name="collection_description_more">Mostrar más</string>
+    <string name="collection_description_less">Mostrar menos</string>
 </resources>

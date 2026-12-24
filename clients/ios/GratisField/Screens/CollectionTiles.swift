@@ -67,7 +67,6 @@ struct CollectionTile: View {
                 if tappable { FieldIcon(FieldIcons.chevronRight, size: 20).foregroundStyle(Contour.muted) }
             }
             .accessibilityHidden(true)
-            Spacer(minLength: 0)
             if let value = spec.value {
                 Text(verbatim: String(value)).font(FieldFont.headline).foregroundStyle(value == 0 ? Contour.muted : Contour.ink)
             }
@@ -82,7 +81,7 @@ struct CollectionTile: View {
             }
         }
         .padding(Spacing.s12)
-        .frame(maxWidth: .infinity, minHeight: 112, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: spec.value == nil ? 0 : 112, maxHeight: .infinity, alignment: .topLeading)
         .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.lg))
         .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(spec.attention != nil ? Contour.warn : Contour.border, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: Radius.lg))

@@ -6631,6 +6631,76 @@
         }
       }
     },
+    "collection_description_less": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show less"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher moins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar menos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger anzeigen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar menos"
+          }
+        }
+      }
+    },
+    "collection_description_more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher plus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar más"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr anzeigen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar mais"
+          }
+        }
+      }
+    },
     "collection_download": {
       "extractionState": "manual",
       "localizations": {
@@ -6643,7 +6713,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Télécharger pour un usage hors ligne"
+            "value": "Télécharger pour une utilisation hors ligne"
           }
         },
         "es": {
@@ -6655,7 +6725,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für die Offline-Nutzung laden"
+            "value": "Für Offline-Nutzung herunterladen"
           }
         },
         "pt-BR": {
@@ -6666,37 +6736,72 @@
         }
       }
     },
+    "collection_download_continues": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can leave this screen. The download carries on while the app is open."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez quitter cet écran. Le téléchargement continue tant que l'app est ouverte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes salir de esta pantalla. La descarga continúa mientras la app esté abierta."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, solange die App geöffnet ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode sair desta tela. O download continua enquanto o app estiver aberto."
+          }
+        }
+      }
+    },
     "collection_downloaded": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Downloaded %1$@: %2$lld layers, %3$lld features."
+            "value": "%2$lld layers, %3$lld features, downloaded %1$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Téléchargée le %1$@ : %2$lld couches, %3$lld entités."
+            "value": "%2$lld couches, %3$lld entités, téléchargée %1$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descargada el %1$@: %2$lld capas, %3$lld elementos."
+            "value": "%2$lld capas, %3$lld entidades, descargada %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geladen am %1$@: %2$lld Ebenen, %3$lld Objekte."
+            "value": "%2$lld Ebenen, %3$lld Objekte, heruntergeladen %1$@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixada em %1$@: %2$lld camadas, %3$lld feições."
+            "value": "%2$lld camadas, %3$lld feições, baixada %1$@"
           }
         }
       }
@@ -8412,31 +8517,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update the offline copy"
+            "value": "Update data"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mettre à jour la copie hors ligne"
+            "value": "Mettre à jour les données"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizar la copia sin conexión"
+            "value": "Actualizar datos"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline-Kopie aktualisieren"
+            "value": "Daten aktualisieren"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizar a cópia offline"
+            "value": "Atualizar dados"
           }
         }
       }

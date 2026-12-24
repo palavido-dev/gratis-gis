@@ -18,6 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -97,10 +101,20 @@ internal fun CollectionPageContent(
     Text(
       p.title,
       style = MaterialTheme.typography.headlineMedium,
+      color = MaterialTheme.colorScheme.onBackground,
       modifier = Modifier.padding(top = Spacing.s8).semantics { heading() }.testTag("collection.title"),
     )
-    p.description?.takeIf { it.isNotBlank() }?.let {
-      Text(it, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+    p.description?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
+      // A few lines of it, with a way to read the rest.
+      var open by rememberSaveable { mutableStateOf(false) }
+      Column {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = if (open) Int.MAX_VALUE else 3)
+        if (text.length > 140) {
+          TextButton(onClick = { open = !open }, modifier = Modifier.testTag("collection.description.toggle")) {
+            Text(stringResource(if (open) R.string.collection_description_less else R.string.collection_description_more))
+          }
+        }
+      }
     }
     if (p.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
@@ -259,20 +273,22 @@ internal fun CollectionPageContent(
     WideTile(
       TileSpec(
         title = phoneTitle,
-        icon = if (p.downloaded) FieldIcons.check else FieldIcons.cloudOff,
+        icon = if (p.busy) FieldIcons.download else if (p.downloaded) FieldIcons.check else FieldIcons.cloudOff,
         tag = "collection.status",
         detail = p.phoneDetail,
         description = listOfNotNull(phoneTitle, p.phoneDetail).joinToString(". "),
       ),
     )
     p.shortfalls.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    if (p.busy) Text(stringResource(R.string.collection_download_continues), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)
     SecondaryButton(
       text = stringResource(if (p.downloaded) R.string.collection_update else R.string.collection_download),
       onClick = a.download,
-      enabled = !p.busy,
+      enabled = !p.busy && p.online,
       icon = FieldIcons.download,
       modifier = Modifier.fillMaxWidth().testTag("collection.download"),
     )
+    if (!p.online && !p.busy) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)
 
     draftsSection()
     p.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
