@@ -123,6 +123,8 @@ async function assertOpenUploadBytes(
     where: {
       userId,
       expiresAt: { gt: new Date() },
+      // Only uploads that still hold bytes: a freed one expiring soon does not make room.
+      sizeBytes: { gt: 0 },
       OR: [...LARGE_UPLOAD_KINDS].map((k) => ({ key: { startsWith: `${k}/` } })),
     },
     orderBy: { expiresAt: 'asc' },

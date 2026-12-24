@@ -227,6 +227,27 @@ describe('open upload byte limit over a long import', () => {
     expect(rows.size).toBe(50);
   });
 
+  it('takes the waiting time from an upload that still holds bytes, not a freed one', async () => {
+    const { assertLargeGrantRoom } = await import('./key-ownership.js');
+    const GB = 1024 ** 3;
+    const soonFreed = { sizeBytes: 0n, expiresAt: new Date(Date.now() + 3 * 60_000) };
+    const lateOpen = { sizeBytes: BigInt(96 * GB), expiresAt: new Date(Date.now() + 20 * 3600_000) };
+    const rows = [soonFreed, lateOpen];
+    const db = {
+      storageUploadGrant: {
+        aggregate: jest.fn(async () => ({ _sum: { sizeBytes: lateOpen.sizeBytes } })),
+        findFirst: jest.fn(async ({ where }: { where: { sizeBytes?: { gt: number } } }) => {
+          const live = rows.filter((r) => (where.sizeBytes ? r.sizeBytes > BigInt(where.sizeBytes.gt) : true));
+          live.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+          return live[0] ? { expiresAt: live[0].expiresAt } : null;
+        }),
+      },
+    };
+    const err = await assertLargeGrantRoom(db as never, 'item-tile-layer', 'u1', 8 * GB, {}).catch((e) => e);
+    expect(err.message).toMatch(/try again in about 20 hours/);
+    expect(err.retryAfterSeconds).toBeGreaterThan(19 * 3600);
+  });
+
   it('refuses while uploads are open, and the message gives a real wait', async () => {
     const { assertLargeGrantRoom } = await import('./key-ownership.js');
     const GB = 1024 ** 3;
