@@ -1126,7 +1126,7 @@ extension QueueDrain {
                         photoIds.removeAll { notPlaced.contains($0) }
                         // The photos the record already has are read only when a question's own photos are being added to them.
                         if !uploaded.answers.isEmpty {
-                            let live = try await liveProperties(row)
+                            let live = try await liveProperties(row, base: base)
                             for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
                         }
                         properties = .object(o)
@@ -1176,13 +1176,18 @@ extension QueueDrain {
         return .cleared
     }
 
-    /// The live feature's properties, else the version parked at conflict time; throws when neither can be had.
-    private func liveProperties(_ row: QueueRecord) async throws -> JSONObject {
-        if let live = await currentFeature(row), let props = live["properties"]?.objectValue { return props }
-        // Neither the portal nor the version parked at conflict time can say what photos the record has: not sent blind.
-        guard let parked = row.conflictCurrentJson.flatMap({ JSONValue.parse($0) })?["properties"]?.objectValue else {
-            throw PortalError.server(status: 0, message: "The photos this record already has could not be read, so nothing was sent.")
+    /// The photos the record has, for the version this write is based on. The live feature's own list when it is still that
+    /// version, else the version parked at conflict time when that is the very version the write is based on. A list from any
+    /// other version could bring back a photo somebody removed or drop one they added, so then nothing is sent, the row
+    /// stays queued, and the next try plans again.
+    private func liveProperties(_ row: QueueRecord, base: String?) async throws -> JSONObject {
+        let unreadable = PortalError.server(status: 0, message: "The photos this record already has could not be read, so nothing was sent.")
+        if let live = await currentFeature(row), let props = live["properties"]?.objectValue {
+            guard base == nil || props["_observation_id"]?.stringValue == base else { throw unreadable }
+            return props
         }
+        guard let parked = row.conflictCurrentJson.flatMap({ JSONValue.parse($0) })?["properties"]?.objectValue,
+              base == nil || parked["_observation_id"]?.stringValue == base else { throw unreadable }
         return parked
     }
 }
