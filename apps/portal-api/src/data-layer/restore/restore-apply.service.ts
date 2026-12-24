@@ -337,18 +337,13 @@ export class RestoreApplyService {
     const run = (
       await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         INSERT INTO restore_run (org_id, item_id, layer_key, user_id, search_id, from_time, to_time, mode,
-                                 remove_added, include_edited_after)
+                                 remove_added, include_edited_after, counts)
         VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${s.id}::uuid, ${s.from}, ${s.to},
-                ${options.mode}, ${options.removeAdded}, ${options.includeEditedAfter})
+                ${options.mode}, ${options.removeAdded}, ${options.includeEditedAfter},
+                ${JSON.stringify({ selected: picked.length, restored: 0, partly: 0, skipped: 0 })}::jsonb)
         RETURNING id::text AS id`)
     )[0]!.id;
 
-    const counts: Record<string, number> = {
-      selected: picked.length,
-      restored: 0,
-      partly: 0,
-      skipped: 0,
-    };
     try {
       for (let i = 0; i < picked.length; i += CHUNK) {
         const chunk = picked.slice(i, i + CHUNK);
@@ -378,23 +373,18 @@ export class RestoreApplyService {
           this.log.warn(`Restore run ${run} was stopped by an undo`);
           return { run: await this.getRun(user.id, run, itemId, layerKey) };
         }
-        // Counted and announced only once the chunk has committed.
-        for (const [k, n] of Object.entries(done.value.counts)) counts[k] = (counts[k] ?? 0) + n;
+        // Announced only once the chunk has committed (its counts went in with it).
         this.announce(itemId, layerKey, done.value.notice);
-        // Kept as it goes, so a restore that stops partway still shows what it did.
-        await this.prisma.$executeRaw(Prisma.sql`
-          UPDATE restore_run SET counts = ${JSON.stringify(counts)}::jsonb, last_progress_at = now()
-          WHERE id = ${run}::uuid AND status = 'applying'`);
       }
     } catch (e) {
       await this.prisma.$executeRaw(Prisma.sql`
-        UPDATE restore_run SET status = 'partial', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
+        UPDATE restore_run SET status = 'partial', finished_at = now()
         WHERE id = ${run}::uuid AND status = 'applying'`);
       this.log.warn(`Restore run ${run} stopped: ${e instanceof Error ? e.message : e}`);
       throw e;
     }
     await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE restore_run SET status = 'applied', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
+      UPDATE restore_run SET status = 'applied', finished_at = now()
       WHERE id = ${run}::uuid AND status = 'applying'`);
     return { run: await this.getRun(user.id, run, itemId, layerKey) };
   }
@@ -754,6 +744,14 @@ export class RestoreApplyService {
     }
 
     await this.insertRows(tx, user.orgId, a.runId, out);
+    // The run's counts move in the same transaction as its records, so they
+    // can never be behind what was written, whatever happens next.
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE restore_run r
+      SET counts = r.counts || COALESCE((
+        SELECT jsonb_object_agg(e.key, COALESCE((r.counts ->> e.key)::int, 0) + e.value::int)
+        FROM jsonb_each_text(${JSON.stringify(counts)}::jsonb) e), '{}'::jsonb)
+      WHERE r.id = ${a.runId}::uuid`);
     return {
       wrote: out.some((r) => r.writtenObs !== null),
       value: { counts, notice, stopped: false },

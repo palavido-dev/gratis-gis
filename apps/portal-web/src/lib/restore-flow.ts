@@ -132,12 +132,24 @@ export const MAX_AREA_CORNERS = 40;
 
 export type DrawnArea = { type: 'Polygon'; coordinates: Array<Array<[number, number]>> };
 
-/** A closed polygon from the corners the person clicked; null when fewer than three. */
+/** A longitude on a repeated copy of the world, brought back to -180 to 180. */
+export function wrapLongitude(x: number): number {
+  const w = ((((x + 180) % 360) + 360) % 360) - 180;
+  return w === -180 && x > 0 ? 180 : w;
+}
+
+/**
+ * A closed polygon from the corners the person clicked; null when fewer than
+ * three, or when the shape is wider than half the world (it would cross the
+ * date line, where a flat polygon matches nothing).
+ */
 export function areaFromCorners(corners: Array<[number, number]>): DrawnArea | null {
   const pts = corners
     .slice(0, MAX_AREA_CORNERS)
-    .map(([x, y]): [number, number] => [Number(x.toFixed(5)), Number(y.toFixed(5))]);
+    .map(([x, y]): [number, number] => [Number(wrapLongitude(x).toFixed(5)), Number(y.toFixed(5))]);
   if (pts.length < 3) return null;
+  const xs = pts.map((p) => p[0]);
+  if (Math.max(...xs) - Math.min(...xs) > 180) return null;
   return { type: 'Polygon', coordinates: [[...pts, pts[0]!]] };
 }
 

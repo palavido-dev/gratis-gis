@@ -11,6 +11,7 @@ import {
   leftAloneLines,
   periodZoneLabel,
   moveSummary,
+  wrapLongitude,
   showPlace,
   showValue,
   planLines,
@@ -320,6 +321,25 @@ describe('limits, others and zones', () => {
 });
 
 describe('drawn areas and compare values', () => {
+  it('brings corners from a repeated world copy back, and refuses a shape wider than half the world', () => {
+    expect(wrapLongitude(190)).toBe(-170);
+    expect(wrapLongitude(-190)).toBe(170);
+    expect(wrapLongitude(45)).toBe(45);
+    const copy = areaFromCorners([
+      [-117 + 360, 33],
+      [-116 + 360, 33],
+      [-116.5 + 360, 34],
+    ]);
+    expect(copy?.coordinates[0]![0]).toEqual([-117, 33]);
+    expect(
+      areaFromCorners([
+        [-170, 0],
+        [170, 0],
+        [0, 10],
+      ]),
+    ).toBeNull();
+  });
+
   it('closes the corners into a polygon, rounds them and caps their number', () => {
     expect(
       areaFromCorners([
