@@ -1036,4 +1036,34 @@ extension FieldDatabase {
                                  landed.queuedAt, landed.id])
         }
     }
+
+    /// A write has landed. In one step: each uploaded file of an entry (named by `ids`) takes its placeholder's place, as a
+    /// descriptor, in this feature's other unsent writes, and the file's row is dropped. A write never loses a file another
+    /// write still names, and never keeps a placeholder for a file that has gone up.
+    func entryFilesLanded(of landed: QueueRecord, ids: [String]) async throws {
+        try await queue.write { db in
+            let files = try BlobRecord.filter(ids.contains(Column("id"))).fetchAll(db)
+                .filter { ($0.fieldKey ?? "").contains("[") && $0.storageKey != nil && $0.storageUrl != nil }
+            if files.isEmpty { return }
+            var descriptors: [String: JSONValue] = [:]
+            for f in files {
+                descriptors[f.id] = .object([
+                    "name": .string(f.fileName), "mimeType": .string(f.mimeType), "sizeBytes": .number(Double(f.sizeBytes)),
+                    "url": .string(f.storageUrl ?? ""), "key": .string(f.storageKey ?? ""),
+                ])
+            }
+            let others = try QueueRecord.fetchAll(db, sql: """
+                SELECT * FROM queue WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND id != ?
+                """, arguments: [landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId, landed.id])
+            for var other in others {
+                guard let text = other.propertiesJson, case .object(let props)? = JSONValue.parse(text) else { continue }
+                let next = PendingFiles.resolveAll(props, descriptors)
+                if next != props {
+                    other.propertiesJson = JSONValue.object(next).jsonString
+                    try other.save(db)
+                }
+            }
+            for f in files { try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [f.id]) }
+        }
+    }
 }

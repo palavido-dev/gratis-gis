@@ -1667,6 +1667,22 @@ export class DataLayerFeaturesService {
    * Paged attribute-table read (#115 P13). Bbox-bounded by default
    * with hard cap + truncation flag; sends attrs only, no geometry.
    */
+  /** One page of what the row hash route hashes. See DataLayerEngine.readHashPage. */
+  readHashPage(
+    itemId: string,
+    layerId: string,
+    args: {
+      fieldNames: string[];
+      withGeometry: boolean;
+      after: string | null;
+      pageSize: number;
+      asOf: Date;
+      maxWkbBytes?: number;
+    },
+  ) {
+    return this.dataLayer.readHashPage({ itemId, layerId, ...args });
+  }
+
   async pageFeatures(
     itemId: string,
     layerId: string,

@@ -21,6 +21,7 @@ import org.gratisgis.field.feature.sync.ConflictReapplyPlan
 import org.gratisgis.field.feature.sync.DrainAll
 import org.gratisgis.field.feature.sync.DrainContext
 import org.gratisgis.field.feature.sync.ReapplyOutcome
+import org.gratisgis.field.feature.sync.lostQuestions
 
 /**
  * What the Outbox needs from the app. The application implements it
@@ -84,11 +85,18 @@ fun OutboxEnvironment.observePhotoTimes(): Flow<List<String>> =
     if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && it.state != BlobStates.HELD }.map { it.capturedAt }
   }
 
-/** The photos the portal refused, which only a person can retry or throw away. */
+/**
+ * A file taken for an entry of a repeating group whose place in the record is gone (the person kept the other version
+ * after a conflict, or the entry left the record some other way). It is never sent and never deleted on its own.
+ */
+fun isStrandedEntryFile(b: BlobEntity): Boolean =
+  BlobStates.isStranded(b.state, b.failureJson)
+
+/** The photos the portal refused, and the entry files with no place left in their record: only a person can deal with them. */
 fun OutboxEnvironment.observeRefusedPhotos(): Flow<List<BlobEntity>> =
   db.blobs().observeEvery().map { all ->
     val scope = accountScope()
-    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && it.state == BlobStates.REJECTED }
+    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && (it.state == BlobStates.REJECTED || isStrandedEntryFile(it)) }
   }
 
 /** The account's queued rows, in display order. Re-emits on every change to the queue. */
@@ -136,7 +144,11 @@ data class OutboxUiState(
   /** The row whose Discard was tapped once; the second tap throws it away. */
   val armedDiscard: String? = null,
   val reapply: ReapplyPrompt? = null,
+  /** "Send without the missing file" was tapped: the questions that lose their file, until the person confirms. */
+  val askSendWithout: SendWithoutAsk? = null,
 )
+
+data class SendWithoutAsk(val row: OutboxRow, val questions: List<String>)
 
 /** The Outbox's actions. UI state is a flow; each action is a suspend function the screen launches. */
 class OutboxController(private val env: OutboxEnvironment) {
@@ -213,6 +225,31 @@ class OutboxController(private val env: OutboxEnvironment) {
     }
   }
 
+  /** First tap: say which questions lose their file and wait for a yes. */
+  suspend fun askSendWithoutMissing(row: OutboxRow) {
+    _state.update { it.copy(armedDiscard = null, notice = null) }
+    val scope = env.accountScope() ?: return
+    if (!owned(row)) return
+    val lost = org.gratisgis.field.feature.sync.MissingFile.lostQuestions(env.db, row.entity, scope)
+    _state.update { it.copy(askSendWithout = SendWithoutAsk(row, lost)) }
+  }
+
+  fun dismissSendWithout() = _state.update { it.copy(askSendWithout = null) }
+
+  /** A write that names a file this phone no longer has: take that file out of it and send the rest. */
+  suspend fun sendWithoutMissing(row: OutboxRow) {
+    _state.update { it.copy(armedDiscard = null, notice = null, askSendWithout = null) }
+    try {
+      val scope = env.accountScope() ?: return
+      if (!owned(row)) return
+      org.gratisgis.field.feature.sync.MissingFile.sendWithout(env.db, row.entity, scope)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+  }
+
   /**
    * Discard asks twice: the first tap arms the row, the second throws
    * it away. Returns true when the row was discarded.
@@ -257,6 +294,33 @@ class OutboxController(private val env: OutboxEnvironment) {
     }
   }
 
+  /**
+   * Save a copy of a stranded file off the phone (the system share sheet) before the person decides about it. The file
+   * stays where it is.
+   */
+  suspend fun keepCopy(blob: BlobEntity) {
+    try {
+      if (!ownedPhoto(blob)) return
+      val current = env.db.blobs().get(blob.id) ?: return
+      val source = java.io.File(current.filePath)
+      if (!source.isFile) return
+      val dir = env.rescueDir.apply { mkdirs() }
+      val zip = java.io.File(dir, "file-" + current.id.take(8) + ".zip")
+      withContext(Dispatchers.IO) {
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { out ->
+          out.putNextEntry(java.util.zip.ZipEntry(current.fileName.ifBlank { source.name }))
+          source.inputStream().use { it.copyTo(out) }
+          out.closeEntry()
+        }
+      }
+      env.shareRescueFiles(listOf(zip))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+  }
+
   /** Discarding a refused photo asks twice, like a refused row. Returns true when it was thrown away. */
   suspend fun discardPhotoTapped(blob: BlobEntity): Boolean {
     if (_state.value.armedDiscard != blob.id) {
@@ -267,7 +331,7 @@ class OutboxController(private val env: OutboxEnvironment) {
     try {
       if (!ownedPhoto(blob)) return false
       val current = env.db.blobs().get(blob.id) ?: return false
-      if (current.state != BlobStates.REJECTED) return false
+      if (current.state != BlobStates.REJECTED && !isStrandedEntryFile(current)) return false
       env.deletePhoto(current.id)
       return true
     } catch (e: CancellationException) {

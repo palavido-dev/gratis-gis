@@ -64,4 +64,31 @@ class EditDiffTest {
     val cleared = EditDiff.changed(obj("""{"name":"a","notes":"old"}"""), obj("""{}"""), isAnswer)
     assertEquals(setOf("name"), cleared.keys)
   }
+
+  @Test
+  fun aWaitingFileKeptAsItWasIsNoChange() {
+    val d = EditDiff.changed(
+      obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}"""), obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}"""),
+      isAnswer = { it == "visits" },
+    )
+    assertTrue(d.isEmpty())
+  }
+
+  @Test
+  fun aFileAddedToAnEntryChangesItsGroupWhenNoOtherAnswerDid() {
+    val d = EditDiff.changed(
+      obj("""{"visits":[{"note":"a"}]}"""), obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f2"}]}]}"""),
+      isAnswer = { it == "visits" },
+    )
+    assertEquals(setOf("visits"), d.keys)
+  }
+
+  @Test
+  fun aFileTakenOffAnEntryChangesItsGroup() {
+    val d = EditDiff.changed(
+      obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}"""), obj("""{"visits":[{"note":"a"}]}"""),
+      isAnswer = { it == "visits" },
+    )
+    assertEquals(setOf("visits"), d.keys)
+  }
 }
