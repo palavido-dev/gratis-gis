@@ -795,6 +795,8 @@ public static class CimStyle
             ctx.Add("Pop-up", Fit.Approximated, "Number and date formats on pop-up fields are not carried yet. Values show in the portal's standard format.");
     }
 
+    private static readonly Regex LinkWithField = new(@"<a\b[^>]*\bhref\s*=\s*(?:""(?<addr>[^""]*\{[A-Za-z_][^""]*)""|'(?<addr>[^']*\{[A-Za-z_][^']*)')[^>]*>(?<inner>[\s\S]*?)</a\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex ImgWithField = new(@"<img\b[^>]*\bsrc\s*=\s*(?:""(?<addr>[^""]*\{[A-Za-z_][^""]*)""|'(?<addr>[^']*\{[A-Za-z_][^']*)')[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TableBlock = new(@"<table\b[^>]*>(?<t>[\s\S]*?)</table\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TableRow = new(@"<tr\b[^>]*>(?<r>[\s\S]*?)</tr\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TableCell = new(@"<t[dh]\b[^>]*>(?<c>[\s\S]*?)</t[dh]\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -818,6 +820,34 @@ public static class CimStyle
         text = ScriptTag.Replace(text, "");
         text = EventAttribute.Replace(text, "");
         if (dangerous) ctx.Add("Pop-up", Fit.NotCarried, "Scripts, frames and event handlers in the pop-up text are removed.");
+
+        // A field used only inside a link or image address would vanish with the tag. Keep its value as visible text.
+        var addressFields = new SortedSet<string>(StringComparer.Ordinal);
+        text = LinkWithField.Replace(text, m =>
+        {
+            foreach (Match t in Token.Matches(m.Groups["addr"].Value)) addressFields.Add(t.Groups["n"].Value);
+            var inner = m.Groups["inner"].Success ? m.Groups["inner"].Value : "";
+            return inner + " (" + string.Join(" ", Token.Matches(m.Groups["addr"].Value).Select(t => "{" + t.Groups["n"].Value + "}")) + ")";
+        });
+        text = ImgWithField.Replace(text, m =>
+        {
+            foreach (Match t in Token.Matches(m.Groups["addr"].Value)) addressFields.Add(t.Groups["n"].Value);
+            return "(" + string.Join(" ", Token.Matches(m.Groups["addr"].Value).Select(t => "{" + t.Groups["n"].Value + "}")) + ")";
+        });
+        if (addressFields.Count > 0)
+            changes.Add($"{string.Join(", ", addressFields.Select(f => "{" + f + "}"))} {(addressFields.Count == 1 ? "was" : "were")} used in a link or image address, so the value is shown as text and is not a working link");
+
+        if (Regex.Matches(text, @"<table\b", RegexOptions.IgnoreCase).Count > 1)
+        {
+            // Tables inside tables cannot be turned into lines without mixing up labels and values: list the fields instead.
+            var names = new List<string>();
+            foreach (Match t in Token.Matches(text)) if (!names.Contains(t.Groups["n"].Value)) names.Add(t.Groups["n"].Value);
+            changed = true;
+            ctx.Add("Pop-up", Fit.Approximated, names.Count > 0
+                ? $"The pop-up has a table inside a table, which the portal cannot show. It lists its {names.Count} fields instead, one per line."
+                : "The pop-up has a table inside a table, which the portal cannot show. Its text is left out.");
+            return string.Join("<br>", names.Select(n => n + ": {" + n + "}"));
+        }
 
         if (TableBlock.IsMatch(text))
         {

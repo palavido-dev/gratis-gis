@@ -305,4 +305,25 @@ public class StyleTests
         var t = CimStyle.Translate(Layer("\"minScale\":24000"), 40);
         Assert.Equal(13.2, t.MinZoom!.Value, 1);
     }
+
+    [Fact]
+    public void ATableInsideATableBecomesAPlainFieldList()
+    {
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<table><tr><td>Outer</td><td><table><tr><td>Size</td><td>{SIZE}</td></tr><tr><td>Owner</td><td>{OWNER}</td></tr></table></td></tr></table>\"}]}"));
+        Assert.Equal("SIZE: {{SIZE}}<br>OWNER: {{OWNER}}", t.Popup["bodyTemplate"]);
+        AssertSaid(t, Fit.Approximated, "Pop-up", "table inside a table");
+    }
+
+    [Fact]
+    public void AFieldUsedOnlyInALinkOrImageAddressStaysAsVisibleTextAndIsNamed()
+    {
+        var t = CimStyle.Translate(Layer("\"popupInfo\":{\"mediaInfos\":[{\"type\":\"CIMTextMediaInfo\",\"text\":\"<p><a href='{DOC_URL}'>Report</a> <img src=\\\"{PHOTO}\\\"></p>\"}]}"));
+        var body = (string)t.Popup["bodyTemplate"]!;
+        Assert.Contains("{{DOC_URL}}", body);
+        Assert.Contains("{{PHOTO}}", body);
+        Assert.Contains("Report", body);
+        Assert.DoesNotContain("href", body);
+        AssertSaid(t, Fit.Approximated, "Pop-up", "{DOC_URL}");
+        AssertSaid(t, Fit.Approximated, "Pop-up", "not a working link");
+    }
 }
