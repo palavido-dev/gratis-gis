@@ -1224,6 +1224,51 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Every sign-in method with the addresses Keycloak calls for it, for the
+   * scheduled address re-check.
+   */
+  async listProviderAddresses(): Promise<
+    Array<{ alias: string; enabled: boolean; urls: string[] }>
+  > {
+    const token = await this.getAccessToken();
+    const res = await fetch(this.adminUrl('/identity-provider/instances'), {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in methods (${res.status}).`);
+    const rows = (await res.json()) as Array<{
+      alias?: string;
+      enabled?: boolean;
+      config?: Record<string, string>;
+    }>;
+    const keys = ['authorizationUrl', 'tokenUrl', 'jwksUrl', 'userInfoUrl', 'logoutUrl'];
+    return rows
+      .filter((row) => typeof row.alias === 'string' && row.alias.length > 0)
+      .map((row) => ({
+        alias: row.alias!,
+        enabled: row.enabled !== false,
+        urls: keys.map((k) => row.config?.[k]?.trim() ?? '').filter(Boolean),
+      }));
+  }
+
+  /** Turn one sign-in method off, leaving the rest of it as it is. */
+  async disableIdentityProvider(alias: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const rep = (await got.json()) as Record<string, unknown>;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      body: JSON.stringify({ ...rep, enabled: false }),
+    });
+    if (!put.ok) throw new BadGatewayException(`Could not turn off the sign-in method (${put.status}).`);
+  }
+
+  /**
    * Add one OpenID Connect sign-in method. New accounts receive the
    * caller's organization and the viewer role, so a first login can
    * enter the portal without an invite. The client secret is sent
