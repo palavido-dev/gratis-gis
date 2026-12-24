@@ -26,6 +26,12 @@ public static class MoveStates
 
     public static bool CanGo(MoveState? from, MoveState to) => Next(from).Contains(to);
 
+    /// <summary>
+    /// Release is an action, not a state: it takes an abandoned copy out of the move so the layer may be shared again
+    /// (server: POST move-state/release, audited, after the person confirms). An abandoned copy stays private until then.
+    /// </summary>
+    public static bool CanRelease(MoveState? s) => s == MoveState.Abandoned;
+
     /// <summary>A layer still copying is incomplete: it is not offered as moved and the switch refuses it.</summary>
     public static bool IsIncomplete(MoveState? s) => s == MoveState.Copying;
 
@@ -65,7 +71,7 @@ public static class MoveStates
         MoveState.Verified => "Copied and checked",
         MoveState.Switched => "Switched to GratisGIS",
         MoveState.SwitchedBack => "Switched back",
-        MoveState.Abandoned => "Abandoned",
+        MoveState.Abandoned => "Abandoned (private until released)",
         _ => "",
     };
 }

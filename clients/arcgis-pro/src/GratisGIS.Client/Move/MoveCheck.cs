@@ -104,8 +104,11 @@ public static class MoveCheck
                         "Open that move and finish it, or ask its owner to cancel it.");
                     break;
                 case MoveState.Abandoned:
+                    Info("abandoned-copy", "A copy of this layer was started and abandoned",
+                        $"{where}. It may be missing rows and stays private until you release it or copy again.");
+                    break;
                 case MoveState.SwitchedBack:
-                    Info("moved-before", "This layer was moved and then switched back or abandoned", $"{where}. The move was abandoned, and a new one starts fresh.");
+                    Info("moved-before", "This layer was moved and then switched back", $"{where}. A new move starts fresh.");
                     break;
                 default:
                     Warn("already-moved", "This layer was already moved to GratisGIS", $"{where}. Switch this map to it instead of making a second copy.",

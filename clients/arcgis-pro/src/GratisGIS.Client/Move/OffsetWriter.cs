@@ -7,7 +7,18 @@ public enum GapChoice { Stop, AfterGap }
 /// <summary>How to read a local time that happened twice because the clock moved back.</summary>
 public enum OverlapChoice { Stop, First, Second }
 
-public enum LocalTimeKind { Normal, Gap, Overlap }
+public enum LocalTimeKind { Normal, Gap, Overlap, Utc, UnknownKind }
+
+/// <summary>What a source value means. A value carries this with it, so a UTC value is never read as local time.</summary>
+public enum SourceKind { WallClock, Utc, Unknown }
+
+/// <summary>A date and time as read from the source, with what it means.</summary>
+public readonly record struct SourceTime(DateTime Value, SourceKind Kind)
+{
+    public static SourceTime Wall(DateTime v) => new(v, SourceKind.WallClock);
+    public static SourceTime Utc(DateTime v) => new(v, SourceKind.Utc);
+    public static SourceTime Unknown(DateTime v) => new(v, SourceKind.Unknown);
+}
 
 /// <param name="Value">The instant with its offset, or null when the row stops the move.</param>
 public sealed record OffsetResult(DateTimeOffset? Value, LocalTimeKind Kind)
@@ -42,12 +53,25 @@ public sealed class OffsetWriter
     private readonly List<string> _stopped = new();
     private const int NamedRows = 20;
 
-    /// <param name="local">A wall clock time with no zone (Kind Unspecified). A value that already has a zone is not this writer's job.</param>
+    public long UnknownKindRows { get; private set; }
+
+    /// <summary>A date with no time of day. It has no clock, so it never goes through the daylight saving logic
+    /// (some zones change their clocks at midnight, and a plain date at 00:00 would land in a gap).</summary>
+    public static string WriteDateOnly(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <param name="value">A date and time and what it means. A UTC value is kept as the instant it is, a wall clock
+    /// value is read in the chosen zone, and a value of unknown kind stops the move: nothing is guessed.</param>
     /// <param name="rowName">How the person finds the row (its object id), for the stop message.</param>
-    public OffsetResult Write(DateTime local, string rowName)
+    public OffsetResult Write(SourceTime value, string rowName)
     {
-        if (local.Kind != DateTimeKind.Unspecified)
-            local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        if (value.Kind == SourceKind.Utc)
+            return new OffsetResult(new DateTimeOffset(DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)), LocalTimeKind.Utc);
+        if (value.Kind == SourceKind.Unknown)
+        {
+            UnknownKindRows++;
+            return Stop(rowName, LocalTimeKind.UnknownKind);
+        }
+        var local = DateTime.SpecifyKind(value.Value, DateTimeKind.Unspecified);
 
         if (_zone.IsInvalidTime(local))
         {
@@ -77,7 +101,8 @@ public sealed class OffsetWriter
 
     /// <summary>The line for the report: how many rows needed a reading, and which one was used.</summary>
     public string Summary() =>
-        $"Daylight saving: {GapRows} time(s) that did not exist ({(_gap == GapChoice.Stop ? "move stops" : "read as just after the gap")}), " +
+        (UnknownKindRows > 0 ? $"{UnknownKindRows} value(s) of unknown kind (move stops). " : "") +
+        $"Daylight saving: {GapRows} time(s) that did not exist ({(_gap == GapChoice.Stop ? "move stops" : "read as the clock moved forward one hour")}), " +
         $"{OverlapRows} time(s) that happened twice ({(_overlap switch { OverlapChoice.Stop => "move stops", OverlapChoice.First => "read as the first time", _ => "read as the second time" })}).";
 
     private OffsetResult Stop(string rowName, LocalTimeKind kind)
