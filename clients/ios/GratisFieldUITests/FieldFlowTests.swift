@@ -489,6 +489,9 @@ final class FieldFlowTests: FieldUITestCase {
         if !pressed { shot("outbox-never-ready") }
         XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 5), "the record never left the Outbox")
         shot("outbox-sent")
+        // The record has left the Outbox, so the portal accepted it: wait for the log to say so rather than read it once.
+        let acceptedBy = Date().addingTimeInterval(20)
+        while FixtureHooks.featurePosts().accepted < 1 && Date() < acceptedBy { sleep(2) }
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }
 }
