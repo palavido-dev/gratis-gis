@@ -259,14 +259,10 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
 
   fun dropPoint() {
     val t = state.template ?: return
-    if (!state.visible) {
+    // A point cannot be taken now: it is refused out loud, never dropped or doubled in silence.
+    pointRefusal(visible = state.visible, busy = ui.busy, dropping = state.dropping)?.let { (spoken, line) ->
       state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "the screen is off, open the app, then say it again", "Screen is off"))
-      return
-    }
-    if (ui.busy) {
-      state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "one moment, then say it again", "Busy, say it again"))
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, spoken, line))
       return
     }
     state.dropping = true
@@ -464,4 +460,16 @@ fun HandsFreeProblemDialog(state: HandsFreeState) {
       }
     },
   )
+}
+
+/**
+ * What a spoken "point" is answered with when it cannot be taken now, as (spoken, shown), or null when it can. A point
+ * said while the last one is still being placed or its form is still opening would replace it or place a second one;
+ * it is refused out loud instead. The iPhone says the same words.
+ */
+internal fun pointRefusal(visible: Boolean, busy: Boolean, dropping: Boolean): Pair<String, String>? = when {
+  !visible -> "the screen is off, open the app, then say it again" to "Screen is off"
+  busy -> "one moment, then say it again" to "Busy, say it again"
+  dropping -> "the last point is not finished, say it again" to "Last point not finished"
+  else -> null
 }
