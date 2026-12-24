@@ -210,9 +210,9 @@ Then, on the VM (through Bastion), as the installation steps above:
    keeps them.
 3. `./infra/deploy.sh`. It sees the external host and uses the override.
 
-In the trial, the server parameters the template sets were accepted, 19 of
-the 20 were read back by name (`gg-pg-params.sh --check`), and none needed a
-restart. Microsoft documents the two TLS settings, `ssl_min_protocol_version`
+In the trial, all 20 server parameters the template sets were accepted and
+read back by `gg-pg-params.sh --check`. 19 were confirmed to take effect
+without a restart; the twentieth was not checked. Microsoft documents the two TLS settings, `ssl_min_protocol_version`
 and `require_secure_transport`, as dynamic too.
 
 ## Moving an existing install
@@ -305,31 +305,61 @@ unless you restore with `--no-privileges`.
    format, **with the tools from the stack's own postgres image** (an older
    client fails with `unsupported version (1.16)`):
    `pg_dump -h <server> -U <login> -d gratisgis -Fc -f gratisgis.dump`, and
-   the same for `-d keycloak`.
-3. Remove the external settings from `infra/.env.prod` (`POSTGRES_HOST` and
-   the other external `POSTGRES_*` settings), then start only the bundled
-   `postgres` service on a fresh data volume. As its superuser, drop and
-   recreate the `gratisgis` database with `OWNER gratisgis`, and create the
-   extensions in it (`postgis`, `postgis_topology`, `uuid-ossp`, `pgcrypto`,
-   `pg_trgm`, `btree_gin`, `pg_stat_statements`), then the `partman` schema
-   and `pg_partman` in it. The restore list leaves the extension entries out,
-   so they must exist first.
-4. Build the restore list and restore as the database's own login:
+   the same for `-d keycloak`. Before anything is changed or dropped, check
+   that both files are readable: `pg_restore -l gratisgis.dump > /dev/null`
+   and the same for `keycloak.dump`. Keep the dumps somewhere other than the
+   VM's data disk as well.
+3. **Set the old bundled data volume aside.** If the install was moved from
+   the bundled database, the stack's `pgdata` volume still exists, and Compose
+   would mount it, not an empty one. It holds the data from before the move,
+   which is out of date, but it may be the only other copy if a dump turns out
+   to be bad. Do not drop databases in it. Copy it first (for example
+   `docker run --rm -v <project>_pgdata:/from:ro -v $PWD:/to alpine tar czf /to/pgdata-before-move.tgz -C /from .`,
+   where `docker volume ls` shows the `<project>_pgdata` name), then remove
+   the volume so that the next start creates an empty one
+   (`docker volume rm <project>_pgdata`, with the stack stopped), or point the
+   `pgdata` volume at a new name instead. Delete the copy only after the
+   restored database has run for a while.
+4. Stop pointing at the server. On Azure installs the Key Vault values replace
+   `infra/.env.prod` at every boot, so editing the file alone is undone by the
+   next reboot, and the portal then points at the managed server again (down if
+   it is stopped, writing to the old copy if it is running; Azure restarts a
+   stopped server after 7 days). Set `POSTGRES_HOST`, `POSTGRES_PORT`,
+   `POSTGRES_URL_PARAMS`, `POSTGRES_MIGRATE_URL_PARAMS` and `POSTGRES_CA_FILE`
+   to empty values (`NAME=` lines, which `deploy.sh` reads as the bundled
+   database), first in the vault and then in the file:
+   write the lines to a new file with mode 600 and run
+   `sudo infra/azure/scripts/gg-vault-update.sh --from NEWFILE POSTGRES_HOST,POSTGRES_PORT,POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS,POSTGRES_CA_FILE`
+   (an empty value is stored as a blank one; a name missing from the file is
+   refused, so the lines must be there). Then make the same change in
+   `infra/.env.prod`. Reboot once at the end of these steps and check that
+   `POSTGRES_HOST` is still empty in `infra/.env.prod`. On other hosts, just
+   edit the file.
+5. Start only the bundled `postgres` service on the empty volume. As its
+   superuser, drop and recreate the `gratisgis` database with
+   `OWNER gratisgis` (it is new, so there is nothing to drop on a fresh
+   volume), and create the extensions in it (`postgis`, `postgis_topology`,
+   `uuid-ossp`, `pgcrypto`, `pg_trgm`, `btree_gin`, `pg_stat_statements`), then
+   the `partman` schema and `pg_partman` in it. The restore list leaves the
+   extension entries out, so they must exist first.
+6. Build the restore list and restore as the database's own login:
    `infra/restore-list.sh gratisgis.dump gratisgis.toc && pg_restore -L gratisgis.toc --no-owner --no-privileges --role=gratisgis --exit-on-error -d gratisgis gratisgis.dump`
    (in the trial the list kept 1,350 of 1,376 entries). Keycloak's database:
    `pg_restore --no-owner --no-privileges --role=keycloak --clean --if-exists -d keycloak keycloak.dump`.
-5. `--no-privileges` also leaves out the grants the portal's own logins had.
+7. `--no-privileges` also leaves out the grants the portal's own logins had.
    On an install with the multi-organization logins, run the whole role setup
    now, `infra/postgres/create-db-roles.sh` (the restricted logins have no
    rights until it runs, and `deploy.sh` refuses and `doctor.sh` fails while
    they are missing or too wide). A single-organization install has one login
    that owns everything, so nothing more is needed.
-6. Compare counts as in step 5 of "Moving an existing install", then run
-   `./infra/deploy.sh`.
+8. Compare counts as in step 5 of "Moving an existing install", then run
+   `./infra/deploy.sh`. On Azure, set `vmDatabaseRetired` back to `false` and
+   redeploy the template so the VM backup alerts return, and run
+   `./infra/doctor.sh` to check that the bundled database's own backups run.
 
 Keep the managed server until the bundled database has been through a
 backup and a restore of its own. A stopped server does not stay stopped: see
-"Cost" section of the Azure guide.
+the [Cost section of the Azure guide](azure.md#cost).
 
 ## Extensions and the migrations
 
