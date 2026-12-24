@@ -78,10 +78,18 @@ object PickListRefs {
    * (still running, or it failed): then the shared copy is used, but only for a person who owns a downloaded
    * collection that names the list, so nobody reads a list another person's collection brought.
    */
-  suspend fun read(db: FieldDatabase, scope: AccountScope, id: String, migrated: Boolean): FormEntity? {
+  suspend fun read(
+    db: FieldDatabase,
+    scope: AccountScope,
+    id: String,
+    migrated: Boolean,
+    betweenReads: suspend () -> Unit = {},
+  ): FormEntity? {
     db.forms().get(key(scope, id))?.let { return it }
     if (migrated) return null
-    val shared = db.forms().get(KEY_PREFIX + id) ?: return null
+    betweenReads()
+    // The move may have committed between the two reads: the shared copy is then gone and the person's own is there.
+    val shared = db.forms().get(KEY_PREFIX + id) ?: return db.forms().get(key(scope, id))
     val owns = db.collections().all().any { scope.ownsCollection(it) && id in idsOf(db, it.id) }
     return shared.takeIf { owns }
   }

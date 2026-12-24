@@ -163,7 +163,7 @@ final class PickListHealTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 300_000_000)
             return await PickListRefs.migrate(db: db)
         }
-        let row = await PickListRefs.read(db: db, scope: scope, id: "pl1")
+        let row = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: await PickListRefs.moveDone(db))
         XCTAssertNotNil(row, "the read waited and found the list under the person's own key")
         let moved = try await db.form(id: PickListRefs.key(scope, "pl1"))
         XCTAssertNotNil(moved)
@@ -172,12 +172,12 @@ final class PickListHealTests: XCTestCase {
     func testAReadAfterAFailedMoveFallsBackToTheSharedListOnlyForAnOwnedCollection() async throws {
         let db = try await oldListDatabase()
         db.pickListsMigrated = Task { false }
-        let mine = await PickListRefs.read(db: db, scope: scope, id: "pl1")
+        let mine = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: false)
         XCTAssertNotNil(mine, "the owner reads it")
-        let other = await PickListRefs.read(db: db, scope: AccountScope(userId: "u2", portal: scope.portal), id: "pl1")
+        let other = await PickListRefs.read(db: db, scope: AccountScope(userId: "u2", portal: scope.portal), id: "pl1", migrated: false)
         XCTAssertNil(other, "someone who owns no collection that names it does not")
         db.pickListsMigrated = Task { true }
-        let after = await PickListRefs.read(db: db, scope: scope, id: "pl1")
+        let after = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: true)
         XCTAssertNil(after, "once the move has succeeded the shared copy is never read")
     }
 
@@ -188,5 +188,13 @@ final class PickListHealTests: XCTestCase {
         let done = await PickListRefs.moveDone(db, seconds: 0.3)
         XCTAssertFalse(done)
         XCTAssertLessThan(Date().timeIntervalSince(start), 3.0)
+    }
+
+    func testAMoveThatCommitsBetweenTheTwoReadsStillShowsTheList() async throws {
+        let db = try await oldListDatabase()
+        let row = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: false, betweenReads: {
+            _ = await PickListRefs.migrate(db: db)
+        })
+        XCTAssertNotNil(row, "the shared copy was gone by then, so the person's own copy is read once more")
     }
 }

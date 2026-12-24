@@ -110,4 +110,14 @@ class PickListMigrationTest {
       assertEquals(false, org.gratisgis.field.ui.formcapture.PickListSchemas.moved(app, waitMs = 300))
     }
   }
+
+  @Test
+  fun aMoveThatCommitsBetweenTheTwoReadsStillShowsTheList() {
+    setUpOldList()
+    val mine = checkNotNull(app.accountScope())
+    runBlocking(Dispatchers.IO) {
+      val row = PickListRefs.read(app.db, mine, "pl1", migrated = false, betweenReads = { PickListRefs.migrate(app.db) })
+      assertNotNull("the shared copy was gone by then, so the person's own copy is read once more", row)
+    }
+  }
 }

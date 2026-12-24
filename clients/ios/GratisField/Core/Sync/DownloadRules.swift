@@ -222,11 +222,14 @@ enum PickListRefs {
     /// The pick list `id` as `scope` holds it. It waits for the move from the shared keys; when that has not succeeded the
     /// shared copy is used, but only for a person who owns a downloaded collection that names the list, so nobody reads a
     /// list another person's collection brought. Android `PickListRefs.read`.
-    static func read(db: FieldDatabase, scope: AccountScope, id: String) async -> FormRecord? {
-        let migrated = await moveDone(db)
+    /// `migrated` is `moveDone` asked once for the form, so a form with many lists waits at most once.
+    static func read(db: FieldDatabase, scope: AccountScope, id: String, migrated: Bool,
+                     betweenReads: () async -> Void = {}) async -> FormRecord? {
         if let row = try? await db.form(id: key(scope, id)) { return row }
         if migrated { return nil }
-        guard let shared = try? await db.form(id: keyPrefix + id) else { return nil }
+        await betweenReads()
+        // The move may have committed between the two reads: the shared copy is then gone and the person's own is there.
+        guard let shared = try? await db.form(id: keyPrefix + id) else { return try? await db.form(id: key(scope, id)) }
         var parsed = FormQuestions()
         for collection in (try? await db.allCollections()) ?? [] where scope.ownsCollection(collection) {
             if let ids = try? await idsOf(collection.id, db: db, forms: &parsed), ids.contains(id) { return shared }
