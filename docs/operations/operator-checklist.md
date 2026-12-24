@@ -27,14 +27,17 @@ so on) is not enough on its own. It stops new sign-ins only. Do both:
 
 How to confirm:
 
-- [ ] **Admin > Users** shows the member as off.
-- [ ] **Admin > Audit** shows the change. Export the audit
+- [ ] For every install: **Admin > Users** shows the member as off, and
+      **Admin > Audit** shows the change. Export the audit
       ([request-log.md](request-log.md#3-admin-audit-download)) if you need
       a record for a leaver file.
+- [ ] One-organization install: Keycloak also shows the user as disabled.
+      You may sign out all of the user's sessions there. The portal does not
+      end Keycloak sessions itself, so they can still be listed.
+- [ ] Organization with its own address: leave Keycloak alone. Signing out
+      that login would also sign the person out of their other
+      organizations.
 - [ ] If you know of an API key they made, it no longer works.
-- [ ] A token refresh for that person fails. In the Keycloak admin console
-      you can also sign out all of the user's sessions. The portal does not
-      end Keycloak sessions itself, so they may still be listed.
 
 What still exists after this: unsent work on their phone or browser, and a
 copy of whatever they downloaded for offline use. See sections 3 and 4, and
