@@ -119,7 +119,7 @@ class ConflictReapplier(
     db.queue().delete(row.collectionId, row.id)
     if (photoIds.isNotEmpty()) runCatching { blobDrain?.landed(row, photoIds) }
     // Files no unsent write names any more (the version the person kept left one out) are dealt with now.
-    if (scope != null) runCatching { blobDrain?.sweepEntryFiles(row.collectionId, scope) }
+    scope?.let { sc -> runCatching { blobDrain?.sweepEntryFiles(row.collectionId, sc) } }
     return ReapplyOutcome.Cleared
   }
 
