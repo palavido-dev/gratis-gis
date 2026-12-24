@@ -73,21 +73,32 @@ internal sealed class PortalSession
         var oauth = new OAuthClient(Http, info);
         var tokens = await oauth.SignInAsync(u => Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }), TimeSpan.FromMinutes(3), ct);
         _store.Save(url, tokens);
-        await AttachAsync(url, info, new OAuthCredential(oauth, _store, url, tokens), ct);
+        try { await AttachAsync(url, info, new OAuthCredential(oauth, _store, url, tokens), ct); }
+        catch (PortalException ex) when (ex.StatusCode == 401)
+        {
+            // The portal refused a token it was just given. Do not keep it, and say what will actually help:
+            // signing in again cannot.
+            _store.Clear(url);
+            throw new PortalException(PortalException.ClientNotAllowedMessage, 401) { ClientNotAllowed = true };
+        }
+        catch { _store.Clear(url); throw; }
     }
 
     /// <summary>Quietly pick up a saved sign-in. False when there is none or it has expired.</summary>
     public async Task<bool> TryResumeAsync(string portalUrl, CancellationToken ct = default)
     {
-        try
-        {
-            var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalUrl, ct);
-            var cred = new OAuthCredential(new OAuthClient(Http, info), _store, url);
-            if (!cred.HasSession) return false;
-            await AttachAsync(url, info, cred, ct);
-            return true;
-        }
+        PortalInfo info; string url;
+        try { (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalUrl, ct); }
         catch (PortalException) { return false; }
+        var cred = new OAuthCredential(new OAuthClient(Http, info), _store, url);
+        if (!cred.HasSession) return false;
+        try { await AttachAsync(url, info, cred, ct); return true; }
+        catch (PortalException ex)
+        {
+            // A saved sign-in the portal refuses is of no use; forget it so Pro does not retry it every start.
+            if (ex.StatusCode == 401) _store.Clear(url);
+            return false;
+        }
     }
 
     public async Task SignInWithApiKeyAsync(string portalInput, string apiKey, CancellationToken ct = default)

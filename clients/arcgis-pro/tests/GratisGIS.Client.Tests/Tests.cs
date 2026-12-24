@@ -219,6 +219,18 @@ public class PortalClientTests
     }
 
     [Fact]
+    public async Task AClientThePortalDoesNotAllowGetsAPlainExplanation()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ =>
+            FakeHandler.Json("{\"message\":\"JWT azp is not an allowed client\"}", HttpStatusCode.Unauthorized));
+        var ex = await Assert.ThrowsAsync<PortalException>(() => new ItemsApi(Client(h, new Flaky())).ListAsync());
+        Assert.True(ex.ClientNotAllowed);
+        Assert.Contains("administrator", ex.Message);
+        Assert.Contains("API key", ex.Message);
+        Assert.DoesNotContain("Sign in again", ex.Message);
+    }
+
+    [Fact]
     public async Task RetriesOnceAfterA401WithARefreshedToken()
     {
         var h = new FakeHandler().On(HttpMethod.Get, "/api/items", r =>

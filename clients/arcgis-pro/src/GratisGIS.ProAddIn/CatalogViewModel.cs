@@ -41,6 +41,7 @@ internal sealed class CatalogViewModel : DockPane
     private string _apiKey = ""; public string ApiKey { get => _apiKey; set { SetProperty(ref _apiKey, value); Refresh(); } }
     private string _query = ""; public string Query { get => _query; set => SetProperty(ref _query, value); }
     private string _status = ""; public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    private bool _keyOpen; public bool KeyOptionOpen { get => _keyOpen; set => SetProperty(ref _keyOpen, value); }
     private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); Refresh(); } }
     private ItemSummary? _selected; public ItemSummary? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
     private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set => SetProperty(ref _onlyMine, value); }
@@ -71,7 +72,7 @@ internal sealed class CatalogViewModel : DockPane
         Busy = true;
         try { await work(_cts.Token); }
         catch (OperationCanceledException) { Status = "Cancelled."; }
-        catch (PortalException ex) { Status = ex.Message; }
+        catch (PortalException ex) { Status = ex.Message; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
         catch (Exception ex) { Status = "Something went wrong: " + ex.Message; }
         finally { Busy = false; }
     }

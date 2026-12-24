@@ -159,6 +159,9 @@ public sealed class PortalClient
             var detail = await ReadErrorAsync(res, ct).ConfigureAwait(false);
             var status = (int)res.StatusCode;
             res.Dispose();
+            // The API names this case: a valid token from a client the portal does not allow.
+            if (status == 401 && detail.Contains("allowed client", StringComparison.OrdinalIgnoreCase))
+                throw new PortalException(PortalException.ClientNotAllowedMessage, 401) { ClientNotAllowed = true };
             throw new PortalException(status switch
             {
                 401 => "The portal did not accept your sign-in. Sign in again.",

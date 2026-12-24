@@ -19,7 +19,7 @@
       <TextBlock Text="Portal address" Margin="0,0,0,2" />
       <TextBox Text="{Binding PortalAddress, UpdateSourceTrigger=PropertyChanged}" />
       <Button Content="Sign in with your browser" Command="{Binding SignInCommand}" Margin="0,8,0,0" Padding="8,4" />
-      <Expander Header="Use a personal API key instead" Margin="0,12,0,0">
+      <Expander Header="Use a personal API key instead" Margin="0,12,0,0" IsExpanded="{Binding KeyOptionOpen, Mode=TwoWay}">
         <StackPanel Margin="0,6,0,0">
           <TextBlock TextWrapping="Wrap" Text="For accounts that cannot use the browser. Make a key under your profile in the portal." />
           <PasswordBox x:Name="KeyBox" PasswordChanged="OnKeyChanged" Margin="0,6,0,0" />
