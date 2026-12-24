@@ -244,13 +244,17 @@ public static class MapBuilder
         ["access"] = new Dictionary<string, object?> { ["policy"] = "inherit", ["entries"] = Array.Empty<string>() },
     };
 
-    /// <summary>Web Mercator zoom for a map scale denominator at a latitude (96 dpi screen).</summary>
+    /// <summary>
+    /// The portal's zoom for a map scale denominator at a latitude: MapLibre zoom on 512 pixel tiles, 96 dpi screen,
+    /// the same as <c>zoomForScale</c> in the portal's web-mercator.ts. At 40N, 1:24,000 is 13.2.
+    /// </summary>
     public static double ZoomForScale(double scale, double latitudeDeg)
     {
         if (scale <= 0) return 2;
-        const double z0 = 559082264.0287178;
+        const double earthCircumference = 40075016.686;
+        const double metersPerCssPixel = 0.0254 / 96;
         var lat = Math.Clamp(latitudeDeg, -85.051129, 85.051129);
-        var z = Math.Log2(z0 * Math.Cos(lat * Math.PI / 180) / scale);
+        var z = Math.Log2(earthCircumference * Math.Cos(lat * Math.PI / 180) / (512 * scale * metersPerCssPixel));
         return Math.Clamp(z, 0, 22);
     }
 }

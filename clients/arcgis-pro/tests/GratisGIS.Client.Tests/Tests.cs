@@ -498,10 +498,13 @@ public class MapBuilderTests
     }
 
     [Fact]
-    public void ZoomForScaleIsSane()
+    public void ZoomForScaleMatchesThePortal()
     {
-        Assert.InRange(MapBuilder.ZoomForScale(559082264.0287178, 0), -0.01, 0.01);
-        Assert.InRange(MapBuilder.ZoomForScale(1, 0), 22, 22);
+        // The portal's zoomForScale: MapLibre zoom on 512 px tiles at 96 dpi.
+        Assert.Equal(13.2, MapBuilder.ZoomForScale(24000, 40), 1);
+        Assert.Equal(11.15, MapBuilder.ZoomForScale(100000, 40), 2);
+        Assert.Equal(0.0, MapBuilder.ZoomForScale(295829355.45, 0), 1);   // zoom 0 shows the world at 1:295,829,355 at the equator
+        Assert.Equal(22.0, MapBuilder.ZoomForScale(1, 0), 3);
         Assert.True(MapBuilder.ZoomForScale(24000, 34) > MapBuilder.ZoomForScale(100000, 34));
     }
 }
