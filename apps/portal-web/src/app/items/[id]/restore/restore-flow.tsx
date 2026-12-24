@@ -1,0 +1,1205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Check, Loader2, RotateCcw, Undo2 } from 'lucide-react';
+
+import {
+  DEFAULT_MAX_RECORDS,
+  KIND_COLOR,
+  KIND_LABEL,
+  KIND_ORDER,
+  changeSummary,
+  editedAfterChip,
+  filterBody,
+  fromLocalInput,
+  periodAround,
+  planLines,
+  quickPeriods,
+  representativePoint,
+  reviewSelection,
+  shortId,
+  toLocalInput,
+  type Change,
+  type Person,
+  type RestoreKind,
+  type RunRow,
+  type RunView,
+  type SearchFilters,
+  type Session,
+  type Summary,
+} from '@/lib/restore-flow';
+import { useFormat } from '@/lib/i18n/format';
+import { RestoreMap } from './restore-map';
+
+type Bbox = [number, number, number, number];
+type Step = 'when' | 'find' | 'decide' | 'review' | 'done';
+
+export interface RestoreLayer {
+  id: string;
+  label: string;
+}
+
+interface Props {
+  itemId: string;
+  itemTitle: string;
+  layers: RestoreLayer[];
+  initialLayerId: string;
+  maxRecords?: number;
+}
+
+/** One call to the restore API: JSON in, JSON out, and the server's own plain message on failure. */
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    ...(body !== undefined
+      ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+      : {}),
+  });
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok) {
+    const m = (parsed as { message?: unknown } | null)?.message;
+    const msg = Array.isArray(m) ? m.join(' ') : typeof m === 'string' ? m : null;
+    throw new Error(msg ?? `Something went wrong (${res.status}).`);
+  }
+  return parsed as T;
+}
+
+const btn =
+  'inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 py-1.5 text-sm text-ink-1 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50';
+const btnPrimary =
+  'inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50';
+const input =
+  'rounded-md border border-border bg-surface-0 px-2 py-1 text-sm text-ink-0 focus:outline-none focus:ring-1 focus:ring-accent';
+
+const STEPS: Array<{ key: Step; label: string }> = [
+  { key: 'when', label: 'When' },
+  { key: 'find', label: 'Find' },
+  { key: 'decide', label: 'Decide' },
+  { key: 'review', label: 'Review' },
+];
+
+export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxRecords }: Props) {
+  const max = maxRecords ?? DEFAULT_MAX_RECORDS;
+  const fmt = useFormat();
+  const [step, setStep] = useState<Step>('when');
+  const [layerId, setLayerId] = useState(initialLayerId);
+  const base = `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerId)}`;
+  const api = `${base}/restore`;
+  const layerLabel = layers.find((l) => l.id === layerId)?.label ?? layerId;
+
+  // When
+  const now = useMemo(() => new Date(), []);
+  const [fromStr, setFromStr] = useState(() => toLocalInput(new Date(now.getTime() - 3_600_000)));
+  const [toStr, setToStr] = useState(() => toLocalInput(now));
+  const [editor, setEditor] = useState<Person | null>(null);
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
+  const [sessionsErr, setSessionsErr] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
+
+  // Find
+  const [search, setSearch] = useState<{ id: string; candidates: number } | null>(null);
+  const [baseSummary, setBaseSummary] = useState<Summary | null>(null);
+  const [filters, setFilters] = useState<SearchFilters>({});
+  const [fieldText, setFieldText] = useState('');
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [rows, setRows] = useState<Change[]>([]);
+  const [nextAfter, setNextAfter] = useState<string | null>(null);
+  const [rowsBusy, setRowsBusy] = useState(false);
+  const [findErr, setFindErr] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Map<string, Change>>(new Map());
+  const [focus, setFocus] = useState<{ point: [number, number]; at: number } | null>(null);
+  const [fit, setFit] = useState<Bbox | null>(null);
+  const view = useRef<Bbox | null>(null);
+  const [selectAllBusy, setSelectAllBusy] = useState(false);
+  const generation = useRef(0);
+
+  // Decide and review
+  const [mode, setMode] = useState<'fields' | 'whole'>('fields');
+  const [removeAdded, setRemoveAdded] = useState(false);
+  const [includeEditedAfter, setIncludeEditedAfter] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [applying, setApplying] = useState(false);
+  const [applyErr, setApplyErr] = useState<string | null>(null);
+
+  // Done
+  const [run, setRun] = useState<RunView | null>(null);
+  const [runRows, setRunRows] = useState<RunRow[]>([]);
+  const [confirmUndo, setConfirmUndo] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [undoErr, setUndoErr] = useState<string | null>(null);
+
+  const chosenList = useMemo(() => [...chosen.values()], [chosen]);
+  const review = useMemo(
+    () => reviewSelection(chosenList, { removeAdded, includeEditedAfter, maxRecords: max }),
+    [chosenList, removeAdded, includeEditedAfter, max],
+  );
+
+  // The layer's extent, to start the map there.
+  useEffect(() => {
+    let cancelled = false;
+    setFit(null);
+    void (async () => {
+      try {
+        const r = await call<{ bbox: Bbox | null }>('GET', `${base}/filtered-extent`);
+        if (!cancelled && r.bbox && r.bbox.length === 4) setFit(r.bbox);
+      } catch {
+        /* the map then starts zoomed out */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [base]);
+
+  const period = useCallback(() => {
+    const from = fromLocalInput(fromStr);
+    const to = fromLocalInput(toStr);
+    if (!from || !to) return { error: 'Choose a start and an end.' as const };
+    if (to.getTime() <= from.getTime())
+      return { error: 'The end has to be after the start.' as const };
+    return { from, to };
+  }, [fromStr, toStr]);
+
+  const applyPeriod = (from: Date, to: Date) => {
+    setFromStr(toLocalInput(from));
+    setToStr(toLocalInput(to));
+    setSessions(null);
+  };
+
+  const loadSessions = async () => {
+    const p = period();
+    if ('error' in p) {
+      setSessionsErr(p.error ?? null);
+      return;
+    }
+    setSessionsBusy(true);
+    setSessionsErr(null);
+    try {
+      const r = await call<{ sessions: Session[] }>('POST', `${api}/sessions`, {
+        from: p.from.toISOString(),
+        to: p.to.toISOString(),
+      });
+      setSessions(r.sessions);
+    } catch (e) {
+      setSessionsErr(e instanceof Error ? e.message : 'Could not load the busy times.');
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  const loadSummary = useCallback(
+    async (sid: string, f: SearchFilters) =>
+      call<Summary>('POST', `${api}/searches/${sid}/summary`, filterBody(f)),
+    [api],
+  );
+
+  const loadRows = useCallback(
+    async (sid: string, f: SearchFilters, after: string | null, gen: number) => {
+      setRowsBusy(true);
+      try {
+        const r = await call<{ items: Change[]; nextAfter: string | null }>(
+          'POST',
+          `${api}/searches/${sid}/changes`,
+          { ...filterBody(f), limit: 100, ...(after ? { after } : {}) },
+        );
+        if (gen !== generation.current) return;
+        setRows((prev) => (after ? [...prev, ...r.items] : r.items));
+        setNextAfter(r.nextAfter);
+      } catch (e) {
+        if (gen === generation.current)
+          setFindErr(e instanceof Error ? e.message : 'Could not load the list.');
+      } finally {
+        if (gen === generation.current) setRowsBusy(false);
+      }
+    },
+    [api],
+  );
+
+  // A new search or new filters: counts and the first page again.
+  useEffect(() => {
+    if (!search) return;
+    const gen = ++generation.current;
+    setFindErr(null);
+    setRows([]);
+    setNextAfter(null);
+    void (async () => {
+      try {
+        const s = await loadSummary(search.id, filters);
+        if (gen !== generation.current) return;
+        setSummary(s);
+      } catch (e) {
+        if (gen === generation.current)
+          setFindErr(e instanceof Error ? e.message : 'Could not count the records.');
+      }
+    })();
+    void loadRows(search.id, filters, null, gen);
+  }, [search, filters, loadSummary, loadRows]);
+
+  const startSearch = async () => {
+    const p = period();
+    if ('error' in p) {
+      setCreateErr(p.error ?? null);
+      return;
+    }
+    setCreating(true);
+    setCreateErr(null);
+    try {
+      if (search) void call('DELETE', `${api}/searches/${search.id}`).catch(() => undefined);
+      const made = await call<{ id: string; candidates: number }>('POST', `${api}/searches`, {
+        from: p.from.toISOString(),
+        to: p.to.toISOString(),
+        ...(editor ? { editor: editor.id } : {}),
+      });
+      const first = await loadSummary(made.id, {});
+      setBaseSummary(first);
+      setSummary(first);
+      setFilters({});
+      setFieldText('');
+      setChosen(new Map());
+      setSearch({ id: made.id, candidates: made.candidates });
+      setStep('find');
+    } catch (e) {
+      setCreateErr(e instanceof Error ? e.message : 'Could not look at that period.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const toggleKind = (k: RestoreKind) =>
+    setFilters((f) => {
+      const set = new Set(f.kinds ?? []);
+      if (set.has(k)) set.delete(k);
+      else set.add(k);
+      const kinds = KIND_ORDER.filter((x) => set.has(x));
+      const { kinds: _drop, ...rest } = f;
+      void _drop;
+      return kinds.length > 0 ? { ...rest, kinds } : rest;
+    });
+
+  const setFilter = (patch: Partial<SearchFilters>, remove: Array<keyof SearchFilters> = []) =>
+    setFilters((f) => {
+      const next: SearchFilters = { ...f, ...patch };
+      for (const k of remove) delete next[k];
+      return next;
+    });
+
+  const toggleRow = (c: Change) =>
+    setChosen((prev) => {
+      const next = new Map(prev);
+      if (next.has(c.id)) next.delete(c.id);
+      else if (next.size < max) next.set(c.id, c);
+      return next;
+    });
+
+  const selectAllShown = async () => {
+    if (!search || !summary || summary.total > max) return;
+    setSelectAllBusy(true);
+    setFindErr(null);
+    try {
+      let all = rows;
+      let after = nextAfter;
+      while (after) {
+        const r = await call<{ items: Change[]; nextAfter: string | null }>(
+          'POST',
+          `${api}/searches/${search.id}/changes`,
+          { ...filterBody(filters), limit: 100, after },
+        );
+        all = [...all, ...r.items];
+        after = r.nextAfter;
+      }
+      setChosen((prev) => {
+        const next = new Map(prev);
+        for (const c of all) if (next.size < max || next.has(c.id)) next.set(c.id, c);
+        return next;
+      });
+      setRows(all);
+      setNextAfter(null);
+    } catch (e) {
+      setFindErr(e instanceof Error ? e.message : 'Could not select them.');
+    } finally {
+      setSelectAllBusy(false);
+    }
+  };
+
+  const flyTo = (c: Change) => {
+    const p = representativePoint(c.location) ?? representativePoint(c.previousLocation);
+    if (p) setFocus({ point: p, at: Date.now() });
+  };
+
+  const doApply = async () => {
+    if (!search) return;
+    setApplying(true);
+    setApplyErr(null);
+    try {
+      const r = await call<{ run: RunView }>('POST', `${api}/searches/${search.id}/apply`, {
+        entities: chosenList.map((c) => c.id),
+        mode,
+        removeAdded,
+        includeEditedAfter,
+      });
+      setRun(r.run);
+      setConfirmUndo(false);
+      setUndoErr(null);
+      const rr = await call<{ items: RunRow[] }>(
+        'GET',
+        `${api}/runs/${r.run.id}/rows?onlySkipped=true&limit=200`,
+      );
+      setRunRows(rr.items);
+      setStep('done');
+    } catch (e) {
+      setApplyErr(e instanceof Error ? e.message : 'The restore did not run.');
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const doUndo = async () => {
+    if (!run) return;
+    setUndoing(true);
+    setUndoErr(null);
+    try {
+      const r = await call<{ run: RunView }>('POST', `${api}/runs/${run.id}/undo`);
+      setRun(r.run);
+      setConfirmUndo(false);
+    } catch (e) {
+      setUndoErr(e instanceof Error ? e.message : 'The undo did not run.');
+    } finally {
+      setUndoing(false);
+    }
+  };
+
+  const restart = () => {
+    setStep('when');
+    setSearch(null);
+    setChosen(new Map());
+    setRun(null);
+    setRunRows([]);
+    setTyped('');
+    setSummary(null);
+    setBaseSummary(null);
+  };
+
+  const stepIndex = STEPS.findIndex((s) => s.key === step);
+  const typedOk = !review.needsTypedCount || typed.trim() === String(review.count);
+  const noChosen = chosen.size === 0;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-6 py-8">
+      <header className="mb-5">
+        <p className="text-sm text-muted">
+          <Link href={`/items/${itemId}`} className="hover:underline">
+            {itemTitle}
+          </Link>
+          {' › '}Restore to a time
+        </p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+          Restore {layerLabel} to an earlier time
+        </h1>
+        {step !== 'done' ? (
+          <ol className="mt-3 flex flex-wrap gap-2 text-xs" aria-label="Steps">
+            {STEPS.map((s, i) => (
+              <li
+                key={s.key}
+                aria-current={i === stepIndex ? 'step' : undefined}
+                className={`rounded-full border px-2.5 py-0.5 ${
+                  i === stepIndex
+                    ? 'border-accent bg-accent text-accent-foreground'
+                    : i < stepIndex
+                      ? 'border-border bg-surface-2 text-ink-1'
+                      : 'border-border text-muted'
+                }`}
+              >
+                {i + 1}. {s.label}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </header>
+
+      {step === 'when' ? (
+        <section className="max-w-3xl space-y-5">
+          <p className="text-sm text-muted">
+            Pick the period of the mistake. You will see what changed in it, choose what to put
+            back, and can undo the restore afterwards. Records keep their ids, so nothing is
+            duplicated.
+          </p>
+          {layers.length > 1 ? (
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-ink-0">Layer</span>
+              <select
+                className={input}
+                value={layerId}
+                onChange={(e) => {
+                  setLayerId(e.target.value);
+                  setSessions(null);
+                }}
+              >
+                {layers.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          <div>
+            <p className="mb-1 text-sm font-medium text-ink-0">Quick choices</p>
+            <div className="flex flex-wrap gap-2">
+              {quickPeriods(new Date()).map((q) => (
+                <button
+                  key={q.key}
+                  type="button"
+                  className={btn}
+                  onClick={() => applyPeriod(q.from, q.to)}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="mb-1 block font-medium text-ink-0">From</span>
+              <input
+                type="datetime-local"
+                className={input}
+                value={fromStr}
+                onChange={(e) => {
+                  setFromStr(e.target.value);
+                  setSessions(null);
+                }}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1 block font-medium text-ink-0">To</span>
+              <input
+                type="datetime-local"
+                className={input}
+                value={toStr}
+                onChange={(e) => {
+                  setToStr(e.target.value);
+                  setSessions(null);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className={btn}
+              onClick={() => void loadSessions()}
+              disabled={sessionsBusy}
+            >
+              {sessionsBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              Show busy times
+            </button>
+          </div>
+
+          {sessionsErr ? <p className="text-sm text-danger">{sessionsErr}</p> : null}
+          {sessions ? (
+            sessions.length === 0 ? (
+              <p className="text-sm text-muted">Nobody edited this layer in that period.</p>
+            ) : (
+              <div>
+                <p className="mb-1 text-sm font-medium text-ink-0">Busy times in this period</p>
+                <p className="mb-2 text-xs text-muted">
+                  One person&apos;s edits close together count as one stretch. Click one to use it.
+                </p>
+                <ul className="divide-y divide-border rounded-md border border-border bg-surface-0">
+                  {sessions.slice(0, 12).map((s, i) => (
+                    <li key={`${s.editor.id}-${s.from}-${i}`}>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-2"
+                        onClick={() => {
+                          const p = periodAround(s);
+                          applyPeriod(p.from, p.to);
+                          setEditor(s.editor);
+                        }}
+                      >
+                        <span>
+                          <span className="font-medium">{s.editor.name}</span>{' '}
+                          <span className="text-muted">
+                            {fmt.dateTime(s.from)} to {fmt.dateTime(s.to)}
+                          </span>
+                        </span>
+                        <span className="text-xs text-muted">
+                          {s.records.toLocaleString('en-US')}{' '}
+                          {s.records === 1 ? 'record' : 'records'}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          ) : null}
+
+          {editor ? (
+            <p className="flex items-center gap-2 text-sm">
+              Only edits by <strong>{editor.name}</strong>.
+              <button
+                type="button"
+                className="text-accent hover:underline"
+                onClick={() => setEditor(null)}
+              >
+                Clear
+              </button>
+            </p>
+          ) : null}
+
+          {createErr ? (
+            <p role="alert" className="flex items-start gap-2 text-sm text-danger">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              {createErr}
+            </p>
+          ) : null}
+          <div>
+            <button
+              type="button"
+              className={btnPrimary}
+              onClick={() => void startSearch()}
+              disabled={creating}
+            >
+              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Find the changed records
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {step === 'find' && search ? (
+        <section>
+          <p className="mb-3 text-sm text-muted">
+            {(baseSummary?.total ?? search.candidates).toLocaleString('en-US')} records changed in
+            this period. None are chosen yet. Narrow down, then choose.
+          </p>
+
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            {KIND_ORDER.filter((k) => (baseSummary?.byKind[k] ?? 0) > 0).map((k) => {
+              const on = filters.kinds?.includes(k) ?? false;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleKind(k)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${
+                    on
+                      ? 'border-ink-0 bg-surface-2 font-medium'
+                      : 'border-border bg-surface-0 hover:bg-surface-2'
+                  }`}
+                >
+                  <span
+                    className="inline-block h-2 w-2 rounded-full"
+                    style={{ backgroundColor: KIND_COLOR[k] }}
+                    aria-hidden
+                  />
+                  {(baseSummary?.byKind[k] ?? 0).toLocaleString('en-US')}{' '}
+                  {KIND_LABEL[k].toLowerCase()}
+                </button>
+              );
+            })}
+            {baseSummary && baseSummary.byEditor.length > 1 ? (
+              <label className="inline-flex items-center gap-1 text-xs">
+                <span className="text-muted">Person</span>
+                <select
+                  className={input}
+                  value={filters.editor ?? ''}
+                  onChange={(e) =>
+                    e.target.value
+                      ? setFilter({ editor: e.target.value })
+                      : setFilter({}, ['editor'])
+                  }
+                >
+                  <option value="">Anyone</option>
+                  {baseSummary.byEditor.map((p) => (
+                    <option key={p.editor.id} value={p.editor.id}>
+                      {p.editor.name} ({p.records.toLocaleString('en-US')})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="inline-flex items-center gap-1 text-xs">
+              <span className="text-muted">Field</span>
+              <input
+                className={`${input} w-32`}
+                value={fieldText}
+                placeholder="any"
+                onChange={(e) => setFieldText(e.target.value)}
+                onBlur={() =>
+                  fieldText.trim()
+                    ? setFilter({ field: fieldText.trim() })
+                    : setFilter({}, ['field'])
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+              />
+            </label>
+            {baseSummary && baseSummary.withoutLocation > 0 ? (
+              <label className="inline-flex items-center gap-1 text-xs">
+                <input
+                  type="checkbox"
+                  checked={filters.includeNoLocation === true}
+                  onChange={(e) =>
+                    e.target.checked
+                      ? setFilter({ includeNoLocation: true })
+                      : setFilter({}, ['includeNoLocation'])
+                  }
+                />
+                Include {baseSummary.withoutLocation.toLocaleString('en-US')} with no location
+              </label>
+            ) : null}
+            <span className="ml-auto text-xs text-muted">
+              Showing {(summary?.total ?? 0).toLocaleString('en-US')} of{' '}
+              {(baseSummary?.total ?? search.candidates).toLocaleString('en-US')}
+            </span>
+          </div>
+
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+            {filters.bbox ? (
+              <>
+                <span className="rounded-full border border-border bg-surface-2 px-2.5 py-0.5">
+                  Area: map view
+                </span>
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => setFilter({}, ['bbox'])}
+                >
+                  Clear area
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className={btn}
+                onClick={() =>
+                  view.current &&
+                  setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox })
+                }
+              >
+                Use this map view as the area
+              </button>
+            )}
+            <span className="text-muted">
+              Click a row to find it on the map. Zoomed out, dots become counted groups.
+            </span>
+          </div>
+
+          {findErr ? (
+            <p role="alert" className="mb-2 flex items-start gap-2 text-sm text-danger">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              {findErr}
+            </p>
+          ) : null}
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+            <div className="min-w-0">
+              <div className="max-h-[640px] overflow-auto rounded-md border border-border">
+                <table className="w-full text-sm">
+                  <thead className="bg-surface-2 text-left text-xs text-muted">
+                    <tr>
+                      <th className="w-8 px-2 py-1.5" />
+                      <th className="px-2 py-1.5">Record</th>
+                      <th className="px-2 py-1.5">Change</th>
+                      <th className="px-2 py-1.5">Who</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border bg-surface-0">
+                    {rows.map((c) => {
+                      const chip = editedAfterChip(c);
+                      return (
+                        <tr
+                          key={c.id}
+                          className="cursor-pointer hover:bg-surface-2"
+                          onClick={() => flyTo(c)}
+                        >
+                          <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Choose record ${shortId(c.id)}`}
+                              checked={chosen.has(c.id)}
+                              disabled={!chosen.has(c.id) && chosen.size >= max}
+                              onChange={() => toggleRow(c)}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 font-mono text-xs">{shortId(c.id)}</td>
+                          <td className="px-2 py-1.5">
+                            <span
+                              className="mr-1.5 rounded px-1.5 py-0.5 text-2xs font-medium text-white"
+                              style={{ backgroundColor: KIND_COLOR[c.kind] }}
+                            >
+                              {KIND_LABEL[c.kind]}
+                            </span>
+                            {c.kind === 'changed' ? (
+                              <span className="text-xs">{changeSummary(c)}</span>
+                            ) : null}
+                            {c.kind === 'moved' ? (
+                              <span className="text-xs">to a new place</span>
+                            ) : null}
+                            {chip ? (
+                              <span className="ml-1.5 rounded bg-warn/15 px-1.5 py-0.5 text-2xs text-ink-0">
+                                {chip}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="px-2 py-1.5 text-xs">
+                            {c.editors.map((p) => p.name).join(', ')}
+                            {c.alsoEditedBy.length > 0 ? (
+                              <span className="ml-1 text-muted">
+                                + {c.alsoEditedBy.map((p) => p.name).join(', ')}
+                              </span>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {rows.length === 0 && !rowsBusy ? (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-6 text-center text-sm text-muted">
+                          No records match these filters.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-2 flex items-center gap-3 text-xs text-muted">
+                {rowsBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {nextAfter ? (
+                  <button
+                    type="button"
+                    className="text-accent hover:underline"
+                    onClick={() =>
+                      search && void loadRows(search.id, filters, nextAfter, generation.current)
+                    }
+                  >
+                    Show 100 more
+                  </button>
+                ) : null}
+                <span>
+                  The list has no names yet, only the start of each record&apos;s id. Use the map
+                  and the Who column to tell them apart.
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={!summary || summary.total === 0 || summary.total > max || selectAllBusy}
+                  onClick={() => void selectAllShown()}
+                >
+                  {selectAllBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  Choose the {(summary?.total ?? 0).toLocaleString('en-US')} shown
+                </button>
+                {summary && summary.total > max ? (
+                  <span className="text-xs text-muted">
+                    That is more than {max.toLocaleString('en-US')}, the most one restore can do.
+                    Narrow it down first.
+                  </span>
+                ) : null}
+                {chosen.size > 0 ? (
+                  <button
+                    type="button"
+                    className="text-xs text-accent hover:underline"
+                    onClick={() => setChosen(new Map())}
+                  >
+                    Clear the {chosen.size.toLocaleString('en-US')} chosen
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+              <RestoreMap
+                itemId={itemId}
+                layerId={layerId}
+                searchId={search.id}
+                filters={filters}
+                chosen={chosenList}
+                fit={fit}
+                focus={focus}
+                height={560}
+                onView={(b) => {
+                  view.current = b;
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex items-center gap-2">
+            <button type="button" className={btn} onClick={() => setStep('when')}>
+              <ArrowLeft className="h-3.5 w-3.5" /> Back
+            </button>
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={noChosen}
+              onClick={() => setStep('decide')}
+            >
+              Continue ({chosen.size.toLocaleString('en-US')} chosen)
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {step === 'decide' ? (
+        <section className="max-w-3xl space-y-5">
+          <p className="text-sm">
+            <strong>{review.count.toLocaleString('en-US')}</strong>{' '}
+            {review.count === 1 ? 'record' : 'records'} chosen. Say how to put them back.
+          </p>
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium text-ink-0">What to put back</legend>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="mode"
+                checked={mode === 'fields'}
+                onChange={() => setMode('fields')}
+                className="mt-1"
+              />
+              <span>
+                <strong>Only what the mistaken edits changed</strong> (recommended). Other
+                people&apos;s good edits to the same records stay. A field that was changed again
+                afterwards is left alone and listed.
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="mode"
+                checked={mode === 'whole'}
+                onChange={() => setMode('whole')}
+                className="mt-1"
+              />
+              <span>
+                <strong>The whole record, as it was</strong>. Any record somebody else edited as
+                well is left alone.
+              </span>
+            </label>
+          </fieldset>
+          {review.byKind.added > 0 ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={removeAdded}
+                onChange={(e) => setRemoveAdded(e.target.checked)}
+                className="mt-1"
+              />
+              <span>
+                Also remove the {review.byKind.added.toLocaleString('en-US')}{' '}
+                {review.byKind.added === 1 ? 'record' : 'records'} that were added in this period. A
+                record that has related records or was edited since is kept.
+              </span>
+            </label>
+          ) : null}
+          {review.editedAfter > 0 ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={includeEditedAfter}
+                onChange={(e) => setIncludeEditedAfter(e.target.checked)}
+                className="mt-1"
+              />
+              <span>
+                Also act on the {review.editedAfter.toLocaleString('en-US')}{' '}
+                {review.editedAfter === 1 ? 'record' : 'records'} edited again after the period.
+                Only fields that still hold the mistaken value are put back. Left unticked, they are
+                left alone.
+              </span>
+            </label>
+          ) : null}
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {planLines(review, { removeAdded }).map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <div className="flex items-center gap-2">
+            <button type="button" className={btn} onClick={() => setStep('find')}>
+              <ArrowLeft className="h-3.5 w-3.5" /> Back
+            </button>
+            <button type="button" className={btnPrimary} onClick={() => setStep('review')}>
+              Review
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {step === 'review' && search ? (
+        <section className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+          <div className="space-y-3">
+            <div className="rounded-md border border-border bg-surface-0 px-3 py-2 text-sm font-medium">
+              {review.count.toLocaleString('en-US')} {review.count === 1 ? 'record' : 'records'}
+            </div>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {planLines(review, { removeAdded }).map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+            <div className="rounded-md border border-border bg-surface-0 p-3">
+              <p className="mb-1 text-sm font-medium">Edited by</p>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-border">
+                  {review.people.slice(0, 5).map((p) => (
+                    <tr key={p.name}>
+                      <td className="py-1">{p.name}</td>
+                      <td className="py-1 text-right">{p.records.toLocaleString('en-US')}</td>
+                    </tr>
+                  ))}
+                  {review.people.length > 5 ? (
+                    <tr>
+                      <td className="py-1">{review.people.length - 5} other people</td>
+                      <td className="py-1 text-right">
+                        {review.people
+                          .slice(5)
+                          .reduce((n, p) => n + p.records, 0)
+                          .toLocaleString('en-US')}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            {review.warnings.length > 0 ? (
+              <div className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm" role="note">
+                <p className="mb-1 font-medium">Check this selection.</p>
+                <ul className="list-disc space-y-1 pl-5">
+                  {review.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="rounded-md border border-success/40 bg-success/10 p-3 text-sm">
+                One person, one area. This looks like a single mistake.
+              </p>
+            )}
+            {review.tooMany ? (
+              <p role="alert" className="text-sm text-danger">
+                That is more than {max.toLocaleString('en-US')} records, the most one restore can
+                do. Go back and choose fewer.
+              </p>
+            ) : null}
+            {review.needsTypedCount ? (
+              <label className="block rounded-md border border-border bg-surface-0 p-3 text-sm">
+                To continue, type the number of records:
+                <input
+                  className={`${input} ml-2 w-24`}
+                  inputMode="numeric"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  aria-label="Type the number of records to confirm"
+                />
+              </label>
+            ) : null}
+            <p className="text-xs text-muted">
+              Nothing is overwritten that someone changed since. You can undo this restore
+              afterwards.
+            </p>
+            {applyErr ? (
+              <p role="alert" className="flex items-start gap-2 text-sm text-danger">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                {applyErr}
+              </p>
+            ) : null}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={applying || review.tooMany || !typedOk || review.count === 0}
+                onClick={() => void doApply()}
+              >
+                {applying ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-4 w-4" />
+                )}
+                Restore {review.count.toLocaleString('en-US')}{' '}
+                {review.count === 1 ? 'record' : 'records'}
+              </button>
+              <button
+                type="button"
+                className={btn}
+                onClick={() => setStep('find')}
+                disabled={applying}
+              >
+                Back and narrow it down
+              </button>
+            </div>
+          </div>
+          <RestoreMap
+            itemId={itemId}
+            layerId={layerId}
+            searchId={search.id}
+            filters={{}}
+            chosen={chosenList}
+            dimOthers
+            fit={fit}
+            focus={focus}
+            height={460}
+            className="self-start"
+          />
+        </section>
+      ) : null}
+
+      {step === 'done' && run ? (
+        <DoneStep
+          run={run}
+          rows={runRows}
+          layerLabel={layerLabel}
+          itemId={itemId}
+          confirmUndo={confirmUndo}
+          setConfirmUndo={setConfirmUndo}
+          undoing={undoing}
+          undoErr={undoErr}
+          onUndo={() => void doUndo()}
+          onAgain={restart}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const COUNT_LABEL: Array<[string, string]> = [
+  ['restored', 'restored'],
+  ['partly', 'restored in part (a field was changed again)'],
+  ['skipped', 'left alone'],
+];
+
+function DoneStep(props: {
+  run: RunView;
+  rows: RunRow[];
+  layerLabel: string;
+  itemId: string;
+  confirmUndo: boolean;
+  setConfirmUndo: (v: boolean) => void;
+  undoing: boolean;
+  undoErr: string | null;
+  onUndo: () => void;
+  onAgain: () => void;
+}) {
+  const { run, rows } = props;
+  const undone = run.status === 'undone';
+  const partial = run.status === 'partial';
+  return (
+    <section className="max-w-3xl space-y-4">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">
+        {undone ? <Undo2 className="h-5 w-5" /> : <Check className="h-5 w-5 text-success" />}
+        {undone
+          ? 'The restore was undone'
+          : partial
+            ? 'The restore stopped part of the way'
+            : 'The restore is done'}
+      </h2>
+      {partial ? (
+        <p className="text-sm text-muted">
+          Some records were restored before it stopped. You can undo what was done, or run the
+          search again.
+        </p>
+      ) : null}
+      <ul className="space-y-1 text-sm">
+        {COUNT_LABEL.map(([k, label]) =>
+          (run.counts[k] ?? 0) > 0 ? (
+            <li key={k}>
+              <strong>{(run.counts[k] ?? 0).toLocaleString('en-US')}</strong> {label}
+            </li>
+          ) : null,
+        )}
+      </ul>
+      {undone && run.undoCounts ? (
+        <p className="text-sm">
+          Undo put back <strong>{(run.undoCounts.undone ?? 0).toLocaleString('en-US')}</strong>{' '}
+          records
+          {(run.undoCounts.skipped ?? 0) > 0
+            ? ` and left ${(run.undoCounts.skipped ?? 0).toLocaleString('en-US')} alone because they were edited since`
+            : ''}
+          .
+        </p>
+      ) : null}
+
+      {rows.length > 0 ? (
+        <div>
+          <p className="mb-1 text-sm font-medium">Left alone, or only partly restored</p>
+          <ul className="max-h-72 divide-y divide-border overflow-auto rounded-md border border-border bg-surface-0 text-sm">
+            {rows.map((r) => (
+              <li key={r.id} className="px-3 py-1.5">
+                <span className="mr-2 font-mono text-xs">{shortId(r.id)}</span>
+                {r.message ??
+                  (r.leftFields.length > 0
+                    ? `${r.leftFields.join(', ')} ${r.leftFields.length === 1 ? 'was' : 'were'} changed again${r.leftBy ? ` by ${r.leftBy}` : ''}, so left as it is.`
+                    : 'Left alone.')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {props.undoErr ? (
+        <p role="alert" className="flex items-start gap-2 text-sm text-danger">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {props.undoErr}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {!undone ? (
+          props.confirmUndo ? (
+            <>
+              <span className="text-sm">
+                Undo this restore? Records someone has edited since keep their edit.
+              </span>
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={props.undoing}
+                onClick={props.onUndo}
+              >
+                {props.undoing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Undo2 className="h-4 w-4" />
+                )}
+                Yes, undo it
+              </button>
+              <button
+                type="button"
+                className={btn}
+                disabled={props.undoing}
+                onClick={() => props.setConfirmUndo(false)}
+              >
+                Keep the restore
+              </button>
+            </>
+          ) : (
+            <button type="button" className={btn} onClick={() => props.setConfirmUndo(true)}>
+              <Undo2 className="h-4 w-4" /> Undo this restore
+            </button>
+          )
+        ) : null}
+        <button type="button" className={btn} onClick={props.onAgain}>
+          Restore something else
+        </button>
+        <Link href={`/items/${props.itemId}`} className="text-sm text-accent hover:underline">
+          Back to the layer
+        </Link>
+      </div>
+    </section>
+  );
+}
