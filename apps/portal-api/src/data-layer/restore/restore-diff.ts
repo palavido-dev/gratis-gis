@@ -94,7 +94,7 @@ export function checkFilters(f: RestoreFilters): void {
 }
 
 /** SQL for the area test on a pair of geometries, or null when no area filter. */
-function areaTest(f: RestoreFilters, oldGeom: Prisma.Sql, newGeom: Prisma.Sql): Prisma.Sql | null {
+export function areaTest(f: RestoreFilters, oldGeom: Prisma.Sql, newGeom: Prisma.Sql): Prisma.Sql | null {
   let shape: Prisma.Sql;
   if (f.area !== undefined) {
     shape = Prisma.sql`ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(f.area)}), 4326))`;

@@ -3,12 +3,17 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
+  Get,
+  Query,
+  Res,
   ForbiddenException,
   HttpCode,
   NotFoundException,
   Param,
   Post,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -40,7 +45,9 @@ import {
   type RestoreFilters,
   type RestoreKind,
 } from './restore-diff.js';
+import { authorizeRestore } from './restore-access.js';
 import { RestoreDiffService } from './restore-diff.service.js';
+import { RestoreSearchService, type SearchFilters } from './restore-search.service.js';
 
 export class RestoreSearchDto {
   @IsISO8601({ strict: true }) from!: string;
@@ -61,6 +68,69 @@ export class RestoreSearchDto {
 export class RestoreChangesDto extends RestoreSearchDto {
   @IsOptional() @IsInt() @Min(1) @Max(RESTORE_PAGE_MAX) limit?: number;
   @IsOptional() @IsUUID() after?: string;
+}
+
+export class RestoreCreateSearchDto {
+  @IsISO8601({ strict: true }) from!: string;
+  @IsISO8601({ strict: true }) to!: string;
+  @IsOptional() @IsUUID() editor?: string;
+}
+
+export class SearchFiltersDto {
+  @IsOptional() @IsUUID() editor?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsIn(RESTORE_KINDS, { each: true }) kinds?: RestoreKind[];
+  @IsOptional() @IsString() @MaxLength(128) field?: string;
+  @IsOptional() @IsObject() area?: Record<string, unknown>;
+  @IsOptional() @IsArray() @ArrayMaxSize(4) bbox?: number[];
+  @IsOptional() @IsBoolean() includeNoLocation?: boolean;
+}
+
+export class SearchChangesDto extends SearchFiltersDto {
+  @IsOptional() @IsInt() @Min(1) @Max(RESTORE_PAGE_MAX) limit?: number;
+  @IsOptional() @IsUUID() after?: string;
+}
+
+function toSearchFilters(dto: SearchFiltersDto): SearchFilters {
+  if (dto.bbox !== undefined && dto.bbox.length !== 4) {
+    throw new BadRequestException('bbox must be west,south,east,north.');
+  }
+  return {
+    ...(dto.editor !== undefined ? { editor: dto.editor } : {}),
+    ...(dto.kinds !== undefined ? { kinds: dto.kinds } : {}),
+    ...(dto.field !== undefined ? { field: dto.field } : {}),
+    ...(dto.area !== undefined ? { area: dto.area } : {}),
+    ...(dto.bbox !== undefined ? { bbox: dto.bbox as [number, number, number, number] } : {}),
+    ...(dto.includeNoLocation !== undefined ? { includeNoLocation: dto.includeNoLocation } : {}),
+  };
+}
+
+/** Tile filters come in the query string: a few simple values, and a drawn area as short GeoJSON. */
+function tileFilters(q: Record<string, string | undefined>): SearchFilters {
+  const f: SearchFilters = {};
+  if (q.editor) f.editor = q.editor;
+  if (q.kinds) {
+    const kinds = q.kinds.split(',').filter(Boolean);
+    if (kinds.length > 5 || kinds.some((k) => !(RESTORE_KINDS as readonly string[]).includes(k))) {
+      throw new BadRequestException('kinds must be a comma list of deleted, added, changed, moved, unknown_before.');
+    }
+    f.kinds = kinds as RestoreKind[];
+  }
+  if (q.field) f.field = q.field.slice(0, 128);
+  if (q.includeNoLocation === 'true') f.includeNoLocation = true;
+  if (q.bbox) {
+    const b = q.bbox.split(',').map(Number);
+    if (b.length !== 4) throw new BadRequestException('bbox must be west,south,east,north.');
+    f.bbox = b as [number, number, number, number];
+  }
+  if (q.area) {
+    if (q.area.length > 8000) throw new BadRequestException('The area is too detailed for a map request. Draw a simpler shape.');
+    try {
+      f.area = JSON.parse(q.area);
+    } catch {
+      throw new BadRequestException('area must be GeoJSON.');
+    }
+  }
+  return f;
 }
 
 export class RestoreSessionsDto {
@@ -100,24 +170,12 @@ export class RestoreController {
     private readonly items: ItemsService,
     private readonly sharing: SharingService,
     private readonly diff: RestoreDiffService,
+    private readonly searches: RestoreSearchService,
   ) {}
 
   /** Throws unless the person may restore this layer; returns the scope. */
-  private async authorize(user: AuthUser, itemId: string, layerId: string): Promise<string> {
-    const item = await this.items.get(user, itemId);
-    if (item.type !== 'data_layer') throw new NotFoundException('Layer not found');
-    const layers = readV3Layers(item.data);
-    if (!layers || !layers.some((l) => l.id === layerId))
-      throw new NotFoundException('Layer not found');
-    // items.get also returns a public item of another organisation, so the
-    // organisation is checked here as well as in the owner-or-admin policy.
-    if (item.orgId !== user.orgId) throw new NotFoundException('Layer not found');
-    if (!this.sharing.canAdmin(user, item)) {
-      throw new ForbiddenException(
-        'Only the layer owner or an admin can restore a layer to an earlier time.',
-      );
-    }
-    return dataLayerScope(itemId, layerId);
+  private authorize(user: AuthUser, itemId: string, layerId: string): Promise<string> {
+    return authorizeRestore(this.items, this.sharing, user, itemId, layerId);
   }
 
   @AllowWhenReadOnly()
@@ -168,5 +226,107 @@ export class RestoreController {
         to: new Date(dto.to),
       }),
     };
+  }
+
+  // --- Frozen searches (slice 2) ---------------------------------------
+
+  @AllowWhenReadOnly()
+  @Post('searches')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  async createSearch(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: RestoreCreateSearchDto,
+  ) {
+    const scope = await this.authorize(user, itemId, layerId);
+    const made = await this.searches.create(user, itemId, layerId, scope, {
+      from: new Date(dto.from),
+      to: new Date(dto.to),
+      ...(dto.editor !== undefined ? { editor: dto.editor } : {}),
+    });
+    return { id: made.id, candidates: made.candidates, expiresAt: made.expiresAt.toISOString() };
+  }
+
+  @AllowWhenReadOnly()
+  @Post('searches/:sid/summary')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async searchSummary(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('sid') sid: string,
+    @Body() dto: SearchFiltersDto,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const s = await this.searches.get(user.id, sid, itemId, layerId);
+    return this.searches.summary(user.orgId, s, toSearchFilters(dto));
+  }
+
+  @AllowWhenReadOnly()
+  @Post('searches/:sid/changes')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 240 } })
+  async searchChanges(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('sid') sid: string,
+    @Body() dto: SearchChangesDto,
+  ) {
+    const scope = await this.authorize(user, itemId, layerId);
+    const s = await this.searches.get(user.id, sid, itemId, layerId);
+    return this.searches.changes(user.orgId, scope, s, toSearchFilters(dto), {
+      limit: dto.limit ?? 100,
+      ...(dto.after !== undefined ? { after: dto.after } : {}),
+    });
+  }
+
+  @AllowWhenReadOnly()
+  @Get('searches/:sid/tiles/:z/:x/:y.mvt')
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  async searchTile(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('sid') sid: string,
+    @Param('z') zs: string,
+    @Param('x') xs: string,
+    @Param('y') ys: string,
+    @Query() query: Record<string, string | undefined>,
+    @Res() res: Response,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const s = await this.searches.get(user.id, sid, itemId, layerId);
+    const z = Number(zs);
+    const x = Number(xs);
+    const y = Number(ys);
+    if (![z, x, y].every(Number.isInteger) || z < 0 || z > 24 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) {
+      throw new BadRequestException('Invalid tile coordinates.');
+    }
+    const tile = await this.searches.tile(s, tileFilters(query), z, x, y);
+    // The tile holds people's data for one person's search: never cached or shared.
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', 'application/vnd.mapbox-vector-tile');
+    if (tile.length === 0) {
+      res.status(204).end();
+      return;
+    }
+    res.status(200).send(tile);
+  }
+
+  @AllowWhenReadOnly()
+  @Delete('searches/:sid')
+  @HttpCode(204)
+  async discardSearch(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('sid') sid: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    await this.searches.discard(user.id, sid);
   }
 }

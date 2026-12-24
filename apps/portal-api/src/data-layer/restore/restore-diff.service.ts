@@ -15,7 +15,7 @@ import {
   type RestoreKind,
 } from './restore-diff.js';
 
-type DiffRow = {
+export type DiffRow = {
   entity: string;
   kind: RestoreKind;
   changed_fields: string[];
@@ -124,7 +124,7 @@ export class RestoreDiffService {
     }
   }
 
-  private async people(orgId: string, subs: string[]): Promise<Map<string, RestorePerson>> {
+  async people(orgId: string, subs: string[]): Promise<Map<string, RestorePerson>> {
     const ids = [...new Set(subs.filter(isUuid))];
     const out = new Map<string, RestorePerson>();
     if (ids.length > 0) {
@@ -199,8 +199,8 @@ export class RestoreDiffService {
     const base = diffSql(scope, f);
     const after =
       page.after !== undefined ? Prisma.sql`WHERE q.entity > ${page.after}::uuid` : Prisma.empty;
-    const { rows, others } = await this.limited(scope, f, async (tx) => {
-      const rows = await tx.$queryRaw<DiffRow[]>(Prisma.sql`
+    const rows = await this.limited(scope, f, async (tx) =>
+      tx.$queryRaw<DiffRow[]>(Prisma.sql`
       SELECT q.entity::text AS entity, q.kind, q.changed_fields, q.geometry_changed,
              q.first_tx, q.last_tx, q.edit_count, q.editors,
              q.before_obs::text AS before_obs, q.last_obs::text AS last_obs,
@@ -213,31 +213,42 @@ export class RestoreDiffService {
       ${after}
       ORDER BY q.entity
       LIMIT ${limit + 1}
-    `);
-      const more = rows.length > limit;
-      const pageRows = more ? rows.slice(0, limit) : rows;
-      const entities = pageRows.map((r) => r.entity);
-      // Others who wrote a version of these records in the period.
-      const others =
-        entities.length === 0
-          ? []
-          : await tx.$queryRaw<Array<{ entity: string; editors: string[] }>>(Prisma.sql`
+    `),
+    );
+    const more = rows.length > limit;
+    const items = await this.present(orgId, scope, f, more ? rows.slice(0, limit) : rows);
+    const last = items[items.length - 1];
+    return { items, nextAfter: more && last ? last.id : null };
+  }
+
+  /**
+   * Turns diff rows into what the screen shows: names for the people, and
+   * who else wrote a version of each record in the period. Shared with the
+   * frozen search, which reads the same row shape from its own table.
+   */
+  async present(
+    orgId: string,
+    scope: string,
+    period: Pick<RestoreFilters, 'from' | 'to'>,
+    pageRows: DiffRow[],
+  ): Promise<RestoreChange[]> {
+    const entities = pageRows.map((r) => r.entity);
+    const others =
+      entities.length === 0
+        ? []
+        : await this.prisma.$queryRaw<Array<{ entity: string; editors: string[] }>>(Prisma.sql`
             SELECT o.entity::text AS entity, array_agg(DISTINCT o.author_sub) AS editors
             FROM observation o
             WHERE o.scope = ${scope} AND o.entity = ANY(${entities}::uuid[])
-              AND o.tx_time > ${f.from} AND o.tx_time <= ${f.to}
+              AND o.tx_time > ${period.from} AND o.tx_time <= ${period.to}
               AND o.kind IN ('create', 'update', 'delete')
             GROUP BY o.entity`);
-      return { rows, others };
-    });
-    const more = rows.length > limit;
-    const pageRows = more ? rows.slice(0, limit) : rows;
     const othersBy = new Map(others.map((o) => [o.entity, o.editors]));
     const names = await this.people(orgId, [
       ...pageRows.flatMap((r) => [...r.editors, ...(r.head_author ? [r.head_author] : [])]),
       ...others.flatMap((o) => o.editors),
     ]);
-    const items: RestoreChange[] = pageRows.map((r) => {
+    return pageRows.map((r) => {
       const mine = new Set(r.editors);
       const editedAfter = r.head_obs !== null && r.head_obs !== r.last_obs;
       return {
@@ -261,8 +272,6 @@ export class RestoreDiffService {
         previousLocation: r.prev_loc,
       };
     });
-    const last = items[items.length - 1];
-    return { items, nextAfter: more && last ? last.id : null };
   }
 
   /** Busy stretches in the period: one person's edits close together. */
