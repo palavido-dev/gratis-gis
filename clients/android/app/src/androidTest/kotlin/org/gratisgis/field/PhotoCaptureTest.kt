@@ -814,7 +814,9 @@ class PhotoCaptureTest {
     seedInsert(globalId, op = "update", properties = record(entry("one")))
     seedInsert(globalId, op = "update", properties = record(entry("one"), entry("two", ph(id))))
 
-    assertEquals(2, drain().synced)
+    // One write of a record goes per pass, so the second edit goes in the next one.
+    assertEquals(1, drain().synced)
+    assertEquals(1, drain().synced)
 
     val bodies = patchBodies(globalId)
     assertFalse("the first edit does not carry the second edit's photo", bodies.first().contains("fixture/"))
@@ -830,6 +832,7 @@ class PhotoCaptureTest {
     seedInsert(globalId, properties = record(entry("one")))
     seedInsert(globalId, op = "update", properties = record(entry("one"), entry("two", ph(id))))
 
+    drain()
     drain()
 
     assertTrue("the insert did not take the edit's photo", portal.requests.none { it.method == "POST" && it.path.endsWith("/features") && it.body!!.contains("fixture/") })

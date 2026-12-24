@@ -28,6 +28,9 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     removeFile(row)
   }
 
+  /** Remove a file whose row is already gone (a transaction deleted the row; the file still has to go). */
+  fun removeFileOf(row: BlobEntity) = removeFile(row)
+
   /**
    * Remove one file the person chose to delete, unless a drain has claimed it for upload in the meantime
    * (the row and the file then stay: it is going to the portal) or sent it already. True when it was removed.

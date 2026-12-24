@@ -339,7 +339,8 @@ internal class BlobDrain(
         for (b in entryRows) db.blobs().delete(b.id)
       }
     }
-    for (b in rows) blobs.delete(b.id)
+    // The rows of entry files went with the transaction above, so their files are removed from the rows read before it.
+    for (b in rows) if (b in entryRows) blobs.removeFileOf(b) else blobs.delete(b.id)
   }
 
   private fun descriptorOf(b: BlobEntity): JsonObject = buildJsonObject {
