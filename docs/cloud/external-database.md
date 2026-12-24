@@ -1,10 +1,16 @@
 # Using a database outside the stack
 
-> **Status: draft.** The compose layer, the setup script, `deploy.sh`,
-> `doctor.sh`, `upgrade.sh` and the certificate checks are in and tested
-> against a plain Postgres. Nothing here has been run against Azure
-> Database for PostgreSQL yet; points that need that are marked "Check on
-> first run". See "Limits" for what still does not work.
+> **Status.** Run against Azure Database for PostgreSQL Flexible Server
+> (PostgreSQL 17, private access, no high availability) in a trial: database
+> setup as the server administrator, all migrations as the plain owner login
+> over `sslmode=verify-full`, a moved install (dump and restore) and the way
+> back, partition maintenance, a point-in-time restore, upgrades with a forced
+> failure and rollback, Key Vault re-seeding and a reboot, and prints and map
+> books. **Not proven yet: several organizations on a managed database.** The
+> organization isolation suite, run through the restricted logins on the real
+> server, has not yet passed from an unmodified checkout; until it does, do not
+> run more than one organization on a managed database. See "Limits" for what
+> still does not work.
 
 By default the stack runs its own Postgres in a container on the same
 machine. Some IT teams want the database on a separate server: a managed
@@ -204,9 +210,10 @@ Then, on the VM (through Bastion), as the installation steps above:
    keeps them.
 3. `./infra/deploy.sh`. It sees the external host and uses the override.
 
-Check on first run: that every server parameter the template sets is
-accepted at this version and size, and that the parameters take effect
-without a restart where the template assumes it.
+In the trial, all 20 server parameters the template sets were accepted and
+read back by `gg-pg-params.sh --check`. 19 were confirmed to take effect
+without a restart; the twentieth was not checked. Microsoft documents the two TLS settings, `ssl_min_protocol_version`
+and `require_secure_transport`, as dynamic too.
 
 ## Moving an existing install
 
@@ -284,6 +291,85 @@ time; the portal is unavailable from step 2 until step 6 finishes.
 For a deliberate fresh start on a new server, set `GG_EXTERNAL_DB_EMPTY_OK=1`
 for the first deploy.
 
+## Moving back to the bundled database
+
+To go from a managed server back to the database in the stack (for example
+after a test), dump from the server and restore into a new bundled database.
+This worked in the trial. The dump from Azure carries grants to Azure's own
+administrator role (`azure_pg_admin`), which does not exist in the bundled
+database, so `pg_restore` stops with `role "azure_pg_admin" does not exist`
+unless you restore with `--no-privileges`.
+
+1. Stop every service that writes (as in "Moving an existing install", step 2).
+2. Dump both databases from the server over `sslmode=verify-full`, in custom
+   format, **with the tools from the stack's own postgres image** (an older
+   client fails with `unsupported version (1.16)`):
+   `pg_dump -h <server> -U <login> -d gratisgis -Fc -f gratisgis.dump`, and
+   the same for `-d keycloak`. Before anything is changed or dropped, check
+   that both files are readable: `pg_restore -l gratisgis.dump > /dev/null`
+   and the same for `keycloak.dump`. Keep the dumps somewhere other than the
+   VM's data disk as well.
+3. **Set the old bundled data volume aside.** If the install was moved from
+   the bundled database, the stack's `pgdata` volume still exists, and Compose
+   would mount it, not an empty one. It holds the data from before the move,
+   which is out of date, but it may be the only other copy if a dump turns out
+   to be bad. Do not drop databases in it. Copy it first (for example
+   `docker run --rm -v <project>_pgdata:/from:ro -v $PWD:/to alpine tar czf /to/pgdata-before-move.tgz -C /from .`,
+   where `docker volume ls` shows the `<project>_pgdata` name), then remove
+   the volume so that the next start creates an empty one
+   (run `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod rm -f postgres`
+   first, because a stopped container still holds the volume, then
+   `docker volume rm <project>_pgdata`), or point the `pgdata` volume at a new
+   name instead. Delete the copy only after the
+   restored database has run for a while.
+4. Stop pointing at the server. On Azure installs the Key Vault values replace
+   `infra/.env.prod` at every boot, so editing the file alone is undone by the
+   next reboot, and the portal then points at the managed server again (down if
+   it is stopped, writing to the old copy if it is running; Azure restarts a
+   stopped server after 7 days). Set `POSTGRES_HOST`, `POSTGRES_PORT`,
+   `POSTGRES_URL_PARAMS`, `POSTGRES_MIGRATE_URL_PARAMS` and `POSTGRES_CA_FILE`
+   to empty values (`NAME=` lines, which `deploy.sh` reads as the bundled
+   database). On an install with the multi-organization logins,
+   `APP_DATABASE_URL`, `SYSTEM_DATABASE_URL` and `MIGRATE_DATABASE_URL` are
+   full addresses that name the managed server, so blanking the five values
+   does not change them: rewrite each to host `postgres` (port 5432) with its
+   own login and password and without the TLS parameters
+   (`?sslmode=...`, `sslrootcert`, `sslaccept`), and add the three names to
+   the command below. Do both first in the vault and then in the file:
+   write the lines to a new file with mode 600 and run
+   `sudo infra/azure/scripts/gg-vault-update.sh --from NEWFILE POSTGRES_HOST,POSTGRES_PORT,POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS,POSTGRES_CA_FILE`
+   (plus `,APP_DATABASE_URL,SYSTEM_DATABASE_URL,MIGRATE_DATABASE_URL` on multi-organization installs)
+   (an empty value is stored as a blank one; a name missing from the file is
+   refused, so the lines must be there). Then make the same change in
+   `infra/.env.prod`. Reboot once at the end of these steps and check that
+   `POSTGRES_HOST` is still empty in `infra/.env.prod`. On other hosts, just
+   edit the file.
+5. Start only the bundled `postgres` service on the empty volume. As its
+   superuser, drop and recreate the `gratisgis` database with
+   `OWNER gratisgis` (it is new, so there is nothing to drop on a fresh
+   volume), and create the extensions in it (`postgis`, `postgis_topology`,
+   `uuid-ossp`, `pgcrypto`, `pg_trgm`, `btree_gin`, `pg_stat_statements`), then
+   the `partman` schema and `pg_partman` in it. The restore list leaves the
+   extension entries out, so they must exist first.
+6. Build the restore list and restore as the database's own login:
+   `infra/restore-list.sh gratisgis.dump gratisgis.toc && pg_restore -L gratisgis.toc --no-owner --no-privileges --role=gratisgis --exit-on-error -d gratisgis gratisgis.dump`
+   (in the trial the list kept 1,350 of 1,376 entries). Keycloak's database:
+   `pg_restore --no-owner --no-privileges --role=keycloak --clean --if-exists -d keycloak keycloak.dump`.
+7. `--no-privileges` also leaves out the grants the portal's own logins had.
+   On an install with the multi-organization logins, run the whole role setup
+   now, `infra/postgres/create-db-roles.sh` (the restricted logins have no
+   rights until it runs, and `deploy.sh` refuses and `doctor.sh` fails while
+   they are missing or too wide). A single-organization install has one login
+   that owns everything, so nothing more is needed.
+8. Compare counts as in step 5 of "Moving an existing install", then run
+   `./infra/deploy.sh`. On Azure, set `vmDatabaseRetired` back to `false` and
+   redeploy the template so the VM backup alerts return, and run
+   `./infra/doctor.sh` to check that the bundled database's own backups run.
+
+Keep the managed server until the bundled database has been through a
+backup and a restore of its own. A stopped server does not stay stopped: see
+the [Cost section of the Azure guide](azure.md#cost).
+
 ## Extensions and the migrations
 
 Some managed servers (Azure Database for PostgreSQL is one) check the
@@ -345,7 +431,24 @@ integration runs all migrations and partition maintenance this way
   restore the server to just before that time. On Azure a point-in-time
   restore creates a **new server with a new name**, so you also need to:
   change `POSTGRES_HOST` (and the certificate, if its name changes) to the
-  new server; set up its private network access and firewall, which are not
+  new server. **On an install that keeps its settings in Key Vault, do this
+  in this order**: first store the new values in the vault, then edit
+  `infra/.env.prod`. The vault replaces `infra/.env.prod` at every boot, so if
+  the file is changed first and the machine restarts before the vault is, the
+  old server comes back, silently (the old server still exists after a
+  point-in-time restore, and `doctor.sh` then sees no difference). Put the new
+  lines (`POSTGRES_HOST=...`, and `POSTGRES_CA_FILE=...` or any other value
+  that changes) in a new file with mode 600, run
+  `sudo infra/azure/scripts/gg-vault-update.sh --from <that file> POSTGRES_HOST,POSTGRES_CA_FILE`,
+  then edit `infra/.env.prod` to the same values and remove the new file
+  with `shred -u`. The script refuses a file others can read, checks every
+  name before it stores anything, and stores the server settings first. If it
+  stops part way (a Key Vault or network error) it says so, and `doctor.sh`
+  fails while the vault and the file differ: run it again until it prints
+  `Done`, before you edit `infra/.env.prod`.
+  `infra/azure/scripts/gg-secrets-check.sh` (also run by `doctor.sh`, which
+  fails while the vault and the file differ) confirms that they agree.
+  Then set up its private network access and firewall, which are not
   copied; and check that the portal's logins came across (they do, because
   the whole server is restored). A restored server sits **outside the
   template**: its server parameters come back as Azure's defaults (in the
@@ -389,8 +492,11 @@ integration runs all migrations and partition maintenance this way
   skips itself otherwise, so a managed server's PostGIS version follows the
   provider's schedule.
 
-Check on first run (Azure): that `pg_partman` creates without
-`shared_preload_libraries` (if it refuses, add `pg_partman_bgw` to
+Verified on Azure in the trial: `pg_partman` creates without
+`shared_preload_libraries` (if a server ever refuses, add `pg_partman_bgw` to
 `shared_preload_libraries`, which needs a restart, and leave
-`pg_partman_bgw.dbname` unset so the background worker does nothing), that the migrations pass as a non-administrator
-owner, and the latency of a round trip over the private network.
+`pg_partman_bgw.dbname` unset so the background worker does nothing), the
+migrations pass as a non-administrator owner, and partition maintenance runs
+unattended as that owner. From the VM in the same network, a query round trip
+to the server took a median 0.12 ms (99th percentile 0.47 ms), and opening a new
+connection about 50 ms.

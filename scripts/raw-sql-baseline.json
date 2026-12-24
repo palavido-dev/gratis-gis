@@ -131,13 +131,18 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/restore/restore-apply.service.ts": {
+      "prisma": 18,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/restore/restore-diff.service.ts": {
-      "prisma": 7,
+      "prisma": 8,
       "pg": 0,
       "raw": 0
     },
     "apps/portal-api/src/data-layer/restore/restore-search.service.ts": {
-      "prisma": 17,
+      "prisma": 21,
       "pg": 0,
       "raw": 0
     },

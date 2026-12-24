@@ -346,6 +346,7 @@
     <string name="undo_capture_saved">Salvo</string>
     <string name="undo_capture_action">Desfazer</string>
     <string name="undo_capture_too_late">Já enviado. Abra o registro para alterá-lo ou excluí-lo.</string>
+    <string name="undo_capture_left_blank">Deixado em branco, porque o celular ainda não consegue responder: %1$s</string>
     <string name="link_sign_in_first">Este link abre uma coleção em %1$s. Entre para continuar.</string>
     <string name="link_unreachable">Não foi possível acessar o portal e essa coleção ainda não está neste celular. Tente de novo quando tiver conexão.</string>
     <string name="link_not_available">Essa coleção não está disponível para esta conta. Peça a quem enviou o link que a compartilhe com você.</string>

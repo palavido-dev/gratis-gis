@@ -722,6 +722,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     'loads large sample content into the caller org; no foreign input',
   ),
   'POST /api/items/:id/copy-to-data-layer': write({ params: { id: 'service:private' } }),
+  'PUT /api/source-fingerprints/:itemId': write({
+    params: { itemId: 'data_layer:private' },
+    body: () => ({ identity: 'sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels' }),
+  }),
+  'POST /api/source-fingerprints/lookup': own({
+    body: () => ({ identities: ['sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels'] }),
+    expect: [200],
+  }),
   'POST /api/items/:id/report': write({
     params: { id: 'report_template:private' },
     body: (v) => ({ featureIds: [v.featureIds[0]] }),
@@ -948,6 +956,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
+  // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
+  'GET /api/items/:id/layers/:layerId/restore/available': read(),
   // Restore to a time (read side): the body names the period; the layer is org B's, so org A gets 404.
   'POST /api/items/:id/layers/:layerId/restore/summary': read({
     body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
@@ -976,6 +986,23 @@ export const ROUTES: Record<string, RouteEntry> = {
   'DELETE /api/items/:id/layers/:layerId/restore/searches/:sid': write({
     params: { sid: 'job:restoreSearch' },
     ...NO_CONTROL('the control would delete the seeded search the other routes read'),
+  }),
+  // The writer: it changes people's records, so the control call is not made.
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/apply': write({
+    params: { sid: 'job:restoreSearch' },
+    body: () => ({ entities: ['00000000-0000-4000-8000-000000000001'] }),
+    ...NO_CONTROL('the control would rewrite the seeded layer'),
+  }),
+  'GET /api/items/:id/layers/:layerId/restore/runs': read(),
+  'GET /api/items/:id/layers/:layerId/restore/runs/:rid': read({
+    params: { rid: 'job:restoreRun' },
+  }),
+  'GET /api/items/:id/layers/:layerId/restore/runs/:rid/rows': read({
+    params: { rid: 'job:restoreRun' },
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/runs/:rid/undo': write({
+    params: { rid: 'job:restoreRun' },
+    ...NO_CONTROL('the control would rewrite the seeded layer'),
   }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),
@@ -1555,6 +1582,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/items/app-package/preview': READ,
   'POST /api/items/app-package/check': READ,
   'POST /api/items/:id/report': READ,
+  'POST /api/source-fingerprints/lookup': READ,
   'POST /api/networks/:id/trace': READ,
   'POST /api/reports/preview': READ,
   'POST /api/items/:id/layers/:layerId/expressions/evaluate': READ,

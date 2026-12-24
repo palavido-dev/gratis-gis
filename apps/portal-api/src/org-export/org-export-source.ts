@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Logger } from '@nestjs/common';
 import type { FeatureRecord } from '@gratis-gis/shared-types';
 
 import type { DataLayerEngine } from '../engine/data-layer.js';
@@ -10,6 +11,10 @@ import {
   type ExportSource,
   type StoredObject,
 } from './export-builder.js';
+import { resolveExtraColumns } from '../data-layer/composite-export.js';
+import { extractDependencies } from '../items/dependency-extractor.js';
+
+const srcLog = new Logger('OrgExport');
 
 /**
  * What the export reads, scoped to one organization.
@@ -123,6 +128,27 @@ export async function createExportSource(
       joinedAt: m.joinedAt,
     })),
     attachmentCount,
+
+    async layerExtras(item, layerId) {
+      if (!layerItemIds.has(item.id)) throw new Error('Item is not part of this export');
+      const def = layerDefs(item.data).find((l) => l.id === layerId);
+      if (!def) throw new Error('Layer is not part of this item');
+      const iterOpts = def.geometryType === null ? { isTable: true } : {};
+      return resolveExtraColumns({
+        prisma: prisma as unknown as Parameters<typeof resolveExtraColumns>[0]['prisma'],
+        orgId: s.orgId,
+        itemId: item.id,
+        layerKey: layerId,
+        declared: def.fields.map((f) => f.name),
+        reservedHeaders: [...def.fields.map((f) => f.label || f.name), 'global_id'],
+        mapItemIds: (data) => extractDependencies({ type: 'map', data }).itemIds,
+        batches: () =>
+          engine.iterateFeatures({ itemId: item.id, layerId, pageSize: FEATURE_PAGE, ...iterOpts }) as unknown as AsyncIterable<
+            Array<{ properties?: unknown }>
+          >,
+        log: (m) => srcLog.warn(`${item.id}/${layerId}: ${m}`),
+      });
+    },
 
     async *layerFeatures(item, layerId) {
       // Only an item from this export's own list is ever read.

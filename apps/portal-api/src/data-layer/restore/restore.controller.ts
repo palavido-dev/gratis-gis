@@ -46,8 +46,14 @@ import {
   type RestoreKind,
 } from './restore-diff.js';
 import { authorizeRestore } from './restore-access.js';
+import { assertRestoreEnabled } from './restore-enabled.js';
 import { RestoreDiffService } from './restore-diff.service.js';
 import { RestoreSearchService, type SearchFilters } from './restore-search.service.js';
+import {
+  RESTORE_APPLY_MAX,
+  RestoreApplyService,
+  type RestoreSelection,
+} from './restore-apply.service.js';
 
 export class RestoreSearchDto {
   @IsISO8601({ strict: true }) from!: string;
@@ -78,7 +84,11 @@ export class RestoreCreateSearchDto {
 
 export class SearchFiltersDto {
   @IsOptional() @IsUUID() editor?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsIn(RESTORE_KINDS, { each: true }) kinds?: RestoreKind[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsIn(RESTORE_KINDS, { each: true })
+  kinds?: RestoreKind[];
   @IsOptional() @IsString() @MaxLength(128) field?: string;
   @IsOptional() @IsObject() area?: Record<string, unknown>;
   @IsOptional() @IsArray() @ArrayMaxSize(4) bbox?: number[];
@@ -111,7 +121,9 @@ function tileFilters(q: Record<string, string | undefined>): SearchFilters {
   if (q.kinds) {
     const kinds = q.kinds.split(',').filter(Boolean);
     if (kinds.length > 5 || kinds.some((k) => !(RESTORE_KINDS as readonly string[]).includes(k))) {
-      throw new BadRequestException('kinds must be a comma list of deleted, added, changed, moved, unknown_before.');
+      throw new BadRequestException(
+        'kinds must be a comma list of deleted, added, changed, moved, unknown_before.',
+      );
     }
     f.kinds = kinds as RestoreKind[];
   }
@@ -123,7 +135,10 @@ function tileFilters(q: Record<string, string | undefined>): SearchFilters {
     f.bbox = b as [number, number, number, number];
   }
   if (q.area) {
-    if (q.area.length > 8000) throw new BadRequestException('The area is too detailed for a map request. Draw a simpler shape.');
+    if (q.area.length > 8000)
+      throw new BadRequestException(
+        'The area is too detailed for a map request. Draw a simpler shape.',
+      );
     try {
       f.area = JSON.parse(q.area);
     } catch {
@@ -131,6 +146,32 @@ function tileFilters(q: Record<string, string | undefined>): SearchFilters {
     }
   }
   return f;
+}
+
+export class RestoreApplyDto {
+  /** Choose by list ... */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID(undefined, { each: true })
+  entities?: string[];
+  /** ... or by the search's filters, less the records in `exclude`. */
+  @IsOptional() @IsObject() filters?: SearchFiltersDto;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @IsUUID(undefined, { each: true })
+  exclude?: string[];
+  /** fields: undo the mistaken edits field by field (default). whole: put the record back as it was. */
+  @IsOptional() @IsIn(['fields', 'whole']) mode?: 'fields' | 'whole';
+  @IsOptional() @IsBoolean() removeAdded?: boolean;
+  @IsOptional() @IsBoolean() includeEditedAfter?: boolean;
+}
+
+export class RestoreRunRowsQuery {
+  @IsOptional() @IsString() limit?: string;
+  @IsOptional() @IsString() after?: string;
+  @IsOptional() @IsString() onlySkipped?: string;
 }
 
 export class RestoreSessionsDto {
@@ -171,11 +212,31 @@ export class RestoreController {
     private readonly sharing: SharingService,
     private readonly diff: RestoreDiffService,
     private readonly searches: RestoreSearchService,
+    private readonly applier: RestoreApplyService,
   ) {}
 
   /** Throws unless the person may restore this layer; returns the scope. */
-  private authorize(user: AuthUser, itemId: string, layerId: string): Promise<string> {
+  private async authorize(user: AuthUser, itemId: string, layerId: string): Promise<string> {
+    // Off by default until the screens exist: every route answers 404, before anything is read.
+    assertRestoreEnabled();
     return authorizeRestore(this.items, this.sharing, user, itemId, layerId);
+  }
+
+  /**
+   * Whether the portal should offer Restore to a time for this layer to this
+   * person: the switch is on and they are the layer's owner or an admin.
+   * Everyone who may not restore this layer gets a 404 or 403, so the page hides the entry.
+   */
+  @AllowWhenReadOnly()
+  @Get('available')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async available(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    return { available: true, maxRecords: RESTORE_APPLY_MAX };
   }
 
   @AllowWhenReadOnly()
@@ -303,7 +364,15 @@ export class RestoreController {
     const z = Number(zs);
     const x = Number(xs);
     const y = Number(ys);
-    if (![z, x, y].every(Number.isInteger) || z < 0 || z > 24 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) {
+    if (
+      ![z, x, y].every(Number.isInteger) ||
+      z < 0 ||
+      z > 24 ||
+      x < 0 ||
+      y < 0 ||
+      x >= 2 ** z ||
+      y >= 2 ** z
+    ) {
       throw new BadRequestException('Invalid tile coordinates.');
     }
     const tile = await this.searches.tile(s, tileFilters(query), z, x, y);
@@ -327,5 +396,97 @@ export class RestoreController {
   ) {
     await this.authorize(user, itemId, layerId);
     await this.searches.discard(user.id, sid);
+  }
+  // --- The writer (slice 3) ----------------------------------------------
+  // These write new versions of people's records, so none is allowed when the
+  // organization is read-only. Reading a run's result is.
+
+  @Post('searches/:sid/apply')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  async apply(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('sid') sid: string,
+    @Body() dto: RestoreApplyDto,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const s = await this.searches.get(user.id, sid, itemId, layerId);
+    const sel: RestoreSelection = {
+      ...(dto.entities !== undefined ? { entities: dto.entities } : {}),
+      ...(dto.filters !== undefined ? { filters: toSearchFilters(dto.filters) } : {}),
+      ...(dto.exclude !== undefined ? { exclude: dto.exclude } : {}),
+    };
+    return this.applier.apply(user, itemId, layerId, s, sel, {
+      mode: dto.mode ?? 'fields',
+      removeAdded: dto.removeAdded === true,
+      includeEditedAfter: dto.includeEditedAfter === true,
+    });
+  }
+
+  @AllowWhenReadOnly()
+  @Get('runs')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async runs(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('searchId') searchId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const n = limit !== undefined ? Number(limit) : 20;
+    if (!Number.isFinite(n)) throw new BadRequestException('limit must be a number.');
+    return this.applier.listRuns(user, itemId, layerId, {
+      ...(searchId !== undefined ? { searchId } : {}),
+      limit: n,
+    });
+  }
+
+  @AllowWhenReadOnly()
+  @Get('runs/:rid')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async run(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('rid') rid: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    return { run: await this.applier.getRun(user.id, rid, itemId, layerId) };
+  }
+
+  @AllowWhenReadOnly()
+  @Get('runs/:rid/rows')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async runRows(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('rid') rid: string,
+    @Query() q: RestoreRunRowsQuery,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const limit = q.limit !== undefined ? Number(q.limit) : 100;
+    if (!Number.isFinite(limit)) throw new BadRequestException('limit must be a number.');
+    return this.applier.runRows(user.id, rid, itemId, layerId, {
+      limit,
+      ...(q.after !== undefined ? { after: q.after } : {}),
+      ...(q.onlySkipped === 'true' ? { onlySkipped: true } : {}),
+    });
+  }
+
+  @Post('runs/:rid/undo')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  async undo(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('rid') rid: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    return this.applier.undo(user, rid, itemId, layerId);
   }
 }

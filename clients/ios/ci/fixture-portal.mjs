@@ -13,6 +13,7 @@
 //   POST /__fixture/fail?path=<fragment>&status=500&times=1   refuse the next matching requests
 //   POST /__fixture/set?attachments=<n>   how many attachments every feature reports having
 //   POST /__fixture/set?storedfiles=<n>   how many files a record's Document question already holds
+//   POST /__fixture/set?slider=1   add a 0 to 100 slider question to the form (the iPhone-only VoiceOver test)
 import { createServer } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -43,6 +44,8 @@ let failures = [];
 let attachments = 0;
 // How many files the one record already holds for its document question (/__fixture/set?storedfiles=<n>).
 let storedFiles = 0;
+// Whether the form carries a slider question (/__fixture/set?slider=1). The iPhone tests alone ask for it.
+let withSlider = false;
 // A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
 const PHOTO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let uploads = 0;
@@ -199,6 +202,7 @@ function itemsRoute(req, res, url, body, parts) {
       form.data.questions.push({ id: 'where', type: 'geopoint', label: 'Where' });
       // A document question, only for the tests that take a stored file off a record (it lengthens every form).
       if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
+      if (withSlider) form.data.questions.push({ id: 'ratio', type: 'slider', label: 'Ground cover (percent)', min: 0, max: 100, step: 5 });
       return ok(res, JSON.stringify(form));
     }
     return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);
@@ -279,12 +283,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
     const body = Buffer.concat(chunks).toString('utf8');
     if (url.pathname.startsWith('/__fixture/')) {
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
-      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {
         failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
         return ok(res, '{}');
       }
-      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; return ok(res, '{}'); }
       return refuse(res, 404, 'no such hook');
     }
     const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };

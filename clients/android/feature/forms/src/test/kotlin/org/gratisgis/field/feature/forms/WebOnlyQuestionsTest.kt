@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.forms
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.gratisgis.field.feature.forms.model.FormModelParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WebOnlyQuestionsTest {
+  private val model = FormModelParser.parse(
+    Json.parseToJsonElement(
+      """{"title":"T","questions":[
+        {"id":"a","type":"text","label":"A"},
+        {"id":"v","type":"video","label":"Clip"},
+        {"id":"m","type":"matrix-single","label":"Grid"},
+        {"id":"t","type":"geotrace","label":"Route walked"},
+        {"id":"h","type":"video","label":"Hidden clip"}
+      ]}""",
+    ).jsonObject,
+  )
+
+  private fun state(id: String, required: Boolean, visible: Boolean = true) =
+    id to QuestionState(path = id, id = id, visible = visible, required = required, readOnly = false)
+
+  @Test
+  fun aRequiredWebOnlyQuestionBlocksTheFormAndIsNamed() {
+    val snap = FormSnapshot(states = mapOf(state("v", true), state("m", false), state("t", true), state("h", true, visible = false)))
+    val entries = WebOnlyQuestions.of(model, snap)
+    assertEquals(listOf("Clip"), WebOnlyQuestions.blocking(entries))
+  }
+
+  @Test
+  fun anOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
+    val snap = FormSnapshot(states = mapOf(state("v", true), state("m", false), state("t", true), state("h", true, visible = false)))
+    assertEquals(listOf("Grid", "Route walked"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model, snap)))
+  }
+
+  @Test
+  fun aHiddenQuestionIsNotListed() {
+    val snap = FormSnapshot(states = mapOf(state("v", false, visible = false), state("m", false, visible = false), state("t", false, visible = false), state("h", true, visible = false)))
+    assertTrue(WebOnlyQuestions.of(model, snap).isEmpty())
+  }
+
+  @Test
+  fun aQuestionThatAlreadyHoldsAnAnswerIsNotListed() {
+    val response = Json.parseToJsonElement("""{"v":"kept"}""").jsonObject
+    val snap = FormSnapshot(response = response, states = mapOf(state("v", true)))
+    assertTrue(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snap)).isEmpty())
+  }
+}

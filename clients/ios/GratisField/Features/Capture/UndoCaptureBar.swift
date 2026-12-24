@@ -10,6 +10,7 @@ struct UndoCaptureBar: View {
     var body: some View {
         Group {
             if let capture = app.lastCapture {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
                 HStack(spacing: Spacing.s12) {
                     Text(tooLate ? "undo_capture_too_late" : "undo_capture_saved")
                         .font(FieldFont.secondary)
@@ -22,6 +23,13 @@ struct UndoCaptureBar: View {
                         .foregroundStyle(Color.white)
                         .accessibilityIdentifier("capture.undo_save")
                     }
+                }
+                if !capture.leftBlank.isEmpty, !tooLate {
+                    Text(String(format: String(localized: "undo_capture_left_blank"), capture.leftBlank.joined(separator: ", ")))
+                        .font(FieldFont.caption)
+                        .foregroundStyle(Color.white)
+                        .accessibilityIdentifier("capture.left_blank")
+                }
                 }
                 .padding(.horizontal, Spacing.s16)
                 .padding(.vertical, Spacing.s12)

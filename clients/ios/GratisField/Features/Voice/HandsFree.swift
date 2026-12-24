@@ -90,6 +90,9 @@ final class HandsFreeState: ObservableObject {
     var otherAlertUp = false
     /// Whether a stop message may be shown by the map right now.
     var canShowProblem: Bool { !covered && !otherAlertUp }
+    /// A held message needs a timed re-check only while the map's own alert is what holds it. Under a form or the scanner
+    /// it waits as long as that takes: the cover's own dismissal releases it, and no timer runs meanwhile.
+    var needsRecheck: Bool { problem != nil && !covered && otherAlertUp }
     /// The session stopped by itself and a form may be open: the form shows it (see `MapScreen`, which hands the session's
     /// microphone to a form while this is set, whichever came first, the stop or the form's screen).
     @Published private(set) var stoppedNotice: VoiceProblem?
@@ -121,6 +124,13 @@ final class HandsFreeState: ObservableObject {
             mic.stopped = nil
             coverTick += 1
         }
+    }
+
+    /// The map has gone (left, not covered): nothing waits to be said on it, so no re-check outlives the screen.
+    func mapClosed() {
+        problem = nil
+        stoppedNotice = nil
+        mic.stopped = nil
     }
 
     /// Set by a form that was told "point": the next point is dropped once that form has closed.
@@ -468,7 +478,11 @@ struct HandsFreeHooks: ViewModifier {
         if !state.canShowProblem {
             MapOpenLog.note("voice: stop message held until the form, scanner or other alert has left")
             // Backstop: whatever releases it is missed, it is looked at again, until it is shown or the session restarts.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if state.problem == p { takeProblem(p) } }
+            // Never given up on by time: a person can stay in a form for minutes and must still be told. It ends when the
+            // message is shown or cleared (the map closing clears it), and does not run at all under a cover.
+            if state.needsRecheck {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if state.problem == p { takeProblem(p) } }
+            }
             return
         }
         MapOpenLog.note("voice: stop message shown")
@@ -485,7 +499,7 @@ struct HandsFreeHooks: ViewModifier {
             .onChange(of: formOpen) { open in state.formOpen = open }
             // Leaving the map (edge swipe back, pop to root) ends the session and its keep-awake, but not while the
             // point's form or the scanner is on top of the map.
-            .onDisappear { if !covered { state.end() } }
+            .onDisappear { if !covered { state.end(); state.mapClosed() } }
             // Whatever stopped the session is said in words, with the way to Settings when that is the fix.
             // An alert cannot be shown from the map while the form covers it, so it waits there until the form is closed.
             .onReceive(state.$problem) { p in takeProblem(p) }

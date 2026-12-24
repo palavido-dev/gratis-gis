@@ -8,6 +8,7 @@ import { csvCell } from '@gratis-gis/shared-types';
 
 import { photoDescriptors } from './photo-descriptors.js';
 import { deriveExportFields } from '../data-layer/export-fields.js';
+import { extraProperties, type ExtraColumn } from '../data-layer/composite-export.js';
 import {
   EXPORT_FORMATS,
   LayerFormatError,
@@ -108,6 +109,11 @@ export interface ExportSource {
   groups: ExportGroup[];
   members: ExportGroupMember[];
   attachmentCount: number;
+  /**
+   * Extra columns for a layer's consent, name, address and grid answers (and answers whose
+   * question was removed), worked out the same way as the CSV download. Optional.
+   */
+  layerExtras?(item: ExportItem, layerId: string): Promise<ExtraColumn[]>;
   /** Every current feature of one layer, in batches. */
   layerFeatures(item: ExportItem, layerId: string): AsyncIterable<FeatureRecord[]>;
   attachments(): AsyncIterable<ExportAttachment[]>;
@@ -400,7 +406,8 @@ export function readmeText(args: {
     `  True and false are written as 1 and 0 in Shapefile, GeoPackage and File Geodatabase.`,
     `- Shapefile limits: column names are cut to 10 characters and text values to 254.`,
     `  layers/shapefile/field-name-mapping.csv lists each short name and the original.`,
-    `  Use GeoPackage or GeoJSON when you need the full names and text.`,
+    `  A text value that was cut ends in "[cut]"; layers/shapefile/field-values-cut.csv holds`,
+    `  its full text (layer, global_id, column). Use GeoPackage or GeoJSON for full names and text.`,
     `- The File Geodatabase is one export.gdb folder holding every layer (open it in QGIS,`,
     `  ArcGIS Pro or any GDAL tool).`,
     `- A feature layer is exported as its current state: edit history is not included.`,
@@ -547,6 +554,26 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
         if (fields.length === 0)
           fields = await deriveExportFields(source.layerFeatures(item, def.id));
 
+        // Answers with no declared field (consent, name, address, grids) get their own columns.
+        let extra: ExtraColumn[] = [];
+        if (source.layerExtras) {
+          try {
+            extra = await source.layerExtras(item, def.id);
+          } catch (err) {
+            warn(
+              `${item.title} / ${def.name}: consent, name and address columns were left out: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+        if (extra.length > 0) {
+          fields = [
+            ...fields,
+            ...extra.map(
+              (c) => ({ name: c.header, label: c.header, type: c.type, nullable: true }) as FeatureField,
+            ),
+          ];
+        }
+
         const report: LayerReport = {
           id: def.id,
           name: def.name,
@@ -570,8 +597,15 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
         }
 
         let read = 0;
-        for await (const batch of source.layerFeatures(item, def.id)) {
-          read += batch.length;
+        for await (const rawBatch of source.layerFeatures(item, def.id)) {
+          read += rawBatch.length;
+          const batch =
+            extra.length === 0
+              ? rawBatch
+              : rawBatch.map((f) => ({
+                  ...f,
+                  properties: extraProperties((f.properties ?? {}) as Record<string, unknown>, extra),
+                }) as FeatureRecord);
           for (const f of batch) {
             for (const d of photoDescriptors(f.properties)) {
               attrPhotos.push({
@@ -620,6 +654,7 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
       }
     }
     for (const sink of sinks) await sink.finish();
+    for (const sink of sinks) for (const note of sink.notes?.() ?? []) warn(note);
     for (const sink of sinks) {
       for (const extra of sink.extraFiles()) await zip.addBuffer(extra.path, extra.text, now);
     }

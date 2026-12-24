@@ -232,6 +232,19 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         `Could not update the qgis-plugin redirect URIs: ${String(err)}.`,
       );
     }
+    // Rules for portal passwords on realms made before the template had
+    // them. Never overwrites a policy the operator set. Idempotent.
+    // Only the cron leader writes: a realm update replaces the whole attribute
+    // map, so two replicas could undo each other's settings.
+    if (this.leader.holdsLock()) {
+      try {
+        await this.ensurePasswordPolicy();
+      } catch (err) {
+        // Any failure is worth another try (Keycloak not up yet, a 5xx, a refusal).
+        refused = true;
+        failed(err, `Could not set the password rules on the realm: ${String(err)}. Retrying.`);
+      }
+    }
     // An operator who forces provider-only sign-in with the environment gets
     // the same Keycloak side as an admin who turns it on in the app: no
     // password reset link, and no way to link a provider identity to an
@@ -776,6 +789,49 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         `Keycloak execute-actions-email failed: ${res.status} ${res.statusText} :: ${text}${hint}`,
       );
     }
+  }
+
+  /**
+   * Give a realm that has no password rules the standard ones: 12 to 128
+   * characters, not the username, not the email. Runs at start-up so
+   * installs made before the realm template carried the rules get them on
+   * upgrade.
+   *
+   * It never overwrites: a realm that already has any rule is left alone,
+   * and so is a realm where this ran once (or was opted out) before, so an
+   * operator who removes the rules on purpose keeps it that way. Existing
+   * passwords keep working; the rules apply when one is set or changed.
+   * Returns true when the realm was changed.
+   */
+  async ensurePasswordPolicy(): Promise<boolean> {
+    const token = await this.getAccessToken();
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+    const res = await fetch(this.adminUrl(''), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    if (!res.ok) throw new BadGatewayException(`Could not read the realm (${res.status}).`);
+    const realm = (await res.json()) as {
+      passwordPolicy?: string | null;
+      attributes?: Record<string, string>;
+    };
+    if ((realm.passwordPolicy ?? '').trim() !== '') return false;
+    const attrs = realm.attributes ?? {};
+    if (attrs[PASSWORD_POLICY_MARK] !== undefined) return false;
+    // Keycloak replaces the whole attribute map on a realm update, so every
+    // attribute read above goes back with the mark added.
+    const put = await fetch(this.adminUrl(''), {
+      method: 'PUT',
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      body: JSON.stringify({
+        passwordPolicy: DEFAULT_PASSWORD_POLICY,
+        attributes: { ...attrs, [PASSWORD_POLICY_MARK]: 'set' },
+      }),
+    });
+    if (!put.ok) throw new BadGatewayException(`Could not set the password rules (${put.status}).`);
+    this.logger.log(`Set password rules on realm '${this.realm}': ${DEFAULT_PASSWORD_POLICY}`);
+    return true;
   }
 
   /**
@@ -1815,6 +1871,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Rules for portal passwords: length, and not the username or email. */
+export const DEFAULT_PASSWORD_POLICY = 'length(12) and maxLength(128) and notUsername and notEmail';
+/** Realm attribute: present once the rules were set (or opted out), so a removal stays removed. */
+export const PASSWORD_POLICY_MARK = 'gratis.passwordPolicy';
 
 /** Name of the first-broker-login flow provider-only sign-in switches to. */
 const PROVIDER_ONLY_FLOW = 'gratis provider-only first login';
