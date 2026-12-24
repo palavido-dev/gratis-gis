@@ -709,6 +709,7 @@ model BackupRestoreTest {
 }
 
 model User {
+  offlineRequests OfflineRequest[]
   restoreSearches RestoreSearch[]
   restoreRuns     RestoreRun[]
   id            String    @id @db.Uuid // matches Keycloak sub
@@ -2488,6 +2489,7 @@ model OfflineRequest {
   lastUsedAt DateTime @default(now()) @map("last_used_at")
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "offline_request_item_fkey")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "offline_request_user_fkey")
 
   @@unique([itemId, userId, areaId], map: "offline_request_item_user_area_key")
   @@index([itemId, areaId], map: "offline_request_item_area_idx")
