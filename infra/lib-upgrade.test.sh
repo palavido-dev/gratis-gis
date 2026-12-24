@@ -27,7 +27,7 @@ echo "$*" >> "$FAKE/calls"
 case "$1" in
   info)
     if [[ "${2:-}" == "-f" ]]; then echo "$FAKE/dockerroot"; fi ;;
-  image) [[ "$2" == "inspect" && "$3" == "gratis-gis-postgres:prod" ]] ;;
+  image) [[ "$2" == "inspect" && ( "$3" == "gratis-gis-postgres:prod" || "$3" == img || -f "$FAKE/have_$3" ) ]] ;;
   images) echo "ghcr.io/palavido-dev/gratis-gis/postgres:v1" ;;
   volume)
     all="$*"; key="${all#*com.docker.compose.volume=}"; key="${key%% *}"
@@ -36,7 +36,7 @@ case "$1" in
     if [[ " $* " == *" -aq "* ]]; then cat "$FAKE/ids"
     elif [[ " $* " == *" -q "* ]]; then [[ -f "$FAKE/running" ]] && echo abc123 || true
     else cat "$FAKE/services"; fi ;;
-  inspect) echo 0 ;;
+  inspect) [[ "$2" == "-f" ]] && cat "$FAKE/ctr_image_$4" 2>/dev/null || echo 0 ;;
   compose)
     case " $* " in
       *" version"*) echo v2 ;;
@@ -81,6 +81,7 @@ case "$1" in
       [[ -f "$FAKE/fail_copy" ]] && { echo partial > "${args[${#args[@]}-2]}" 2>/dev/null || true; exit 1; }
     fi
     exec "$ent" "${args[@]}" ;;
+  tag) [[ -f "$FAKE/tag_fails" ]] && exit 1; touch "$FAKE/have_$3" 2>/dev/null || { mkdir -p "$(dirname "$FAKE/have_$3")"; touch "$FAKE/have_$3"; } ;;
   *) echo "unexpected docker call: $*" >&2; exit 2 ;;
 esac
 DOCKER
@@ -109,6 +110,65 @@ eq "$(gg_find_volume proj nothing)" "" "missing volume"
 eq "$(gg_helper_image nope gratis-gis-postgres:prod)" gratis-gis-postgres:prod "helper image"
 gg_helper_image nope >/dev/null && fail "helper image should be missing"
 
+# gg_pick_helper_image in external mode: the kept tag first, then the
+# portal's image, then an image of any container, then compose's images.
+eval "$(sed -n '/^GG_HELPER_TAG=/p;/^gg_pick_helper_image()/,/^}/p' "$root/infra/upgrade.sh")"
+cat > "$work/bin/fake-compose" <<'FC'
+#!/usr/bin/env bash
+case " $* " in
+  *" ps -q portal-api"*) [[ -f "$FAKE/portal_running" ]] && echo ctr-portal || true ;;
+  *" ps -aq"*) [[ -f "$FAKE/stopped_ctr" ]] && echo ctr-old || true ;;
+  *" config --images"*) cat "$FAKE/compose_images" 2>/dev/null || true ;;
+esac
+FC
+chmod +x "$work/bin/fake-compose"
+COMPOSE=("$work/bin/fake-compose")
+export GG_DB_EXTERNAL=1
+# nothing here at all
+if gg_pick_helper_image >/dev/null; then fail "no helper image exists, one was picked"; fi
+# the portal's image was replaced by an upgrade: its ID is gone, its container too
+echo sha256:oldid > "$FAKE/ctr_image_ctr-portal"; touch "$FAKE/portal_running"
+if gg_pick_helper_image >/dev/null; then fail "an image ID that is gone was picked"; fi
+# an image of a stopped container of the stack still works
+echo sha256:stoppedid > "$FAKE/ctr_image_ctr-old"; touch "$FAKE/stopped_ctr" "$FAKE/have_sha256:stoppedid"
+rm -f "$FAKE/portal_running"
+eq "$(gg_pick_helper_image)" sha256:stoppedid "image of a stopped container"
+# an image the compose files name that is already here
+rm -f "$FAKE/stopped_ctr"; echo "ghcr.io/x/portal-api:v2" > "$FAKE/compose_images"; touch "$FAKE/have_ghcr.io/x/portal-api:v2" 2>/dev/null || { mkdir -p "$FAKE/have_ghcr.io/x"; touch "$FAKE/have_ghcr.io/x/portal-api:v2"; }
+eq "$(gg_pick_helper_image)" "ghcr.io/x/portal-api:v2" "compose image on this server"
+# the kept tag wins over all of them
+touch "$FAKE/have_$GG_HELPER_TAG" 2>/dev/null || { mkdir -p "$(dirname "$FAKE/have_$GG_HELPER_TAG")"; touch "$FAKE/have_$GG_HELPER_TAG"; }
+eq "$(gg_pick_helper_image)" "$GG_HELPER_TAG" "kept helper tag"
+# a named image wins when it is here
+touch "$FAKE/have_mine"
+eq "$(GG_HELPER_IMAGE=mine gg_pick_helper_image)" mine "image named by the person"
+# bundled database: the postgres tag, never the portal image
+eq "$(GG_DB_EXTERNAL=0 gg_pick_helper_image)" gratis-gis-postgres:prod "bundled helper"
+# The helper image is kept under a tag in external mode only.
+eval "$(sed -n '/^gg_keep_helper_image()/,/^}/p' "$root/infra/upgrade.sh")"
+: > "$FAKE/calls"
+eq "$(GG_DB_EXTERNAL=1 gg_keep_helper_image sha256:portalid)" "$GG_HELPER_TAG" "name used after tagging"
+grep -q "^tag sha256:portalid $GG_HELPER_TAG" "$FAKE/calls" || fail "the helper image was not tagged to keep it"
+# a tag that did not take is not used
+rm -f "$FAKE/have_$GG_HELPER_TAG"; touch "$FAKE/tag_fails"
+eq "$(GG_DB_EXTERNAL=1 gg_keep_helper_image sha256:portalid)" sha256:portalid "image kept when tagging failed"
+rm -f "$FAKE/tag_fails"
+# at the start of an upgrade the tag moves to the portal image that runs now;
+# in a rollback the kept tag wins
+touch "$FAKE/have_$GG_HELPER_TAG" "$FAKE/have_sha256:runningid" "$FAKE/portal_running"
+echo sha256:runningid > "$FAKE/ctr_image_ctr-portal"
+(
+  GG_DB_EXTERNAL=1; COMPOSE=("$work/bin/fake-compose")
+  eq "$(GG_HELPER_FRESH=1 gg_pick_helper_image)" sha256:runningid "upgrade start uses the running portal image"
+  eq "$(gg_pick_helper_image)" "$GG_HELPER_TAG" "rollback keeps the tag"
+)
+rm -f "$FAKE/portal_running" "$FAKE/have_sha256:runningid" "$FAKE/ctr_image_ctr-portal"
+: > "$FAKE/calls"
+GG_DB_EXTERNAL=0 gg_keep_helper_image gratis-gis-postgres:prod
+! grep -q '^tag' "$FAKE/calls" || fail "bundled mode must not tag anything"
+unset GG_DB_EXTERNAL
+rm -rf "$FAKE"/have_* "$FAKE"/ctr_image_* "$FAKE/compose_images"
+
 snap="$work/snap"; mkdir -p "$snap"
 gg_snapshot_volumes img proj "$snap" pgdata miniodata routing-data caddy-data >/dev/null
 eq "$(cut -f1 "$snap/MANIFEST" | tr '\n' ' ')" "pgdata miniodata caddy-data " "manifest keys"
@@ -135,6 +195,17 @@ TAR
 chmod +x "$work/bin/tar"
 if gg_snapshot_volumes img proj "$work/snap2" pgdata >/dev/null 2>&1; then fail "unreadable copy accepted"; fi
 rm "$work/bin/tar"
+
+# A missing helper image is reported as that, not as a damaged copy, and
+# nothing is touched.
+snapx="$work/snapx"; mkdir -p "$snapx"
+gg_snapshot_volumes img proj "$snapx" pgdata >/dev/null
+echo keep > "$FAKE/vols/gg_pgdata/keepme"
+out="$(gg_restore_volumes img-gone "$snapx" 2>&1)" && fail "restore with a missing helper image succeeded"
+[[ "$out" == *"helper image (img-gone)"* ]] || fail "the message must name the missing helper image: $out"
+[[ "$out" != *damaged* ]] || fail "a missing helper image must not be reported as a damaged copy: $out"
+eq "$(cat "$FAKE/vols/gg_pgdata/keepme")" keep "volume untouched when the helper image is missing"
+rm "$FAKE/vols/gg_pgdata/keepme"
 
 # restore without a manifest fails
 if gg_restore_volumes img "$work/empty" >/dev/null 2>&1; then fail "restore without manifest"; fi

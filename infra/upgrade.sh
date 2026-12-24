@@ -57,17 +57,61 @@ GG_SNAPSHOT_ROOT="${GG_SNAPSHOT_DIR:-/var/backups/gratisgis}"
 # volumes are skipped on purpose: deleting them only costs a rebuild.
 GG_KEEP_VOLUMES=(pgdata miniodata portal-api-backups caddy-data)
 
+# The tag that keeps the helper image alive. With a database outside the
+# stack the helper is an image of the portal, and an upgrade replaces that
+# image (an on-box build or a pull untags the old one, and the next
+# `docker image prune` removes it). A tag makes it a named image, which the
+# prune leaves alone, so a rollback with everything stopped and no internet
+# can still unpack the copy.
+GG_HELPER_TAG="gratis-gis-upgrade-helper:keep"
+
 # An image with tar and sh that is on this server, to copy volumes with.
-# The bundled database image is used when there is one; with a database
-# outside the stack there is none, so use the image the portal runs.
+# The bundled database image is used when there is one (it is a tag, so a
+# new build does not remove it). With a database outside the stack there is
+# none: use the kept tag, else the image the portal runs, else an image of
+# any container of the stack (stopped ones count), else an image the compose
+# files name that is already here.
 gg_pick_helper_image() {
+  # An image named by the person (GG_HELPER_IMAGE) wins when it is here.
+  if [[ -n "${GG_HELPER_IMAGE:-}" ]] && gg_helper_image "$GG_HELPER_IMAGE"; then
+    return 0
+  fi
   if [[ "${GG_DB_EXTERNAL:-0}" == "1" ]]; then
-    local ctr img
+    local ctr id img=() cands
+    # The start of an upgrade (GG_HELPER_FRESH=1) looks at the portal that is
+    # running now first, so the kept tag moves to it; a rollback keeps the
+    # tag, which holds the image the safety copy was made with.
+    [[ "${GG_HELPER_FRESH:-0}" == "1" ]] || img+=("$GG_HELPER_TAG")
     ctr="$("${COMPOSE[@]}" ps -q portal-api 2>/dev/null | head -n 1)"
-    [[ -n "$ctr" ]] && img="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
-    gg_helper_image "${img:-}"
+    [[ -n "$ctr" ]] && img+=("$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)")
+    # Only the portal's own image: the others (Keycloak, MinIO) may have no
+    # tar or sh. Stopped containers count.
+    while IFS= read -r ctr; do
+      [[ -n "$ctr" ]] || continue
+      id="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
+      [[ -n "$id" ]] && img+=("$id")
+    done < <("${COMPOSE[@]}" ps -aq portal-api 2>/dev/null || true)
+    cands="$("${COMPOSE[@]}" config --images portal-api 2>/dev/null || true)"
+    while IFS= read -r id; do [[ -n "$id" ]] && img+=("$id"); done <<<"$cands"
+    [[ "${GG_HELPER_FRESH:-0}" == "1" ]] && img+=("$GG_HELPER_TAG")
+    gg_helper_image "${img[@]}"
   else
     gg_helper_image gratis-gis-postgres:prod
+  fi
+}
+
+# Keep the helper image under a tag (see above). Prints the name to use from
+# now on: the tag when it exists after tagging, else the image itself. A
+# no-op for the bundled database, whose helper is already a tag.
+gg_keep_helper_image() {
+  if [[ "${GG_DB_EXTERNAL:-0}" != "1" || "$1" == "$GG_HELPER_TAG" ]]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  if docker tag "$1" "$GG_HELPER_TAG" >/dev/null 2>&1 && docker image inspect "$GG_HELPER_TAG" >/dev/null 2>&1; then
+    printf '%s\n' "$GG_HELPER_TAG"
+  else
+    printf '%s\n' "$1"
   fi
 }
 
@@ -423,7 +467,7 @@ gg_external_db_gate() {
   else
     say "      $n database migration(s) ran since the site stopped. Your database is outside this server,"
   fi
-  say "      so putting the files back did not undo them, and the old version must not start on that schema."
+  say "      so putting the files back does not undo them, and the old version must not start on that schema."
   say "      The site stopped at ${at:-an unknown time} UTC. Two ways forward:"
   say "        a) Restore the database server to just before $at UTC (on Azure a point-in-time restore"
   say "           makes a NEW server: set POSTGRES_HOST, and the certificate if its name changes, in"
@@ -452,6 +496,10 @@ gg_recover() {
   gg_emergency_space "$dir"
   say "      stopping the site"
   gg_logged "$log" "${COMPOSE[@]}" --profile '*' stop || true
+  # External database: say now whether the old version may start on it. The
+  # instructions must not wait behind the file restore, which can fail.
+  local gate_rc=0
+  gg_external_db_gate "$dir" || gate_rc=$?
   if [[ "$restore" == "1" ]]; then
     say "      putting your data back from the safety copy, to be sure it is as it was"
     gg_logged "$log" gg_restore_volumes "$HELPER_IMAGE" "$dir" \
@@ -464,7 +512,7 @@ gg_recover() {
   cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
   chmod 600 infra/.env.prod
 
-  gg_external_db_gate "$dir" || return 4
+  [[ "$gate_rc" -eq 0 ]] || return 4
 
   if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
     say "      starting the old site again"
@@ -770,8 +818,11 @@ EOF
   say "  Upgrading to: $to_ref"
 
   gg_load_lib
-  HELPER_IMAGE="$(gg_pick_helper_image)" \
+  HELPER_IMAGE="$(GG_HELPER_FRESH=1 gg_pick_helper_image)" \
     || die "the image used to copy volumes is not on this server, so a safety copy cannot be made. Run ./infra/deploy.sh once, then try again."
+  # Moves the tag to the portal image that runs now; the image of the
+  # previous upgrade is then free to be pruned.
+  HELPER_IMAGE="$(gg_keep_helper_image "$HELPER_IMAGE")"
   if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
     say ""
     say "  Your database is outside this server. The safety copy covers files, backups and"
