@@ -123,7 +123,28 @@ export type SearchFilters = {
   field?: string;
   includeNoLocation?: boolean;
   bbox?: [number, number, number, number];
+  /** A drawn area: a GeoJSON polygon in longitude and latitude. Wins over `bbox`. */
+  area?: DrawnArea;
 };
+
+/** The most corners a drawn area may have (the tile request carries it in the address). */
+export const MAX_AREA_CORNERS = 40;
+
+export type DrawnArea = { type: 'Polygon'; coordinates: Array<Array<[number, number]>> };
+
+/** A closed polygon from the corners the person clicked; null when fewer than three. */
+export function areaFromCorners(corners: Array<[number, number]>): DrawnArea | null {
+  const pts = corners
+    .slice(0, MAX_AREA_CORNERS)
+    .map(([x, y]): [number, number] => [Number(x.toFixed(5)), Number(y.toFixed(5))]);
+  if (pts.length < 3) return null;
+  return { type: 'Polygon', coordinates: [[...pts, pts[0]!]] };
+}
+
+/** The corners of a drawn area, without the closing point. */
+export function cornersOf(a: DrawnArea): Array<[number, number]> {
+  return a.coordinates[0]!.slice(0, -1);
+}
 
 /** More records than this are not restored in one go (the server refuses them too). */
 export const DEFAULT_MAX_RECORDS = 500;
@@ -492,7 +513,8 @@ export function filterQuery(f: SearchFilters): string {
   if (f.editor) q.set('editor', f.editor);
   if (f.field) q.set('field', f.field);
   if (f.includeNoLocation) q.set('includeNoLocation', 'true');
-  if (f.bbox) q.set('bbox', f.bbox.join(','));
+  if (f.area) q.set('area', JSON.stringify(f.area));
+  else if (f.bbox) q.set('bbox', f.bbox.join(','));
   return q.toString();
 }
 
@@ -503,6 +525,53 @@ export function filterBody(f: SearchFilters): Record<string, unknown> {
   if (f.editor) b.editor = f.editor;
   if (f.field) b.field = f.field;
   if (f.includeNoLocation) b.includeNoLocation = true;
-  if (f.bbox) b.bbox = f.bbox;
+  if (f.area) b.area = f.area;
+  else if (f.bbox) b.bbox = f.bbox;
   return b;
+}
+
+/** One record side by side, as the compare route answers. */
+export type CompareVersion = {
+  at: string;
+  by: Person | null;
+  deleted: boolean;
+};
+
+export type CompareView = {
+  id: string;
+  name: string | null;
+  kind: RestoreKind;
+  before: CompareVersion | null;
+  mistaken: CompareVersion | null;
+  now: CompareVersion | null;
+  fields: Array<{
+    name: string;
+    before: unknown;
+    mistaken: unknown;
+    now: unknown;
+    changedInPeriod: boolean;
+    changedSince: boolean;
+  }>;
+  geometry: {
+    before: unknown;
+    mistaken: unknown;
+    now: unknown;
+    changedInPeriod: boolean;
+    changedSince: boolean;
+  };
+};
+
+/** A stored value as one line of text: empty values read as "empty", objects as JSON. */
+export function showValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return 'empty';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return JSON.stringify(v);
+}
+
+/** Where a geometry is, in a few words: its point on the surface as longitude and latitude. */
+export function showPlace(g: unknown): string {
+  const p = representativePoint(g);
+  if (!p) return 'no location';
+  return `${p[1].toFixed(5)}, ${p[0].toFixed(5)}`;
 }

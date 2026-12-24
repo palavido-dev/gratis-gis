@@ -14,6 +14,8 @@ import {
   filterBody,
   fromLocalInput,
   periodAround,
+  MAX_AREA_CORNERS,
+  areaFromCorners,
   chosenCounts,
   leftAloneLines,
   planLines,
@@ -36,6 +38,7 @@ import {
 import { useFormat } from '@/lib/i18n/format';
 import { profileUnitSystem } from '@/lib/profile-units';
 import type { MeasureSystem } from '@gratis-gis/shared-types';
+import { CompareDialog } from './compare-dialog';
 import { KindGlyph } from './kind-glyph';
 import { RestoreMap } from './restore-map';
 
@@ -191,6 +194,9 @@ export function RestoreFlow({
   const [earlier, setEarlier] = useState<EarlierRun[] | null>(null);
   const [openingRun, setOpeningRun] = useState<string | null>(null);
   const [openErr, setOpenErr] = useState<string | null>(null);
+  const [comparing, setComparing] = useState<Change | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [corners, setCorners] = useState<Array<[number, number]>>([]);
 
   const chosenList = useMemo(() => [...chosen.values()], [chosen]);
   const review = useMemo(
@@ -920,30 +926,81 @@ export function RestoreFlow({
           </div>
 
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-            {filters.bbox ? (
+            {drawing ? (
+              <>
+                <span className="rounded-full border border-accent bg-accent/10 px-2.5 py-0.5">
+                  Click the map to add corners ({corners.length} of {MAX_AREA_CORNERS})
+                </span>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={corners.length < 3}
+                  onClick={() => {
+                    const area = areaFromCorners(corners);
+                    if (area) setFilter({ area }, ['bbox']);
+                    setDrawing(false);
+                    setCorners([]);
+                  }}
+                >
+                  Finish the area
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={corners.length === 0}
+                  onClick={() => setCorners((c) => c.slice(0, -1))}
+                >
+                  Undo last corner
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    setDrawing(false);
+                    setCorners([]);
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : filters.area || filters.bbox ? (
               <>
                 <span className="rounded-full border border-border bg-surface-2 px-2.5 py-0.5">
-                  Area: map view
+                  Area: {filters.area ? 'drawn shape' : 'map view'}
                 </span>
                 <button
                   type="button"
                   className="text-accent hover:underline"
-                  onClick={() => setFilter({}, ['bbox'])}
+                  onClick={() => setFilter({}, ['bbox', 'area'])}
                 >
                   Clear area
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className={btn}
-                onClick={() =>
-                  view.current &&
-                  setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox })
-                }
-              >
-                Use this map view as the area
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    setCorners([]);
+                    setDrawing(true);
+                  }}
+                >
+                  Draw an area
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() =>
+                    view.current &&
+                    setFilter({ bbox: view.current.map((n) => Number(n.toFixed(6))) as Bbox }, [
+                      'area',
+                    ])
+                  }
+                >
+                  Use this map view as the area
+                </button>
+              </>
             )}
             <span className="text-muted">
               Click a row to find it on the map. Zoomed out, dots become counted groups.
@@ -1004,6 +1061,17 @@ export function RestoreFlow({
                             >
                               {shortId(c.id)}
                             </button>
+                            <button
+                              type="button"
+                              className="ml-2 text-2xs text-accent hover:underline"
+                              aria-label={`Compare ${c.name ?? `record ${shortId(c.id)}`}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setComparing(c);
+                              }}
+                            >
+                              Compare
+                            </button>
                           </td>
                           <td className="px-2 py-1.5">
                             <span className="mr-1.5 inline-flex items-center gap-1 rounded border border-border bg-surface-0 px-1.5 py-0.5 text-2xs font-medium text-ink-0">
@@ -1056,10 +1124,12 @@ export function RestoreFlow({
                     Show 100 more
                   </button>
                 ) : null}
-                <span>
-                  The list has no names yet, only the start of each record&apos;s id. Use the map
-                  and the Who column to tell them apart.
-                </span>
+                {rows.length > 0 && rows.every((r) => !r.name) ? (
+                  <span>
+                    This layer has no name field, so records show the start of their id. Use the map
+                    and the Who column to tell them apart.
+                  </span>
+                ) : null}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
@@ -1101,6 +1171,10 @@ export function RestoreFlow({
                 chosen={chosenList}
                 fit={fit}
                 focus={focus}
+                drawing={drawing}
+                corners={corners}
+                area={filters.area ?? null}
+                onCorner={(p) => setCorners((c) => (c.length < MAX_AREA_CORNERS ? [...c, p] : c))}
                 height={560}
                 onView={(b) => {
                   view.current = b;
@@ -1363,6 +1437,16 @@ export function RestoreFlow({
             className="self-start"
           />
         </section>
+      ) : null}
+
+      {comparing && search ? (
+        <CompareDialog
+          url={`${api}/searches/${search.id}/records/${comparing.id}`}
+          recordId={comparing.id}
+          recordName={comparing.name ?? null}
+          locale={fmt.locale}
+          onClose={() => setComparing(null)}
+        />
       ) : null}
 
       {step === 'done' && run ? (

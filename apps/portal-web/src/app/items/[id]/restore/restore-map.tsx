@@ -13,6 +13,7 @@ import {
   centerPoint,
   filterQuery,
   type Change,
+  type DrawnArea,
   type RestoreKind,
   type SearchFilters,
 } from '@/lib/restore-flow';
@@ -112,6 +113,12 @@ export function RestoreMap(props: {
   fit: Bbox | null;
   /** A record to fly to (the person clicked its row). */
   focus: { point: [number, number]; at: number } | null;
+  /** Drawing an area: each click on the map is a corner; the corners so far are shown. */
+  drawing?: boolean;
+  corners?: Array<[number, number]>;
+  onCorner?: (p: [number, number]) => void;
+  /** The area the search is limited to, drawn as an outline. */
+  area?: DrawnArea | null;
   /** Told where the map is, so "use this view" can take it as the area. */
   onView?: (bbox: Bbox) => void;
   height?: number;
@@ -124,6 +131,10 @@ export function RestoreMap(props: {
   const [failed, setFailed] = useState(false);
   const onViewRef = useRef(props.onView);
   onViewRef.current = props.onView;
+  const drawingRef = useRef(false);
+  drawingRef.current = props.drawing === true;
+  const onCornerRef = useRef(props.onCorner);
+  onCornerRef.current = props.onCorner;
 
   const tileUrl = () => {
     const q = filterQuery(dimOthers ? {} : filters);
@@ -235,6 +246,33 @@ export function RestoreMap(props: {
       },
     });
 
+    // The area the search is limited to, and the corners being drawn.
+    map.addSource('area', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({
+      id: 'area-fill',
+      type: 'fill',
+      source: 'area',
+      filter: ['==', ['geometry-type'], 'Polygon'],
+      paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.08 },
+    });
+    map.addLayer({
+      id: 'area-line',
+      type: 'line',
+      source: 'area',
+      paint: { 'line-color': '#1d4ed8', 'line-width': 2, 'line-dasharray': [3, 2] },
+    });
+    map.addLayer({
+      id: 'area-corners',
+      type: 'circle',
+      source: 'area',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: {
+        'circle-radius': 5,
+        'circle-color': '#ffffff',
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#1d4ed8',
+      },
+    });
     map.addSource('chosen', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({
       id: 'chosen-halo',
@@ -299,6 +337,36 @@ export function RestoreMap(props: {
       points(leftAlone ?? []),
     );
   };
+  const setArea = () => {
+    const map = mapRef.current;
+    if (!map || !loaded.current) return;
+    const features: GeoJSON.Feature[] = [];
+    const corners = props.corners ?? [];
+    if (props.drawing) {
+      for (const c of corners) {
+        features.push({
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'Point', coordinates: c },
+        });
+      }
+      if (corners.length >= 2) {
+        features.push({
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'LineString', coordinates: corners },
+        });
+      }
+    } else if (props.area) {
+      features.push({ type: 'Feature', properties: {}, geometry: props.area });
+    }
+    (map.getSource('area') as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features,
+    });
+  };
+  const setAreaRef = useRef(setArea);
+  setAreaRef.current = setArea;
   const setOverlaysRef = useRef(setOverlays);
   setOverlaysRef.current = setOverlays;
 
@@ -345,6 +413,10 @@ export function RestoreMap(props: {
       map.on('moveend', report);
       report();
       setOverlaysRef.current();
+      setAreaRef.current();
+      map.on('click', (e) => {
+        if (drawingRef.current) onCornerRef.current?.([e.lngLat.lng, e.lngLat.lat]);
+      });
     });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(container);
@@ -384,6 +456,17 @@ export function RestoreMap(props: {
   useEffect(() => {
     setOverlays();
   }, [chosen, leftAlone]);
+
+  // The area and the corners being drawn.
+  useEffect(() => {
+    setArea();
+    const map = mapRef.current;
+    if (map) {
+      map.getCanvas().style.cursor = props.drawing ? 'crosshair' : '';
+      if (props.drawing) map.doubleClickZoom.disable();
+      else map.doubleClickZoom.enable();
+    }
+  }, [props.drawing, props.corners, props.area]);
 
   // Fly to a record.
   useEffect(() => {
