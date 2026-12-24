@@ -17,6 +17,8 @@ grep -q gg_external_db_gate "$tmp/fns.sh" || fail "could not read the gate funct
 say() { printf '%s\n' "$*" >> "$tmp/said"; }
 # shellcheck disable=SC1091
 . "$tmp/fns.sh"
+# shellcheck disable=SC1091
+. "$here/lib-db-mode.sh"
 
 state_with() {  # $1 = restore time, $2 = migration count at the stop (optional)
   mkdir -p "$tmp/dir"
@@ -68,6 +70,37 @@ export FAKE_COUNT="garbage"; snap="$(gg_db_stop_snapshot)"
 [[ -z "$snap" ]] || fail "an unreadable snapshot must be empty"
 # The migration login is used when it is set.
 grep -q 'MIGRATE_DATABASE_URL:-\$DATABASE_URL' "$here/upgrade.sh" || fail "the gate must prefer MIGRATE_DATABASE_URL"
+# --rollback after the database moved: the copy's .env.prod names the old server.
+mkdir -p "$tmp/site/infra" "$tmp/copy"
+printf 'POSTGRES_HOST=old.example.org\nPOSTGRES_PORT=5432\nKEEP=1\nAPP_DATABASE_URL=postgresql://a@old.example.org/db\n' > "$tmp/copy/env.prod"
+printf 'POSTGRES_HOST=new.example.org\nPOSTGRES_PORT=6432\nKEEP=2\nAPP_DATABASE_URL=postgresql://a@new.example.org/db\n' > "$tmp/site/infra/.env.prod"
+choose() {  # $1 = GG_ROLLBACK_DATABASE; prints the return code
+  : > "$tmp/said"
+  (cd "$tmp/site" && GG_DB_EXTERNAL=1 GG_ROLLBACK_DATABASE="$1" gg_rollback_db_choice "$tmp/copy" >/dev/null && echo 0 || echo $?)
+}
+[[ "$(choose "")" == 5 ]] || fail "different hosts and no choice must stop the rollback"
+(cd "$tmp/site" && GG_DB_EXTERNAL=1 gg_rollback_db_choice "$tmp/copy") >/dev/null || true
+GG_DB_EXTERNAL=1 bash -c '. "$1"; say(){ printf "%s\n" "$*"; }; . "$2"; cd "$3"; gg_rollback_db_choice "$4"' _ "$here/lib-db-mode.sh" "$tmp/fns.sh" "$tmp/site" "$tmp/copy" > "$tmp/msg" 2>&1 || true
+grep -q "old.example.org" "$tmp/msg" && grep -q "new.example.org" "$tmp/msg" || fail "the message must name both hosts"
+grep -q "GG_ROLLBACK_DATABASE=current" "$tmp/msg" || fail "the message must say how to choose"
+[[ "$(choose current)" == 0 ]] || fail "choosing current must go on"
+[[ "$(choose saved)" == 0 ]] || fail "choosing saved must go on"
+printf 'POSTGRES_HOST=old.example.org\n' > "$tmp/site/infra/.env.prod"
+[[ "$(choose "")" == 0 ]] || fail "the same host needs no choice"
+printf 'POSTGRES_HOST=new.example.org\n' > "$tmp/site/infra/.env.prod"
+GG_DB_EXTERNAL=0 gg_rollback_db_choice "$tmp/copy" >/dev/null || fail "bundled mode needs no choice"
+# current: the copy is put back, then the database lines of the current file win.
+cp "$tmp/copy/env.prod" "$tmp/restored"
+printf 'POSTGRES_HOST=new.example.org\nPOSTGRES_PORT=6432\nAPP_DATABASE_URL=postgresql://a@new.example.org/db\n' > "$tmp/currentfile"
+gg_keep_db_lines "$tmp/currentfile" "$tmp/restored"
+grep -qx 'POSTGRES_HOST=new.example.org' "$tmp/restored" || fail "current host not kept"
+grep -qx 'POSTGRES_PORT=6432' "$tmp/restored" || fail "current port not kept"
+grep -qx 'APP_DATABASE_URL=postgresql://a@new.example.org/db' "$tmp/restored" || fail "current URL not kept"
+grep -qx 'KEEP=1' "$tmp/restored" || fail "other lines of the copy must stay"
+[[ "$(grep -c '^POSTGRES_HOST=' "$tmp/restored")" == 1 ]] || fail "the host line must appear once"
+# the wiring in the script itself
+grep -q 'gg_rollback_db_choice "\$ROLLBACK_DIR"' "$here/upgrade.sh" || fail "--rollback must ask for the choice"
+awk '/rrc" -eq 4/{f=1} f&&/open an issue/{bad=1} f&&/exit 4/{f=0} END{exit bad}' "$here/upgrade.sh" || fail "no issue request when the site is left stopped on purpose"
 echo "ok: fake compose cases"
 
 # The real query against a real table.

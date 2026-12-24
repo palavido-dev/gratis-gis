@@ -477,6 +477,53 @@ gg_external_db_gate() {
   return 4
 }
 
+# --rollback puts the saved infra/.env.prod back. After a point-in-time
+# restore to a NEW database server, the saved file still names the OLD one, so
+# rolling back would quietly point the site at the old database (and the next
+# upgrade would run there). When the saved and the current database address
+# differ, say so and make the person choose, with no prompt, by setting
+#   GG_ROLLBACK_DATABASE=current   keep the database settings now in .env.prod
+#   GG_ROLLBACK_DATABASE=saved     use the ones in the safety copy
+# Returns 0 when there is nothing to choose or a choice was made (and sets
+# GG_KEEP_CURRENT_DB=1 for "current"), 5 when the person has to choose first.
+#   $1 safety copy folder
+gg_rollback_db_choice() {
+  GG_KEEP_CURRENT_DB=0
+  [[ "${GG_DB_EXTERNAL:-0}" == "1" ]] || return 0
+  local saved cur
+  saved="$(gg_env_file_value "$1/env.prod" POSTGRES_HOST)"
+  cur="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
+  [[ -n "$saved" && -n "$cur" && "$saved" != "$cur" ]] || return 0
+  case "${GG_ROLLBACK_DATABASE:-}" in
+    current) GG_KEEP_CURRENT_DB=1; say "Keeping the database settings now in infra/.env.prod ($cur), not the copy's ($saved)."; return 0 ;;
+    saved) say "Using the database settings from the safety copy ($saved), not the current ones ($cur)."; return 0 ;;
+  esac
+  say ""
+  say "The database address differs, so the site was NOT started and nothing was changed."
+  say "  now in infra/.env.prod:  POSTGRES_HOST=$cur"
+  say "  in the safety copy:      POSTGRES_HOST=$saved"
+  say "A rollback puts the copy's infra/.env.prod back. If the database was moved to a new server"
+  say "(for example by a point-in-time restore), the copy still names the old one, and the site would"
+  say "start on the old database. Choose, then run the same command again with one of:"
+  say "  GG_ROLLBACK_DATABASE=current   keep $cur (the database you use now)"
+  say "  GG_ROLLBACK_DATABASE=saved     go back to $saved"
+  return 5
+}
+
+# Copy the database lines of env file $1 over those in $2 (the settings that
+# say where the database is and how to reach it).
+gg_keep_db_lines() {
+  local k line tmp
+  for k in POSTGRES_HOST POSTGRES_PORT POSTGRES_URL_PARAMS POSTGRES_MIGRATE_URL_PARAMS POSTGRES_CA_FILE APP_DATABASE_URL SYSTEM_DATABASE_URL; do
+    line="$(grep "^$k=" "$1" | tail -1 || true)"
+    [[ -n "$line" ]] || continue
+    tmp="$(mktemp)"
+    { grep -v "^$k=" "$2" || true; printf '%s\n' "$line"; } > "$tmp"
+    cat "$tmp" > "$2"
+    unlink "$tmp"
+  done
+}
+
 # Put the old version back. Used after a failed or interrupted upgrade
 # and by --rollback. The site is stopped by now.
 #   $1 safety copy folder
@@ -513,8 +560,15 @@ gg_recover() {
   fi
   gg_logged "$log" git reset --hard --quiet "$prev_commit" \
     || { say "      could not put the old code back; see $log"; return 1; }
+  if [[ "${GG_KEEP_CURRENT_DB:-0}" == "1" ]]; then
+    cp infra/.env.prod "$dir/env.prod.current" 2>/dev/null || true
+  fi
   cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
   chmod 600 infra/.env.prod
+  if [[ "${GG_KEEP_CURRENT_DB:-0}" == "1" && -s "$dir/env.prod.current" ]]; then
+    gg_keep_db_lines "$dir/env.prod.current" infra/.env.prod
+    say "      kept the database settings you use now"
+  fi
 
   [[ "$gate_rc" -eq 0 ]] || return 4
 
@@ -752,6 +806,9 @@ EOF
     else
       say "That copy was never finished, so your data is left as it is and the old site is started again."
     fi
+    local dbrc=0
+    gg_rollback_db_choice "$ROLLBACK_DIR" || dbrc=$?
+    [[ "$dbrc" -eq 0 ]] || exit "$dbrc"
     gg_confirm
     say ""
     say "Going back"
@@ -1062,7 +1119,8 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
     if [[ "$rrc" -eq 4 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
-      say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      # Stopped on purpose for the database step above: nothing broke here, so
+      # there is no bug report to ask for.
       exit 4
     fi
     if [[ "$rrc" -eq 0 ]]; then
