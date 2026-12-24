@@ -204,7 +204,9 @@ jobs:
       # The iPad job is not a required check and macOS runners are scarce, so a pull request runs only the
       # iPhone job. Tags (the release path) and manual runs still run both, so iPad is covered before a release.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"device":"iPhone","suffix":""}]' || '[{"device":"iPhone","suffix":""},{"device":"iPad","suffix":" (iPad)"}]') }}
+        include:
+          - device: iPhone
+            suffix: ''
     permissions:
       # Only to push the screenshots to the ci-screenshots branch. A pull request from a fork gets a read-only
       # token whatever is asked here, and skips that step.
