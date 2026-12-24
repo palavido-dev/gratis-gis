@@ -36,6 +36,7 @@ import {
 import { ItemsService } from '../items/items.service.js';
 import { CredentialService } from '../items/credential.service.js';
 import { assertCredentialKeyConfigured } from '../items/credential-cipher.js';
+import { normalizePostgisHost } from './postgis-host.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class TestConnectionDto {
@@ -152,7 +153,8 @@ export class PostgisLiveController {
     //    password / wrong port doesn't leave a half-configured
     //    service item lying around.
     const test = await this.svc.testConnection({
-      host: dto.host,
+      userId: user.id,
+      host: normalizePostgisHost(dto.host),
       port: dto.port,
       database: dto.database,
       role: dto.role,
@@ -168,9 +170,9 @@ export class PostgisLiveController {
       version: 1 as const,
       protocol: 'postgis_live' as const,
       url:
-        `postgis://${dto.host}:${dto.port}/${dto.database}` +
+        `postgis://${normalizePostgisHost(dto.host)}:${dto.port}/${dto.database}` +
         (dto.defaultSchema ? `?schema=${dto.defaultSchema}` : ''),
-      host: dto.host,
+      host: normalizePostgisHost(dto.host),
       port: dto.port,
       database: dto.database,
       role: dto.role,
@@ -226,7 +228,7 @@ export class PostgisLiveController {
   @AllowWhenReadOnly()
   testConnection(@CurrentUser() user: AuthUser, @Body() dto: TestConnectionDto) {
     assertCanAuthorPostgis(user);
-    return this.svc.testConnection(dto);
+    return this.svc.testConnection({ ...dto, userId: user.id });
   }
 
   /**
