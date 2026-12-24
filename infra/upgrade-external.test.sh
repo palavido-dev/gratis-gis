@@ -103,4 +103,26 @@ SH
   [[ "$r" == 1 ]] || fail "real count: expected 1 new migration, got '$r'"
   echo "ok: real query against a real _prisma_migrations table"
 fi
+# The way forward is printed BEFORE the files are restored, so a restore that
+# fails (a missing helper image, a damaged copy) cannot hide it.
+awk '/^gg_recover\(\) \{/{p=1} p{print} p && /^}/{exit}' "$here/upgrade.sh" > "$tmp/recover.sh"
+grep -q gg_external_db_gate "$tmp/recover.sh" || fail "could not read gg_recover out of upgrade.sh"
+(
+  set +e
+  say() { printf '%s\n' "$*" >> "$tmp/rec_said"; }
+  gg_emergency_space() { :; }
+  gg_logged() { shift; "$@"; }
+  gg_external_db_gate() { say "GATE-PRINTED"; return 4; }
+  gg_restore_volumes() { say "RESTORE-RAN"; return 1; }
+  COMPOSE=(true); HELPER_IMAGE=img
+  mkdir -p "$tmp/rdir"; printf 'FROM_REF=v1\nFROM_COMMIT=abc\n' > "$tmp/rdir/STATE"
+  : > "$tmp/rec_said"
+  # shellcheck disable=SC1091
+  . "$tmp/recover.sh"
+  gg_recover "$tmp/rdir" 1 >/dev/null; rc=$?
+  [[ "$rc" == 1 ]] || { echo "FAIL: a failed restore must return 1, got $rc" >&2; exit 1; }
+  grep -q GATE-PRINTED "$tmp/rec_said" || { echo "FAIL: the database instructions were not printed" >&2; exit 1; }
+  [[ "$(grep -n -m1 GATE-PRINTED "$tmp/rec_said" | cut -d: -f1)" -lt "$(grep -n -m1 RESTORE-RAN "$tmp/rec_said" | cut -d: -f1)" ]] || { echo "FAIL: the database instructions must come before the restore" >&2; cat "$tmp/rec_said" >&2; exit 1; }
+) || exit 1
+echo "ok: database instructions are printed before the volume restore"
 echo "upgrade-external: ok"
