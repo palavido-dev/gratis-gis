@@ -773,7 +773,7 @@ def ask_address_in_browser(port: str) -> str:
     return _ask_in_browser("/__gg_setup/address", "need-address", accept, port=port)
 
 
-ADMIN_PASSWORD_MIN = 10
+ADMIN_PASSWORD_MIN = 12
 
 
 def check_admin_password(password: str, confirm: str) -> str:
@@ -784,7 +784,7 @@ def check_admin_password(password: str, confirm: str) -> str:
         return "That password is too long."
     if password != confirm:
         return "The two passwords are not the same. Type them again."
-    if password.strip().lower() in ("admin12345", "password12", "1234567890", "qwertyuiop"):
+    if password.strip().lower() in ("password1234", "123456789012", "qwertyuiop12", "admin1234567"):
         return "That password is too easy to guess. Pick another one."
     return ""
 
@@ -1104,7 +1104,7 @@ STATUS_PAGE_HTML = """<!doctype html>
     view.appendChild(el('p', null, 'You will sign in to GratisGIS with the user name admin and this password. Write it down somewhere safe.'));
     var form = el('form');
     var label1 = el('label', { 'for': 'gg-pw' }, 'Password');
-    var pw = el('input', { id: 'gg-pw', type: 'password', autocomplete: 'new-password', minlength: '10', required: 'required' });
+    var pw = el('input', { id: 'gg-pw', type: 'password', autocomplete: 'new-password', minlength: '12', required: 'required' });
     var label2 = el('label', { 'for': 'gg-pw2' }, 'Type it again');
     var pw2 = el('input', { id: 'gg-pw2', type: 'password', autocomplete: 'new-password', required: 'required' });
     var showRow = el('label', { 'class': 'check' });
@@ -1112,14 +1112,14 @@ STATUS_PAGE_HTML = """<!doctype html>
     show.addEventListener('change', function () { pw.type = pw2.type = show.checked ? 'text' : 'password'; });
     showRow.appendChild(show);
     showRow.appendChild(document.createTextNode(' Show the password'));
-    var tip = el('p', { 'class': 'muted' }, 'At least 10 characters. A short sentence works well, for example: my garden map 2026');
+    var tip = el('p', { 'class': 'muted' }, 'At least 12 characters. A short sentence works well, for example: my garden map 2026');
     var msg = el('p', { 'class': 'bad', role: 'alert' });
     var btn = el('button', { type: 'submit' }, 'Save and finish setup');
     [label1, pw, label2, pw2, showRow, tip, btn, msg].forEach(function (n) { form.appendChild(n); });
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       msg.textContent = '';
-      if (pw.value.length < 10) { msg.textContent = 'Use at least 10 characters.'; pw.focus(); return; }
+      if (pw.value.length < 12) { msg.textContent = 'Use at least 12 characters.'; pw.focus(); return; }
       if (pw.value !== pw2.value) { msg.textContent = 'The two passwords are not the same. Type them again.'; pw2.focus(); return; }
       btn.disabled = true;
       btn.textContent = 'Saving';

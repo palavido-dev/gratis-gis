@@ -263,6 +263,18 @@ volumes. On a host with more than one Keycloak container, set
 `GG_KEYCLOAK_CONTAINER` to the GratisGIS one. The home NAS steps are
 in [truenas.md](./truenas.md).
 
+## Password rules
+
+Portal passwords must be 12 to 128 characters and must not be the user
+name or the email address. New installs have this from the start. An
+install that is upgraded gets it the first time the portal starts,
+unless the realm already has password rules of its own (Keycloak admin
+console, Authentication, Policies, Password policy), which are never
+changed. Passwords people already have keep working; the rules apply
+when someone sets or changes one. To drop or change the rules, edit that
+policy in Keycloak: the portal does not put them back. Installs where
+everyone signs in through an outside provider are not affected.
+
 ## A second organization
 
 Each customer runs their own stack. Do not point a second
