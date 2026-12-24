@@ -354,6 +354,7 @@ model Organization {
   adminAuditEvents      AdminAuditEvent[]
   storageReservations   StorageReservation[]
   restoreSearches       RestoreSearch[]
+  restoreRuns           RestoreRun[]
   entitlement           OrgEntitlement?
   storageHolds          OrgStorageHold[]
   usageEvents           OrgUsageEvent[]
@@ -705,6 +706,7 @@ model BackupRestoreTest {
 
 model User {
   restoreSearches RestoreSearch[]
+  restoreRuns     RestoreRun[]
   id            String    @id @db.Uuid // matches Keycloak sub
   orgId         String    @map("org_id") @db.Uuid
   /// Unique per organization, not per install. A person who belongs
@@ -913,6 +915,7 @@ model GroupMember {
 
 model Item {
   restoreSearches RestoreSearch[]
+  restoreRuns     RestoreRun[]
   id                  String     @id @default(uuid()) @db.Uuid
   orgId               String     @map("org_id") @db.Uuid
   ownerId             String     @map("owner_id") @db.Uuid
@@ -3246,6 +3249,10 @@ model RestoreSearch {
   candidates Int      @default(0)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  /// When anyone last used it; the organization limit closes only idle ones.
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  /// Set when it was closed to make room; the row stays briefly so its owner is told why.
+  closedAt   DateTime? @map("closed_at") @db.Timestamptz(6)
 
   org        Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_search_org_id_fkey")
   item       Item               @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_search_item_id_fkey")
@@ -3255,6 +3262,7 @@ model RestoreSearch {
   @@index([expiresAt])
   @@index([itemId, layerKey], map: "restore_search_item_layer_idx")
   @@index([userId], map: "restore_search_user_idx")
+  @@index([orgId, lastUsedAt], map: "restore_search_org_used_idx")
   @@map("restore_search")
 }
 
@@ -3286,4 +3294,59 @@ model RestoreCandidate {
   @@index([searchId, kind], map: "restore_candidate_search_kind_idx")
   @@index([orgId], map: "restore_candidate_org_id_idx")
   @@map("restore_candidate")
+}
+
+/// One restore: what was written for a search, kept so the person can see
+/// the result and undo it. Written and read with raw SQL
+/// (restore-apply.service.ts).
+model RestoreRun {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  itemId             String    @map("item_id") @db.Uuid
+  layerKey           String    @map("layer_key")
+  userId             String    @map("user_id") @db.Uuid
+  searchId           String?   @map("search_id") @db.Uuid
+  fromTime           DateTime  @map("from_time") @db.Timestamptz(6)
+  toTime             DateTime  @map("to_time") @db.Timestamptz(6)
+  mode               String
+  removeAdded        Boolean   @default(false) @map("remove_added")
+  includeEditedAfter Boolean   @default(false) @map("include_edited_after")
+  status             String    @default("applying")
+  counts             Json      @default("{}")
+  undoCounts         Json?     @map("undo_counts")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt         DateTime? @map("finished_at") @db.Timestamptz(6)
+  undoneAt           DateTime? @map("undone_at") @db.Timestamptz(6)
+
+  org  Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_run_org_id_fkey")
+  item Item            @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_run_item_id_fkey")
+  user User            @relation(fields: [userId], references: [id], onDelete: Cascade, map: "restore_run_user_id_fkey")
+  rows RestoreRunRow[]
+
+  @@index([itemId, layerKey, createdAt(sort: Desc)], map: "restore_run_item_layer_idx")
+  @@index([userId], map: "restore_run_user_idx")
+  @@index([orgId], map: "restore_run_org_idx")
+  @@map("restore_run")
+}
+
+model RestoreRunRow {
+  runId       String   @map("run_id") @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  entity      String   @db.Uuid
+  action      String
+  reason      String?
+  fields      String[] @default([])
+  geometry    Boolean  @default(false)
+  leftFields  String[] @default([]) @map("left_fields")
+  leftBy      String?  @map("left_by")
+  prevObs     String?  @map("prev_obs") @db.Uuid
+  writtenObs  String?  @map("written_obs") @db.Uuid
+  undoStatus  String?  @map("undo_status")
+  undoReason  String?  @map("undo_reason")
+
+  run RestoreRun @relation(fields: [runId], references: [id], onDelete: Cascade, map: "restore_run_row_run_id_fkey")
+
+  @@id([runId, entity])
+  @@index([orgId], map: "restore_run_row_org_id_idx")
+  @@map("restore_run_row")
 }

@@ -11,6 +11,7 @@ import { CollectionFieldAccessController } from './collection-field-access.contr
 import { RestoreController } from './restore/restore.controller.js';
 import { RestoreDiffService } from './restore/restore-diff.service.js';
 import { RestoreSearchService } from './restore/restore-search.service.js';
+import { RestoreApplyService } from './restore/restore-apply.service.js';
 import { DataLayerAttachmentsController } from './attachments.controller.js';
 import {
   DataLayerAttachmentCountsController,
@@ -46,7 +47,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     AdminAuditModule,
     LeaderElectionModule,
   ],
-  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, RestoreDiffService, RestoreSearchService],
+  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, RestoreDiffService, RestoreSearchService, RestoreApplyService],
   controllers: [
     DataLayerFeaturesController,
     DataLayerAttachmentsController,
