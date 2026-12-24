@@ -593,13 +593,36 @@ public class SourceKeyTests
     public async Task LookupSendsTheIdentityAndReadsTheMatches()
     {
         var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """
-            {"matches":[{"id":"a","title":"Parcels","access":"org","ownerUsername":"kim","ownerName":"Kim Lee","mine":false,"updatedAt":"2026-06-03T12:00:00Z","layerCount":1},
-                        {"id":"b","title":"Two layers","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"updatedAt":"2026-06-04T12:00:00Z","layerCount":2}]}
+            {"results":[{"matches":[{"id":"a","title":"Parcels","access":"org","ownerUsername":"kim","ownerName":"Kim Lee","mine":false,"copiedAt":"2026-06-03T12:00:00Z","layerCount":1},
+                        {"id":"b","title":"Two layers","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"copiedAt":"2026-06-04T12:00:00Z","layerCount":2}]}]}
             """);
         var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
         var found = await api.FindAsync("sde|x|y|z|w");
         Assert.Equal(new[] { "a" }, found.Select(m => m.Id));
-        Assert.Contains("\"identity\":\"sde|x|y|z|w\"", h.Calls[0].Body);
+        Assert.Contains("\"identities\":[\"sde|x|y|z|w\"]", h.Calls[0].Body);
+    }
+
+    [Fact]
+    public async Task ManySourcesGoInOneCallAndComeBackInOrder()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """
+            {"results":[{"matches":[]},{"matches":[{"id":"b","title":"B","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"copiedAt":"2026-06-04T12:00:00Z","layerCount":1}]},{"matches":[]}]}
+            """);
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var r = await api.FindManyAsync(new[] { "s1", "s2", "s3" });
+        Assert.Single(h.Calls);
+        Assert.Equal(new[] { 0, 1, 0 }, r.Select(x => x.Count));
+        Assert.Equal("b", r[1][0].Id);
+    }
+
+    [Fact]
+    public async Task AnAnswerOfTheWrongLengthIsNoMatchRatherThanTheWrongLayer()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"results":[{"matches":[]}]}""");
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var r = await api.FindManyAsync(new[] { "s1", "s2" });
+        Assert.Equal(2, r.Count);
+        Assert.All(r, x => Assert.Empty(x));
     }
 
     [Fact]

@@ -288,8 +288,15 @@ internal sealed class PublishMapButton : ProButton
         {
             var source = await LayerExport.PortalSourceAsync(l, portal);
             // A layer that is not from the portal may still be a feature class that was published before.
-            var identity = source is null ? await LayerExport.SourceIdentityAsync(l) : null;
-            plan.Add((l, source, identity, identity is null ? Array.Empty<SourceMatch>() : await sourcesApi.FindAsync(identity)));
+            plan.Add((l, source, source is null ? await LayerExport.SourceIdentityAsync(l) : null, Array.Empty<SourceMatch>()));
+        }
+        // One call for the whole map, with one 10 second limit, however many layers there are.
+        var asked = plan.Select((p, i) => (p, i)).Where(x => x.p.Identity is not null).ToList();
+        var answers = await sourcesApi.FindManyAsync(asked.Select(x => x.p.Identity!).ToList());
+        for (var k = 0; k < asked.Count; k++)
+        {
+            var (p, i) = asked[k];
+            plan[i] = (p.Layer, p.Source, p.Identity, answers[k]);
         }
         var local = plan.Where(p => p.Source is null).ToList();
         var offers = plan.Where(p => p.Found.Count > 0).Select(p => new ReuseOffer(p.Layer.Name, p.Found, SourceMatch.DefaultChoice(p.Found))).ToList();

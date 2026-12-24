@@ -64,12 +64,12 @@ public static class SourceKey
 }
 
 /// <summary>A portal layer published from a source, as the portal's lookup describes it. Only layers the caller can see come back.</summary>
-public sealed record SourceMatch(string Id, string Title, string Access, string? OwnerUsername, string? OwnerName, bool Mine, DateTimeOffset UpdatedAt, int LayerCount)
+public sealed record SourceMatch(string Id, string Title, string Access, string? OwnerUsername, string? OwnerName, bool Mine, DateTimeOffset CopiedAt, int LayerCount)
 {
     public string Owner => Mine ? "you" : OwnerName is { Length: > 0 } n ? n : OwnerUsername ?? "someone";
 
     /// <summary>The words that tell the person which copy this is and how old it is.</summary>
-    public string Describe() => $"\"{Title}\", by {Owner}, published {UpdatedAt.ToLocalTime():MMM d, yyyy}";
+    public string Describe() => $"\"{Title}\", by {Owner}, copied from the database {CopiedAt.ToLocalTime():MMM d, yyyy}";
 
     public static SourceMatch FromJson(JsonElement e)
     {
@@ -78,7 +78,7 @@ public sealed record SourceMatch(string Id, string Title, string Access, string?
             S("id") ?? throw new FormatException("A match had no id."), S("title") ?? "", S("access") ?? "private",
             S("ownerUsername"), S("ownerName"),
             e.TryGetProperty("mine", out var m) && m.ValueKind == JsonValueKind.True,
-            DateTimeOffset.TryParse(S("updatedAt"), out var d) ? d : DateTimeOffset.MinValue,
+            DateTimeOffset.TryParse(S("copiedAt"), out var d) ? d : DateTimeOffset.MinValue,
             e.TryGetProperty("layerCount", out var lc) && lc.TryGetInt32(out var n) ? n : 0);
     }
 
@@ -88,7 +88,7 @@ public sealed record SourceMatch(string Id, string Title, string Access, string?
     /// when the person owns it; anything else is a choice they make.
     /// </summary>
     public static IReadOnlyList<SourceMatch> Offerable(IEnumerable<SourceMatch> found) =>
-        found.Where(m => m.LayerCount == 1).OrderByDescending(m => m.Mine).ThenByDescending(m => m.UpdatedAt).ToList();
+        found.Where(m => m.LayerCount == 1).OrderByDescending(m => m.Mine).ThenByDescending(m => m.CopiedAt).ToList();
 
     public static SourceMatch? DefaultChoice(IReadOnlyList<SourceMatch> offerable) =>
         offerable.Count == 1 && offerable[0].Mine ? offerable[0] : null;
@@ -103,22 +103,41 @@ public sealed class SourceApi
     private readonly PortalClient _c;
     public SourceApi(PortalClient c) => _c = c;
 
-    /// <summary>Layers in this organization published from the source that the signed-in person can see. A failure or timeout is no match.</summary>
-    public async Task<IReadOnlyList<SourceMatch>> FindAsync(string identity, CancellationToken ct = default)
+    /// <summary>
+    /// For each source, the layers in this organization published from it that the signed-in person can see, in the
+    /// order asked, in one call that gets one shared <see cref="LookupLimit"/>. A failure or timeout is no match for anyone.
+    /// </summary>
+    public async Task<IReadOnlyList<IReadOnlyList<SourceMatch>>> FindManyAsync(IReadOnlyList<string> identities, CancellationToken ct = default)
     {
+        var none = identities.Select(_ => (IReadOnlyList<SourceMatch>)Array.Empty<SourceMatch>()).ToList();
+        if (identities.Count == 0) return none;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(LookupLimit);
         try
         {
-            var r = await _c.JsonAsync(HttpMethod.Post, "/source-fingerprints/lookup", new { identity }, null, limit.Token).ConfigureAwait(false);
-            if (r.TryGetProperty("matches", out var arr) && arr.ValueKind == JsonValueKind.Array)
-                return SourceMatch.Offerable(arr.EnumerateArray().Select(SourceMatch.FromJson));
-            return Array.Empty<SourceMatch>();
+            var all = new List<IReadOnlyList<SourceMatch>>();
+            for (var i = 0; i < identities.Count; i += MaxPerCall)
+            {
+                var chunk = identities.Skip(i).Take(MaxPerCall).ToList();
+                var r = await _c.JsonAsync(HttpMethod.Post, "/source-fingerprints/lookup", new { identities = chunk }, null, limit.Token).ConfigureAwait(false);
+                if (!r.TryGetProperty("results", out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() != chunk.Count) return none;
+                foreach (var one in arr.EnumerateArray())
+                    all.Add(one.TryGetProperty("matches", out var m) && m.ValueKind == JsonValueKind.Array
+                        ? SourceMatch.Offerable(m.EnumerateArray().Select(SourceMatch.FromJson))
+                        : Array.Empty<SourceMatch>());
+            }
+            return all;
         }
-        catch (PortalException) { return Array.Empty<SourceMatch>(); }
-        catch (FormatException) { return Array.Empty<SourceMatch>(); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Array.Empty<SourceMatch>(); } // timed out
+        catch (PortalException) { return none; }
+        catch (FormatException) { return none; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return none; } // timed out
     }
+
+    /// <summary>The portal answers about this many sources at once.</summary>
+    public const int MaxPerCall = 100;
+
+    public async Task<IReadOnlyList<SourceMatch>> FindAsync(string identity, CancellationToken ct = default) =>
+        (await FindManyAsync(new[] { identity }, ct).ConfigureAwait(false))[0];
 
     /// <summary>Record where a layer came from, so the next map finds it. Best effort: no record only means no match later.</summary>
     public async Task TrySetAsync(string itemId, string identity, CancellationToken ct = default)
