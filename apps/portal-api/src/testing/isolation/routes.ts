@@ -948,6 +948,16 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
+  // Restore to a time (read side): the body names the period; the layer is org B's, so org A gets 404.
+  'POST /api/items/:id/layers/:layerId/restore/summary': read({
+    body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/changes': read({
+    body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/sessions': read({
+    body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
+  }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments/:attId/download': read({

@@ -20,11 +20,15 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-export const RESTORE_KINDS = ['deleted', 'added', 'changed', 'moved'] as const;
+export const RESTORE_KINDS = ['deleted', 'added', 'changed', 'moved', 'unknown_before'] as const;
 export type RestoreKind = (typeof RESTORE_KINDS)[number];
 
 /** Most records one search may match before the person must narrow it. */
-export const RESTORE_CANDIDATE_CAP = 500_000;
+export const RESTORE_CANDIDATE_CAP = 20_000;
+/** Longest period one search covers, in days. */
+export const RESTORE_MAX_PERIOD_DAYS = 31;
+/** Longest a search may run before the person is told to narrow it, in ms. */
+export const RESTORE_STATEMENT_TIMEOUT_MS = 15_000;
 /** Most rows one list page returns. */
 export const RESTORE_PAGE_MAX = 500;
 
@@ -60,6 +64,11 @@ export function checkFilters(f: RestoreFilters): void {
   if (f.from.getTime() >= f.to.getTime()) {
     throw new BadRequestException('The period must end after it starts.');
   }
+  if (f.to.getTime() - f.from.getTime() > RESTORE_MAX_PERIOD_DAYS * 24 * 3600 * 1000) {
+    throw new BadRequestException(
+      `The period can be at most ${RESTORE_MAX_PERIOD_DAYS} days. Pick a shorter one.`,
+    );
+  }
   if (f.editor !== undefined && !isUuid(f.editor)) {
     throw new BadRequestException('editor must be a user id.');
   }
@@ -71,7 +80,11 @@ export function checkFilters(f: RestoreFilters): void {
   }
   if (f.area !== undefined) {
     const a = f.area as { type?: unknown; coordinates?: unknown };
-    if (!a || (a.type !== 'Polygon' && a.type !== 'MultiPolygon') || !Array.isArray(a.coordinates)) {
+    if (
+      !a ||
+      (a.type !== 'Polygon' && a.type !== 'MultiPolygon') ||
+      !Array.isArray(a.coordinates)
+    ) {
       throw new BadRequestException('area must be a GeoJSON Polygon or MultiPolygon.');
     }
     if (JSON.stringify(a).length > 200_000) {
@@ -84,7 +97,7 @@ export function checkFilters(f: RestoreFilters): void {
 function areaTest(f: RestoreFilters, oldGeom: Prisma.Sql, newGeom: Prisma.Sql): Prisma.Sql | null {
   let shape: Prisma.Sql;
   if (f.area !== undefined) {
-    shape = Prisma.sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(f.area)}), 4326)`;
+    shape = Prisma.sql`ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(f.area)}), 4326))`;
   } else if (f.bbox) {
     shape = Prisma.sql`ST_MakeEnvelope(${f.bbox[0]}, ${f.bbox[1]}, ${f.bbox[2]}, ${f.bbox[3]}, 4326)`;
   } else {
@@ -97,6 +110,12 @@ function areaTest(f: RestoreFilters, oldGeom: Prisma.Sql, newGeom: Prisma.Sql): 
 }
 
 /**
+ * Only the layer owner and organisation admins reach this (v1), and they
+ * see every field, so `changedFields` may name any field. If the rule is
+ * ever widened, the field names and the old and new values have to go
+ * through the layer's field visibility, and rows through the row scope,
+ * the way plan/restore-to-a-time/design.md 14.5 says for tiles.
+ *
  * The shared query: one row per record the mistaken edits changed, with
  * what they did. Everything else (list, counts) is built on this.
  *
@@ -106,7 +125,8 @@ function areaTest(f: RestoreFilters, oldGeom: Prisma.Sql, newGeom: Prisma.Sql): 
  * per candidate record.
  */
 export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
-  const editorClause = f.editor !== undefined ? Prisma.sql`AND o.author_sub = ${f.editor}` : Prisma.empty;
+  const editorClause =
+    f.editor !== undefined ? Prisma.sql`AND o.author_sub = ${f.editor}` : Prisma.empty;
   const area = areaTest(f, Prisma.sql`d.old_geom`, Prisma.sql`d.new_geom`);
   const where: Prisma.Sql[] = [Prisma.sql`d.kind <> 'none'`];
   if (f.kinds && f.kinds.length > 0) {
@@ -116,7 +136,7 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
   if (area) where.push(area);
   return Prisma.sql`
     WITH mine AS (
-      SELECT o.id, o.entity, o.tx_time, o.kind, o.author_sub, o.attrs, o.geom
+      SELECT o.id, o.entity, o.valid_from, o.tx_time, o.kind, o.author_sub, o.attrs, o.geom
       FROM observation o
       WHERE o.scope = ${scope}
         AND o.tx_time > ${f.from} AND o.tx_time <= ${f.to}
@@ -127,6 +147,7 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
       SELECT entity,
              min(tx_time) AS first_tx,
              count(*)::int AS edit_count,
+             bool_or(kind = 'create') AS has_create,
              array_agg(DISTINCT author_sub) AS editors
       FROM mine GROUP BY entity
     ),
@@ -140,6 +161,10 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
              ch.fields AS changed_fields,
              (b.geom IS DISTINCT FROM (CASE WHEN l.kind = 'delete' THEN NULL ELSE l.geom END)) AS geometry_changed,
              CASE
+               -- No version before the first matching edit, and the matching
+               -- edits do not include the create: the earlier history was not
+               -- kept (retention), so nothing can be said about the record.
+               WHEN b.id IS NULL AND NOT a.has_create THEN 'unknown_before'
                WHEN l.kind = 'delete' THEN
                  CASE WHEN b.id IS NULL OR b.kind = 'delete' THEN 'none' ELSE 'deleted' END
                WHEN b.id IS NULL OR b.kind = 'delete' THEN
@@ -151,7 +176,7 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
       FROM agg a
       CROSS JOIN LATERAL (
         SELECT m.id, m.tx_time, m.kind, m.attrs, m.geom FROM mine m
-        WHERE m.entity = a.entity ORDER BY m.tx_time DESC, m.id DESC LIMIT 1
+        WHERE m.entity = a.entity ORDER BY m.valid_from DESC, m.tx_time DESC, m.id DESC LIMIT 1
       ) l
       LEFT JOIN LATERAL (
         SELECT o.id, o.kind, o.attrs, o.geom FROM observation o
@@ -177,7 +202,8 @@ export function diffSql(scope: string, f: RestoreFilters): Prisma.Sql {
 
 /** Counts of candidate records, capped, to refuse an unbounded search early. */
 export function candidateCountSql(scope: string, f: RestoreFilters): Prisma.Sql {
-  const editorClause = f.editor !== undefined ? Prisma.sql`AND o.author_sub = ${f.editor}` : Prisma.empty;
+  const editorClause =
+    f.editor !== undefined ? Prisma.sql`AND o.author_sub = ${f.editor}` : Prisma.empty;
   return Prisma.sql`
     SELECT count(*)::int AS n FROM (
       SELECT DISTINCT o.entity FROM observation o
