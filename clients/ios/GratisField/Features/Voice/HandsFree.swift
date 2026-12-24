@@ -114,8 +114,11 @@ final class HandsFreeState: ObservableObject {
     /// The capture has placed a point and is handing it to a form (called as it does, before the capture is observed idle).
     /// What was said after "point" now belongs to that form and to no other.
     func pointHandedToForm() {
+        // Only a point the voice session placed takes the words: a point placed by hand takes none, so words left by a
+        // cancelled spoken point cannot land in its record.
+        let byVoice = on && dropping
         formPending = true
-        if mic.carry != nil { mic.carryReady = true }
+        if byVoice && mic.carry != nil { mic.carryReady = true }
     }
 
     /// `dropping` is a point being turned into a form. It is over as soon as the capture is idle with nothing on its way to

@@ -116,9 +116,12 @@ class CarriedWords {
   @Volatile var ready = false
     private set
 
-  /** The point was handed to its form: the words are now that form's. */
-  fun handedToForm() {
-    if (text != null) ready = true
+  /**
+   * A point was handed to its form: the words are now that form's, but only when the voice session placed the point
+   * ([byVoice]). A point placed by hand takes no words, so words left by a cancelled spoken point stay unread.
+   */
+  fun handedToForm(byVoice: Boolean) {
+    if (byVoice && text != null) ready = true
   }
 
   /** What a form that has just come up may take: the words only when they are ready, once. */

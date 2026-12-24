@@ -164,7 +164,7 @@ class HandsFreeState(val mic: VoiceMic) {
   var dropping by mutableStateOf(false)
 
   /** The capture has placed a point and is handing it to its form: what was said after "point" is now that form's. */
-  fun pointHandedToForm() = mic.carried.handedToForm()
+  fun pointHandedToForm() = mic.carried.handedToForm(byVoice = on && dropping)
 
   fun begin(chosen: CaptureTemplate) {
     template = chosen

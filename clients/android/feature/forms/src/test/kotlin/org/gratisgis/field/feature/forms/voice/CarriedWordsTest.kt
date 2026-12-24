@@ -12,7 +12,7 @@ class CarriedWordsTest {
   @Test
   fun theFormTheirPointOpensTakesThemOnce() {
     val words = CarriedWords().apply { text = "cover forty" }
-    words.handedToForm()
+    words.handedToForm(byVoice = true)
     assertEquals("cover forty", words.takeForForm())
     assertNull(words.takeForForm())
   }
@@ -28,7 +28,7 @@ class CarriedWordsTest {
   @Test
   fun aNewPointReplacesWordsAndStartsNotReady() {
     val words = CarriedWords().apply { text = "cover forty" }
-    words.handedToForm()
+    words.handedToForm(byVoice = true)
     words.text = "height two"
     assertFalse(words.ready)
     assertNull(words.takeForForm())
@@ -37,7 +37,7 @@ class CarriedWordsTest {
   @Test
   fun aFormClosedWithoutTakingReadyWordsDropsThem() {
     val words = CarriedWords().apply { text = "cover forty" }
-    words.handedToForm()
+    words.handedToForm(byVoice = true)
     words.formClosed()
     assertNull(words.text)
     assertNull(words.takeForForm())
@@ -49,7 +49,16 @@ class CarriedWordsTest {
     val words = CarriedWords().apply { text = "cover forty" }
     words.formClosed()
     assertEquals("cover forty", words.text)
-    words.handedToForm()
+    words.handedToForm(byVoice = true)
     assertTrue(words.ready)
+  }
+
+  @Test
+  fun aPointPlacedByHandTakesNoWords() {
+    // "point, cover forty", cancelled; then a point placed by hand: its form must not get the cancelled point's words.
+    val words = CarriedWords().apply { text = "cover forty" }
+    words.handedToForm(byVoice = false)
+    assertFalse(words.ready)
+    assertNull(words.takeForForm())
   }
 }

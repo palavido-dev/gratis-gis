@@ -188,16 +188,31 @@ final class HandsFreeTests: XCTestCase {
         let (hands, _, _, _) = await makeSession()
         hands.mic.appVisible = true
         hands.mapHeard(heard("point cover forty"))
-        await wait(0.2)
         XCTAssertFalse(hands.mic.carryReady, "placed, but not handed to a form yet")
+        // The capture hands the point over in the same step it places it, before the session looks again.
         hands.pointHandedToForm()
         XCTAssertTrue(hands.mic.carryReady, "its form may take them now")
         XCTAssertEqual(hands.mic.carry, "cover forty")
     }
 
+    func testAPointPlacedByHandTakesNoWords() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point cover forty"))
+        await wait(0.2)
+        capture.cancel()
+        await wait(0.2)
+        XCTAssertFalse(hands.dropping)
+        // A point placed by hand now is handed to its form: it is not the spoken point, so no words are ready.
+        hands.pointHandedToForm()
+        XCTAssertFalse(hands.mic.carryReady, "the cancelled point's words are not for a point placed by hand")
+    }
+
     func testAFormClosedWithoutTakingReadyWordsDropsThemButNotWordsForTheNextPoint() async {
         let (hands, _, _, _) = await makeSession()
-        hands.mic.carry = "cover forty"
+        hands.mic.appVisible = true
+        hands.mapHeard(heard("point cover forty"))
         hands.pointHandedToForm()
         hands.formOpen = true
         XCTAssertTrue(hands.mic.carryReady)
