@@ -26,6 +26,7 @@ internal static class MoveCheckReader
         "Copies of this layer already on the portal are not looked up yet.",
         "Disk space and the organization's storage are not read yet.",
         "Text longer than the portal field allows is not checked yet.",
+        "Whether a relationship carries attributes of its own is not read yet.",
     };
 
     public static Task<LayerFacts> ReadAsync(FeatureLayer layer, CancellationToken ct = default) =>
@@ -158,7 +159,7 @@ internal static class MoveCheckReader
                     RelationshipCardinality.ManyToMany => Cardinality.ManyToMany,
                     _ => Cardinality.OneToMany,
                 };
-                found.Add(new RelationshipFacts(rel.GetName(), isOrigin ? dest : origin, isOrigin, cardinality, rel.IsAttributed()));
+                found.Add(new RelationshipFacts(rel.GetName(), isOrigin ? dest : origin, isOrigin, cardinality));
             }
             return found;
         }
