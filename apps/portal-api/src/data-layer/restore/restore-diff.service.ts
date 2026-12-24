@@ -100,9 +100,7 @@ export class RestoreDiffService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          await tx.$executeRawUnsafe(
-            `SET LOCAL statement_timeout = ${RESTORE_STATEMENT_TIMEOUT_MS}`,
-          );
+          await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(RESTORE_STATEMENT_TIMEOUT_MS)}, true)`;
           const r = await tx.$queryRaw<Array<{ n: number }>>(candidateCountSql(scope, f));
           if ((r[0]?.n ?? 0) > RESTORE_CANDIDATE_CAP) throw tooMany();
           return fn(tx);

@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**362 sites** in 81 files. The guard counts the same 362.
+**371 sites** in 83 files. The guard counts the same 371.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 294 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 301 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 148 |
+| item-scoped | 154 |
 | system | 130 |
 | external | 9 |
 | org-scoped | 27 |
@@ -610,6 +610,12 @@ the statement they set up.
 | 303 | `custom-signin/custom-signin.service.ts:154` | prisma | `resolve` | custom_session (through `gg_custom_session_touch`) | same as above | **system** | Anonymous stamp. Pushes one session's sliding expiry forward, never past its absolute limit, with the same host and org match. |
 | 304 | `public/open-data.controller.ts:170` | prisma | `indexing` | org_custom_domain (through `gg_org_primary_host`, which runs with its owner's rights) | the org id of the org the request's address names, already resolved | **system** | Public. Which custom address is the org's primary one (oldest verified, not failing), for canonical links, the sitemap and robots.txt. One org id in, at most one hostname out; nothing for an unstamped connection. |
 | 305 | `data-layer/layer-rules-sources.ts:61` | prisma | `itemIdsWithSublayerLabel` | item (SELECT id, live data layers of one org whose sublayer label is in a bound list) | org id from the layer owner's principal, labels from the rule names, both bound values; the enum value and the casts are fixed text | **org-scoped** | Finds the items a layer rule's source name may mean by sublayer label. Returns ids only; the caller then reads the items with the layer owner's visibility filter, so nothing here widens access. Callers: DataLayerFeaturesService.loadRuleSources and ItemsService.assertLayerRulesOnSave. |
+| 306 | `data-layer/restore/restore-diff.service.ts:103` | prisma | `limited` | none (a session setting) | a fixed number from code, bound | **item-scoped** | Restore to a time, read side. Only the layer's owner and an admin of the same organization reach it (`RestoreController.authorize`: same org, `sharing.canAdmin`). Sets the statement limit for the transaction (`set_config(..., true)`, so it ends with it). Reads no table. Nothing is written. |
+| 307 | `data-layer/restore/restore-diff.service.ts:104` | prisma | `limited` | observation (counts the layer's edited records in the period) | scope from the item and layer ids after the owner or admin check in `RestoreController.authorize`; period, person and caps are bound values | **item-scoped** | Restore to a time, read side. Only the layer's owner and an admin of the same organization reach it (`RestoreController.authorize`: same org, `sharing.canAdmin`). Size guard before the diff. Refuses a search over 20,000 records. Nothing is written. |
+| 308 | `data-layer/restore/restore-diff.service.ts:146` | prisma | `summary` | observation, through the diff query | same scope and bound filters | **item-scoped** | Restore to a time, read side. Only the layer's owner and an admin of the same organization reach it (`RestoreController.authorize`: same org, `sharing.canAdmin`). One pass over the diff: counts by kind and by editor. Nothing is written. |
+| 309 | `data-layer/restore/restore-diff.service.ts:203` | prisma | `changes` | observation, through the diff query | same scope and bound filters; the paging cursor is bound | **item-scoped** | Restore to a time, read side. Only the layer's owner and an admin of the same organization reach it (`RestoreController.authorize`: same org, `sharing.canAdmin`). One page of changed records, in record id order. Nothing is written. |
+| 310 | `data-layer/restore/restore-diff.service.ts:224` | prisma | `changes` | observation (who else wrote a version of the page's records) | same scope; the record ids are the page just read | **item-scoped** | Restore to a time, read side. Only the layer's owner and an admin of the same organization reach it (`RestoreController.authorize`: same org, `sharing.canAdmin`). Second statement of the page, same transaction. Nothing is written. |
+| 311 | `data-layer/restore/restore-diff.service.ts:275` | prisma | `sessions` | observation | same scope and period, bound | **item-scoped** | Restore to a time, read side. Only the layer's owner and an admin of the same organization reach it (`RestoreController.authorize`: same org, `sharing.canAdmin`). Edits per person per minute; grouped into sessions in code. Period is at most 31 days. Nothing is written. |
 
 ## Keeping this up to date
 
