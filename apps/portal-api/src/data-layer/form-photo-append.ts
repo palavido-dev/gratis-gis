@@ -18,6 +18,26 @@ export interface PhotoAnswerDescriptor {
 }
 
 /**
+ * The photo questions a set of form schemas ask at the top level of a record (looking through pages and plain
+ * groups, whose answers sit at the same level; a repeat group's answers belong to its child records). A photo
+ * question is often not bound to a layer column: its answer is stored under the question's id, so the layer's
+ * fields alone do not name it.
+ */
+export function formPhotoQuestionNames(schemas: readonly unknown[]): Set<string> {
+  const out = new Set<string>();
+  const walk = (questions: unknown): void => {
+    if (!Array.isArray(questions)) return;
+    for (const q of questions as Array<Record<string, unknown> | null>) {
+      if (q === null || typeof q !== 'object') continue;
+      if (q.type === 'photo' && typeof q.id === 'string') out.add(q.id);
+      else if ((q.type === 'group' || q.type === 'page') && !q.repeat) walk(q.children);
+    }
+  };
+  for (const schema of schemas) walk((schema as { questions?: unknown } | null)?.questions);
+  return out;
+}
+
+/**
  * The body of "add photos to my own record": for each photo question, the
  * descriptors to append. Anything else (a question name that is not a plain
  * field name, a descriptor that is not an uploaded attachment key) is refused.

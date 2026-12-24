@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { appendPhotoAnswers, parsePhotoAppend } from './form-photo-append.js';
+import { appendPhotoAnswers, formPhotoQuestionNames, parsePhotoAppend } from './form-photo-append.js';
 
 const K1 = 'feature-attachment/aaaa-1.jpg';
 const K2 = 'feature-attachment/bbbb-2.jpg';
@@ -45,5 +45,28 @@ describe('appendPhotoAnswers', () => {
   it('refuses a question that does not hold photos', () => {
     expect(() => appendPhotoAnswers({ photo: 'pothole' }, added(K1))).toThrow(BadRequestException);
     expect(() => appendPhotoAnswers({ photo: [{ a: 1 }] }, added(K1))).toThrow(BadRequestException);
+  });
+});
+
+describe('formPhotoQuestionNames', () => {
+  const schema = {
+    questions: [
+      { id: 'species', type: 'select-one' },
+      { id: 'photos', type: 'photo' },
+      { id: 'p1', type: 'page', children: [{ id: 'close_up', type: 'photo' }, { id: 'g', type: 'group', children: [{ id: 'deep', type: 'photo' }] }] },
+      { id: 'visits', type: 'group', repeat: {}, children: [{ id: 'visit_photo', type: 'photo' }] },
+    ],
+  };
+
+  it('names a photo question that is bound to no layer column (the invasive species form)', () => {
+    const names = formPhotoQuestionNames([schema]);
+    expect(names.has('photos')).toBe(true);
+    // The route then accepts it even though the layer has no such field.
+    expect(parsePhotoAppend({ answers: { photos: [{ key: K1 }] } }, names).has('photos')).toBe(true);
+  });
+
+  it('looks through pages and plain groups, not repeat groups, and skips other question types', () => {
+    expect([...formPhotoQuestionNames([schema])].sort()).toEqual(['close_up', 'deep', 'photos']);
+    expect(formPhotoQuestionNames([null, {}, { questions: 'x' }]).size).toBe(0);
   });
 });
