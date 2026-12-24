@@ -2554,9 +2554,9 @@ export class DataLayerFeaturesController {
       itemId,
       layerId,
     );
-    const questionNames = new Set((layer.fields ?? []).map((f) => f.name));
-    for (const name of formPhotoQuestionNames(forms)) questionNames.add(name);
-    const added = parsePhotoAppend(body, questionNames);
+    // Only a file question a form asks may take photos: a plain text column that happens to be empty must not.
+    // A repeat group's questions count too, since a child table's form asks them.
+    const added = parsePhotoAppend(body, formPhotoQuestionNames(forms, { intoRepeats: true }));
     // Only uploads issued to this caller, as every other route that takes a storage key.
     await assertKeysAttachable(
       this.prisma,

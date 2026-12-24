@@ -48,6 +48,33 @@ describe('appendPhotoAnswers', () => {
   });
 });
 
+describe('formPhotoQuestionNames bound columns and repeats', () => {
+  const schema = {
+    questions: [
+      { id: 'notes', type: 'text' },
+      { id: 'q_photo', type: 'photo', bindTo: { layerKey: 'main', column: 'photo_col' } },
+      { id: 'reps', type: 'group', repeat: { min: 0 }, children: [{ id: 'rep_photo', type: 'photo' }] },
+    ],
+  };
+
+  it('names the bound column, and never a text question', () => {
+    const names = formPhotoQuestionNames([schema]);
+    expect(names.has('photo_col')).toBe(true);
+    expect(names.has('q_photo')).toBe(true);
+    expect(names.has('notes')).toBe(false);
+  });
+
+  it('looks into repeat groups only when asked', () => {
+    expect(formPhotoQuestionNames([schema]).has('rep_photo')).toBe(false);
+    expect(formPhotoQuestionNames([schema], { intoRepeats: true }).has('rep_photo')).toBe(true);
+  });
+
+  it('refuses an empty text question as a photo target', () => {
+    const names = formPhotoQuestionNames([schema], { intoRepeats: true });
+    expect(() => parsePhotoAppend({ answers: { notes: [d(K1)] } }, names)).toThrow(BadRequestException);
+  });
+});
+
 describe('formPhotoQuestionNames', () => {
   const schema = {
     questions: [

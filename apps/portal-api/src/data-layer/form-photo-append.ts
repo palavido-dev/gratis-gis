@@ -30,14 +30,18 @@ const FILE_QUESTION_TYPES: ReadonlySet<unknown> = new Set(['photo', 'signature',
  * its child records. Such a question is often bound to no layer column: its answer is stored under the question's
  * id, so the layer's fields alone do not name it.
  */
-export function formPhotoQuestionNames(schemas: readonly unknown[]): Set<string> {
+export function formPhotoQuestionNames(schemas: readonly unknown[], opts: { intoRepeats?: boolean } = {}): Set<string> {
   const out = new Set<string>();
   const walk = (questions: unknown): void => {
     if (!Array.isArray(questions)) return;
     for (const q of questions as Array<Record<string, unknown> | null>) {
       if (q === null || typeof q !== 'object') continue;
-      if (FILE_QUESTION_TYPES.has(q.type) && typeof q.id === 'string') out.add(q.id);
-      else if ((q.type === 'group' || q.type === 'page') && !q.repeat) walk(q.children);
+      if (FILE_QUESTION_TYPES.has(q.type)) {
+        if (typeof q.id === 'string') out.add(q.id);
+        // A question bound to a layer column stores its answer under that column.
+        const column = (q.bindTo as { column?: unknown } | null | undefined)?.column;
+        if (typeof column === 'string') out.add(column);
+      } else if ((q.type === 'group' || q.type === 'page') && (opts.intoRepeats === true || !q.repeat)) walk(q.children);
     }
   };
   for (const schema of schemas) walk((schema as { questions?: unknown } | null)?.questions);
