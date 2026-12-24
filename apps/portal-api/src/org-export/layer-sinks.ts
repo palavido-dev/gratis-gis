@@ -70,7 +70,13 @@ export interface FormatSink {
   finish(): Promise<void>;
   /** Files written next to the data (the shapefile field mapping), by zip path. */
   extraFiles(): Array<{ path: string; text: string }>;
+  /** Plain-language notes about what this format could not hold, for the export's warnings. */
+  notes?(): string[];
 }
+
+/** The longest text a shapefile column holds. */
+export const SHAPEFILE_TEXT_LIMIT = 254;
+const CUT_MARK = ' [cut]';
 
 /** The column holding the feature's stable id. */
 export const GLOBAL_ID_COLUMN = 'global_id';
@@ -348,6 +354,19 @@ function toLayerGeometry(
   throw new LayerFormatError(`a ${geom.type} feature does not fit a polygon layer`);
 }
 
+/** The longest start of `text` that fits in `bytes` bytes of UTF-8, never splitting a character. */
+export function cutText(text: string, bytes: number): string {
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const n = Buffer.byteLength(ch, 'utf8');
+    if (used + n > bytes) break;
+    out += ch;
+    used += n;
+  }
+  return out;
+}
+
 class GdalLayerWriter implements LayerWriter {
   private count = 0;
 
@@ -361,6 +380,8 @@ class GdalLayerWriter implements LayerWriter {
     private readonly columns: string[],
     private readonly closeDataset: (() => void) | null,
     private readonly removeOutput: () => void,
+    /** Shapefile only: called with what a text value was cut from, to write it out in full elsewhere. */
+    private readonly onCut: ((cut: { globalId: string; column: string; full: string }) => void) | null = null,
   ) {}
 
   async discard(): Promise<void> {
@@ -383,6 +404,12 @@ class GdalLayerWriter implements LayerWriter {
       this.spec.fields.forEach((field, i) => {
         const v = plainValue(props[field.name], field);
         if (v === null) return;
+        if (this.onCut && typeof v === 'string' && Buffer.byteLength(v, 'utf8') > SHAPEFILE_TEXT_LIMIT) {
+          const short = cutText(v, SHAPEFILE_TEXT_LIMIT - CUT_MARK.length) + CUT_MARK;
+          this.onCut({ globalId: feature.id, column: this.columns[i]!, full: v });
+          f.fields.set(this.columns[i]!, short);
+          return;
+        }
         f.fields.set(this.columns[i]!, typeof v === 'boolean' ? (v ? 1 : 0) : v);
       });
       this.layer.features.add(f);
@@ -401,6 +428,8 @@ class GdalSink implements FormatSink {
   readonly format: GdalFormatSpec['format'];
   private shared: GdalDataset | null = null;
   private readonly mapping = new Map<string, string[]>();
+  /** Shapefile text values that were cut, per layer: layer, global_id, shapefile_column, full_value. */
+  private readonly cuts = new Map<string, string[]>();
   private readonly openDatasets = new Set<GdalDataset>();
 
   constructor(
@@ -463,6 +492,14 @@ class GdalSink implements FormatSink {
       ]);
     }
     const folderPath = FORMAT_FOLDER[this.spec.format];
+    const onCut =
+      this.spec.format === 'shapefile'
+        ? (c: { globalId: string; column: string; full: string }) => {
+            const rows = this.cuts.get(layer.name) ?? [];
+            rows.push(csvLine([layer.name, c.globalId, c.column, c.full]));
+            this.cuts.set(layer.name, rows);
+          }
+        : null;
     const file = this.spec.shared
       ? `${folderPath}/${this.spec.driver === 'GPKG' ? 'export.gpkg' : 'export.gdb'}`
       : `${folderPath}/${layer.name}.${layer.geometryType === null ? 'dbf' : 'shp'}`;
@@ -499,10 +536,12 @@ class GdalSink implements FormatSink {
         this.mapping.delete(layer.name);
         // Only this layer's own files: a layer called "a" must not take
         // the files of a layer called "a.b".
+        this.cuts.delete(layer.name);
         for (const ext of SHAPEFILE_EXTENSIONS) {
           rmSync(join(folder, `${layer.name}.${ext}`), { force: true });
         }
       },
+      onCut,
     );
   }
 
@@ -515,9 +554,26 @@ class GdalSink implements FormatSink {
     this.shared = null;
   }
 
+  notes(): string[] {
+    if (this.spec.format !== 'shapefile') return [];
+    return [...this.cuts].map(
+      ([layer, rows]) =>
+        `${layer}: ${rows.length} text value${rows.length === 1 ? '' : 's'} did not fit a shapefile column (254 bytes) and end in "[cut]"; the full text is in ${FORMAT_FOLDER.shapefile}/field-values-cut.csv. GeoPackage and GeoJSON hold it whole.`,
+    );
+  }
+
   extraFiles(): Array<{ path: string; text: string }> {
-    if (this.spec.format !== 'shapefile' || this.mapping.size === 0) return [];
+    if (this.spec.format !== 'shapefile') return [];
+    const out: Array<{ path: string; text: string }> = [];
+    if (this.cuts.size > 0) {
+      out.push({
+        path: `${FORMAT_FOLDER.shapefile}/field-values-cut.csv`,
+        text: `${csvLine(['layer', 'global_id', 'shapefile_column', 'full_value'])}\r\n${[...this.cuts.values()].flat().join('\r\n')}\r\n`,
+      });
+    }
+    if (this.mapping.size === 0) return out;
     return [
+      ...out,
       {
         path: `${FORMAT_FOLDER.shapefile}/field-name-mapping.csv`,
         text: `${csvLine(['layer', 'shapefile_column', 'original_field_name'])}\r\n${[...this.mapping.values()].flat().join('\r\n')}\r\n`,

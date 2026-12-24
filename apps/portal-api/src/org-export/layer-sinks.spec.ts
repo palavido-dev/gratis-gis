@@ -225,3 +225,13 @@ describe('export format writers', () => {
 function areaOf(gdal: Awaited<ReturnType<typeof loadGdalHardened>>, g: unknown): number {
   return (gdal.Geometry.fromGeoJson(g as object) as unknown as { getArea(): number }).getArea();
 }
+
+describe('shapefile text limit', () => {
+  it('cuts text to the byte limit without splitting a character', async () => {
+    const { cutText } = await import('./layer-sinks.js');
+    expect(cutText('abcdef', 4)).toBe('abcd');
+    // Each of these is 3 bytes in UTF-8, so only two fit in 7.
+    expect(cutText('\u6f22\u5b57\u6f22', 7)).toBe('\u6f22\u5b57');
+    expect(cutText('short', 100)).toBe('short');
+  });
+});
