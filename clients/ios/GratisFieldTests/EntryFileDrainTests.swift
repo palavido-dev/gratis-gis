@@ -415,7 +415,8 @@ final class EntryFileDrainTests: XCTestCase {
         let r = try await drain(db, store, api)
         XCTAssertEqual(r.synced, 0)
         XCTAssertTrue(api.sentProperties.isEmpty, "no record went out without its files")
-        let row = try await XCTUnwrap(db.queuedRows(collectionId: "c1").first)
+        let queued = try await db.queuedRows(collectionId: "c1")
+        let row = try XCTUnwrap(queued.first)
         XCTAssertFalse(MissingFile.isMissing(row.failureJson), "the person sees the real error, not a missing file")
     }
 
@@ -432,7 +433,8 @@ final class EntryFileDrainTests: XCTestCase {
     func testARecordIsNotSentFirstWhenItsFilesCannotBeRead() async throws {
         let (db, store, _) = try await world(keys: ["visits[0].photo"], op: "insert") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
         let drain = try queueDrain(db, store, EntryAPI())
-        let row = try await XCTUnwrap(db.queuedRows(collectionId: "c1").first)
+        let queued = try await db.queuedRows(collectionId: "c1")
+        let row = try XCTUnwrap(queued.first)
         let normal = await drain.recordFirst(row)
         XCTAssertFalse(normal, "a record with an entry file goes after its files")
         try await db.queue.write { d in try d.execute(sql: "ALTER TABLE blob RENAME TO blob_unreadable") }
