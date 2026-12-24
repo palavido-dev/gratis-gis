@@ -1335,8 +1335,12 @@ struct MapScreen: View {
             handsFree.formPending = true
             Task {
                 captureError = nil
-                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch { captureError = error.localizedDescription }
-                handsFree.formPending = false
+                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch {
+                    captureError = error.localizedDescription
+                    // No form is coming: the point is over, and what was said after it has nowhere to go.
+                    handsFree.formPending = false
+                    handsFree.mic.carry = nil
+                }
                 await loadDrafts()
             }
         }

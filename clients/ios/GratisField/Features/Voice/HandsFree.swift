@@ -118,7 +118,6 @@ final class HandsFreeState: ObservableObject {
         guard dropping, let capture, capture.phase == .idle, !capture.busy, capture.averaging == nil,
               formsBuilding == 0, !formPending, !formOpen else { return }
         dropping = false
-        mic.carry = nil
     }
     /// Counts the covers that have finished leaving the map, so a message that waited for one is shown then.
     @Published private(set) var coverTick = 0
@@ -169,6 +168,7 @@ final class HandsFreeState: ObservableObject {
                     DispatchQueue.main.async { [weak self] in self?.micStopped(.unavailable) }
                 }
                 dropping = false
+                formPending = false
                 mic.clearMapHandler()
             } else {
                 installMapHandler()
@@ -243,6 +243,7 @@ final class HandsFreeState: ObservableObject {
         awaitingPick = false
         wantPoint = false
         dropping = false
+        formPending = false
         mic.carry = nil
         template = nil
         mic.clearMapHandler()
