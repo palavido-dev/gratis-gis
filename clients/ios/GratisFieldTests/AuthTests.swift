@@ -94,7 +94,8 @@ final class AuthTests: XCTestCase {
             let q = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config, providerHint: hint))
             XCTAssertNil(q["kc_idp_hint"])
         }
-        XCTAssertNil(AuthSession.queryParameters(of: try await auth.beginSignIn(config: config))["kc_idp_hint"])
+        let plain = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config))
+        XCTAssertNil(plain["kc_idp_hint"])
     }
 
     func testThePortalInfoReadsTheProviderRequirementAndAnOlderPortalHasNone() throws {
