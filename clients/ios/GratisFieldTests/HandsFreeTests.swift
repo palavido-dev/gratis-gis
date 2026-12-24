@@ -179,6 +179,27 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.sessionOver)
     }
 
+    func testAFormDoesNotGoBackToASessionThatIsOver() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.end()
+        let input = VoiceInput()
+        let own = input.mic
+        input.useMic(hands.mic)
+        XCTAssertTrue(input.mic === own, "an ended session is ignored")
+        XCTAssertTrue(input.ownsMic)
+    }
+
+    func testClosingTheMapClearsWhatWasHeld() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.otherAlertUp = true
+        hands.micStopped(.unavailable)
+        XCTAssertNotNil(hands.problem)
+        hands.mapClosed()
+        XCTAssertNil(hands.problem, "nothing is left for a re-check to repeat")
+        XCTAssertNil(hands.freshNotice())
+        XCTAssertNil(hands.mic.stopped)
+    }
+
     func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {
         let (hands, _, _, _) = await makeSession()
         hands.micStopped(.unavailable)

@@ -123,6 +123,13 @@ final class HandsFreeState: ObservableObject {
         }
     }
 
+    /// The map has gone (left, not covered): nothing waits to be said on it, so no re-check outlives the screen.
+    func mapClosed() {
+        problem = nil
+        stoppedNotice = nil
+        mic.stopped = nil
+    }
+
     /// Set by a form that was told "point": the next point is dropped once that form has closed.
     private var wantPoint = false
     private var wantPointAt: TimeInterval = 0
@@ -485,7 +492,7 @@ struct HandsFreeHooks: ViewModifier {
             .onChange(of: formOpen) { open in state.formOpen = open }
             // Leaving the map (edge swipe back, pop to root) ends the session and its keep-awake, but not while the
             // point's form or the scanner is on top of the map.
-            .onDisappear { if !covered { state.end() } }
+            .onDisappear { if !covered { state.end(); state.mapClosed() } }
             // Whatever stopped the session is said in words, with the way to Settings when that is the fix.
             // An alert cannot be shown from the map while the form covers it, so it waits there until the form is closed.
             .onReceive(state.$problem) { p in takeProblem(p) }
