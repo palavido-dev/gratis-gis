@@ -77,6 +77,7 @@ d('replace import racing an online edit', () => {
       sourceLayerName: 'notes',
       mode,
       idColumn: null,
+      guardEdits: false,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

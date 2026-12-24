@@ -69,7 +69,12 @@ d('an import that keeps the source ids', () => {
   const scope = (layer: string) => `data_layer:${ITEM}:${layer}`;
   const failures: string[] = [];
 
-  function job(mode: 'append' | 'replace', layer = LAYER, idColumn: string | null = 'GlobalID'): ImportJob {
+  function job(
+    mode: 'append' | 'replace',
+    layer = LAYER,
+    idColumn: string | null = 'GlobalID',
+    guardEdits = false,
+  ): ImportJob {
     return {
       id: '32000000-0000-4000-8000-000000000010',
       itemId: ITEM,
@@ -79,6 +84,7 @@ d('an import that keeps the source ids', () => {
       sourceLayerName: 'parcels',
       mode,
       idColumn,
+      guardEdits,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
@@ -93,7 +99,7 @@ d('an import that keeps the source ids', () => {
     };
   }
 
-  function worker(rows: Array<Record<string, unknown>>, real?: IngestService) {
+  function worker(rows: Array<Record<string, unknown>>, real?: IngestService, whileCopying?: () => Promise<void>) {
     const ingest =
       real ??
       ({
@@ -105,6 +111,7 @@ d('an import that keeps the source ids', () => {
             progress: { processed: number; total: number },
           ) => Promise<void>,
         ) => {
+          await whileCopying?.();
           await onBatch(
             rows.map((properties, i) => ({ geometry: { type: 'Point', coordinates: [i + 1, 2] }, properties })),
             { processed: rows.length, total: rows.length },
@@ -186,6 +193,9 @@ d('an import that keeps the source ids', () => {
           layers: [
             { id: LAYER, syncVersion: 0, fields: [] },
             { id: LAYER_B, syncVersion: 0, fields: [] },
+            { id: 'layer-g1', syncVersion: 0, fields: [] },
+            { id: 'layer-g2', syncVersion: 0, fields: [] },
+            { id: 'layer-g3', syncVersion: 0, fields: [] },
           ],
         }),
       ],
@@ -250,7 +260,7 @@ d('an import that keeps the source ids', () => {
     expect(await live()).toEqual(was);
 
     failures.length = 0;
-    await worker([{ NAME: 'a' }]).runJob(job('replace'));
+    await worker([{ NAME: 'a', GlobalID: '' }]).runJob(job('replace'));
     expect(failures[0]).toMatch(/^Row 1: the "GlobalID" column is empty\./);
     expect(await live()).toEqual(was);
   });
@@ -332,5 +342,103 @@ d('an import that keeps the source ids', () => {
     }
     expect(failures).toEqual([]);
     expect(await live(LAYER_B)).toEqual([G1, G2]);
+  });
+
+  describe('a replace that must not overwrite edits', () => {
+    const GL = 'layer-g1';
+    const syncOf = async (layer: string) => {
+      const r = await pool.query<{ v: number | null }>(
+        `SELECT (l->>'syncVersion')::int AS v FROM item, jsonb_array_elements(data_json->'layers') l WHERE id = $1 AND l->>'id' = $2`,
+        [ITEM, layer],
+      );
+      return r.rows[0]?.v ?? null;
+    };
+
+    it('allows a first copy into an empty layer, and a repeat while nobody has edited it', async () => {
+      await worker([{ GlobalID: braces(G1) }, { GlobalID: braces(G2) }]).runJob(job('replace', GL, 'GlobalID', true));
+      expect(failures).toEqual([]);
+      await worker([{ GlobalID: braces(G2) }, { GlobalID: braces(G3) }]).runJob(job('replace', GL, 'GlobalID', true));
+      expect(failures).toEqual([]);
+      expect(await live(GL)).toEqual([G2, G3]);
+    });
+
+    it('refuses once someone has edited the layer, says how many edits and by whom, and changes nothing', async () => {
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('append', GL, 'GlobalID'));
+      expect(failures).toEqual([]);
+      const before = await live(GL);
+      const versionBefore = await syncOf(GL);
+      await worker([{ GlobalID: braces(G3) }]).runJob(job('replace', GL, 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/edited since it was last copied: 1 change by ids-user/);
+      expect(failures[0]).toContain('nothing was replaced');
+      expect(await live(GL)).toEqual(before);
+      expect(await syncOf(GL)).toBe(versionBefore);
+    });
+
+    it('lets the same replace through when the guard is not asked for', async () => {
+      await worker([{ GlobalID: braces(G3) }]).runJob(job('replace', GL, 'GlobalID', false));
+      expect(failures).toEqual([]);
+      expect(await live(GL)).toEqual([G3]);
+    });
+
+    it('refuses a layer that holds features no copy made', async () => {
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g2', 'GlobalID', false));
+      await pool.query(
+        `UPDATE item SET data_json = jsonb_set(data_json, '{layers}', (
+           SELECT jsonb_agg(CASE WHEN l->>'id' = 'layer-g2' THEN l - 'source' ELSE l END) FROM jsonb_array_elements(data_json->'layers') l)) WHERE id = $1`,
+        [ITEM],
+      );
+      failures.length = 0;
+      await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g2', 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatch(/already holds 1 feature and was not made by an earlier copy/);
+      expect(await live('layer-g2')).toEqual([G1]);
+    });
+
+    it('rolls the whole copy back when an edit lands while the copy is running', async () => {
+      const L = 'layer-g3';
+      await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', L, 'GlobalID', true));
+      expect(failures).toEqual([]);
+      const before = await live(L);
+      const edit = async () => {
+        await pool.query(
+          `UPDATE item SET data_json = jsonb_set(data_json, '{layers}', (
+             SELECT jsonb_agg(CASE WHEN l->>'id' = $2 THEN jsonb_set(l, '{syncVersion}', to_jsonb((l->>'syncVersion')::int + 1)) ELSE l END)
+             FROM jsonb_array_elements(data_json->'layers') l)) WHERE id = $1`,
+          [ITEM, L],
+        );
+      };
+      await worker([{ GlobalID: braces(G2) }], undefined, edit).runJob(job('replace', L, 'GlobalID', true));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toContain('edited while the copy was running');
+      expect(await live(L)).toEqual(before);
+    });
+  });
+
+  it('keeps one attachment for an id that left the file and came back', async () => {
+    const L = LAYER_B;
+    await worker([{ GlobalID: braces(G1) }, { GlobalID: braces(G2) }]).runJob(job('replace', L));
+    await pool.query(
+      `INSERT INTO feature_attachment (item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_by)
+       VALUES ($1, $2, $3, 'photo.jpg', 'image/jpeg', 1, 'kb', '/kb', $4)`,
+      [ITEM, L, G2, USER],
+    );
+    await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', L));
+    expect((await heads(L)).get(G2)).toBe('delete');
+    await worker([{ GlobalID: braces(G1) }, { GlobalID: braces(G2) }]).runJob(job('replace', L));
+    expect(failures).toEqual([]);
+    expect((await heads(L)).get(G2)).not.toBe('delete');
+    const att = await pool.query(
+      `SELECT count(*)::int AS n FROM feature_attachment WHERE item_id = $1 AND layer_id = $2 AND feature_id = $3`,
+      [ITEM, L, G2],
+    );
+    expect(att.rows[0].n).toBe(1);
+  });
+
+  it('names the column that was asked for and lists the ones in the file when it is missing', async () => {
+    await worker([{ NAME: 'a', PARCEL: 'x' }]).runJob(job('replace', LAYER, 'GlobalID'));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('no column named "GlobalID"');
+    expect(failures[0]).toContain('NAME, PARCEL');
   });
 });

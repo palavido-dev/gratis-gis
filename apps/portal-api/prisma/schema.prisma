@@ -1934,6 +1934,8 @@ model ImportJob {
   /// Source column that holds each feature's own id (a geodatabase GlobalID). When set, the import keeps
   /// those ids as the portal's feature ids. Null: the portal makes new ones.
   idColumn          String?         @map("id_column")
+  /// A replace that refuses to run when the layer was edited since the last copy (see the worker).
+  guardEdits        Boolean         @default(false) @map("guard_edits")
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
   createdBy         String          @map("created_by") @db.Uuid

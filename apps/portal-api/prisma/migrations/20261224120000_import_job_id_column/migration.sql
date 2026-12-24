@@ -5,3 +5,7 @@
 -- import that exists today, so nothing changes for them. See the ImportJob model.
 
 ALTER TABLE "import_job" ADD COLUMN IF NOT EXISTS "id_column" TEXT;
+
+-- A replace that must not overwrite edits made on the portal since the last copy. Replace deletes the
+-- layer's whole history, so a move's final copy asks the server to refuse when the layer was edited.
+ALTER TABLE "import_job" ADD COLUMN IF NOT EXISTS "guard_edits" BOOLEAN NOT NULL DEFAULT false;

@@ -55,6 +55,26 @@ import each chosen source layer via
 `gdal-async` (Node bindings, prebuilt binaries; no system GDAL in
 dev) reads the upload via `/vsizip/` when the path ends in `.zip`.
 
+**Keeping the source's own ids.** An import job may carry `idColumn`
+(for a geodatabase, `GlobalID`). Each row's value, with braces and
+capitals removed, becomes the feature id, so a later copy of the same
+file gives the same ids and attachments stay on their features. A row
+with no usable id, a column that is not in the file, or an id used
+twice fails the whole job with a message naming the row or column, and
+nothing is written. A replace keeps ids but not history: it deletes the
+layer's whole change history, and an id that leaves the file is deleted
+once and keeps its attachments, which are there again if the id comes
+back. Set `replaceOnlyIfUnedited: true` on a replace to refuse when the
+portal copy was edited after the last copy; the error says how many
+edits, by whom and when. The server checks this when the replace starts
+and again under the layer lock when it commits, so an edit made while
+the copy runs is not lost.
+
+**Upgrading.** Upgrade every portal instance before using `idColumn`.
+A worker from before this change does not know the column, would claim
+the job, and would quietly make new ids. A move to GratisGIS compares
+ids afterwards, so such an import cannot pass its verification.
+
 Legacy v1/v2 items can still flatten through
 `POST /api/items/:id/ingest`. Prefer the stage + per-layer path for
 v3. Browser helpers that only return GeoJSON (`spatial-import`)

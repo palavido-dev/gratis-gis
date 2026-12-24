@@ -11,7 +11,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -27,6 +27,11 @@ class CreateImportJobDto {
   @IsOptional() @IsIn(['replace', 'append']) mode?: 'replace' | 'append';
   /** Source column whose values become the features' own ids (a geodatabase GlobalID). */
   @IsOptional() @IsString() @MaxLength(128) idColumn?: string;
+  /**
+   * Replace only while nobody has edited the layer since the last copy. A replace deletes the layer's whole
+   * history, so this is how a move's final copy avoids overwriting work done on the portal.
+   */
+  @IsOptional() @IsBoolean() replaceOnlyIfUnedited?: boolean;
 }
 
 /**
@@ -117,6 +122,9 @@ export class ImportJobsController {
     // was staged, so the banner can show a percentage from the start.
     // This used to probe the file again here: a full synchronous GDAL
     // scan on the API event loop, with no ingest slot, once per layer.
+    if (dto.replaceOnlyIfUnedited && (dto.mode ?? 'replace') !== 'replace') {
+      throw new BadRequestException('replaceOnlyIfUnedited applies to a replace import only.');
+    }
     const totalFeatures = staged.layerCounts?.get(dto.sourceLayerName) ?? null;
 
     const row = await this.jobs.enqueue({
@@ -127,6 +135,7 @@ export class ImportJobsController {
       sourceLayerName: dto.sourceLayerName,
       mode: dto.mode ?? 'replace',
       ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
+      ...(dto.replaceOnlyIfUnedited ? { guardEdits: true } : {}),
       totalFeatures,
       userId: user.id,
       orgId: user.orgId,

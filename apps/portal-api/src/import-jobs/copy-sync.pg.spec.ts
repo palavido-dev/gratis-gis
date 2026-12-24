@@ -72,6 +72,7 @@ d('COPY syncVersion through the import worker', () => {
       sourceLayerName: 'notes',
       mode,
       idColumn: null,
+      guardEdits: false,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

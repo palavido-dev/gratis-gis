@@ -29,6 +29,14 @@ export class ImportIdError extends Error {
   }
 }
 
+/** A replace that was asked to keep edits and found some. The message is shown to the person as it stands. */
+export class ImportGuardError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImportGuardError';
+  }
+}
+
 /**
  * The key of `column` in a feature's properties. A file geodatabase keeps the case the author gave a
  * field, and the person naming the column may not have copied it exactly, so the exact name wins and
@@ -49,6 +57,36 @@ export function badIdMessage(column: string, rowNumber: number, value: unknown):
   return (
     `Row ${rowNumber}: the "${column}" column ${shown}. ` +
     'Every row must have an id in the form {XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX} when ids are kept. Nothing was imported.'
+  );
+}
+
+/** What the person is told when the file has no column of the name that was asked for. */
+export function missingColumnMessage(column: string, columns: readonly string[]): string {
+  const shown = columns.slice(0, 40);
+  const list = shown.length === 0 ? 'none' : shown.join(', ') + (columns.length > shown.length ? ' and others' : '');
+  return `The file has no column named "${column}". Its columns are: ${list}. Nothing was imported.`;
+}
+
+/** What the person is told when a replace was asked to keep edits and the layer has been edited. */
+export function editedSinceCopyMessage(
+  edits: number,
+  people: readonly string[],
+  first: Date | null,
+  last: Date | null,
+): string {
+  const who = people.length === 0 ? 'someone' : people.slice(0, 5).join(', ') + (people.length > 5 ? ' and others' : '');
+  const when = first && last ? ` between ${first.toISOString()} and ${last.toISOString()}` : '';
+  return (
+    `The portal copy of this layer has been edited since it was last copied: ${edits} change${edits === 1 ? '' : 's'} by ${who}${when}. ` +
+    'A replace would delete those edits and the layer\'s history, so nothing was replaced. Look at the edits first, or replace without the guard to discard them.'
+  );
+}
+
+/** A replace that must keep edits found the layer holding features that no copy made. */
+export function notACopyMessage(features: number): string {
+  return (
+    `This layer already holds ${features} feature${features === 1 ? '' : 's'} and was not made by an earlier copy, so a replace would delete work the portal does not know about. ` +
+    'Nothing was replaced.'
   );
 }
 

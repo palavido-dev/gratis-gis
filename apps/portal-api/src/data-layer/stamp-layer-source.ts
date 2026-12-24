@@ -10,6 +10,10 @@ export interface V3LayerSourceStamp {
   importedBy: string;
   note?: string;
   sourceSrs?: string | null;
+  /** The layer's syncVersion right after the import committed. */
+  copySyncVersion?: number;
+  /** When that copy committed. Both copy fields are kept as they were by a stamp that leaves them out (an append). */
+  copiedAt?: string;
 }
 
 /** The slice of PrismaClient this helper needs. */
@@ -55,7 +59,13 @@ export async function stampV3LayerSource(
     const nextLayers = current.layers.map((layer) => {
       if ((layer as { id?: unknown }).id !== layerId) return layer;
       changed = true;
-      return { ...layer, source };
+      const old = (layer as { source?: { copySyncVersion?: number; copiedAt?: string } }).source;
+      const keep: Partial<V3LayerSourceStamp> = {};
+      if (source.copySyncVersion === undefined && old?.copySyncVersion !== undefined) {
+        keep.copySyncVersion = old.copySyncVersion;
+        if (old.copiedAt !== undefined) keep.copiedAt = old.copiedAt;
+      }
+      return { ...layer, source: { ...source, ...keep } };
     });
     if (!changed) return false;
     await tx.item.update({
