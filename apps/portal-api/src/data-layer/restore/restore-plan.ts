@@ -36,6 +36,7 @@ export type RestoreOptions = {
 export const RESTORE_REASONS = {
   unknown_before: 'The history before this edit was not kept, so there is nothing to put back.',
   changed_since_review: 'It was edited after the list was made. Run the search again to see it.',
+  restored_already: 'It was restored already by an earlier restore of this search.',
   edited_after: 'Someone edited it after the period. Left alone.',
   edited_by_others: 'Someone else edited it as well, so it was left alone.',
   changed_again: 'Every field that was changed has been changed again since.',
@@ -64,7 +65,17 @@ export type Decision =
       /** Fields dropped because the layer no longer has them or their type changed. */
       dropped: string[];
     }
-  | { action: 'create'; attrs: Attrs; geometry: unknown }
+  | {
+      action: 'create';
+      attrs: Attrs;
+      geometry: unknown;
+      /** Fields of the mistaken edits that were not taken out because somebody changed them since. */
+      fields: string[];
+      geometryWritten: boolean;
+      left: string[];
+      leftBy: string | null;
+      dropped: string[];
+    }
   | { action: 'delete' };
 
 /** Exact comparison of two JSON values, key order ignored. */
@@ -133,6 +144,12 @@ export type DecideInput = {
   last: Version | null;
   /** The version just before the delete, for a record the mistaken edits deleted. */
   beforeDelete: Version | null;
+  /** The last mistaken version that is not the delete (a deleted record only). */
+  lastBeforeDelete: Version | null;
+  /** Who wrote the version just before the delete, for the message. */
+  beforeDeleteAuthorName: string | null;
+  /** The head was written by an earlier restore of this same search. */
+  headRestoredAlready: boolean;
   /** The record's head now. */
   head: Version | null;
   /** Somebody who is not a mistaken editor wrote a version after the first mistaken edit. */
@@ -160,15 +177,70 @@ export function decide(i: DecideInput): Decision {
   if (!head) return none('changed_since_review');
   // The head guard: the person looked at the record as it was when the
   // search was built. If it moved on since, they have not seen what is there.
-  if (head.id !== i.snapshotHead) return none('changed_since_review');
+  if (head.id !== i.snapshotHead)
+    return none(i.headRestoredAlready ? 'restored_already' : 'changed_since_review');
   const editedAfter = head.id !== i.lastObs && head.txTime.getTime() > i.to.getTime();
   if (editedAfter && !i.options.includeEditedAfter) return none('edited_after');
 
   if (i.kind === 'deleted') {
     if (head.kind !== 'delete') return none('already_live');
-    const src = i.beforeDelete ?? i.before;
-    if (!src || src.kind === 'delete') return none('unknown_before');
-    return { action: 'create', attrs: { ...(src.attrs ?? {}) }, geometry: src.geometry };
+    const now = i.beforeDelete ?? i.before;
+    if (!now || now.kind === 'delete') return none('unknown_before');
+    const wrote = i.lastBeforeDelete;
+    const before = i.before;
+    // The same three-way rule as for an edit: the record comes back as it was
+    // just before the delete, with the mistaken edits made before the delete
+    // taken out, and any good edit somebody made in between kept.
+    if (!wrote || !before || before.kind === 'delete') {
+      return {
+        action: 'create',
+        attrs: { ...(now.attrs ?? {}) },
+        geometry: now.geometry,
+        fields: [],
+        geometryWritten: false,
+        left: [],
+        leftBy: null,
+        dropped: [],
+      };
+    }
+    const names = Object.keys({ ...(before.attrs ?? {}), ...(wrote.attrs ?? {}) }).filter(
+      (k) => !sameField(before.attrs, wrote.attrs, k),
+    );
+    const r = revertFields({
+      fields: names,
+      base: before.attrs,
+      wrote: wrote.attrs,
+      now: now.attrs,
+    });
+    const dropped: string[] = [];
+    const set: Attrs = {};
+    for (const [k, v] of Object.entries(r.set)) {
+      if (i.check(k, v) === 'ok') set[k] = v;
+      else dropped.push(k);
+    }
+    const left = [...r.left];
+    let geometry: unknown = now.geometry;
+    let geometryWritten = false;
+    if (before.geometryKey !== wrote.geometryKey) {
+      if (now.geometryKey === before.geometryKey) {
+        // already where it was
+      } else if (now.geometryKey === wrote.geometryKey) {
+        geometry = before.geometry;
+        geometryWritten = true;
+      } else left.push('geometry');
+    }
+    const attrs: Attrs = { ...(now.attrs ?? {}), ...set };
+    for (const k of r.unset) delete attrs[k];
+    return {
+      action: 'create',
+      attrs,
+      geometry,
+      fields: [...Object.keys(set), ...r.unset],
+      geometryWritten,
+      left,
+      leftBy: left.length > 0 ? i.beforeDeleteAuthorName : null,
+      dropped,
+    };
   }
 
   if (i.kind === 'added') {

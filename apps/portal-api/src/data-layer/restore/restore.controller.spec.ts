@@ -44,6 +44,15 @@ const layerItem = (orgId: string) => ({
 const userIn = (orgId: string) => ({ id: 'u-admin', orgId, orgRole: 'admin' }) as AuthUser;
 
 describe('RestoreController access', () => {
+  const was = process.env.PORTAL_RESTORE_TO_A_TIME;
+  beforeEach(() => {
+    process.env.PORTAL_RESTORE_TO_A_TIME = '1';
+  });
+  afterAll(() => {
+    if (was === undefined) delete process.env.PORTAL_RESTORE_TO_A_TIME;
+    else process.env.PORTAL_RESTORE_TO_A_TIME = was;
+  });
+
   const calls: Array<[string, (c: RestoreController, u: AuthUser) => Promise<unknown>]> = [
     ['summary', (c, u) => c.summary(u, ITEM, 'obs', body)],
     ['changes', (c, u) => c.changes(u, ITEM, 'obs', body)],
@@ -74,6 +83,25 @@ describe('RestoreController access', () => {
       const { c, sharing } = make(layerItem(ORG_A), true);
       await expect(call(c, userIn(ORG_A))).resolves.toBeDefined();
       expect(sharing.canAdmin).toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, '', '0', 'no'])(
+    'with the switch off (%p) every route answers 404 and reads nothing',
+    async (v) => {
+      if (v === undefined) delete process.env.PORTAL_RESTORE_TO_A_TIME;
+      else process.env.PORTAL_RESTORE_TO_A_TIME = v;
+      const { c, diff, sharing } = make(layerItem(ORG_A), true);
+      for (const [, call] of calls)
+        await expect(call(c, userIn(ORG_A))).rejects.toBeInstanceOf(NotFoundException);
+      await expect(c.apply(userIn(ORG_A), ITEM, 'obs', 'sid', {})).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(c.undo(userIn(ORG_A), ITEM, 'obs', 'rid')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(diff.summary).not.toHaveBeenCalled();
+      expect(sharing.canAdmin).not.toHaveBeenCalled();
     },
   );
 

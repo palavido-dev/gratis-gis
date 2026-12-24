@@ -10,8 +10,11 @@ import { Prisma } from '@prisma/client';
 
 import type { AuthUser } from '../../auth/auth-sync.service.js';
 import { DataLayerEngine, dataLayerScope } from '../../engine/data-layer.js';
+import type { SourceRef } from '@gratis-gis/engine';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { DataLayerFeaturesService } from '../features.service.js';
+import { DerivedLayerCacheRefreshService } from '../../derived-layers/cache-refresh.service.js';
+import { ItemBboxRefreshService } from '../../items/item-bbox-refresh.service.js';
 import { RestoreDiffService } from './restore-diff.service.js';
 import {
   RESTORE_REASONS,
@@ -34,6 +37,8 @@ import {
 export const RESTORE_APPLY_MAX = 2_000;
 /** Records written in one transaction. */
 const CHUNK = 250;
+/** A run still "applying" after this long was cut short (a restart, a crash). */
+export const RESTORE_RUN_STALE_MS = 10 * 60 * 1000;
 /** A chunk's transaction, and each statement in it, may run this long. */
 const CHUNK_TX_MS = 60_000;
 
@@ -141,6 +146,14 @@ function fieldCheck(fields: Array<{ name: string; type: string }>): FieldCheck {
   };
 }
 
+type WriteNotice = {
+  properties: Array<Record<string, unknown>>;
+  inserted: unknown[];
+  updatedBefore: unknown[];
+  updatedAfter: unknown[];
+  removed: unknown[];
+};
+
 type RowOut = {
   entity: string;
   action: 'update' | 'create' | 'delete' | 'none';
@@ -163,6 +176,8 @@ export class RestoreApplyService {
     private readonly diff: RestoreDiffService,
     private readonly features: DataLayerFeaturesService,
     private readonly dataLayer: DataLayerEngine,
+    private readonly cacheRefresh: DerivedLayerCacheRefreshService,
+    private readonly bboxRefresh: ItemBboxRefreshService,
   ) {}
 
   /** The current head version of each record, in the log's own read order. */
@@ -307,242 +322,33 @@ export class RestoreApplyService {
       partly: 0,
       skipped: 0,
     };
-    const bump = (k: string): void => {
-      counts[k] = (counts[k] ?? 0) + 1;
-    };
     try {
       for (let i = 0; i < picked.length; i += CHUNK) {
         const chunk = picked.slice(i, i + CHUNK);
-        await this.dataLayer.commitLayerSync(
+        const done = await this.dataLayer.commitLayerSync(
           itemId,
           layerKey,
-          async ({ tx, source }) => {
-            const stamped = { ...source, details: { ...(source.details ?? {}), restoreRun: run } };
-            const heads = await this.heads(
-              tx,
+          (ctx) =>
+            this.applyChunk({
+              ...ctx,
+              user,
+              itemId,
+              layerKey,
               scope,
-              chunk.map((c) => c.entity),
-            );
-            const versions = await this.byId(
-              tx,
-              scope,
-              chunk.flatMap((c) => [c.beforeObs, c.lastObs].filter((v): v is string => v !== null)),
-            );
-            const beforeDelete = await this.beforeTime(
-              tx,
-              scope,
-              chunk
-                .filter((c) => c.kind === 'deleted')
-                .map((c) => ({ entity: c.entity, at: new Date(c.lastTx) })),
-            );
-            const others = await this.othersEdited(tx, scope, chunk);
-            const out: RowOut[] = [];
-            const updates: Array<{
-              c: PickedCandidate;
-              d: Extract<Decision, { action: 'update' }>;
-              head: Version;
-            }> = [];
-            const creates: Array<{
-              c: PickedCandidate;
-              d: Extract<Decision, { action: 'create' }>;
-              head: Version;
-            }> = [];
-            const deletes: Array<{ c: PickedCandidate; head: Version }> = [];
-            const authorNames = new Map<string, string | null>();
-            for (const c of chunk) {
-              const head = heads.get(c.entity) ?? null;
-              const headName =
-                head?.authorSub != null
-                  ? (authorNames.get(head.authorSub) ??
-                    (authorNames.set(head.authorSub, await this.nameOf(user.orgId, head.authorSub)),
-                    authorNames.get(head.authorSub)!))
-                  : null;
-              const d = decide({
-                kind: c.kind,
-                options,
-                to: s.to,
-                snapshotHead: c.headObs,
-                lastObs: c.lastObs,
-                changedFields: c.changedFields,
-                geometryChanged: c.geometryChanged,
-                before: c.beforeObs ? (versions.get(c.beforeObs) ?? null) : null,
-                last: versions.get(c.lastObs) ?? null,
-                beforeDelete: beforeDelete.get(c.entity) ?? null,
-                head,
-                othersEdited: others.has(c.entity),
-                headAuthorName: headName,
-                check,
-              });
-              const base = {
-                entity: c.entity,
-                prevObs: head?.id ?? null,
-                writtenObs: null as string | null,
-              };
-              if (d.action === 'none') {
-                out.push({
-                  ...base,
-                  action: 'none',
-                  reason: d.reason,
-                  fields: [],
-                  geometry: false,
-                  left: d.left,
-                  leftBy: d.leftBy,
-                });
-                bump('skipped');
-                bump(`skipped_${d.reason}`);
-              } else if (d.action === 'update') updates.push({ c, d, head: head! });
-              else if (d.action === 'create') creates.push({ c, d, head: head! });
-              else deletes.push({ c, head: head! });
-            }
-
-            if (updates.length > 0) {
-              const written = await this.dataLayer.writeFeaturesUpdate(
-                updates.map((u) => ({
-                  itemId,
-                  layerId: layerKey,
-                  globalId: u.c.entity,
-                  principal,
-                  source: stamped,
-                  properties: u.d.attrs,
-                  geometry: u.d.geometry as never,
-                  expectedHeadObservationId: u.head.id,
-                })),
-                tx,
-              );
-              const ok = new Map(written.applied.map((a) => [a.globalId, a.observationId]));
-              for (const u of updates) {
-                const obs = ok.get(u.c.entity) ?? null;
-                if (obs === null) {
-                  out.push({
-                    entity: u.c.entity,
-                    action: 'none',
-                    reason: 'changed_since_review',
-                    fields: [],
-                    geometry: false,
-                    left: [],
-                    leftBy: null,
-                    prevObs: u.head.id,
-                    writtenObs: null,
-                  });
-                  bump('skipped');
-                  bump('skipped_changed_since_review');
-                  continue;
-                }
-                out.push({
-                  entity: u.c.entity,
-                  action: 'update',
-                  reason: u.d.left.length > 0 ? 'changed_again' : null,
-                  fields: u.d.fields,
-                  geometry: u.d.geometryWritten,
-                  left: u.d.left,
-                  leftBy: u.d.leftBy,
-                  prevObs: u.head.id,
-                  writtenObs: obs,
-                });
-                bump(u.d.left.length > 0 ? 'partly' : 'restored');
-              }
-            }
-
-            if (creates.length > 0) {
-              const written = await this.dataLayer.writeFeaturesCreate(
-                creates.map((u) => ({
-                  itemId,
-                  layerId: layerKey,
-                  globalId: u.c.entity,
-                  principal,
-                  source: stamped,
-                  properties: u.d.attrs,
-                  geometry: u.d.geometry as never,
-                })),
-                tx,
-              );
-              const obsOf = new Map(written.map((w) => [w.globalId, w.observationId]));
-              for (const u of creates) {
-                out.push({
-                  entity: u.c.entity,
-                  action: 'create',
-                  reason: null,
-                  fields: [],
-                  geometry: false,
-                  left: [],
-                  leftBy: null,
-                  prevObs: u.head.id,
-                  writtenObs: obsOf.get(u.c.entity) ?? null,
-                });
-                bump('restored');
-              }
-            }
-
-            for (const u of deletes) {
-              // A record with related records is kept: removing it would orphan them.
-              const related = await this.features.planRelatedDelete(
-                itemId,
-                layerKey,
-                [u.c.entity],
-                schema,
-              );
-              if (related.counts.length > 0) {
-                out.push({
-                  entity: u.c.entity,
-                  action: 'none',
-                  reason: 'has_related',
-                  fields: [],
-                  geometry: false,
-                  left: [],
-                  leftBy: null,
-                  prevObs: u.head.id,
-                  writtenObs: null,
-                });
-                bump('skipped');
-                bump('skipped_has_related');
-                continue;
-              }
-              const w = await this.dataLayer.writeFeatureDelete(
-                {
-                  itemId,
-                  layerId: layerKey,
-                  globalId: u.c.entity,
-                  principal,
-                  source: stamped,
-                  expectedHeadObservationId: u.head.id,
-                },
-                tx,
-              );
-              if ('conflict' in w) {
-                out.push({
-                  entity: u.c.entity,
-                  action: 'none',
-                  reason: 'changed_since_review',
-                  fields: [],
-                  geometry: false,
-                  left: [],
-                  leftBy: null,
-                  prevObs: u.head.id,
-                  writtenObs: null,
-                });
-                bump('skipped');
-                bump('skipped_changed_since_review');
-              } else {
-                out.push({
-                  entity: u.c.entity,
-                  action: 'delete',
-                  reason: null,
-                  fields: [],
-                  geometry: false,
-                  left: [],
-                  leftBy: null,
-                  prevObs: u.head.id,
-                  writtenObs: w.observationId,
-                });
-                bump('restored');
-              }
-            }
-
-            await this.insertRows(tx, user.orgId, run, out);
-            return { wrote: out.some((r) => r.writtenObs !== null), value: null };
-          },
+              searchId: s.id,
+              to: s.to,
+              runId: run,
+              chunk,
+              options,
+              schema,
+              check,
+              principal,
+            }),
           { timeoutMs: CHUNK_TX_MS },
         );
+        // Counted and announced only once the chunk has committed.
+        for (const [k, n] of Object.entries(done.value.counts)) counts[k] = (counts[k] ?? 0) + n;
+        this.announce(itemId, layerKey, done.value.notice);
       }
     } catch (e) {
       await this.prisma.$executeRaw(Prisma.sql`
@@ -555,6 +361,329 @@ export class RestoreApplyService {
       UPDATE restore_run SET status = 'applied', counts = ${JSON.stringify(counts)}::jsonb, finished_at = now()
       WHERE id = ${run}::uuid`);
     return { run: await this.getRun(user.id, run, itemId, layerKey) };
+  }
+
+  /** Tells derived layers and the layer's extent about writes, as every normal write does. */
+  private announce(itemId: string, layerKey: string, n: WriteNotice): void {
+    if (n.properties.length > 0)
+      void this.cacheRefresh.notifySourceWrite(itemId, layerKey, n.properties);
+    if (n.inserted.length > 0)
+      this.bboxRefresh.noteFeatureWrite(itemId, { kind: 'insert', geometries: n.inserted });
+    if (n.updatedBefore.length > 0) {
+      this.bboxRefresh.noteFeatureWrite(itemId, {
+        kind: 'update',
+        before: n.updatedBefore,
+        after: n.updatedAfter,
+      });
+    }
+    if (n.removed.length > 0)
+      this.bboxRefresh.noteFeatureWrite(itemId, { kind: 'delete', geometries: n.removed });
+  }
+
+  /** Records of the chunk written earlier by a restore of the same search (a retry). */
+  private async restoredByThisSearch(
+    tx: Prisma.TransactionClient,
+    searchId: string,
+    headIds: string[],
+  ): Promise<Set<string>> {
+    if (headIds.length === 0) return new Set();
+    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT r.written_obs::text AS id
+      FROM restore_run_row r JOIN restore_run ru ON ru.id = r.run_id
+      WHERE ru.search_id = ${searchId}::uuid AND r.written_obs = ANY(${headIds}::uuid[])`);
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /** The last version a mistaken editor wrote before deleting each record (not the delete itself). */
+  private async lastMistakenBeforeDelete(
+    tx: Prisma.TransactionClient,
+    scope: string,
+    deleted: PickedCandidate[],
+  ): Promise<Map<string, Version>> {
+    const out = new Map<string, Version>();
+    if (deleted.length === 0) return out;
+    const since = new Date(Math.min(...deleted.map((c) => new Date(c.firstTx).getTime())));
+    const rows = await tx.$queryRaw<RawVersion[]>(Prisma.sql`
+      SELECT ${VCOLS} FROM observation o
+      WHERE o.scope = ${scope} AND o.entity = ANY(${deleted.map((c) => c.entity)}::uuid[])
+        AND o.tx_time >= ${since} AND o.kind IN ('create', 'update')
+      ORDER BY o.valid_from DESC, o.tx_time DESC, o.id DESC`);
+    const by = new Map(deleted.map((c) => [c.entity, c]));
+    for (const r of rows) {
+      const c = by.get(r.entity);
+      if (!c || out.has(r.entity)) continue;
+      const t = new Date(r.tx_time).getTime();
+      if (t < new Date(c.firstTx).getTime() || t >= new Date(c.lastTx).getTime()) continue;
+      if (r.author_sub === null || !c.editors.includes(r.author_sub)) continue;
+      out.set(r.entity, toVersion(r));
+    }
+    return out;
+  }
+
+  /** One chunk of a restore, inside the layer's lock. */
+  private async applyChunk(a: {
+    tx: Prisma.TransactionClient;
+    source: SourceRef;
+    user: AuthUser;
+    itemId: string;
+    layerKey: string;
+    scope: string;
+    searchId: string;
+    to: Date;
+    runId: string;
+    chunk: PickedCandidate[];
+    options: RestoreOptions;
+    schema: Awaited<ReturnType<DataLayerFeaturesService['loadLayerSchema']>>;
+    check: FieldCheck;
+    principal: { sub: string; displayName: string };
+  }): Promise<{ wrote: boolean; value: { counts: Record<string, number>; notice: WriteNotice } }> {
+    const { tx, user, itemId, layerKey, scope, chunk, options, check, principal } = a;
+    const counts: Record<string, number> = {};
+    const bump = (k: string): void => {
+      counts[k] = (counts[k] ?? 0) + 1;
+    };
+    const notice: WriteNotice = {
+      properties: [],
+      inserted: [],
+      updatedBefore: [],
+      updatedAfter: [],
+      removed: [],
+    };
+    const stamped = { ...a.source, details: { ...(a.source.details ?? {}), restoreRun: a.runId } };
+    const heads = await this.heads(
+      tx,
+      scope,
+      chunk.map((c) => c.entity),
+    );
+    const versions = await this.byId(
+      tx,
+      scope,
+      chunk.flatMap((c) => [c.beforeObs, c.lastObs].filter((v): v is string => v !== null)),
+    );
+    const deletedOnes = chunk.filter((c) => c.kind === 'deleted');
+    const beforeDelete = await this.beforeTime(
+      tx,
+      scope,
+      deletedOnes.map((c) => ({ entity: c.entity, at: new Date(c.lastTx) })),
+    );
+    const lastBeforeDelete = await this.lastMistakenBeforeDelete(tx, scope, deletedOnes);
+    const others = await this.othersEdited(tx, scope, chunk);
+    const already = await this.restoredByThisSearch(
+      tx,
+      a.searchId,
+      [...heads.values()].map((h) => h.id),
+    );
+    const out: RowOut[] = [];
+    const updates: Array<{
+      c: PickedCandidate;
+      d: Extract<Decision, { action: 'update' }>;
+      head: Version;
+    }> = [];
+    const creates: Array<{
+      c: PickedCandidate;
+      d: Extract<Decision, { action: 'create' }>;
+      head: Version;
+    }> = [];
+    const deletes: Array<{ c: PickedCandidate; head: Version }> = [];
+    const names = new Map<string, string | null>();
+    const nameFor = async (sub: string | null): Promise<string | null> => {
+      if (sub === null) return null;
+      if (!names.has(sub)) names.set(sub, await this.nameOf(user.orgId, sub));
+      return names.get(sub) ?? null;
+    };
+    const skip = (c: PickedCandidate, head: Version | null, reason: RestoreReason): void => {
+      out.push({
+        entity: c.entity,
+        action: 'none',
+        reason,
+        fields: [],
+        geometry: false,
+        left: [],
+        leftBy: null,
+        prevObs: head?.id ?? null,
+        writtenObs: null,
+      });
+      bump('skipped');
+      bump(`skipped_${reason}`);
+    };
+    for (const c of chunk) {
+      const head = heads.get(c.entity) ?? null;
+      const bd = beforeDelete.get(c.entity) ?? null;
+      const d = decide({
+        kind: c.kind,
+        options,
+        to: a.to,
+        snapshotHead: c.headObs,
+        lastObs: c.lastObs,
+        changedFields: c.changedFields,
+        geometryChanged: c.geometryChanged,
+        before: c.beforeObs ? (versions.get(c.beforeObs) ?? null) : null,
+        last: versions.get(c.lastObs) ?? null,
+        beforeDelete: bd,
+        lastBeforeDelete: lastBeforeDelete.get(c.entity) ?? null,
+        beforeDeleteAuthorName: await nameFor(bd?.authorSub ?? null),
+        headRestoredAlready: head !== null && already.has(head.id),
+        head,
+        othersEdited: others.has(c.entity),
+        headAuthorName: await nameFor(head?.authorSub ?? null),
+        check,
+      });
+      if (d.action === 'none') {
+        out.push({
+          entity: c.entity,
+          action: 'none',
+          reason: d.reason,
+          fields: [],
+          geometry: false,
+          left: d.left,
+          leftBy: d.leftBy,
+          prevObs: head?.id ?? null,
+          writtenObs: null,
+        });
+        bump('skipped');
+        bump(`skipped_${d.reason}`);
+      } else if (d.action === 'update') updates.push({ c, d, head: head! });
+      else if (d.action === 'create') creates.push({ c, d, head: head! });
+      else deletes.push({ c, head: head! });
+    }
+
+    if (updates.length > 0) {
+      const written = await this.dataLayer.writeFeaturesUpdate(
+        updates.map((u) => ({
+          itemId,
+          layerId: layerKey,
+          globalId: u.c.entity,
+          principal,
+          source: stamped,
+          properties: u.d.attrs,
+          geometry: u.d.geometry as never,
+          expectedHeadObservationId: u.head.id,
+        })),
+        tx,
+      );
+      const ok = new Map(written.applied.map((w) => [w.globalId, w.observationId]));
+      for (const u of updates) {
+        const obs = ok.get(u.c.entity) ?? null;
+        if (obs === null) {
+          // The head moved between the read and the write: the guarded write refused it.
+          skip(u.c, u.head, 'changed_since_review');
+          continue;
+        }
+        out.push({
+          entity: u.c.entity,
+          action: 'update',
+          reason: u.d.left.length > 0 ? 'changed_again' : null,
+          fields: u.d.fields,
+          geometry: u.d.geometryWritten,
+          left: u.d.left,
+          leftBy: u.d.leftBy,
+          prevObs: u.head.id,
+          writtenObs: obs,
+        });
+        bump(u.d.left.length > 0 ? 'partly' : 'restored');
+        notice.properties.push(u.d.attrs);
+        notice.updatedBefore.push(u.head.geometry);
+        notice.updatedAfter.push(u.d.geometry);
+      }
+    }
+
+    if (creates.length > 0) {
+      // The create that checks, under a lock, that no live record holds the id.
+      const written = await this.dataLayer.writeFeaturesCreateIdempotent(
+        creates.map((u) => ({
+          itemId,
+          layerId: layerKey,
+          globalId: u.c.entity,
+          principal,
+          source: stamped,
+          properties: u.d.attrs,
+          geometry: u.d.geometry as never,
+        })),
+        tx,
+      );
+      const res = new Map(written.map((w) => [w.globalId.toLowerCase(), w]));
+      for (const u of creates) {
+        const w = res.get(u.c.entity.toLowerCase());
+        if (!w || w.deduplicated || w.observationId === null) {
+          skip(u.c, u.head, 'already_live');
+          continue;
+        }
+        out.push({
+          entity: u.c.entity,
+          action: 'create',
+          reason: u.d.left.length > 0 ? 'changed_again' : null,
+          fields: u.d.fields,
+          geometry: u.d.geometryWritten,
+          left: u.d.left,
+          leftBy: u.d.leftBy,
+          prevObs: u.head.id,
+          writtenObs: w.observationId,
+        });
+        bump(u.d.left.length > 0 ? 'partly' : 'restored');
+        notice.properties.push(u.d.attrs);
+        notice.inserted.push(u.d.geometry);
+      }
+    }
+
+    if (deletes.length > 0) {
+      // A record with related records is kept: removing it would orphan them.
+      // One check for the whole chunk; only when something has children is each looked at on its own.
+      const all = await this.features.planRelatedDelete(
+        itemId,
+        layerKey,
+        deletes.map((u) => u.c.entity),
+        a.schema,
+      );
+      const withKids = new Set<string>();
+      if (all.counts.length > 0) {
+        for (const u of deletes) {
+          const one = await this.features.planRelatedDelete(
+            itemId,
+            layerKey,
+            [u.c.entity],
+            a.schema,
+          );
+          if (one.counts.length > 0) withKids.add(u.c.entity);
+        }
+      }
+      for (const u of deletes) {
+        if (withKids.has(u.c.entity)) {
+          skip(u.c, u.head, 'has_related');
+          continue;
+        }
+        const w = await this.dataLayer.writeFeatureDelete(
+          {
+            itemId,
+            layerId: layerKey,
+            globalId: u.c.entity,
+            principal,
+            source: stamped,
+            expectedHeadObservationId: u.head.id,
+          },
+          tx,
+        );
+        if ('conflict' in w) {
+          skip(u.c, u.head, 'changed_since_review');
+          continue;
+        }
+        out.push({
+          entity: u.c.entity,
+          action: 'delete',
+          reason: null,
+          fields: [],
+          geometry: false,
+          left: [],
+          leftBy: null,
+          prevObs: u.head.id,
+          writtenObs: w.observationId,
+        });
+        bump('restored');
+        notice.removed.push(u.head.geometry);
+      }
+    }
+
+    await this.insertRows(tx, user.orgId, a.runId, out);
+    return { wrote: out.some((r) => r.writtenObs !== null), value: { counts, notice } };
   }
 
   /** A run, if it is this person's and belongs to this layer. */
@@ -589,7 +718,12 @@ export class RestoreApplyService {
     if (!r) throw notFound('Restore not found.');
     return {
       id: r.id,
-      status: r.status,
+      // A run still applying long after it began was cut short; it counts as partial.
+      status:
+        r.status === 'applying' &&
+        Date.now() - new Date(r.created_at).getTime() > RESTORE_RUN_STALE_MS
+          ? 'partial'
+          : r.status,
       from: r.from_time,
       to: r.to_time,
       mode: r.mode,
@@ -676,7 +810,6 @@ export class RestoreApplyService {
     const schema = await this.features.loadLayerSchema(itemId, layerKey);
     const check = fieldCheck(schema.fields);
     const principal = { sub: user.id, displayName: user.username ?? '' };
-    const counts: Record<string, number> = { undone: 0, skipped: 0 };
     type Row = {
       entity: string;
       action: 'update' | 'create' | 'delete';
@@ -695,7 +828,14 @@ export class RestoreApplyService {
             FROM restore_run_row
             WHERE run_id = ${runId}::uuid AND written_obs IS NOT NULL AND undo_status IS NULL
             ORDER BY entity LIMIT ${CHUNK}`);
-          if (rows.length === 0) return { wrote: false, value: false };
+          const notice: WriteNotice = {
+            properties: [],
+            inserted: [],
+            updatedBefore: [],
+            updatedAfter: [],
+            removed: [],
+          };
+          if (rows.length === 0) return { wrote: false, value: { more: false, notice } };
           const stamped = {
             ...source,
             details: { ...(source.details ?? {}), restoreRun: runId, restoreUndo: true },
@@ -738,7 +878,6 @@ export class RestoreApplyService {
             });
             if (d.action === 'none') {
               done.push({ entity: r.entity, status: 'skipped', reason: d.reason });
-              counts.skipped = (counts.skipped ?? 0) + 1;
             } else if (d.action === 'update')
               updates.push({ r, attrs: d.attrs, geometry: d.geometry, head: head! });
             else if (d.action === 'create')
@@ -761,17 +900,20 @@ export class RestoreApplyService {
             );
             const ok = new Set(w.applied.map((a) => a.globalId));
             for (const u of updates) {
+              if (ok.has(u.r.entity)) {
+                notice.properties.push(u.attrs);
+                notice.updatedBefore.push(u.head.geometry);
+                notice.updatedAfter.push(u.geometry);
+              }
               done.push({
                 entity: u.r.entity,
                 status: ok.has(u.r.entity) ? 'undone' : 'skipped',
                 reason: ok.has(u.r.entity) ? null : 'edited_since',
               });
-              counts[ok.has(u.r.entity) ? 'undone' : 'skipped'] =
-                (counts[ok.has(u.r.entity) ? 'undone' : 'skipped'] ?? 0) + 1;
             }
           }
           if (creates.length > 0) {
-            await this.dataLayer.writeFeaturesCreate(
+            const made = await this.dataLayer.writeFeaturesCreateIdempotent(
               creates.map((u) => ({
                 itemId,
                 layerId: layerKey,
@@ -783,9 +925,20 @@ export class RestoreApplyService {
               })),
               tx,
             );
+            const fresh = new Set(
+              made.filter((m) => !m.deduplicated).map((m) => m.globalId.toLowerCase()),
+            );
             for (const u of creates) {
-              done.push({ entity: u.r.entity, status: 'undone', reason: null });
-              counts.undone = (counts.undone ?? 0) + 1;
+              const ok = fresh.has(u.r.entity.toLowerCase());
+              if (ok) {
+                notice.properties.push(u.attrs);
+                notice.inserted.push(u.geometry);
+              }
+              done.push({
+                entity: u.r.entity,
+                status: ok ? 'undone' : 'skipped',
+                reason: ok ? null : 'already_live',
+              });
             }
           }
           for (const u of deletes) {
@@ -797,7 +950,6 @@ export class RestoreApplyService {
             );
             if (related.counts.length > 0) {
               done.push({ entity: u.r.entity, status: 'skipped', reason: 'has_related' });
-              counts.skipped = (counts.skipped ?? 0) + 1;
               continue;
             }
             const w = await this.dataLayer.writeFeatureDelete(
@@ -812,24 +964,31 @@ export class RestoreApplyService {
               tx,
             );
             const ok = !('conflict' in w);
+            if (ok) notice.removed.push(u.head.geometry);
             done.push({
               entity: u.r.entity,
               status: ok ? 'undone' : 'skipped',
               reason: ok ? null : 'edited_since',
             });
-            counts[ok ? 'undone' : 'skipped'] = (counts[ok ? 'undone' : 'skipped'] ?? 0) + 1;
           }
           const values = done.map((d) => Prisma.sql`(${d.entity}::uuid, ${d.status}, ${d.reason})`);
           await tx.$executeRaw(Prisma.sql`
             UPDATE restore_run_row r SET undo_status = v.st, undo_reason = v.rs
             FROM (VALUES ${Prisma.join(values)}) AS v(entity, st, rs)
             WHERE r.run_id = ${runId}::uuid AND r.entity = v.entity`);
-          return { wrote: done.some((d) => d.status === 'undone'), value: true };
+          return { wrote: done.some((d) => d.status === 'undone'), value: { more: true, notice } };
         },
         { timeoutMs: CHUNK_TX_MS },
       );
-      if (!more.value) break;
+      this.announce(itemId, layerKey, more.value.notice);
+      if (!more.value.more) break;
     }
+    // Counted from the rows, so a resumed undo reports the whole of it.
+    const tally = await this.prisma.$queryRaw<Array<{ st: string | null; n: number }>>(Prisma.sql`
+      SELECT undo_status AS st, count(*)::int AS n FROM restore_run_row
+      WHERE run_id = ${runId}::uuid AND written_obs IS NOT NULL GROUP BY 1`);
+    const counts: Record<string, number> = { undone: 0, skipped: 0 };
+    for (const t of tally) if (t.st === 'undone' || t.st === 'skipped') counts[t.st] = t.n;
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE restore_run SET status = 'undone', undo_counts = ${JSON.stringify(counts)}::jsonb, undone_at = now()
       WHERE id = ${runId}::uuid`);

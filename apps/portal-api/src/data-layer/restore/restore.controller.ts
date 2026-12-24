@@ -46,6 +46,7 @@ import {
   type RestoreKind,
 } from './restore-diff.js';
 import { authorizeRestore } from './restore-access.js';
+import { assertRestoreEnabled } from './restore-enabled.js';
 import { RestoreDiffService } from './restore-diff.service.js';
 import { RestoreSearchService, type SearchFilters } from './restore-search.service.js';
 import { RestoreApplyService, type RestoreSelection } from './restore-apply.service.js';
@@ -211,7 +212,9 @@ export class RestoreController {
   ) {}
 
   /** Throws unless the person may restore this layer; returns the scope. */
-  private authorize(user: AuthUser, itemId: string, layerId: string): Promise<string> {
+  private async authorize(user: AuthUser, itemId: string, layerId: string): Promise<string> {
+    // Off by default until the screens exist: every route answers 404, before anything is read.
+    assertRestoreEnabled();
     return authorizeRestore(this.items, this.sharing, user, itemId, layerId);
   }
 

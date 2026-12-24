@@ -107,6 +107,8 @@ export function databaseUrl(base: string, name: string): string {
  * suite then runs through those logins. It is a stand-in: the real
  * administrator is checked on a real server.
  */
+// The Restore to a time routes are off unless this is set; the suite exercises them.
+process.env.PORTAL_RESTORE_TO_A_TIME = '1';
 const MANAGED_ADMIN = process.env.ISOLATION_MANAGED_ADMIN === '1';
 
 type ManagedLogins = { ownerRole: string; adminRole: string; ownerUrl: string; adminUrl: string };

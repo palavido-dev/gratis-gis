@@ -59,6 +59,8 @@ d('restore apply and undo', () => {
   let svc: DataLayerFeaturesService;
   let search: RestoreSearchService;
   let applier: RestoreApplyService;
+  const cacheRefresh = { notifySourceWrite: jest.fn(async () => undefined) };
+  const bboxRefresh = { noteFeatureWrite: jest.fn() };
   const DB = 'gg_restore_apply';
   const ana = { id: ANA, orgId: ORG, username: 'ana' } as AuthUser;
   const sam = { id: SAM, orgId: ORG, username: 'sam' } as AuthUser;
@@ -129,9 +131,9 @@ d('restore apply and undo', () => {
     const engine = new DataLayerEngine(new EngineService(prisma), prisma, new TileCacheService());
     svc = new DataLayerFeaturesService(
       prisma,
-      { notifySourceWrite: async () => undefined } as unknown as DerivedLayerCacheRefreshService,
+      cacheRefresh as unknown as DerivedLayerCacheRefreshService,
       engine,
-      { noteFeatureWrite: () => undefined } as unknown as ItemBboxRefreshService,
+      bboxRefresh as unknown as ItemBboxRefreshService,
       { visibleWhere: () => ({}) } as unknown as SharingService,
       { principalForUserId: async () => null } as unknown as AuthSyncService,
     );
@@ -139,7 +141,15 @@ d('restore apply and undo', () => {
     search = new RestoreSearchService(prisma, diff, {
       shouldRun: () => true,
     } as unknown as LeaderElectionService);
-    applier = new RestoreApplyService(prisma, search, diff, svc, engine);
+    applier = new RestoreApplyService(
+      prisma,
+      search,
+      diff,
+      svc,
+      engine,
+      cacheRefresh as unknown as DerivedLayerCacheRefreshService,
+      bboxRefresh as unknown as ItemBboxRefreshService,
+    );
     await pool.query(
       `INSERT INTO organization (id, slug, name) VALUES ($1, 'ra-org', 'Org'), ($2, 'ra-org2', 'Org2')`,
       [ORG, ORG2],
@@ -418,6 +428,149 @@ d('restore apply and undo', () => {
     ).rejects.toMatchObject({ status: 404 });
     // Another layer's URL does not reach it either.
     await expect(applier.getRun(SAM, run.id, ITEM, VISITS)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a deleted record comes back with the mistaken edits made before the delete taken out', async () => {
+    const id = await make({ condition: 'good', notes: 'n0' }, 91);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    await svc.deleteFeature(ITEM, SITES, id, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id] });
+    expect(run.counts.restored).toBe(1);
+    expect((await live(id))!.properties).toMatchObject({ condition: 'good', notes: 'n0' });
+    expect((await rowOf(run.id, id)).fields).toEqual(['condition']);
+  });
+
+  it('a good edit made between the mistaken edit and the delete survives the restore', async () => {
+    const id = await make({ condition: 'good', notes: 'n0' }, 92);
+    const other = await make({ condition: 'good', notes: 'n0' }, 93);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    await upd(id, { notes: 'ana fixed notes' }, ana);
+    await svc.deleteFeature(ITEM, SITES, id, sam);
+    // And a field somebody else changed in between is left, and flagged.
+    await upd(other, { condition: 'poor' }, sam);
+    await upd(other, { condition: 'fair' }, ana);
+    await svc.deleteFeature(ITEM, SITES, other, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id, other] });
+    expect((await live(id))!.properties).toMatchObject({
+      condition: 'good',
+      notes: 'ana fixed notes',
+    });
+    expect((await live(other))!.properties.condition).toBe('fair');
+    const row = await rowOf(run.id, other);
+    expect(row.left_fields).toEqual(['condition']);
+    expect(row.left_by).toBe('Ana K.');
+    expect(run.counts.partly).toBe(1);
+  });
+
+  it('refuses at write time a record whose head moved after it was read', async () => {
+    const id = await make({ condition: 'good' }, 94);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const stale = (
+      await pool.query(
+        `SELECT id, tx_time, attrs FROM observation WHERE entity = $1 ORDER BY tx_time DESC LIMIT 1`,
+        [id],
+      )
+    ).rows[0];
+    await upd(id, { condition: 'fair' }, ana); // lands after the read the writer will be shown
+    // The writer is shown the old head, as if Ana's edit landed between its read and its write.
+    const real = (
+      applier as unknown as { heads: (...a: unknown[]) => Promise<Map<string, unknown>> }
+    ).heads.bind(applier);
+    const spy = jest.spyOn(applier as never, 'heads' as never).mockImplementationOnce((async (
+      ...a: unknown[]
+    ) => {
+      const m = await real(...a);
+      m.set(id, {
+        id: stale.id,
+        kind: 'update',
+        txTime: stale.tx_time,
+        authorSub: SAM,
+        attrs: stale.attrs,
+        geometry: null,
+        geometryKey: null,
+      });
+      return m;
+    }) as never);
+    // The search must have the old head too, so it is built before Ana's edit would matter: rebuild it against the stale head.
+    await pool.query(
+      `UPDATE restore_candidate SET head_obs = $2 WHERE search_id = $1 AND entity = $3`,
+      [s.id, stale.id, id],
+    );
+    const before = await versions(id);
+    const { run } = await apply(sam, s, { entities: [id] });
+    spy.mockRestore();
+    expect(await versions(id)).toBe(before);
+    expect((await live(id))!.properties.condition).toBe('fair');
+    expect((await rowOf(run.id, id)).reason).toBe('changed_since_review');
+  });
+
+  it('a retry of the same restore says it was restored already', async () => {
+    const id = await make({ condition: 'good' }, 95);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    await apply(sam, s, { entities: [id] });
+    const again = await apply(sam, s, { entities: [id] });
+    expect(again.run.counts.skipped_restored_already).toBe(1);
+    expect((await rowOf(again.run.id, id)).reason).toBe('restored_already');
+  });
+
+  it('derived layers and the extent are told about restore and undo writes', async () => {
+    const id = await make({ condition: 'good' }, 96);
+    const gone = await make({ condition: 'good' }, 97);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    await svc.deleteFeature(ITEM, SITES, gone, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    cacheRefresh.notifySourceWrite.mockClear();
+    bboxRefresh.noteFeatureWrite.mockClear();
+    const { run } = await apply(sam, s, { filters: {} });
+    expect(cacheRefresh.notifySourceWrite).toHaveBeenCalledWith(
+      ITEM,
+      SITES,
+      expect.arrayContaining([expect.objectContaining({ condition: 'good' })]),
+    );
+    const kinds = bboxRefresh.noteFeatureWrite.mock.calls.map(
+      (c) => (c as unknown as [string, { kind: string }])[1].kind,
+    );
+    expect(kinds).toEqual(expect.arrayContaining(['update', 'insert']));
+    bboxRefresh.noteFeatureWrite.mockClear();
+    await applier.undo(sam, run.id, ITEM, SITES);
+    const undoKinds = bboxRefresh.noteFeatureWrite.mock.calls.map(
+      (c) => (c as unknown as [string, { kind: string }])[1].kind,
+    );
+    expect(undoKinds).toEqual(expect.arrayContaining(['update', 'delete']));
+  });
+
+  it('a run cut short while applying can be seen as partial and undone', async () => {
+    const id = await make({ condition: 'good' }, 98);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id] });
+    await pool.query(`UPDATE restore_run SET status = 'applying' WHERE id = $1`, [run.id]);
+    await expect(applier.undo(sam, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 409 }); // still running
+    await pool.query(
+      `UPDATE restore_run SET created_at = now() - interval '20 minutes' WHERE id = $1`,
+      [run.id],
+    );
+    expect((await applier.getRun(SAM, run.id, ITEM, SITES)).status).toBe('partial');
+    const undone = await applier.undo(sam, run.id, ITEM, SITES);
+    expect(undone.run.status).toBe('undone');
+    expect(undone.run.undoCounts).toEqual({ undone: 1, skipped: 0 });
+    expect((await live(id))!.properties.condition).toBe('poor');
   });
 
   it('whole mode puts a record back as it was, but not one somebody else edited', async () => {

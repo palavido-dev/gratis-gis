@@ -34,6 +34,9 @@ const input = (o: Partial<DecideInput>): DecideInput => ({
   before: v('before', { condition: 'good', notes: 'n' }),
   last: v('last', { condition: 'poor', notes: 'n' }),
   beforeDelete: null,
+  lastBeforeDelete: null,
+  beforeDeleteAuthorName: null,
+  headRestoredAlready: false,
   head: v('last', { condition: 'poor', notes: 'n' }),
   othersEdited: false,
   headAuthorName: 'Ana K.',
@@ -133,12 +136,63 @@ describe('decide', () => {
     expect(decide(input({ kind: 'deleted' }))).toMatchObject({ reason: 'already_live' });
   });
 
+  it('names a retry that finds its own earlier restore', () => {
+    expect(decide(input({ snapshotHead: 'older', headRestoredAlready: true }))).toMatchObject({
+      reason: 'restored_already',
+    });
+  });
+
   it('brings a deleted record back from the version before the delete', () => {
     const del = v('last', null, { kind: 'delete' });
     const d = decide(
       input({ kind: 'deleted', head: del, beforeDelete: v('b2', { condition: 'good' }) }),
     );
-    expect(d).toEqual({ action: 'create', attrs: { condition: 'good' }, geometry: null });
+    expect(d).toMatchObject({
+      action: 'create',
+      attrs: { condition: 'good' },
+      geometry: null,
+      left: [],
+    });
+  });
+
+  it('takes the mistaken edit out of a deleted record, and keeps a good edit made in between', () => {
+    const del = v('last', null, { kind: 'delete' });
+    const before = v('b', { condition: 'good', notes: 'n0' });
+    const wrote = v('w', { condition: 'poor', notes: 'n0' });
+    // Ana changed notes between the mistaken edit and the delete.
+    const now = v('n', { condition: 'poor', notes: 'ana' }, { authorSub: 'ana' });
+    const d = decide(
+      input({ kind: 'deleted', head: del, before, lastBeforeDelete: wrote, beforeDelete: now }),
+    );
+    expect(d).toMatchObject({
+      action: 'create',
+      attrs: { condition: 'good', notes: 'ana' },
+      fields: ['condition'],
+      left: [],
+    });
+  });
+
+  it('leaves a field of a deleted record that somebody changed after the mistaken edit', () => {
+    const del = v('last', null, { kind: 'delete' });
+    const before = v('b', { condition: 'good' });
+    const wrote = v('w', { condition: 'poor' });
+    const now = v('n', { condition: 'fair' }, { authorSub: 'ana' });
+    const d = decide(
+      input({
+        kind: 'deleted',
+        head: del,
+        before,
+        lastBeforeDelete: wrote,
+        beforeDelete: now,
+        beforeDeleteAuthorName: 'Ana K.',
+      }),
+    );
+    expect(d).toMatchObject({
+      action: 'create',
+      attrs: { condition: 'fair' },
+      left: ['condition'],
+      leftBy: 'Ana K.',
+    });
   });
 
   it('removes added records only when asked, and only if nobody wrote since', () => {
