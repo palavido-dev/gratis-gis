@@ -53,3 +53,20 @@ describe('attachments that say they are pictures', () => {
     expect((await svc.register('i', 'l', FEATURE, input as never, 'u1')).mime).toBe('image/jpeg');
   });
 });
+
+describe('a first-bytes read that runs past its limit', () => {
+  it('is cancelled, and the photo keeps its label', async () => {
+    jest.useFakeTimers();
+    try {
+      const { Readable: R } = await import('node:stream');
+      const never = new R({ read() {} });
+      const { labelForStoredFile } = await import('./image-label.js');
+      const done = labelForStoredFile({ streamObject: async () => ({ body: never }) }, KEY, { orgId: 'o' }, 'image/jpeg');
+      await jest.advanceTimersByTimeAsync(2500);
+      expect(await done).toBe('image/jpeg');
+      expect(never.destroyed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
