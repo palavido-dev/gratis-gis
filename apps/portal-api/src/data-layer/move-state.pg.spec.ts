@@ -14,6 +14,7 @@ import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { MoveStateController } from './move-state.controller.js';
+import { isOpenToOthers } from './move-start-check.js';
 import { MoveExposureWarningService } from './move-exposure-warning.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -265,5 +266,23 @@ d('move state route', () => {
     );
     expect(await svc.findExposed()).toEqual([]);
     await pool.query(`UPDATE item SET access = 'private' WHERE id = $1`, [ITEM]);
+  });
+
+  it('lists shared references first, so a limit cannot hide one behind private ones', async () => {
+    const mk = (id: string, access: string) =>
+      pool.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, access, data_json, updated_at)
+         VALUES ($1, $2, $3, 'map', 't', $4::"ItemAccess", $5::jsonb, now())`,
+        [id, ORG, USER, access, JSON.stringify({ layers: [{ source: { itemId: ITEM } }] })],
+      );
+    // Three private mentions with low ids and one shared mention with the highest id, and a limit of two.
+    const ids = [1, 2, 3, 4].map((n) => `22000000-0000-4000-8000-0000000000d${n}`);
+    for (const [k, id] of ids.entries()) await mk(id, k === 3 ? 'org' : 'private');
+    const row = { id: ITEM, orgId: ORG, access: 'private' };
+    const open = await prismaClient.$transaction((tx) => isOpenToOthers(tx, row, 2));
+    expect(open).toBe(true);
+    await pool.query(`DELETE FROM item WHERE id = $1`, [ids[3]]);
+    expect(await prismaClient.$transaction((tx) => isOpenToOthers(tx, row, 2))).toBe(false);
+    await pool.query(`DELETE FROM item WHERE id = ANY($1::uuid[])`, [ids.slice(0, 3)]);
   });
 });

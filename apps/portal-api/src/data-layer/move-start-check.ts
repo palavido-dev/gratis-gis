@@ -15,6 +15,7 @@ import type { Prisma } from '@prisma/client';
 export async function isOpenToOthers(
   tx: Prisma.TransactionClient,
   item: { id: string; orgId: string; access: string },
+  limit = 500,
 ): Promise<boolean> {
   if (item.access !== 'private') return true;
   const shares = await tx.itemShare.count({ where: { itemId: item.id } });
@@ -31,7 +32,7 @@ export async function isOpenToOthers(
       AND i.id <> ${item.id}::uuid
       AND position(${item.id} in i.data_json::text) > 0
     ORDER BY shared DESC, i.id
-    LIMIT 500`;
+    LIMIT ${limit}`;
   if (first.some((r) => r.shared)) return true;
   if (first.length === 0) return false;
   // Two hops: a shared item that mentions one of those (a shared collection pointing at a private map).
