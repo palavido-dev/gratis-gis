@@ -3,6 +3,32 @@ import { BadRequestException } from '@nestjs/common';
 
 import { geojsonToEsri, parseFilterGeometry } from './esri-geometry.js';
 
+describe('geojsonToEsri with an empty shape', () => {
+  // POINT EMPTY, MULTIPOINT EMPTY, LINESTRING EMPTY, POLYGON EMPTY and so on: ArcGIS Pro stops
+  // reading rows silently at a "geometry": {}, so an empty shape must come back as no geometry.
+  it.each([
+    ['Point', [], 'esriGeometryPoint'],
+    ['Point', undefined, 'esriGeometryPoint'],
+    ['MultiPoint', [], 'esriGeometryPoint'],
+    ['MultiPoint', [], 'esriGeometryMultipoint'],
+    ['LineString', [], 'esriGeometryPolyline'],
+    ['MultiLineString', [], 'esriGeometryPolyline'],
+    ['MultiLineString', [[]], 'esriGeometryPolyline'],
+    ['Polygon', [], 'esriGeometryPolygon'],
+    ['Polygon', [[]], 'esriGeometryPolygon'],
+    ['MultiPolygon', [], 'esriGeometryPolygon'],
+    ['MultiPolygon', [[[]]], 'esriGeometryPolygon'],
+  ] as const)('answers null for an empty %s on a %s layer', (type, coordinates, layer) => {
+    expect(geojsonToEsri({ type, coordinates } as never, layer)).toBeNull();
+  });
+
+  it('keeps a real shape', () => {
+    expect(geojsonToEsri({ type: 'LineString', coordinates: [[0, 0], [1, 1]] }, 'esriGeometryPolyline')).toEqual({
+      paths: [[[0, 0], [1, 1]]],
+    });
+  });
+});
+
 describe('geojsonToEsri', () => {
   it('writes points and lines', () => {
     expect(geojsonToEsri({ type: 'Point', coordinates: [1, 2] }, 'esriGeometryPoint')).toEqual({ x: 1, y: 2 });
