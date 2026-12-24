@@ -172,6 +172,14 @@ export interface DataLayerSource {
   importedAt?: ISODateString;
   /** UserId who ran the import. Absent on sample and legacy layers. */
   importedBy?: string;
+  /**
+   * The layer's syncVersion right after the import committed. A later replace that must not overwrite
+   * edits compares it with the current syncVersion: when they differ, someone edited the layer since.
+   * Absent on layers not made by an import.
+   */
+  copySyncVersion?: number;
+  /** When that copy committed (ISO time). A guarded replace counts edits made after it. */
+  copiedAt?: string;
   /** Per-format note (e.g. 'first sheet', 'driver: ESRI File Geodatabase'). */
   note?: string;
   /**

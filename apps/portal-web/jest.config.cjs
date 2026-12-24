@@ -30,10 +30,15 @@ module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
   rootDir: '.',
-  // src/lib only, on purpose. See above.
+  // src/lib only, on purpose, plus the two plain-logic specs that sit beside their pages under src/app (they matched
+  // nothing before, so jest never ran them). See above.
   // One narrow exception: a component spec that renders the form runtime to markup (no DOM, no clicks) to show where
   // a record's answers appear. It needs the stylesheet import stubbed, below.
-  testMatch: ['<rootDir>/src/lib/**/*.spec.ts', '<rootDir>/src/components/**/*.spec.tsx'],
+  testMatch: [
+    '<rootDir>/src/lib/**/*.spec.ts',
+    '<rootDir>/src/app/**/*.spec.ts',
+    '<rootDir>/src/components/**/*.spec.tsx',
+  ],
   setupFiles: ['<rootDir>/jest.setup.cjs'],
   // A production build leaves a whole second copy of the workspace in
   // .next/standalone, package.json included, and jest's module map

@@ -213,6 +213,10 @@
     <string name="collection_remove_title">¿Quitar de este dispositivo?</string>
     <string name="collection_remove_body">Los elementos descargados, las áreas de mapa sin conexión y las fotos de esta colección se borran de este teléfono. Sigue en el servidor y puedes descargarla de nuevo.</string>
     <string name="collection_remove_frees">Libera unos %1$s.</string>
+    <string name="collection_remove_network">Quitar también su red de servicios públicos guardada (%1$s)</string>
+    <string name="collection_remove_with_network">Quitar con su red de servicios públicos (%1$s)</string>
+    <string name="collection_remove_keep_network">Quitar, conservar su red de servicios públicos</string>
+    <string name="collection_remove_network_kept">Su red de servicios públicos se queda en el teléfono, porque otra colección descargada la usa.</string>
     <string name="collection_remove_unsent">Sin enviar: ediciones %1$d, borradores %2$d, fotos %3$d. Se pierden si la quitas.</string>
     <string name="collection_remove_confirm">Quitar</string>
     <string name="collection_remove_next">Continuar</string>

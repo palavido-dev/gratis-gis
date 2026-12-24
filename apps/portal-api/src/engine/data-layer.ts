@@ -16,7 +16,7 @@
 // internals to call into this adapter.
 
 import { createHash } from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import {
@@ -1467,6 +1467,12 @@ export class DataLayerEngine {
       authorSub: string;
       /** True for a replace import. */
       replace?: boolean;
+      /**
+       * A replace that must not overwrite edits: the layer's syncVersion the import saw when it began. If the
+       * layer has moved on by the time the item row is locked, someone edited it during the copy, and the
+       * whole copy is rolled back.
+       */
+      expectSyncVersion?: number;
     },
   ): Promise<{ wrote: boolean; syncVersion: number }> {
     const scope = this.scope(args.itemId, args.layerId);
@@ -1476,6 +1482,16 @@ export class DataLayerEngine {
         'SELECT data_json FROM item WHERE id = $1::uuid FOR UPDATE',
         [args.itemId],
       );
+      if (args.expectSyncVersion !== undefined) {
+        const now = asItemData(locked.rows[0]?.data_json);
+        const layerNow = now?.layers?.find((l) => l.id === args.layerId);
+        const seen = typeof layerNow?.syncVersion === 'number' ? layerNow.syncVersion : 0;
+        if (seen !== args.expectSyncVersion) {
+          throw new ConflictException(
+            'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
+          );
+        }
+      }
     }
     // The ids this load wrote are needed only to tell a replace which old
     // entities the new file left out. A plain create load needs to know

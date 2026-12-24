@@ -1649,6 +1649,7 @@ export class DataLayerFeaturesService {
       removedEntityIds: readonly string[];
       authorSub: string;
       replace?: boolean;
+      expectSyncVersion?: number;
     },
   ) {
     return this.dataLayer.commitCopiedLayer(writer, args);
