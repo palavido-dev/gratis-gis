@@ -1,0 +1,428 @@
+iOS UI tests, 2026-12-24T06:59:33Z, commit 0c9a5c34b3578f52ffb2b63a4c245ea95cf8a37a
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (129.902 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (164.417 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (212.967 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (202.269 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (171.258 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 880.813 (880.829) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 880.813 (880.833) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 880.813 (880.836) seconds
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+App log (the map opening, last 400 lines):
+2026-12-24T06:44:42Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]
+2026-12-24T06:45:10Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:45:10Z map: collection is not on the phone (58 ms)
+2026-12-24T06:45:10Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 2 ms
+2026-12-24T06:45:10Z provision: collection item read (93 ms)
+2026-12-24T06:45:11Z provision: schemas stored (778 ms)
+2026-12-24T06:45:11Z map: descriptor read (83 ms)
+2026-12-24T06:45:12Z map: live bounds read (285 ms)
+2026-12-24T06:45:12Z map: ready after 1460 ms
+2026-12-24T06:45:12Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:45:12Z capture setup: related links read (0, 48 ms)
+2026-12-24T06:45:12Z capture setup: layers read (3, 52 ms)
+2026-12-24T06:45:12Z capture setup: layer styles read (3, 56 ms)
+2026-12-24T06:45:12Z capture: layers read, 3 can be added to (78 ms)
+2026-12-24T06:45:12Z capture: reading the accuracy rule (84 ms)
+2026-12-24T06:45:12Z capture: ready, Add button shown after 140 ms
+2026-12-24T06:45:34Z map: descriptor read (33 ms)
+2026-12-24T06:45:34Z map: live bounds read (50 ms)
+2026-12-24T06:45:41Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:41Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:45:43Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:44Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:46Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:48Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:50Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:51Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:45:52Z map: descriptor read (97 ms)
+2026-12-24T06:45:52Z voice: stop message shown
+2026-12-24T06:45:52Z map: live bounds read (248 ms)
+2026-12-24T06:46:10Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:46:10Z map: collection is not on the phone (88 ms)
+2026-12-24T06:46:10Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:46:10Z provision: collection item read (275 ms)
+2026-12-24T06:46:11Z provision: schemas stored (675 ms)
+2026-12-24T06:46:11Z map: descriptor read (81 ms)
+2026-12-24T06:46:11Z map: live bounds read (74 ms)
+2026-12-24T06:46:11Z map: ready after 933 ms
+2026-12-24T06:46:11Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:46:11Z capture setup: related links read (0, 13 ms)
+2026-12-24T06:46:11Z capture setup: layers read (3, 17 ms)
+2026-12-24T06:46:11Z capture setup: layer styles read (3, 34 ms)
+2026-12-24T06:46:11Z capture: layers read, 3 can be added to (116 ms)
+2026-12-24T06:46:12Z capture: reading the accuracy rule (155 ms)
+2026-12-24T06:46:12Z capture: ready, Add button shown after 212 ms
+2026-12-24T06:46:40Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:46:40Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:46:41Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:46:43Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:46:45Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:46:46Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:46:48Z map: descriptor read (349 ms)
+2026-12-24T06:46:48Z voice: stop message shown
+2026-12-24T06:46:48Z map: live bounds read (52 ms)
+2026-12-24T06:46:48Z voice: stop message shown
+2026-12-24T06:46:51Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]
+2026-12-24T06:47:06Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:47:06Z map: collection is not on the phone (75 ms)
+2026-12-24T06:47:06Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:47:06Z provision: collection item read (159 ms)
+2026-12-24T06:47:07Z provision: schemas stored (463 ms)
+2026-12-24T06:47:07Z map: descriptor read (16 ms)
+2026-12-24T06:47:07Z map: live bounds read (27 ms)
+2026-12-24T06:47:07Z map: ready after 609 ms
+2026-12-24T06:47:07Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:47:07Z capture setup: related links read (0, 8 ms)
+2026-12-24T06:47:07Z capture setup: layers read (3, 54 ms)
+2026-12-24T06:47:07Z capture setup: layer styles read (3, 80 ms)
+2026-12-24T06:47:07Z capture: layers read, 3 can be added to (128 ms)
+2026-12-24T06:47:07Z capture: reading the accuracy rule (166 ms)
+2026-12-24T06:47:07Z capture: ready, Add button shown after 218 ms
+2026-12-24T06:47:35Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:35Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:47:36Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:38Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:39Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:41Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:43Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:45Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:46Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:47:46Z map: descriptor read (492 ms)
+2026-12-24T06:47:47Z voice: stop message shown
+2026-12-24T06:47:47Z map: live bounds read (312 ms)
+2026-12-24T06:48:16Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:48:16Z map: collection is not on the phone (184 ms)
+2026-12-24T06:48:16Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:48:16Z provision: collection item read (290 ms)
+2026-12-24T06:48:17Z provision: schemas stored (565 ms)
+2026-12-24T06:48:17Z map: descriptor read (88 ms)
+2026-12-24T06:48:17Z map: live bounds read (133 ms)
+2026-12-24T06:48:17Z map: ready after 1030 ms
+2026-12-24T06:48:18Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:48:18Z capture setup: related links read (0, 6 ms)
+2026-12-24T06:48:18Z capture setup: layers read (3, 21 ms)
+2026-12-24T06:48:18Z capture setup: layer styles read (3, 35 ms)
+2026-12-24T06:48:18Z capture: layers read, 3 can be added to (96 ms)
+2026-12-24T06:48:18Z capture: reading the accuracy rule (121 ms)
+2026-12-24T06:48:18Z capture: ready, Add button shown after 259 ms
+2026-12-24T06:48:53Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:48:53Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:48:55Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:48:56Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:48:58Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:00Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:02Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:04Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:06Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:08Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:09Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:49:09Z voice: stop message shown
+2026-12-24T06:49:11Z map: descriptor read (783 ms)
+2026-12-24T06:49:11Z map: live bounds read (618 ms)
+2026-12-24T06:49:36Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]
+2026-12-24T06:50:09Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:50:09Z map: collection is not on the phone (128 ms)
+2026-12-24T06:50:09Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:50:10Z provision: collection item read (678 ms)
+2026-12-24T06:50:12Z provision: schemas stored (2240 ms)
+2026-12-24T06:50:12Z map: descriptor read (20 ms)
+2026-12-24T06:50:12Z map: live bounds read (83 ms)
+2026-12-24T06:50:12Z map: ready after 2662 ms
+2026-12-24T06:50:12Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:50:12Z capture setup: related links read (0, 31 ms)
+2026-12-24T06:50:12Z capture setup: layers read (3, 41 ms)
+2026-12-24T06:50:12Z capture setup: layer styles read (3, 71 ms)
+2026-12-24T06:50:12Z capture: layers read, 3 can be added to (126 ms)
+2026-12-24T06:50:14Z capture: reading the accuracy rule (1994 ms)
+2026-12-24T06:50:14Z capture: ready, Add button shown after 2030 ms
+2026-12-24T06:50:51Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:50:51Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:50:52Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:50:54Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:50:55Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:50:57Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:00Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:03Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:05Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:07Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:08Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:10Z map: descriptor read (858 ms)
+2026-12-24T06:51:10Z map: live bounds read (78 ms)
+2026-12-24T06:51:11Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:51:11Z voice: stop message shown
+2026-12-24T06:51:46Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:51:47Z map: collection is not on the phone (333 ms)
+2026-12-24T06:51:47Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 1 ms
+2026-12-24T06:51:47Z provision: collection item read (519 ms)
+2026-12-24T06:51:47Z provision: schemas stored (832 ms)
+2026-12-24T06:51:49Z map: descriptor read (74 ms)
+2026-12-24T06:51:49Z map: live bounds read (43 ms)
+2026-12-24T06:51:49Z map: ready after 2650 ms
+2026-12-24T06:51:49Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:51:53Z capture setup: related links read (0, 3608 ms)
+2026-12-24T06:51:53Z capture setup: layers read (3, 3614 ms)
+2026-12-24T06:51:53Z capture setup: layer styles read (3, 3619 ms)
+2026-12-24T06:51:53Z capture: layers read, 3 can be added to (3637 ms)
+2026-12-24T06:51:54Z capture: reading the accuracy rule (4043 ms)
+2026-12-24T06:51:54Z capture: ready, Add button shown after 4363 ms
+2026-12-24T06:52:34Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:35Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:52:36Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:38Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:39Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:41Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:44Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:45Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:47Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:49Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:53Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:52:53Z voice: stop message shown
+2026-12-24T06:52:56Z map: descriptor read (598 ms)
+2026-12-24T06:52:56Z map: live bounds read (178 ms)
+2026-12-24T06:53:09Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]
+2026-12-24T06:53:43Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:53:44Z map: collection is not on the phone (314 ms)
+2026-12-24T06:53:44Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:53:46Z provision: collection item read (2429 ms)
+2026-12-24T06:53:46Z provision: schemas stored (2591 ms)
+2026-12-24T06:53:46Z map: descriptor read (84 ms)
+2026-12-24T06:53:46Z map: live bounds read (32 ms)
+2026-12-24T06:53:46Z map: ready after 3043 ms
+2026-12-24T06:53:49Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:53:49Z capture setup: related links read (0, 19 ms)
+2026-12-24T06:53:49Z capture setup: layers read (3, 29 ms)
+2026-12-24T06:53:49Z capture setup: layer styles read (3, 52 ms)
+2026-12-24T06:53:49Z capture: layers read, 3 can be added to (172 ms)
+2026-12-24T06:53:49Z capture: reading the accuracy rule (181 ms)
+2026-12-24T06:53:49Z capture: ready, Add button shown after 333 ms
+2026-12-24T06:54:31Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:31Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:54:32Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:34Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:36Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:37Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:40Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:41Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:43Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:45Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:47Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:54:47Z voice: stop message shown
+2026-12-24T06:54:48Z map: descriptor read (83 ms)
+2026-12-24T06:54:48Z map: live bounds read (408 ms)
+2026-12-24T06:55:21Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:55:21Z map: collection is not on the phone (474 ms)
+2026-12-24T06:55:21Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:55:21Z provision: collection item read (144 ms)
+2026-12-24T06:55:22Z provision: schemas stored (412 ms)
+2026-12-24T06:55:22Z map: descriptor read (29 ms)
+2026-12-24T06:55:22Z map: live bounds read (56 ms)
+2026-12-24T06:55:22Z map: ready after 1017 ms
+2026-12-24T06:55:23Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:55:23Z capture setup: related links read (0, 22 ms)
+2026-12-24T06:55:23Z capture setup: layers read (3, 73 ms)
+2026-12-24T06:55:23Z capture setup: layer styles read (3, 95 ms)
+2026-12-24T06:55:23Z capture: layers read, 3 can be added to (136 ms)
+2026-12-24T06:55:23Z capture: reading the accuracy rule (219 ms)
+2026-12-24T06:55:23Z capture: ready, Add button shown after 385 ms
+2026-12-24T06:56:04Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:04Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:56:06Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:07Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:09Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:11Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:13Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:15Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:16Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:18Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:56:20Z voice: stop message shown
+2026-12-24T06:56:22Z map: descriptor read (933 ms)
+2026-12-24T06:56:22Z map: live bounds read (180 ms)
+2026-12-24T06:56:31Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]
+2026-12-24T06:56:58Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:56:59Z map: collection is not on the phone (546 ms)
+2026-12-24T06:56:59Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 3 ms
+2026-12-24T06:56:59Z provision: collection item read (226 ms)
+2026-12-24T06:56:59Z provision: schemas stored (430 ms)
+2026-12-24T06:56:59Z map: descriptor read (125 ms)
+2026-12-24T06:56:59Z map: live bounds read (172 ms)
+2026-12-24T06:56:59Z map: ready after 1402 ms
+2026-12-24T06:57:01Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:57:01Z capture setup: related links read (0, 18 ms)
+2026-12-24T06:57:01Z capture setup: layers read (3, 52 ms)
+2026-12-24T06:57:01Z capture setup: layer styles read (3, 239 ms)
+2026-12-24T06:57:01Z capture: layers read, 3 can be added to (273 ms)
+2026-12-24T06:57:01Z capture: reading the accuracy rule (306 ms)
+2026-12-24T06:57:01Z capture: ready, Add button shown after 407 ms
+2026-12-24T06:57:36Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:36Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:57:38Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:39Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:41Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:43Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:46Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:48Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:49Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:51Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:57:52Z voice: stop message shown
+2026-12-24T06:57:52Z map: descriptor read (635 ms)
+2026-12-24T06:57:52Z map: live bounds read (81 ms)
+2026-12-24T06:58:16Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:58:16Z map: collection is not on the phone (15 ms)
+2026-12-24T06:58:16Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-24T06:58:16Z provision: collection item read (233 ms)
+2026-12-24T06:58:16Z provision: schemas stored (558 ms)
+2026-12-24T06:58:16Z map: descriptor read (27 ms)
+2026-12-24T06:58:16Z map: live bounds read (123 ms)
+2026-12-24T06:58:16Z map: ready after 739 ms
+2026-12-24T06:58:17Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-24T06:58:17Z capture setup: related links read (0, 32 ms)
+2026-12-24T06:58:17Z capture setup: layers read (3, 84 ms)
+2026-12-24T06:58:17Z capture setup: layer styles read (3, 497 ms)
+2026-12-24T06:58:17Z capture: layers read, 3 can be added to (519 ms)
+2026-12-24T06:58:17Z capture: reading the accuracy rule (532 ms)
+2026-12-24T06:58:17Z capture: ready, Add button shown after 601 ms
+2026-12-24T06:58:51Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:58:51Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-24T06:58:53Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:58:54Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:58:56Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:58:58Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:00Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:08Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:10Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:11Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:13Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:14Z map: descriptor read (85 ms)
+2026-12-24T06:59:14Z map: live bounds read (62 ms)
+2026-12-24T06:59:14Z voice: stop message held until the form, scanner or other alert has left
+2026-12-24T06:59:16Z voice: stop message shown
+
+Portal requests seen:
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200},{"method":"GET","path":"/auth/realms/gratis-gis/.well-known/openid-configuration","query":"","authorization":null,"body":"","status":200},{"method":"POST","path":"/auth/realms/gratis-gis/protocol/openid-connect/token","query":"","authorization":null,"body":"grant_type=authorization_code&client_id=field-app&redirect_uri=gratisgis%3A%2F%2Fauth-callback&code=fixture-code&code_verifier=ZUkeHzD0JboYgGdSME13R3EVAiCqs8vbA2hEJpzSUio","status":200},{"method":"POST","path":"/api/field/queue-manifest","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"{\"deviceFingerprint\":\"E6DA9710-DF6F-49E6-9F16-5606B4EE62B9\",\"manifest\":[],\"storageUsage\":159744,\"userAgent\":\"GratisGIS Field/0.0.1 (1) (iOS 26.2; iPhone)\"}","status":204},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1/field-access","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000f1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items","query":"type=basemap&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":4
+Fixture portal log (last 120 lines):
+06:55:15.192 GET /api/portal-info 200 30ms from ::1
+06:55:16.340 connection from ::1
+06:55:16.731 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 391ms from ::1
+06:55:16.902 connection from ::1
+06:55:16.903 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 0ms from ::1
+06:55:18.271 GET /api/items?type=data_collection&full=1&limit=200 200 18ms from ::1
+06:55:18.303 connection from ::1
+06:55:18.310 GET /api/items/collection-groups 404 1ms from ::1
+06:55:18.311 POST /api/field/queue-manifest 204 2ms from ::1
+06:55:21.707 GET /api/items?type=data_collection&full=1&limit=200 200 7ms from ::1
+06:55:21.710 GET /api/items/collection-groups 404 3ms from ::1
+06:55:21.828 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 28ms from ::1
+06:55:21.846 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 4ms from ::1
+06:55:21.928 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 21ms from ::1
+06:55:22.037 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 63ms from ::1
+06:55:22.065 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 8ms from ::1
+06:55:22.101 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 8ms from ::1
+06:55:22.146 GET /api/items?type=basemap&full=1&limit=200 200 44ms from ::1
+06:55:22.152 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 6ms from ::1
+06:55:22.153 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
+06:55:22.158 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+06:55:22.302 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 135ms from ::1
+06:55:22.666 GET /api/items?type=basemap&full=1&limit=200 200 364ms from ::1
+06:55:23.449 connection from ::1
+06:55:23.476 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 6ms from ::1
+06:55:23.960 connection from ::1
+06:55:23.972 connection from ::1
+06:55:23.977 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 11ms from ::1
+06:55:23.977 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 4ms from ::1
+06:55:27.438 connection from ::1
+06:55:27.449 GET /__fixture/requests 200 5ms from ::1
+06:56:22.366 connection from ::1
+06:56:22.490 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 54ms from ::1
+06:56:22.541 GET /api/items?type=basemap&full=1&limit=200 200 52ms from ::1
+06:56:22.588 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 4ms from ::1
+06:56:22.625 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 28ms from ::1
+06:56:22.732 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 107ms from ::1
+06:56:22.739 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 5ms from ::1
+06:56:31.671 connection from ::1
+06:56:31.692 POST /__fixture/reset 200 20ms from ::1
+06:56:53.734 connection from ::1
+06:56:53.847 GET /api/portal-info 200 108ms from ::1
+06:56:53.903 connection from ::1
+06:56:53.916 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 12ms from ::1
+06:56:54.329 connection from ::1
+06:56:54.350 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 0ms from ::1
+06:56:55.567 POST /api/field/queue-manifest 204 3ms from ::1
+06:56:55.621 GET /api/items?type=data_collection&full=1&limit=200 200 1ms from ::1
+06:56:55.656 GET /api/items/collection-groups 404 1ms from ::1
+06:56:59.266 GET /api/items?type=data_collection&full=1&limit=200 200 38ms from ::1
+06:56:59.339 GET /api/items/collection-groups 404 72ms from ::1
+06:56:59.339 connection from ::1
+06:56:59.365 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 26ms from ::1
+06:56:59.368 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 2ms from ::1
+06:56:59.435 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 2ms from ::1
+06:56:59.516 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 17ms from ::1
+06:56:59.545 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 3ms from ::1
+06:56:59.580 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 2ms from ::1
+06:56:59.641 GET /api/items?type=basemap&full=1&limit=200 200 4ms from ::1
+06:56:59.807 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 72ms from ::1
+06:56:59.811 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
+06:56:59.836 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 2ms from ::1
+06:56:59.868 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 4ms from ::1
+06:56:59.895 GET /api/items?type=basemap&full=1&limit=200 200 0ms from ::1
+06:57:02.521 connection from ::1
+06:57:02.624 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 99ms from ::1
+06:57:02.894 connection from ::1
+06:57:02.896 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 2ms from ::1
+06:57:02.907 connection from ::1
+06:57:02.996 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 12ms from ::1
+06:57:04.858 connection from ::1
+06:57:04.863 GET /__fixture/requests 200 2ms from ::1
+06:57:52.583 connection from ::1
+06:57:52.678 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 38ms from ::1
+06:57:52.716 GET /api/items?type=basemap&full=1&limit=200 200 37ms from ::1
+06:57:52.719 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 3ms from ::1
+06:57:52.752 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 6ms from ::1
+06:57:52.759 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 6ms from ::1
+06:57:52.817 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 42ms from ::1
+06:58:12.964 connection from ::1
+06:58:13.393 GET /api/portal-info 200 397ms from ::1
+06:58:13.443 connection from ::1
+06:58:13.481 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 37ms from ::1
+06:58:13.632 connection from ::1
+06:58:13.633 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 0ms from ::1
+06:58:14.259 POST /api/field/queue-manifest 204 1ms from ::1
+06:58:14.269 GET /api/items?type=data_collection&full=1&limit=200 200 2ms from ::1
+06:58:14.291 GET /api/items/collection-groups 404 0ms from ::1
+06:58:16.173 GET /api/items?type=data_collection&full=1&limit=200 200 5ms from ::1
+06:58:16.227 GET /api/items/collection-groups 404 2ms from ::1
+06:58:16.288 connection from ::1
+06:58:16.301 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 11ms from ::1
+06:58:16.342 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 4ms from ::1
+06:58:16.489 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 85ms from ::1
+06:58:16.587 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 1ms from ::1
+06:58:16.614 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 3ms from ::1
+06:58:16.651 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+06:58:16.656 GET /api/items?type=basemap&full=1&limit=200 200 0ms from ::1
+06:58:16.730 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 41ms from ::1
+06:58:16.781 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 51ms from ::1
+06:58:16.782 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 0ms from ::1
+06:58:16.826 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 39ms from ::1
+06:58:16.827 GET /api/items?type=basemap&full=1&limit=200 200 1ms from ::1
+06:58:17.261 connection from ::1
+06:58:17.267 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 5ms from ::1
+06:58:17.305 connection from ::1
+06:58:17.325 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 20ms from ::1
+06:58:17.325 connection from ::1
+06:58:17.374 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 45ms from ::1
+06:58:19.429 connection from ::1
+06:58:19.431 GET /__fixture/requests 200 1ms from ::1
+06:59:14.249 connection from ::1
+06:59:14.255 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 3ms from ::1
+06:59:14.260 GET /api/items?type=basemap&full=1&limit=200 200 2ms from ::1
+06:59:14.306 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 32ms from ::1
+06:59:14.309 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
+06:59:14.321 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+06:59:14.330 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 2ms from ::1
+06:59:35.325 connection from ::1
+06:59:35.326 GET /__fixture/requests 200 0ms from ::1
