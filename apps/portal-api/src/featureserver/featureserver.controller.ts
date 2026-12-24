@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   Body,
+  All,
   Controller,
   Get,
   HttpCode,
@@ -29,7 +30,7 @@ import {
 } from './esri-docs.js';
 import { absoluteBase } from '../public/ogc/url.js';
 import { EditError, editList } from './esri-edit.js';
-import { EsriErrorFilter, invalidToken, tokenRequired } from './esri-error.filter.js';
+import { EsriErrorFilter, EsriHttpError, invalidToken, tokenRequired } from './esri-error.filter.js';
 import { param, parseEsriQuery, srDoc, type RawParams } from './esri-query-params.js';
 import { FeatureServerEditService, MAX_EDITS, deleteList, type LayerEdits } from './featureserver-edit.service.js';
 import { FeatureServerAccessService, type ResolvedService, type StoredLayer } from './featureserver-access.service.js';
@@ -173,6 +174,30 @@ export class FeatureServerController {
       layers: docs.filter((d) => d.type !== 'Table'),
       tables: docs.filter((d) => d.type === 'Table'),
     };
+  }
+
+  /**
+   * The coded value and range domains the named layers use, as Esri's
+   * queryDomains answers: one flat `domains` list. Declared above the
+   * `:layer` route, which would otherwise take "queryDomains" for a layer.
+   */
+  @Public()
+  @Get('services/:service/FeatureServer/queryDomains')
+  async queryDomainsGet(@Req() req: Request, @Param('service') name: string, @Query() params: RawParams) {
+    return this.queryDomains(req, name, params);
+  }
+
+  @Public()
+  @Post('services/:service/FeatureServer/queryDomains')
+  @HttpCode(200)
+  @AllowWhenReadOnly()
+  async queryDomainsPost(
+    @Req() req: Request,
+    @Param('service') name: string,
+    @Query() q: RawParams,
+    @Body() b: RawParams,
+  ) {
+    return this.queryDomains(req, name, merged(q, b));
   }
 
   @Public()
@@ -455,8 +480,70 @@ export class FeatureServerController {
       globalIdFieldName: schema.globalIdField,
       ...(isTable ? {} : { geometryType: layer.geometryType, spatialReference: q.outSr === 4326 ? WGS84 : sr }),
       fields: [oidDoc, ...q.outFields.filter((f) => f.kind !== 'oid').map((f) => fieldDoc(f))],
-      features: page.rows.map((r) => (isTable ? { attributes: r.attributes } : { attributes: r.attributes, geometry: r.geometry ?? null })),
+      features: page.rows.map((r) => (isTable ? { attributes: r.attributes } : { attributes: r.attributes, ...(r.geometry ? { geometry: r.geometry } : {}) })),
+      // The geometry key is left out when not asked for or empty: Pro's table reader drops every
+      // row that carries "geometry": null.
       ...(page.exceeded ? { exceededTransferLimit: true } : {}),
     };
+  }
+
+  private async queryDomains(req: Request, name: string, p: RawParams) {
+    const svc = await this.serviceFor(req, name);
+    const raw = param(p, 'layers')?.trim();
+    let ids: Array<string | number>;
+    if (raw === undefined || raw === '') {
+      ids = svc.layers.map(({ index }) => index);
+    } else {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new BadRequestException('layers must be a list of layer ids, for example layers=[0,1].');
+      }
+      if (!Array.isArray(parsed) || parsed.some((v) => typeof v !== 'number' && typeof v !== 'string')) {
+        throw new BadRequestException('layers must be a list of layer ids, for example layers=[0,1].');
+      }
+      ids = parsed as Array<string | number>;
+    }
+    const seen = new Set<string>();
+    const domains: Array<Record<string, unknown>> = [];
+    for (const id of ids) {
+      const { query } = await this.access.layer(svc, String(id));
+      for (const f of query.schema.fields) {
+        if (!f.domain) continue;
+        const entry = {
+          ...f.domain,
+          fieldType: fieldDoc(f).type,
+          mergePolicy: 'esriMPTDefaultValue',
+          splitPolicy: 'esriSPTDefaultValue',
+        };
+        const key = JSON.stringify(entry);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        domains.push(entry);
+      }
+    }
+    return { domains };
+  }
+
+  /**
+   * Any other layer operation (generateRenderer, queryTopFeatures, queryAttachments,
+   * queryRelatedRecords, ...). Declared last so the operations above win. An unsupported
+   * operation answers in Esri's error shape rather than Nest's "Cannot GET"; who may see
+   * the service is decided first, so this reveals nothing about a private one.
+   */
+  @Public()
+  @All('services/:service/FeatureServer/:layer/:operation')
+  async unsupportedOperation(
+    @Req() req: Request,
+    @Param('service') name: string,
+    @Param('layer') layer: string,
+    @Param('operation') operation: string,
+  ) {
+    const svc = await this.serviceFor(req, name);
+    await this.access.layer(svc, layer);
+    throw new EsriHttpError(400, 400, 'Unable to complete operation.', [
+      `The operation "${operation.replace(/[^A-Za-z0-9_]/g, '').slice(0, 64)}" is not supported by this service.`,
+    ]);
   }
 }
