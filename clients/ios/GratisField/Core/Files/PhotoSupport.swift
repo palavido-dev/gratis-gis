@@ -119,7 +119,8 @@ final class PhotoSupport {
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 
-    func remove(_ id: String) async { await store.delete(id) }
+    /// Not while the drain is sending it: a file mid-upload is left to the send.
+    func remove(_ id: String) async { await removeFiles([id]) }
 
     /// What the device knows about these files, for the engine's size and type checks.
     func facts(_ ids: [String]) async -> [String: BlobFacts] {
@@ -161,13 +162,19 @@ final class PhotoSupport {
         }
     }
 
-    /// The files taken for entries of a repeating group that the person removed (an edit of a record not yet sent). A
-    /// file is keyed to its entry by id (`visits[~3f9a].photo`), so `entryIds` names the entries that went.
-    func deleteEntryFiles(ids entryIds: Set<String>) async {
-        if entryIds.isEmpty { return }
-        for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
-        where scope.ownsBlob(b) && (b.fieldKey.map { key in entryIds.contains { key.contains("[~\($0)]") } } ?? false) {
-            await store.delete(b.id)
+    /// The person took these files off the form, or took out the entry that held them. A file of an entry that was taken in
+    /// this edit (held) is theirs alone and goes at once. Any other file may still be named by an unsent write, so it is left
+    /// for the sweep, which deletes it once no write names it. A held file a drain is sending right now is marked removed,
+    /// which no drain sends again and the sweep deletes. A question's own file is deleted as before.
+    func removeFiles(_ ids: [String]) async {
+        for id in ids {
+            guard let row = try? await db.blob(id: id), scope.ownsBlob(row) else { continue }
+            if (row.fieldKey ?? "").contains("[") {
+                guard row.state == BlobStates.held else { continue }
+                if await !store.deleteUnlessSending(id) { try? await db.setBlobState(id: id, state: BlobStates.removed) }
+            } else {
+                _ = await store.deleteUnlessSending(id)
+            }
         }
     }
 

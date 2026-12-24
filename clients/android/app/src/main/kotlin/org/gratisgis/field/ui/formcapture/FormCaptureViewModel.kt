@@ -57,7 +57,7 @@ import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
-import org.gratisgis.field.feature.forms.model.EntryIds
+import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.PickListResolver
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -337,7 +337,7 @@ class FormCaptureViewModel(
         _state.update { it.copy(drainOnly = true, message = tooNew) }
         return
       }
-      val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm, entryFiles = true)
+      val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
       session = s
       // The rules' pick lists may take a moment on weak signal: the form does not wait for them.
       viewModelScope.launch {
@@ -419,9 +419,9 @@ class FormCaptureViewModel(
         // Always set, even when empty: a previous form's files must not carry over.
         app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
       }
-      // The files of a repeating group's entries, each under its entry's id.
+      // The files of a repeating group's entries, each under its answer's path.
       for (slot in s.blobSlots(snap.response).filter { it.path.contains('[') }) {
-        app.photoResults.set(s.entryKey(snap.response, slot.path), AnswerCodec.toBlobIds(ResponsePath.get(snap.response, slot.path)))
+        app.photoResults.set(slot.path, AnswerCodec.toBlobIds(ResponsePath.get(snap.response, slot.path)))
       }
       // The layer's own photos: held rows with no question, kept across a resumed draft.
       val heldAttachments = if (layer.attachmentsEnabled || draft != null) {
@@ -584,15 +584,9 @@ class FormCaptureViewModel(
     dataLayerId = layer.dataLayerId,
     layerKey = layer.layerKey,
     globalId = _state.value.draftId,
-    questionKey = holderKey(questionKey),
+    questionKey = questionKey,
     maxPhotos = _state.value.model?.photoCap(questionKey),
   )
-
-  /**
-   * The key a question's files are kept under: the answer path for a top-level question, and for an answer inside
-   * an entry the entry's own id, so removing an earlier entry cannot give its files to another entry.
-   */
-  private fun holderKey(path: String): String = session?.entryKey(_state.value.snapshot.response, path) ?: path
 
   /** Make each photo question's answer the holder's list for it. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
@@ -602,10 +596,10 @@ class FormCaptureViewModel(
       val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
       if (want != have) setAnswer(q, AnswerCodec.fromBlobIds(want), null)
     }
-    // An entry's files: the holder names the entry by id, and the answer by its position now.
-    for ((key, want) in held) {
-      if (!EntryIds.isEntryKey(key)) continue
-      val path = EntryIds.pathFor(_state.value.snapshot.response, key) ?: continue
+    // An entry's files are held under the path of their answer.
+    val slots = s.blobSlots(_state.value.snapshot.response).filter { it.path.contains('[') }.map { it.path }.toSet()
+    for ((path, want) in held) {
+      if (path !in slots) continue
       val have = AnswerCodec.toBlobIds(ResponsePath.get(_state.value.snapshot.response, path))
       if (want != have) setAnswer(path, AnswerCodec.fromBlobIds(want), null)
     }
@@ -615,14 +609,14 @@ class FormCaptureViewModel(
     session?.blobIds?.forEach { app.photoResults.clear(it) }
     session?.let { s ->
       val response = _state.value.snapshot.response
-      s.blobSlots(response).filter { it.path.contains('[') }.forEach { app.photoResults.clear(s.entryKey(response, it.path)) }
+      s.blobSlots(response).filter { it.path.contains('[') }.forEach { app.photoResults.clear(it.path) }
     }
     app.photoResults.clear(LAYER_ATTACHMENTS_KEY)
   }
 
   /** The form's own remove button: the photo goes from the answer and from the device. */
   fun removePhoto(questionKey: String, blobId: String) {
-    app.photoResults.remove(holderKey(questionKey), blobId)
+    app.photoResults.remove(questionKey, blobId)
     viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
   }
 
@@ -652,9 +646,12 @@ class FormCaptureViewModel(
           // The entry's files go with it: out of the holder and off the device.
           val response = _state.value.snapshot.response
           val gone = s.entryBlobIds(response, groupPath, index)
-          val goneKeys = s.blobSlots(response).filter { slot -> slot.path.startsWith("$groupPath[$index].") }.map { slot -> s.entryKey(response, slot.path) }
+          val slotPaths = s.blobSlots(response).filter { it.path.contains('[') }.map { it.path }
           _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
-          goneKeys.forEach { key -> app.photoResults.clear(key) }
+          // The later entries move up: what is held for their answers moves with them.
+          val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
+          slotPaths.forEach { app.photoResults.clear(it) }
+          for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
           for (id in gone) runCatching { app.blobStore.delete(id) }
           persist()
         }
@@ -670,7 +667,7 @@ class FormCaptureViewModel(
       try {
         val owner = scope ?: error("Signed out")
         val row = MediaSaver(app.blobStore).saveBytes(photoTarget(questionKey), owner, png, "png", "image/png", "signature.png")
-        app.photoResults.add(holderKey(questionKey), row.id)
+        app.photoResults.add(questionKey, row.id)
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }
@@ -685,7 +682,7 @@ class FormCaptureViewModel(
         val importer = GalleryPhotoImporter(PhotoSaver(app.blobStore))
         // A photo question holds its author's maxCount (one when unset), as the web form does.
         val cap = _state.value.model?.photoCap(questionKey)
-        val room = cap?.let { (it - app.photoResults.photos.value[holderKey(questionKey)].orEmpty().size).coerceAtLeast(0) }
+        val room = cap?.let { (it - app.photoResults.photos.value[questionKey].orEmpty().size).coerceAtLeast(0) }
         val take = if (room == null) uris.take(GalleryPhotoImporter.MAX_PICK) else uris.take(room)
         if (room != null && uris.size > room) {
           _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_limit)) }
@@ -694,7 +691,7 @@ class FormCaptureViewModel(
         for (uri in take) {
           try {
             val row = importer.import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
-            app.photoResults.add(holderKey(questionKey), row.id)
+            app.photoResults.add(questionKey, row.id)
           } catch (_: UnreadablePhotoException) {
             _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
           }
@@ -726,7 +723,7 @@ class FormCaptureViewModel(
             photoTarget(questionKey), owner, it, ext, mime, name ?: "file.$ext", cap,
           )
         }
-        app.photoResults.add(holderKey(questionKey), row.id)
+        app.photoResults.add(questionKey, row.id)
       } catch (e: FileTooLargeException) {
         val text = sizeText(e.limitBytes)
         _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_too_large, text)) }
@@ -972,8 +969,8 @@ class FormCaptureViewModel(
                 layerKey = layer.layerKey,
                 globalId = featureId,
                 geometry = geometry,
-                // The entries' ids stay on the record until it is sent: they say which entry each file belongs to.
-                properties = EntryIds.carry(out.properties, stamped),
+                // A file an entry holds is named in its answer by a placeholder until the file has gone up.
+                properties = s.keepEntryFiles(out.properties, stamped),
                 schemaHash = layer.schemaHash,
                 ownerUserId = owner.userId,
                 portal = owner.portal,

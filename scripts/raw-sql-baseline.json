@@ -126,6 +126,21 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/move-exposure-warning.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/data-layer/move-start-check.ts": {
+      "prisma": 2,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/data-layer/move-state.controller.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/observation-ddl.ts": {
       "prisma": 2,
       "pg": 0,
@@ -182,7 +197,7 @@
       "raw": 0
     },
     "apps/portal-api/src/engine/data-layer.ts": {
-      "prisma": 30,
+      "prisma": 31,
       "pg": 10,
       "raw": 17
     },

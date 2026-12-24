@@ -38,14 +38,7 @@ final class QuestionTypeFixtureTests: XCTestCase {
             if isGap(q) || (group[type].map(isGap) ?? true) { found.insert(type) }
             else if rep[type].map(isGap) ?? true { found.insert("\(type)@repeat") }
         }
-        // Editing a record that may already hold files in its entries leaves them to the web. A situation, not a type.
         var situations = Set<String>()
-        let editing = FormModelParser.parse(object(formText), filesInRepeats: false)
-        let editGroup = Dictionary(uniqueKeysWithValues: (editing.questions.first { $0.kind == .group }?.children ?? []).map { ($0.type, $0) })
-        let editRep = Dictionary(uniqueKeysWithValues: (editing.questions.first { $0.kind == .repeatGroup }?.children ?? []).map { ($0.type, $0) })
-        for (type, q) in Dictionary(uniqueKeysWithValues: editing.questions.filter { $0.kind != .group && $0.kind != .repeatGroup }.map { ($0.type, $0) }) {
-            if !isGap(q), !(editGroup[type].map(isGap) ?? true), editRep[type].map(isGap) ?? true { situations.insert("\(type)@entry-files-edit") }
-        }
         // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
         for type in ["select-one", "select-many"] {
             let bare = FormModelParser.parse(object(#"{"title":"T","questions":[{"id":"q","type":"\#(type)","label":"Q","pickListId":"missing"}]}"#))

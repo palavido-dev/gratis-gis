@@ -158,6 +158,53 @@ When the PostGIS path ships, `/geojson` gains `?bbox`, `?where`, and
 several ingest verbs (`POST /:id/features` for append,
 `DELETE /:id/features/:fid` for single-feature delete, and so on).
 
+### Move state
+
+`GET` and `POST /api/items/:id/layers/:layerId/move-state` keep where a layer stands in a move to GratisGIS (the
+ArcGIS Pro add-in): `copying`, `copied`, `verified`, `switched`, `switchedBack`, `abandoned`, each step with who and
+when. A layer starts with no state and can only begin by copying. A step may not skip ahead, and a layer in `copying`
+(a copy that stopped part way) is reported as `incomplete`, so it is not offered as already moved. A refused step
+answers 409 with the reason. Changing the state needs the same right as a replace import (change every row of the
+layer). A settings save never changes it, and the archive importer drops it.
+
+- **Evidence.** `copied` is accepted only when the layer's copy point names a succeeded copy job that started after the
+  latest `copying` step. `copied`, `verified` and `switched` each record the copy job, the layer's `syncVersion` and its
+  `attachmentEdits`. `verified` is refused when any of those changed since `copied`, and `switched` when any changed
+  since `verified`, so a verified label cannot outlive the data it described. `verified` also carries the client's
+  summary (`rowsCompared`, `rowsDiffering`, `hashSpec`) and is refused when any row differs. The add-in remains the
+  judge of the row hashes.
+- **Row count and spec.** `verified` is refused unless `rowsCompared` equals the server's own count of live rows in the layer and `hashSpec` is the spec this portal checks ("2"), so a comparison of nothing cannot pass.
+- **Run id.** The `copying` step answers with a `runId`. Every later step, and the attachment calls of the run, must send it. Resuming your own copy keeps it; an explicit `takeOver` (another person, or the same person on another computer) starts a new run, and the old computer's steps are refused.
+- **Races and retries.** Every step sends `from`, the state the client last saw. A mismatch is a 409 naming the current
+  state and who set it. The same person repeating a step from the same state gets the answer back and nothing is
+  added. Continuing another person's `copying` that was active in the last hour needs `takeOver: true`, which the
+  history records (as `tookOver`, with no name; the step before it says who).
+- **Abandoned.** `abandoned` is reachable from copying, copied and verified. It keeps the history, counts as not moved,
+  and allows starting again.
+- **Names.** People who cannot change the whole layer see the steps without who made them.
+
+### Row hashes
+
+`GET /api/items/:id/layers/:layerId/row-hashes` returns a short fingerprint of every live row, so a copy of a layer
+made somewhere else (the ArcGIS Pro add-in's "Move to GratisGIS") can be compared with what the portal holds without
+downloading the rows. Each row gets `attr`, the SHA-256 of its attribute values, and `geom`, the SHA-256 of its shape
+snapped to the grid of the file it was imported from (or one of the words `none`, `null`, `refused`). A row whose value
+cannot be written in its declared kind gets `attr: "unfit"` and never matches.
+
+- The caller must be able to read the whole layer. A share limited to an area or to the caller's own rows is refused.
+- `limit` (default 2000, at most 5000) and `after` (the last id of the previous page) page by feature id. A page also stops after about 32 MB of shapes and hands back `nextCursor`, so it can hold fewer rows than `limit`; one shape larger than that still comes through alone. `limit=0`
+  returns the field list alone. Send the `asOf` the first page answered with on every later page, and stop if
+  `syncVersion` changes.
+- `xmin`, `ymin` and `resolution` give the export grid and are needed for a layer with shapes.
+- `kinds=name:kind,...` asks for a field to be hashed as a kind the portal type allows (for example a text field as
+  `guid`, a date as `offsetdatetime`). Without it a field is hashed as text, a double (a whole number when the layer says
+  so), or a date only (a date and time when the layer says so). Yes/no and multi select fields are listed with no kind
+  and cannot be hashed.
+- The portal's own columns (`gps_accuracy_m`, `gps_below_requirement`, `submitted_by`, `submitted_at`, fields starting
+  with `_`, `Shape_Length`, `Shape_Area`) are left out.
+
+The byte layout is the row hash spec; the shared test cases are in `packages/shared-types/fixtures/row-hash-v2.json`.
+
 ## Vector tiles
 
 Hosted (v3) layers are drawn from Mapbox Vector Tiles. Owners can tune
@@ -193,3 +240,18 @@ A file the clean-up removes is not deleted at once. Its row moves to `feature_at
 - put files back with `POST move-attachments/restore {ids}` (audited as `layer.move_trash_restore`). A file whose feature is gone is skipped. A file a person added by hand counts as an attachment edit again; one a copy uploaded does not.
 
 After 7 days a nightly sweep (03:30 UTC) deletes the trash row and, when no other row names the key, the object. The orphan sweep and every other delete path count trash rows as still in use. The trash rows go with their item at once (deleting an item or its organization); the objects then follow the same path as any attachment of a deleted item. The clean-up answers `removedIds`. A file a form submission still names is not trashed: its row goes and the object stays, as before.
+
+### Sharing while a layer is being moved
+
+A layer whose move state is `copying`, `copied`, `verified` or `abandoned` may be incomplete (an abandoned copy can be partial), so it stays private to the person moving it. Two layers of protection:
+
+- **Where access is decided.** The permission check every layer read, edit, download and collector path goes through refuses everyone but the layer's owner and the admins of its organization, however they would get there: a share, a group, a map, a collection, a link, or access that existed before the move began. It reads the state already loaded with the item, so an ordinary layer costs no extra query.
+- **Clear refusals.** Sharing the item, widening its access (create or update), sharing or publishing a map, app or collection that refers to it, and adding it to one that others can open all answer 409 with the reason. Changing the owner is refused too: switch the move, or release it, first.
+
+`switched` and `switched back` lift the rule. Releasing an abandoned copy on purpose (an audited step with a confirmation that rows may be missing) comes with the move state route.
+
+**Starting a move.** A copy starts (also again after an abandoned one) only on a layer nobody else can reach: it is private, it has no share, and no shared item mentions it, directly or through another item that mentions it (a shared collection that points at a private map holding the layer). The check runs in the same transaction, under the same row lock, that writes the `copying` state, and answers 409 when the layer is open to others. This matters most for the anonymous paths (public pages, OGC, WMS, WMTS, STAC, open data, the anonymous FeatureServer, the public proxy): they decide on public access alone and never ask the shared access check, so this refusal is their only protection. A test lists every source file that decides on public access and fails when a new one appears, so a new public path is reviewed against this rule.
+
+**Making the layer public in the same moment.** An update that widens a layer's access is checked again against the stored state under the item row lock, so a "make public" that was read before a copy started cannot commit on a layer in `copying`. The reference check stops looking after 500 items on the first hop and matches the layer id as text anywhere in other items, so it refuses a little more than strictly needed. A warning is logged after boot and then daily, listing any data layer with an open move whose access is not private, in case a path was missed.
+
+**Releasing an abandoned copy.** `POST /api/items/:id/layers/:layerId/move-state/release` with `{ "confirm": true }` clears the state of an abandoned copy, which lifts the guard. It needs the same right as the move, only works on an abandoned copy, and is written to the audit log as `layer.move_release`. A copy can be started again afterwards. A form's Submissions table fallback for collectors also refuses a layer in an open move.

@@ -192,26 +192,21 @@ data class FormModel(
  */
 object FormModelParser {
 
-  /**
-   * [filesInRepeats] is false for a session that cannot keep the files of a repeating group's entries (the edit
-   * of a record that already holds them); those questions stay web rows there rather than lose what is stored.
-   */
   fun parse(
     schema: JsonObject,
     withoutQuestionId: String? = schema.str("geometryQuestionId"),
-    filesInRepeats: Boolean = true,
   ): FormModel =
     FormModel(
       title = schema.str("title").orEmpty(),
-      questions = parseList(schema["questions"], withoutQuestionId, insideRepeat = false, filesInRepeats = filesInRepeats),
+      questions = parseList(schema["questions"], withoutQuestionId, insideRepeat = false),
     )
 
-  private fun parseList(el: JsonElement?, skipId: String?, insideRepeat: Boolean, filesInRepeats: Boolean): List<FormQuestion> {
+  private fun parseList(el: JsonElement?, skipId: String?, insideRepeat: Boolean): List<FormQuestion> {
     val arr = el as? JsonArray ?: return emptyList()
-    return arr.mapNotNull { (it as? JsonObject)?.let { q -> parseQuestion(q, skipId, insideRepeat, filesInRepeats) } }
+    return arr.mapNotNull { (it as? JsonObject)?.let { q -> parseQuestion(q, skipId, insideRepeat) } }
   }
 
-  private fun parseQuestion(q: JsonObject, skipId: String?, insideRepeat: Boolean, filesInRepeats: Boolean): FormQuestion? {
+  private fun parseQuestion(q: JsonObject, skipId: String?, insideRepeat: Boolean): FormQuestion? {
     val id = q.str("id") ?: return null
     // The map supplies the geometry in the field app; the form's own
     // location question would be a second, required way to say it.
@@ -227,7 +222,7 @@ object FormModelParser {
     // parsed (see PickListResolver). Choices still empty here means the
     // list is not on this device, and the question stays a web row.
     val calculated = q["calculate"].let { it != null && it !is kotlinx.serialization.json.JsonNull }
-    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat, entryFilesOnWeb = insideRepeat && !filesInRepeats)
+    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat)
     val repeatObj = q["repeat"] as? JsonObject
     return FormQuestion(
       id = id,
@@ -238,7 +233,7 @@ object FormModelParser {
       placeholder = q.str("placeholder"),
       choices = choices,
       dropdown = q.str("appearance") == "dropdown",
-      children = if (type == "group") parseList(q["children"], skipId, insideRepeat || repeat, filesInRepeats) else emptyList(),
+      children = if (type == "group") parseList(q["children"], skipId, insideRepeat || repeat) else emptyList(),
       repeat = type == "group" && repeat,
       maxCount = (q["maxCount"] as? JsonPrimitive)?.intOrNull,
       minEntries = (repeatObj?.get("min") as? JsonPrimitive)?.intOrNull,
@@ -272,8 +267,6 @@ object FormModelParser {
     hasInlineChoices: Boolean,
     hasCalculate: Boolean,
     insideRepeat: Boolean = false,
-    // True when this session cannot keep the files of an entry (editing a record that already holds them).
-    entryFilesOnWeb: Boolean = false,
   ): QuestionKind =
     when (type) {
       "text", "regex" -> QuestionKind.TEXT
@@ -293,11 +286,11 @@ object FormModelParser {
       "divider" -> QuestionKind.DIVIDER
       "calculated" -> QuestionKind.CALCULATED
       // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is
-      // keyed to the entry's own id (see EntryIds) and put into that entry when the record is sent.
-      "photo" -> if (entryFilesOnWeb) QuestionKind.UNSUPPORTED else QuestionKind.PHOTO
-      "signature" -> if (entryFilesOnWeb) QuestionKind.UNSUPPORTED else QuestionKind.SIGNATURE
-      "audio" -> if (entryFilesOnWeb) QuestionKind.UNSUPPORTED else QuestionKind.AUDIO
-      "file" -> if (entryFilesOnWeb) QuestionKind.UNSUPPORTED else QuestionKind.FILE
+      // named in the entry's answer by a placeholder and put in place when the record is sent.
+      "photo" -> QuestionKind.PHOTO
+      "signature" -> QuestionKind.SIGNATURE
+      "audio" -> QuestionKind.AUDIO
+      "file" -> QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE

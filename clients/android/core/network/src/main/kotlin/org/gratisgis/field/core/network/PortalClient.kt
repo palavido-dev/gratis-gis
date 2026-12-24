@@ -491,6 +491,26 @@ class PortalClient(
     }.bodyAsText()
 
   /**
+   * [getFeaturesByEntity] for a caller that must not act on a guess: the body only when the portal answered 2xx with a JSON
+   * object, null for anything else (a 401, a 5xx, a proxy's error page) and when the phone cannot reach it at all.
+   */
+  suspend fun getFeaturesByEntityChecked(dataLayerId: String, layerKey: String, entity: String, dataCollectionId: String? = null): String? {
+    val response = try {
+      http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features") {
+        if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
+        parameter("entity", entity)
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      return null
+    }
+    if (!response.status.value.let { it in 200..299 }) return null
+    val text = response.bodyAsText()
+    return text.takeIf { runCatching { Json.parseToJsonElement(it) is JsonObject }.getOrDefault(false) }
+  }
+
+  /**
    * `GET .../features-search?exact=1`: the features of one sublayer whose [fields] (its barcode questions)
    * hold exactly [code], ignoring case, spaces at the ends and the UPC-A or EAN-13 form. For scan to find on
    * a collection that is not downloaded. The portal applies the caller's own scope, so this only returns what

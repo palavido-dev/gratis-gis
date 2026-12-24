@@ -49,6 +49,10 @@ struct OutboxScreen: View {
             Button(String(localized: "outbox_rescue_save")) { Task { await model.saveRescue() } }
             Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
         } message: { Text("outbox_rescue_note") }
+        .alert(String(localized: "outbox_send_without"), isPresented: Binding(get: { model.askSendWithout != nil }, set: { if !$0 { model.askSendWithout = nil } }), presenting: model.askSendWithout) { ask in
+            Button(String(localized: "outbox_send_without_go")) { Task { await model.sendWithoutMissing(ask.row) } }
+            Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
+        } message: { ask in Text(String(format: String(localized: "outbox_send_without_note"), ask.questions.joined(separator: ", "))) }
         .sheet(item: Binding(get: { model.reapply }, set: { if $0 == nil { model.dismissReapply() } })) { prompt in
             ReapplySheet(prompt: prompt, message: reapplyMessage(prompt.plan), versions: versions(prompt.row),
                          confirm: { Task { await model.confirmReapply() } }, cancel: { model.dismissReapply() })
@@ -132,6 +136,11 @@ struct OutboxScreen: View {
                             .accessibilityIdentifier("outbox.reapply.\(row.id)")
                     }
                     if row.canRetry { Button(String(localized: "outbox_retry")) { Task { await model.retry(row) } }.buttonStyle(.bordered) }
+                    if row.missingFile {
+                        Button(String(localized: "outbox_send_without")) { Task { await model.askSendWithoutMissing(row) } }
+                            .buttonStyle(.bordered).disabled(model.busy)
+                            .accessibilityIdentifier("outbox.sendWithout.\(row.id)")
+                    }
                     if row.status == .needsYou {
                         Button(model.armedDiscard == row.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                                role: .destructive) { Task { await model.discardTapped(row) } }
@@ -179,11 +188,22 @@ struct OutboxScreen: View {
     private func photoView(_ photo: BlobRecord) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: photo.fileName).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-            if let reason = OutboxReason(json: photo.failureJson) {
+            let stranded = OutboxViewModel.isStranded(photo)
+            if stranded {
+                // Which question and record it was taken for, as far as the phone knows them.
+                let question = String((photo.fieldKey ?? "").split(separator: ".").last ?? "")
+                Text(verbatim: String(format: String(localized: "outbox_photo_unplaced"), question, photo.layerKey, String(photo.globalId.prefix(8))))
+                    .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            } else if let reason = OutboxReason(json: photo.failureJson) {
                 Text(verbatim: reason.text).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             HStack(spacing: Spacing.s12) {
-                Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                // A stranded file cannot be sent again: it has no place left to go.
+                if stranded {
+                    Button(String(localized: "outbox_keep_copy")) { Task { await model.keepCopy(photo) } }.buttonStyle(.bordered)
+                } else {
+                    Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                }
                 Button(model.armedPhoto == photo.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                        role: .destructive) { Task { await model.discardPhotoTapped(photo) } }
                     .buttonStyle(.borderless)

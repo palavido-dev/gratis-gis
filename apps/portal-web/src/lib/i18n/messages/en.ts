@@ -5100,6 +5100,8 @@ export const en = {
     whatsNew: "What's new",
     whatsNewViewAll: 'View full history',
     builtOn: 'Built on',
+    skipToMain: 'Skip to main content',
+    opensInNewTab: '(opens in a new tab)',
     projectEyebrow: 'Open source GIS portal',
     projectHeadline: 'A self-hosted portal, a field PWA, and QGIS',
     projectBody1:

@@ -23,21 +23,21 @@ struct QuestionBody: View {
     /// signature drawn again replaces the old one, so the old one is no longer listed (Android `publishStored`).
     /// Whether this is a file question the session keeps files for: at the top, or inside an entry of a repeating group.
     private var fileQuestion: Bool {
-        controller.session.blobIds.contains(question.id) || (controller.session.entryFiles && controller.session.entryBlobQuestionIds.contains(question.id) && path.contains("["))
+        controller.session.blobIds.contains(question.id) || (host.photos != nil && controller.session.entryBlobQuestionIds.contains(question.id) && path.contains("["))
     }
 
-    /// What the question's files are stored under: its id, or for an answer inside an entry the entry's own id.
-    private var fileKey: String { controller.session.entryKey(controller.snapshot.response, path) }
+    /// What the question's files are stored under: its id, or for an answer inside an entry the path it was taken at.
+    private var fileKey: String { path }
 
     @ViewBuilder private var storedFiles: some View {
         let q = question
         let value = scope[q.id]
         let enabled = state?.readOnly != true
-        if [.photo, .signature, .audio, .file].contains(q.kind), controller.session.blobIds.contains(q.id),
+        if [.photo, .signature, .audio, .file].contains(q.kind), fileQuestion,
            !(q.kind == .signature && !AnswerCodec.toBlobIds(value).isEmpty) {
             let names = FormReadout.fileNames(value, [:], String(localized: "form_stored_unnamed"))
             if !names.isEmpty {
-                StoredFilesView(path: q.id, names: names, enabled: enabled) { controller.removeStored(q.id, at: $0) }
+                StoredFilesView(path: path, names: names, enabled: enabled) { controller.removeStored(path, at: $0) }
             }
         }
     }

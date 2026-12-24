@@ -84,6 +84,7 @@ import {
 import { ItemBboxRefreshService } from './item-bbox-refresh.service.js';
 import {
   carryLayerSyncVersionsFrom,
+  dropServerOwnedLayerKeys,
   carryMapDrawingsFrom,
   lockItemRow,
   withLockedItem,
@@ -213,6 +214,7 @@ import {
   withoutReferences,
   type ReferenceSource,
 } from './item-references.js';
+import { hasOpenMove, MOVE_SHARE_MESSAGE } from './move-share-guard.js';
 import {
   bareUrlBasesFromEnv,
   orgOwner,
@@ -2049,6 +2051,7 @@ export class ItemsService {
     // here, so this one check covers them all.
     if (input.access !== undefined && input.access !== 'private') {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: input.type, data: input.data });
     }
     // An install that serves many orgs keeps every data layer in the
     // shared observation table (version 3), never in a per-item table.
@@ -2064,6 +2067,10 @@ export class ItemsService {
     );
     if (checkedData !== input.data) {
       input = { ...input, data: checkedData as Prisma.InputJsonValue };
+    }
+    // A new data layer starts without the fields only the server may set.
+    if (input.type === 'data_layer') {
+      input = { ...input, data: dropServerOwnedLayerKeys(input.data) as Prisma.InputJsonValue };
     }
 
     // For map items, resolve the empty-string basemap sentinel from
@@ -3256,6 +3263,8 @@ export class ItemsService {
       where: { id, type: 'data_layer', deletedAt: null, orgId: user.orgId },
     });
     if (!layer || !(layer.tags ?? []).includes('form-paired')) return null;
+    // A layer in an open move is for its owner and the org admins only, on this fallback path too.
+    if (hasOpenMove(layer.data)) return null;
     const data = layer.data as { version?: number; layers?: Array<{ id: string; editingEnabled?: boolean }> } | null;
     if (data?.version !== 3) return null;
     const table = (data.layers ?? []).find((l) => isFormSubmissionsTable(layer, l));
@@ -3727,6 +3736,15 @@ export class ItemsService {
       input.access !== 'private'
     ) {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: item.type, data: input.data ?? item.data });
+    }
+    // A map, app or collection that others can already open must not gain a layer that is being moved.
+    if (
+      input.data !== undefined &&
+      item.type !== 'data_layer' &&
+      (item.access !== 'private' || ((item as { shares?: unknown[] }).shares?.length ?? 0) > 0)
+    ) {
+      await this.assertNoOpenMove({ type: item.type, data: input.data });
     }
 
     // Form-paired data_layer access invariant.  A form's "submissions"
@@ -4137,6 +4155,16 @@ export class ItemsService {
           );
         }
         if (nextData !== undefined) throw new StaleItemRead();
+      }
+      // Widening access on a layer is checked against the stored state under the lock: a copy may have
+      // started since the row was read, and a public layer in an open move would be served anonymously.
+      if (
+        item.type === 'data_layer' &&
+        input.access !== undefined &&
+        input.access !== 'private' &&
+        hasOpenMove(locked.data)
+      ) {
+        throw new ConflictException(MOVE_SHARE_MESSAGE);
       }
       if (item.type === 'data_layer' && nextData !== undefined) {
         nextData = carryLayerSyncVersionsFrom(locked.data, nextData);
@@ -5429,6 +5457,12 @@ export class ItemsService {
         'Only the current owner or an org admin can reassign ownership',
       );
     }
+    // A layer in an open move must not change hands: the new owner would get a half-made copy.
+    if (item.type === 'data_layer' && hasOpenMove(item.data)) {
+      throw new ConflictException(
+        'This layer is being moved to GratisGIS. Switch the move, or release it, before changing the owner.',
+      );
+    }
     if (input.newOwnerId === item.ownerId) {
       return item; // no-op: already owned by the target user
     }
@@ -5608,12 +5642,32 @@ export class ItemsService {
     return { reassigned };
   }
 
+  /**
+   * Refuse to share an item that is, or opens, a layer in an open move to GratisGIS (see move-share-guard).
+   * A map, app or collection counts when it refers to such a layer, because opening it opens the layer.
+   */
+  async assertNoOpenMove(item: { type: string; data: unknown }): Promise<void> {
+    if (item.type === 'data_layer') {
+      if (hasOpenMove(item.data)) throw new ConflictException(MOVE_SHARE_MESSAGE);
+      return;
+    }
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const refs = referencedItemIds({ type: item.type as ItemType, data: item.data } as never).filter((r) => uuid.test(r));
+    if (refs.length === 0) return;
+    const layers = await this.prisma.item.findMany({
+      where: { id: { in: refs }, type: 'data_layer', deletedAt: null },
+      select: { data: true },
+    });
+    if (layers.some((l) => hasOpenMove(l.data))) throw new ConflictException(MOVE_SHARE_MESSAGE);
+  }
+
   async share(user: AuthUser, id: string, input: ShareItemInput) {
     const item = await this.get(user, id);
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can change sharing');
     }
     assertCanShare(user);
+    await this.assertNoOpenMove(item);
     if (
       input.permission === 'edit' &&
       !itemTypeTakesEditShare(item.type)

@@ -146,18 +146,10 @@ class FormModelParserTest {
     assertEquals(1, r.minEntries)
     assertEquals(3, r.maxEntries)
     assertEquals("Add a visit", r.addLabel)
-    // A photo in an entry is answered: its files are keyed to the entry's own id.
+    // A photo in an entry is answered: its files are named in the entry's answer until they have gone up.
     assertEquals(QuestionKind.TEXT, r.children[0].kind)
     assertEquals(QuestionKind.PHOTO, r.children[1].kind)
     assertEquals(QuestionKind.GEOPOINT, r.children[2].kind)
-    // Editing a record that may already hold files in its entries leaves them to the web.
-    val editing = FormModelParser.parse(
-      Json.parseToJsonElement(
-        "{\"title\":\"T\",\"questions\":[{\"id\":\"r\",\"type\":\"group\",\"label\":\"R\",\"repeat\":{},\"children\":[{\"id\":\"ph\",\"type\":\"photo\",\"label\":\"P\"}]}]}",
-      ).jsonObject,
-      filesInRepeats = false,
-    )
-    assertEquals(QuestionKind.UNSUPPORTED, editing.questions[0].children[0].kind)
   }
 
   @Test
