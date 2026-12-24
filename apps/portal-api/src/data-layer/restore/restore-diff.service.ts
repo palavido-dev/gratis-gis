@@ -48,6 +48,8 @@ export type RestoreChange = {
   /** The record has a newer version than the last matching edit. */
   editedAfter: boolean;
   editedAfterBy: RestorePerson | null;
+  /** Who wrote the newer version: a person, a restore, or the undo of one. */
+  editedAfterVia: 'person' | 'restore' | 'undo' | null;
   beforeObservationId: string | null;
   lastObservationId: string;
   headObservationId: string | null;
@@ -104,7 +106,10 @@ export class RestoreDiffService {
       );
     } catch (e) {
       const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''}`;
-      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)) throw tooMany();
+      if (
+        /57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)
+      )
+        throw tooMany();
       throw e;
     }
   }
@@ -128,7 +133,12 @@ export class RestoreDiffService {
     } catch (e) {
       if (e instanceof HttpException) throw e;
       const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''} ${JSON.stringify((e as { meta?: unknown }).meta ?? '')}`;
-      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed|expired transaction/i.test(text)) throw tooMany();
+      if (
+        /57014|P2028|statement timeout|canceling statement|Transaction already closed|expired transaction/i.test(
+          text,
+        )
+      )
+        throw tooMany();
       if (
         f.area !== undefined &&
         /22023|XX000|GEOS|geometry|GeoJSON|TopologyException/i.test(text)
@@ -262,6 +272,22 @@ export class RestoreDiffService {
               AND o.kind IN ('create', 'update', 'delete')
             GROUP BY o.entity`);
     const othersBy = new Map(others.map((o) => [o.entity, o.editors]));
+    // A newer version written by a restore or by its undo is not "someone edited it".
+    const newer = pageRows
+      .filter((r) => r.head_obs !== null && r.head_obs !== r.last_obs)
+      .map((r) => r.head_obs as string);
+    const viaRows =
+      newer.length === 0
+        ? []
+        : await this.prisma.$queryRaw<Array<{ id: string; restored: boolean }>>(Prisma.sql`
+            SELECT o.id::text AS id, (r.written_obs IS NOT NULL) AS restored
+            FROM observation o
+            JOIN restore_run ru ON ru.id::text = o.source -> 'details' ->> 'restoreRun'
+            LEFT JOIN restore_run_row r ON r.run_id = ru.id AND r.written_obs = o.id
+            WHERE o.scope = ${scope} AND o.id = ANY(${newer}::uuid[])`);
+    const via = new Map(
+      viaRows.map((v) => [v.id, v.restored ? ('restore' as const) : ('undo' as const)]),
+    );
     const names = await this.people(orgId, [
       ...pageRows.flatMap((r) => [...r.editors, ...(r.head_author ? [r.head_author] : [])]),
       ...others.flatMap((o) => o.editors),
@@ -283,6 +309,7 @@ export class RestoreDiffService {
           .map((e) => names.get(e)!),
         editedAfter,
         editedAfterBy: editedAfter && r.head_author ? (names.get(r.head_author) ?? null) : null,
+        editedAfterVia: editedAfter ? (via.get(r.head_obs!) ?? 'person') : null,
         beforeObservationId: r.before_obs,
         lastObservationId: r.last_obs,
         headObservationId: r.head_obs,
@@ -299,16 +326,18 @@ export class RestoreDiffService {
     f: Pick<RestoreFilters, 'from' | 'to'>,
   ): Promise<RestoreSession[]> {
     checkFilters({ ...f });
-    const rows = await this.withLimit(async (tx) => tx.$queryRaw<
-      Array<{ author_sub: string; minute: Date; versions: number; records: number }>
-    >(Prisma.sql`
+    const rows = await this.withLimit(async (tx) =>
+      tx.$queryRaw<
+        Array<{ author_sub: string; minute: Date; versions: number; records: number }>
+      >(Prisma.sql`
       SELECT o.author_sub, date_trunc('minute', o.tx_time) AS minute,
              count(*)::int AS versions, count(DISTINCT o.entity)::int AS records
       FROM observation o
       WHERE o.scope = ${scope} AND o.tx_time > ${f.from} AND o.tx_time <= ${f.to}
         AND o.kind IN ('create', 'update', 'delete')
       GROUP BY 1, 2 ORDER BY 1, 2
-    `));
+    `),
+    );
     // Minutes of one person that are within the gap join into one session.
     // `records` adds per-minute distinct counts, so a record edited in two
     // minutes of one session counts twice: it is a size hint, not a total.

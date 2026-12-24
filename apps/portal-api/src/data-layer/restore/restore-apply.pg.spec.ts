@@ -620,6 +620,26 @@ d('restore apply and undo', () => {
     expect((await rowOf(again.run.id, id)).reason).toBe('restored_already');
   });
 
+  it('after an undo, restoring the same search again says it was changed by the undo', async () => {
+    const id = await make({ condition: 'good' }, 99);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const first = await apply(sam, s, { entities: [id] });
+    await applier.undo(sam, first.run.id, ITEM, SITES);
+    // A search made now sees the undo's version as newer than the period.
+    const fresh = await find(sam, from, to, SAM);
+    const seen = await search.changes(ORG, dataLayerScope(ITEM, SITES), fresh, {}, { limit: 50 });
+    const row = seen.items.find((i) => i.id === id)!;
+    expect(row.editedAfter).toBe(true);
+    expect(row.editedAfterVia).toBe('undo');
+    const again = await apply(sam, s, { entities: [id] });
+    expect(again.run.counts.skipped_undone).toBe(1);
+    expect((await rowOf(again.run.id, id)).reason).toBe('undone');
+    expect((await live(id))!.properties.condition).toBe('poor');
+  });
+
   it('derived layers and the extent are told about restore and undo writes', async () => {
     const id = await make({ condition: 'good' }, 96);
     const gone = await make({ condition: 'good' }, 97);

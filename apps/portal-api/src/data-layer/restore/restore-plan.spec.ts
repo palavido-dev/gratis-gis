@@ -41,6 +41,7 @@ const input = (o: Partial<DecideInput>): DecideInput => ({
   beforeDelete: null,
   beforeDeleteAuthorName: null,
   headRestoredAlready: false,
+  headUndone: false,
   head: v('last', { condition: 'poor', notes: 'n' }),
   othersEdited: false,
   headAuthorName: 'Ana K.',
@@ -143,6 +144,12 @@ describe('decide', () => {
   it('names a retry that finds its own earlier restore', () => {
     expect(decide(input({ snapshotHead: 'older', headRestoredAlready: true }))).toMatchObject({
       reason: 'restored_already',
+    });
+  });
+
+  it('names a record that the undo of the same search changed', () => {
+    expect(decide(input({ snapshotHead: 'older', headUndone: true }))).toMatchObject({
+      reason: 'undone',
     });
   });
 

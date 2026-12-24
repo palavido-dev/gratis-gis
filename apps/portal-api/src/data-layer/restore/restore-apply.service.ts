@@ -393,18 +393,27 @@ export class RestoreApplyService {
       this.bboxRefresh.noteFeatureWrite(itemId, { kind: 'delete', geometries: n.removed });
   }
 
-  /** Records of the chunk written earlier by a restore of the same search (a retry). */
-  private async restoredByThisSearch(
+  /**
+   * Heads of the chunk that an earlier run of the same search wrote: by a
+   * restore (a retry) or by its undo. They are told apart so the person reads
+   * "restored already" or "changed by your undo", not "edited by someone".
+   */
+  private async writtenByThisSearch(
     tx: Prisma.TransactionClient,
     searchId: string,
+    scope: string,
     headIds: string[],
-  ): Promise<Set<string>> {
-    if (headIds.length === 0) return new Set();
-    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT r.written_obs::text AS id
-      FROM restore_run_row r JOIN restore_run ru ON ru.id = r.run_id
-      WHERE ru.search_id = ${searchId}::uuid AND r.written_obs = ANY(${headIds}::uuid[])`);
-    return new Set(rows.map((r) => r.id));
+  ): Promise<{ restored: Set<string>; undone: Set<string> }> {
+    const out = { restored: new Set<string>(), undone: new Set<string>() };
+    if (headIds.length === 0) return out;
+    const rows = await tx.$queryRaw<Array<{ id: string; restored: boolean }>>(Prisma.sql`
+      SELECT o.id::text AS id, (r.written_obs IS NOT NULL) AS restored
+      FROM observation o
+      JOIN restore_run ru ON ru.id::text = o.source -> 'details' ->> 'restoreRun'
+      LEFT JOIN restore_run_row r ON r.run_id = ru.id AND r.written_obs = o.id
+      WHERE ru.search_id = ${searchId}::uuid AND o.scope = ${scope} AND o.id = ANY(${headIds}::uuid[])`);
+    for (const r of rows) (r.restored ? out.restored : out.undone).add(r.id);
+    return out;
   }
 
   /**
@@ -508,9 +517,10 @@ export class RestoreApplyService {
     );
     const mistakes = await this.mistakesFor(tx, scope, chunk, versions);
     const others = await this.othersEdited(tx, scope, chunk);
-    const already = await this.restoredByThisSearch(
+    const already = await this.writtenByThisSearch(
       tx,
       a.searchId,
+      scope,
       [...heads.values()].map((h) => h.id),
     );
     const out: RowOut[] = [];
@@ -559,7 +569,8 @@ export class RestoreApplyService {
         before: c.beforeObs ? (versions.get(c.beforeObs) ?? null) : null,
         beforeDelete: bd,
         beforeDeleteAuthorName: await nameFor(bd?.authorSub ?? null),
-        headRestoredAlready: head !== null && already.has(head.id),
+        headRestoredAlready: head !== null && already.restored.has(head.id),
+        headUndone: head !== null && already.undone.has(head.id),
         head,
         othersEdited: others.has(c.entity),
         headAuthorName: await nameFor(head?.authorSub ?? null),
