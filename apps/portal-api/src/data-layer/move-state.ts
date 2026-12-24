@@ -40,6 +40,9 @@ const NEXT: Readonly<Record<DataLayerMoveStateName | 'none', readonly DataLayerM
   abandoned: ['copying'],
 };
 
+/** States a person leaves with no run to name: nothing is running. */
+const FRESH_START: ReadonlySet<DataLayerMoveStateName | 'none'> = new Set(['none', 'abandoned', 'switchedBack']);
+
 const HISTORY_LIMIT = 100;
 const NOTE_LIMIT = 500;
 /** Someone else's copy that was active within this long needs an explicit take over. */
@@ -73,8 +76,15 @@ const REFUSALS: Partial<Record<DataLayerMoveStateName, string>> = {
   abandoned: 'Only a copy that has been started, and not switched, can be abandoned.',
 };
 
+/** The row hash spec this server knows. A client that compared with another one is refused. */
+export const MOVE_HASH_SPEC = '2';
+
 /** What the server read from the layer and its copy job when the step arrived. */
 export interface MoveFacts {
+  /** The number of live rows in the layer now. Verified is refused unless the client compared exactly these. */
+  liveRows: number;
+  /** A fresh id for a new copy run (the caller makes it, so this module stays pure). */
+  newRunId: string;
   /** The layer's syncVersion now. */
   syncVersion: number;
   /** The layer's attachmentEdits now. */
@@ -91,6 +101,8 @@ export interface MoveRequest {
   from: DataLayerMoveStateName | 'none';
   /** Explicit choice to continue another person's copy that was active in the last hour. */
   takeOver?: boolean;
+  /** The run id from the copying step. Needed on every step of a run. */
+  runId?: string;
   note?: string;
   summary?: DataLayerMoveSummary;
 }
@@ -140,13 +152,20 @@ export function stepMoveState(
       `The layer is now ${here === 'none' ? 'not part of a move' : `marked ${here}`} (last step by ${who(last)}), not ${req.from === 'none' ? 'unmoved' : req.from} as your copy of the screen said. Reload it and decide again.`,
     );
   }
+  // Every step of a run names the run. A fresh start (from none, abandoned or switched back) has none yet.
+  if (current?.runId && !FRESH_START.has(here) && req.runId !== current.runId) {
+    throw new MoveStaleError(
+      `This is not the copy run you started: the layer's current run was begun by ${who(lastStep(current, 'copying'))}. Reload it and decide again.`,
+    );
+  }
   if (!NEXT[here].includes(req.to)) {
     const why = REFUSALS[req.to] ?? 'A layer can only start a move by copying.';
     const where = here === 'none' ? 'not been moved yet' : `marked ${here}`;
     throw new MoveTransitionError(`The layer is ${here === 'none' ? where : where}, so it cannot go to ${req.to}. ${why}`);
   }
 
-  let note = req.note?.trim() ?? '';
+  const note = req.note?.trim() ?? '';
+  let tookOver = false;
   // Another person's copy that was active recently is theirs until someone chooses otherwise.
   if (here === 'copying' && req.to === 'copying' && last && last.by !== by.id) {
     const idle = now.getTime() - new Date(last.at).getTime();
@@ -156,9 +175,14 @@ export function stepMoveState(
           `${last.byName ?? last.by} started a copy of this layer at ${last.at} and it was active in the last hour. Taking it over needs an explicit choice (takeOver).`,
         );
       }
-      note = `Took over from ${last.byName ?? last.by}. ${note}`.trim();
+      // Who it was taken from is already in the history; naming them here would leak the name.
+      tookOver = true;
     }
   }
+
+  // An explicit take over, by anyone (the same person on another computer included), starts a new run, so
+  // the other computer's later steps are refused.
+  if (req.takeOver && here === 'copying' && req.to === 'copying') tookOver = true;
 
   let evidence: DataLayerMoveEvidence | undefined;
   let summary: DataLayerMoveSummary | undefined;
@@ -181,6 +205,14 @@ export function stepMoveState(
     if (!s || !Number.isInteger(s.rowsCompared) || !Number.isInteger(s.rowsDiffering) || s.rowsCompared < 0 || s.rowsDiffering < 0 || !s.hashSpec) {
       throw new MoveTransitionError('Verified needs what was compared: rows compared, rows differing and the hash spec.');
     }
+    if (s.hashSpec !== MOVE_HASH_SPEC) {
+      throw new MoveTransitionError(`The comparison used hash spec ${s.hashSpec}, but this portal checks spec ${MOVE_HASH_SPEC}.`);
+    }
+    if (s.rowsCompared !== facts.liveRows) {
+      throw new MoveTransitionError(
+        `The comparison covered ${s.rowsCompared} rows, but the layer has ${facts.liveRows} now. Compare every row.`,
+      );
+    }
     if (s.rowsDiffering > 0) {
       throw new MoveTransitionError(`${s.rowsDiffering} row(s) differ between the source and the copy, so it cannot be marked verified.`);
     }
@@ -202,8 +234,17 @@ export function stepMoveState(
     at: now.toISOString(),
     by: by.id,
     ...(by.name ? { byName: by.name } : {}),
+    ...(tookOver ? { tookOver: true } : {}),
     ...(note ? { note: note.slice(0, NOTE_LIMIT) } : {}),
   };
   const history = [...(current?.history ?? []), step].slice(-HISTORY_LIMIT);
-  return { state: { state: req.to, history }, changed: true };
+  // A copying step starts a run, unless this person is resuming their own.
+  const resuming = here === 'copying' && req.to === 'copying' && !tookOver && current?.runId;
+  const runId =
+    req.to === 'copying' ? (resuming ? current!.runId! : facts.newRunId) : current?.runId;
+  const endsRun = req.to === 'switchedBack' || req.to === 'abandoned';
+  return {
+    state: { state: req.to, ...(runId && !endsRun ? { runId } : {}), history },
+    changed: true,
+  };
 }

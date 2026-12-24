@@ -18,6 +18,8 @@ const mins = (n: number) => new Date(t0.getTime() + n * 60_000);
 const JOB = 'job-1';
 
 const done = (over: Partial<MoveFacts> = {}): MoveFacts => ({
+  liveRows: 10,
+  newRunId: 'run-new',
   syncVersion: 5,
   attachmentEdits: 0,
   copyJobId: JOB,
@@ -35,7 +37,8 @@ function walk(...steps: Step[]): DataLayerMoveState {
   for (const [to, extra, facts, by, at] of steps) {
     const from = cur?.state ?? 'none';
     const base = to === 'verified' ? { summary } : {};
-    cur = stepMoveState(cur, { to, from, ...base, ...extra }, by ?? me, at ?? mins(2 + n++), done(facts)).state;
+    const run = cur?.runId ? { runId: cur.runId } : {};
+    cur = stepMoveState(cur, { to, from, ...run, ...base, ...extra }, by ?? me, at ?? mins(2 + n++), done(facts)).state;
   }
   return cur!;
 }
@@ -75,7 +78,7 @@ describe('move state', () => {
     const s = walk(['copying', { note: '  gap rows read as the instant after  ' }]);
     expect(s.history[0]!.note).toBe('gap rows read as the instant after');
     let cur: DataLayerMoveState | undefined = s;
-    for (let i = 0; i < 150; i++) cur = stepMoveState(cur, { to: 'copying', from: 'copying' }, me, mins(3 + i), done()).state;
+    for (let i = 0; i < 150; i++) cur = stepMoveState(cur, { to: 'copying', from: 'copying', runId: cur!.runId! }, me, mins(3 + i), done()).state;
     expect(cur!.history).toHaveLength(100);
   });
 
@@ -118,7 +121,7 @@ describe('move state', () => {
   it('refuses a step from a state the client did not see, naming the current state and who set it', () => {
     const s = walk(['copying']);
     try {
-      stepMoveState(s, { to: 'copied', from: 'none' }, you, mins(5), done());
+      stepMoveState(s, { to: 'copied', from: 'none', runId: s.runId! }, you, mins(5), done());
       throw new Error('should refuse');
     } catch (e) {
       expect(e).toBeInstanceOf(MoveStaleError);
@@ -128,22 +131,55 @@ describe('move state', () => {
 
   it('answers a repeated step by the same person without adding anything', () => {
     const s = walk(['copying'], ['copied']);
-    const again = stepMoveState(s, { to: 'copied', from: 'copying' }, me, mins(9), done());
+    const again = stepMoveState(s, { to: 'copied', from: 'copying', runId: s.runId! }, me, mins(9), done());
     expect(again.changed).toBe(false);
     expect(again.state).toBe(s);
     // A different person repeating it is a stale view, not a retry.
-    expect(() => stepMoveState(s, { to: 'copied', from: 'copying' }, you, mins(9), done())).toThrow(MoveStaleError);
+    expect(() => stepMoveState(s, { to: 'copied', from: 'copying', runId: s.runId! }, you, mins(9), done())).toThrow(MoveStaleError);
   });
 
   it('needs an explicit take over for another person\'s recent copy, and records it', () => {
     const s = walk(['copying', {}, undefined, me, mins(2)]);
     const step = (takeOver?: boolean, at = mins(30)) =>
-      stepMoveState(s, { to: 'copying', from: 'copying', ...(takeOver ? { takeOver } : {}) }, you, at, done());
+      stepMoveState(s, { to: 'copying', from: 'copying', runId: s.runId!, ...(takeOver ? { takeOver } : {}) }, you, at, done());
     expect(() => step()).toThrow(/takeOver/);
     const taken = step(true).state;
-    expect(taken.history.at(-1)).toMatchObject({ by: 'u2', note: 'Took over from matt.' });
+    expect(taken.history.at(-1)).toMatchObject({ by: 'u2', tookOver: true });
+    // The step carries no name of the person it was taken from; the history before it says who.
+    expect(JSON.stringify(taken.history.at(-1))).not.toMatch(/matt/);
+    expect(taken.runId).toBe('run-new');
     // After an hour of nothing it is free to resume.
     expect(step(false, mins(2 + 61)).state.history.at(-1)!.by).toBe('u2');
+  });
+
+  it('verified needs the client to have compared every live row, with the spec this portal checks', () => {
+    expect(() => walk(['copying'], ['copied'], ['verified', { summary: { ...summary, rowsCompared: 0 } }])).toThrow(/covered 0 rows, but the layer has 10/);
+    expect(() => walk(['copying'], ['copied'], ['verified', { summary: { ...summary, rowsCompared: 9 } }])).toThrow(/covered 9 rows/);
+    expect(() => walk(['copying'], ['copied'], ['verified', { summary: { ...summary, hashSpec: '1' } }])).toThrow(/hash spec 1/);
+  });
+
+  // ---- run id: one person on two computers ---------------------------------------------------------
+
+  it('gives the copying step a run id that every later step must send', () => {
+    const s = walk(['copying']);
+    expect(s.runId).toBe('run-new');
+    // The second computer started its own run from the same person: its id differs, so the first
+    // computer's steps are refused.
+    const second = stepMoveState(s, { to: 'copying', from: 'copying', runId: 'run-new', takeOver: true }, me, mins(3), done({ newRunId: 'run-2' })).state;
+    expect(second.runId).toBe('run-2');
+    expect(() => stepMoveState(second, { to: 'copied', from: 'copying', runId: 'run-new' }, me, mins(4), done())).toThrow(/not the copy run you started/);
+    expect(() => stepMoveState(second, { to: 'copied', from: 'copying' }, me, mins(4), done())).toThrow(/not the copy run you started/);
+    expect(stepMoveState(second, { to: 'copied', from: 'copying', runId: 'run-2' }, me, mins(4), done()).state.state).toBe('copied');
+  });
+
+  it('keeps the run when the same person resumes, and starts a new one after a restart or an abandon', () => {
+    const s = walk(['copying'], ['copying']);
+    expect(s.runId).toBe('run-new');
+    const restarted = stepMoveState(walk(['copying'], ['copied']), { to: 'copying', from: 'copied', runId: 'run-new' }, me, mins(9), done({ newRunId: 'run-3' })).state;
+    expect(restarted.runId).toBe('run-3');
+    const dead = walk(['copying'], ['abandoned']);
+    expect(dead.runId).toBeUndefined();
+    expect(stepMoveState(dead, { to: 'copying', from: 'abandoned' }, me, mins(9), done({ newRunId: 'run-4' })).state.runId).toBe('run-4');
   });
 
   // ---- abandoned ------------------------------------------------------------------------------------

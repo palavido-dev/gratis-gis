@@ -401,6 +401,8 @@ export interface DataLayerMoveStep {
   state: DataLayerMoveStateName;
   /** The state the layer was in before this step ('none' for the first). */
   from: DataLayerMoveStateName | 'none';
+  /** True when this copying step continued another person's copy that was still active. */
+  tookOver?: boolean;
   /** The layer as this step saw it. Recorded on copied, verified and switched. */
   evidence?: DataLayerMoveEvidence;
   /** What the client compared (verified only). */
@@ -422,6 +424,11 @@ export interface DataLayerMoveStep {
  */
 export interface DataLayerMoveState {
   state: DataLayerMoveStateName;
+  /**
+   * One id per copy run, made by the copying step. Every later step and every attachment call of the run
+   * has to send it, so one person on two computers cannot mix up two copies.
+   */
+  runId?: string;
   history: DataLayerMoveStep[];
 }
 

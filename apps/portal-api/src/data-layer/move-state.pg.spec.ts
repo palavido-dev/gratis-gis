@@ -87,6 +87,14 @@ d('move state route', () => {
        VALUES ($1, $2, 'one', 's', 'x.gdb', 'x', 'replace', true, $3, $4, 'succeeded'::"ImportJobStatus", now() + interval '1 hour')`,
       [JOB, ITEM, USER, ORG],
     );
+    // Three live rows in layer one, and a fourth that was deleted: the server counts 3.
+    for (const [n, kind] of [['1', 'create'], ['2', 'create'], ['3', 'create'], ['4', 'create'], ['4', 'delete']] as const) {
+      await pool.query(
+        `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, author_sub, source)
+         VALUES (gen_random_uuid(), now() - interval '1 minute' + ($3 || ' seconds')::interval, now() - interval '1 minute' + ($3 || ' seconds')::interval, $1, $2::uuid, $4, '{}'::jsonb, 't', '{}'::jsonb)`,
+        [`data_layer:${ITEM}:one`, `22000000-0000-4000-8000-00000000010${n}`, kind === 'delete' ? '2' : '1', kind],
+      );
+    }
     const items = {
       get: async () => ({ type: 'data_layer', data: await stored() }),
       assertCanImportAllRows: async () => {
@@ -104,8 +112,12 @@ d('move state route', () => {
   });
 
   const summary = { rowsCompared: 3, rowsDiffering: 0, hashSpec: '2' };
-  const set = (layer: string, state: string, from: string, extra: Record<string, unknown> = {}, who: AuthUser = user) =>
-    controller.set(who, ITEM, layer, { state, from, ...extra } as never);
+  let runId: string | undefined;
+  const set = async (layer: string, state: string, from: string, extra: Record<string, unknown> = {}, who: AuthUser = user) => {
+    const r = await controller.set(who, ITEM, layer, { state, from, ...(runId ? { runId } : {}), ...extra } as never);
+    if (layer === 'one') runId = r.moveState?.runId;
+    return r;
+  };
   const bump = (field: 'syncVersion' | 'attachmentEdits') =>
     pool.query(
       `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,${field}}', to_jsonb(COALESCE((data_json #>> '{layers,0,${field}}')::int, 0) + 1)) WHERE id = $1`,
@@ -137,6 +149,7 @@ d('move state route', () => {
   });
 
   it('lets a verified label lapse when the layer changes, and refuses a switch on a changed layer', async () => {
+    await expect(set('one', 'verified', 'copied', { summary: { ...summary, rowsCompared: 4 } })).rejects.toThrow(/covered 4 rows, but the layer has 3/);
     await bump('syncVersion');
     await expect(set('one', 'verified', 'copied', { summary })).rejects.toThrow(/changed since it was copied/);
     // Copying again after the edit, then a fresh copied, verified.
@@ -149,11 +162,15 @@ d('move state route', () => {
 
   it('refuses a step from a stale view, and another person\'s recent copy without take over', async () => {
     await expect(set('one', 'switched', 'copied')).rejects.toThrow(/Reload it/);
+    const oldRun = runId;
     await set('one', 'copying', 'verified');
     const other = { id: OTHER, orgId: ORG, username: 'other' } as unknown as AuthUser;
     await expect(set('one', 'copying', 'copying', {}, other)).rejects.toThrow(/takeOver/);
+    const oldRun2 = runId;
     const taken = await set('one', 'copying', 'copying', { takeOver: true }, other);
-    expect(taken.moveState!.history.at(-1)).toMatchObject({ by: OTHER, note: 'Took over from mover.' });
+    expect(taken.moveState!.history.at(-1)).toMatchObject({ by: OTHER, tookOver: true });
+    // The first computer still holds the old run id and is refused.
+    await expect(controller.set(user, ITEM, 'one', { state: 'copied', from: 'copying', runId: oldRun2 } as never)).rejects.toThrow(/not the copy run you started/);
   });
 
   it('lets a dead copy be abandoned, and hides who from a person who cannot change the layer', async () => {

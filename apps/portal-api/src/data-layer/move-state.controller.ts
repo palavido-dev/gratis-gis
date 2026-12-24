@@ -10,14 +10,17 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import type { DataLayerMoveState } from '@gratis-gis/shared-types';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { dataLayerScope } from '../engine/data-layer.js';
 import { withLockedItem } from '../items/item-data-lock.js';
 import {
   MOVE_STATES,
@@ -38,6 +41,8 @@ class SetMoveStateDto {
   @IsIn([...MOVE_STATES]) state!: (typeof MOVE_STATES)[number];
   /** The state the client last saw ('none' for a layer with no move). A mismatch is a 409. */
   @IsIn(['none', ...MOVE_STATES]) from!: (typeof MOVE_STATES)[number] | 'none';
+  /** The run id the copying step answered with. Needed on every later step of the run. */
+  @IsOptional() @IsUUID() runId?: string;
   /** Continue another person's copy that was active in the last hour. */
   @IsOptional() @IsBoolean() takeOver?: boolean;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
@@ -85,6 +90,18 @@ export class MoveStateController {
       ...state,
       history: state.history.map(({ by: _by, byName: _byName, ...rest }) => ({ ...rest, by: '' })),
     };
+  }
+
+  /** How many live rows the layer has now: the latest version of each feature, unless it is a delete. */
+  private async liveRows(tx: Prisma.TransactionClient, itemId: string, layerId: string): Promise<number> {
+    const rows = await tx.$queryRaw<Array<{ n: number }>>`
+      SELECT count(*)::int AS n FROM (
+        SELECT DISTINCT ON (entity) kind
+        FROM observation
+        WHERE scope = ${dataLayerScope(itemId, layerId)} AND valid_from <= now()
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+      ) h WHERE h.kind <> 'delete'`;
+    return rows[0]?.n ?? 0;
   }
 
   private answer(state: DataLayerMoveState | undefined, canSeeNames = true) {
@@ -136,12 +153,15 @@ export class MoveStateController {
             to: dto.state,
             from: dto.from,
             ...(dto.takeOver ? { takeOver: true } : {}),
+            ...(dto.runId ? { runId: dto.runId } : {}),
             ...(dto.note ? { note: dto.note } : {}),
             ...(dto.summary ? { summary: dto.summary } : {}),
           },
           { id: user.id, name: user.username },
           new Date(),
           {
+            liveRows: await this.liveRows(tx, itemId, layerId),
+            newRunId: randomUUID(),
             syncVersion: cur.syncVersion ?? 0,
             attachmentEdits: cur.attachmentEdits ?? 0,
             ...(copyJobId ? { copyJobId } : {}),

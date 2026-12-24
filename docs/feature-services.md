@@ -173,10 +173,12 @@ layer). A settings save never changes it, and the archive importer drops it.
   since `verified`, so a verified label cannot outlive the data it described. `verified` also carries the client's
   summary (`rowsCompared`, `rowsDiffering`, `hashSpec`) and is refused when any row differs. The add-in remains the
   judge of the row hashes.
+- **Row count and spec.** `verified` is refused unless `rowsCompared` equals the server's own count of live rows in the layer and `hashSpec` is the spec this portal checks ("2"), so a comparison of nothing cannot pass.
+- **Run id.** The `copying` step answers with a `runId`. Every later step, and the attachment calls of the run, must send it. Resuming your own copy keeps it; an explicit `takeOver` (another person, or the same person on another computer) starts a new run, and the old computer's steps are refused.
 - **Races and retries.** Every step sends `from`, the state the client last saw. A mismatch is a 409 naming the current
   state and who set it. The same person repeating a step from the same state gets the answer back and nothing is
   added. Continuing another person's `copying` that was active in the last hour needs `takeOver: true`, which the
-  history records.
+  history records (as `tookOver`, with no name; the step before it says who).
 - **Abandoned.** `abandoned` is reachable from copying, copied and verified. It keeps the history, counts as not moved,
   and allows starting again.
 - **Names.** People who cannot change the whole layer see the steps without who made them.
