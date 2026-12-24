@@ -6,7 +6,8 @@
 > seeding and an outage fallback, the metadata guard, the database backup to
 > Blob with the VM's identity, the file copy and its restore drill, the VM
 > backup, locks, log shipping and a point-in-time restore of the database.
-> Not yet run on Azure: a real Entra sign-in, a connection through Bastion,
+> Not yet run on Azure: restoring after losing the whole VM (a rebuild on
+> a new VM from the backups), a real Entra sign-in, a connection through Bastion,
 > alert email delivery, a full day of log volume, and the optional settings in
 > [azure-hardening.md](azure-hardening.md). Those sections still say "Check on
 > first deploy". The template is not in release 2.6.2 or earlier, so use a
