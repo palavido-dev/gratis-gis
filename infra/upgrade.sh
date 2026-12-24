@@ -511,10 +511,11 @@ gg_rollback_db_choice() {
 }
 
 # Copy the database lines of env file $1 over those in $2 (the settings that
-# say where the database is and how to reach it).
+# say where the database is and how to reach it, logins and passwords
+# included; nothing is printed).
 gg_keep_db_lines() {
   local k line tmp
-  for k in POSTGRES_HOST POSTGRES_PORT POSTGRES_URL_PARAMS POSTGRES_MIGRATE_URL_PARAMS POSTGRES_CA_FILE APP_DATABASE_URL SYSTEM_DATABASE_URL; do
+  for k in POSTGRES_HOST POSTGRES_PORT POSTGRES_URL_PARAMS POSTGRES_MIGRATE_URL_PARAMS POSTGRES_CA_FILE POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD DATABASE_URL MIGRATE_DATABASE_URL APP_DATABASE_URL SYSTEM_DATABASE_URL; do
     line="$(grep "^$k=" "$1" | tail -1 || true)"
     [[ -n "$line" ]] || continue
     tmp="$(mktemp)"

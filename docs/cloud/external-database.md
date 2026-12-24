@@ -362,7 +362,7 @@ integration runs all migrations and partition maintenance this way
   names the old server. If you then run `upgrade.sh --rollback` and the copy's
   `POSTGRES_HOST` differs from the one in use now, it stops before changing
   anything, names both hosts, and waits for your choice: run it again with
-  `GG_ROLLBACK_DATABASE=current` (keep the database settings in use now) or
+  `GG_ROLLBACK_DATABASE=current` (keep the database address, logins and passwords in use now) or
   `GG_ROLLBACK_DATABASE=saved` (go back to the copy's). Without that, a
   rollback would start the site on the old database, and the next upgrade
   would run there. Exit code 5 means it is waiting for that choice.
