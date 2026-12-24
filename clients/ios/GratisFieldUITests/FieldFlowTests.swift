@@ -218,7 +218,7 @@ final class FieldFlowTests: FieldUITestCase {
         if waitFor(pick, 3) { pick.tap() }
         XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
         app.buttons["Layers"].tap()
-        let close = app.buttons["OK"].firstMatch
+        let close = element("layers.close")
         XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")

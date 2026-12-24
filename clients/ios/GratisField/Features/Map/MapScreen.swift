@@ -1931,7 +1931,7 @@ struct LayersSheet: View {
             .navigationTitle(hasBasemaps ? Text(verbatim: "") : Text("map_layers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() }.accessibilityIdentifier("layers.close") }
             }
             .background(Contour.surface1)
         }
