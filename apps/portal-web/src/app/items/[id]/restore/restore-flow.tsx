@@ -7,7 +7,6 @@ import { AlertTriangle, ArrowLeft, Check, Loader2, RotateCcw, Undo2 } from 'luci
 
 import {
   DEFAULT_MAX_RECORDS,
-  KIND_COLOR,
   KIND_LABEL,
   KIND_ORDER,
   changeSummary,
@@ -15,7 +14,10 @@ import {
   filterBody,
   fromLocalInput,
   periodAround,
+  chosenCounts,
+  leftAloneLines,
   planLines,
+  timeZoneLabel,
   quickPeriods,
   representativePoint,
   reviewSelection,
@@ -31,6 +33,9 @@ import {
   type Summary,
 } from '@/lib/restore-flow';
 import { useFormat } from '@/lib/i18n/format';
+import { profileUnitSystem } from '@/lib/profile-units';
+import type { MeasureSystem } from '@gratis-gis/shared-types';
+import { KindGlyph } from './kind-glyph';
 import { RestoreMap } from './restore-map';
 
 type Bbox = [number, number, number, number];
@@ -90,6 +95,13 @@ const STEPS: Array<{ key: Step; label: string }> = [
 export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxRecords }: Props) {
   const max = maxRecords ?? DEFAULT_MAX_RECORDS;
   const fmt = useFormat();
+  // Units and time zone are the browser's, so they are read after the first paint.
+  const [system, setSystem] = useState<MeasureSystem>('metric');
+  const [zone, setZone] = useState('');
+  useEffect(() => {
+    setSystem(profileUnitSystem(fmt.locale));
+    setZone(timeZoneLabel(new Date(), fmt.locale));
+  }, [fmt.locale]);
   const [step, setStep] = useState<Step>('when');
   const [layerId, setLayerId] = useState(initialLayerId);
   const base = `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerId)}`;
@@ -141,9 +153,11 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
 
   const chosenList = useMemo(() => [...chosen.values()], [chosen]);
   const review = useMemo(
-    () => reviewSelection(chosenList, { removeAdded, includeEditedAfter, maxRecords: max }),
-    [chosenList, removeAdded, includeEditedAfter, max],
+    () => reviewSelection(chosenList, { removeAdded, includeEditedAfter, maxRecords: max, system }),
+    [chosenList, removeAdded, includeEditedAfter, max, system],
   );
+  const asked = useMemo(() => chosenCounts(chosenList), [chosenList]);
+  const leftAloneList = useMemo(() => review.leftAlone.map((x) => x.change), [review.leftAlone]);
 
   // The layer's extent, to start the map there.
   useEffect(() => {
@@ -343,7 +357,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
     setApplyErr(null);
     try {
       const r = await call<{ run: RunView }>('POST', `${api}/searches/${search.id}/apply`, {
-        entities: chosenList.map((c) => c.id),
+        entities: review.acted.map((c) => c.id),
         mode,
         removeAdded,
         includeEditedAfter,
@@ -506,6 +520,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
             </button>
           </div>
 
+          {zone ? <p className="text-xs text-muted">Times are in your time zone: {zone}.</p> : null}
           {sessionsErr ? <p className="text-sm text-danger">{sessionsErr}</p> : null}
           {sessions ? (
             sessions.length === 0 ? (
@@ -601,11 +616,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                       : 'border-border bg-surface-0 hover:bg-surface-2'
                   }`}
                 >
-                  <span
-                    className="inline-block h-2 w-2 rounded-full"
-                    style={{ backgroundColor: KIND_COLOR[k] }}
-                    aria-hidden
-                  />
+                  <KindGlyph kind={k} />
                   {(baseSummary?.byKind[k] ?? 0).toLocaleString('en-US')}{' '}
                   {KIND_LABEL[k].toLowerCase()}
                 </button>
@@ -739,10 +750,8 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                           </td>
                           <td className="px-2 py-1.5 font-mono text-xs">{shortId(c.id)}</td>
                           <td className="px-2 py-1.5">
-                            <span
-                              className="mr-1.5 rounded px-1.5 py-0.5 text-2xs font-medium text-white"
-                              style={{ backgroundColor: KIND_COLOR[c.kind] }}
-                            >
+                            <span className="mr-1.5 inline-flex items-center gap-1 rounded border border-border bg-surface-0 px-1.5 py-0.5 text-2xs font-medium text-ink-0">
+                              <KindGlyph kind={c.kind} />
                               {KIND_LABEL[c.kind]}
                             </span>
                             {c.kind === 'changed' ? (
@@ -863,8 +872,8 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
       {step === 'decide' ? (
         <section className="max-w-3xl space-y-5">
           <p className="text-sm">
-            <strong>{review.count.toLocaleString('en-US')}</strong>{' '}
-            {review.count === 1 ? 'record' : 'records'} chosen. Say how to put them back.
+            <strong>{review.chosen.toLocaleString('en-US')}</strong>{' '}
+            {review.chosen === 1 ? 'record' : 'records'} chosen. Say how to put them back.
           </p>
           <fieldset className="space-y-2">
             <legend className="mb-1 text-sm font-medium text-ink-0">What to put back</legend>
@@ -896,7 +905,7 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
               </span>
             </label>
           </fieldset>
-          {review.byKind.added > 0 ? (
+          {asked.added > 0 ? (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
@@ -905,13 +914,13 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                 className="mt-1"
               />
               <span>
-                Also remove the {review.byKind.added.toLocaleString('en-US')}{' '}
-                {review.byKind.added === 1 ? 'record' : 'records'} that were added in this period. A
-                record that has related records or was edited since is kept.
+                Also remove the {asked.added.toLocaleString('en-US')}{' '}
+                {asked.added === 1 ? 'record' : 'records'} that were added in this period. A record
+                that has related records or was edited since is kept.
               </span>
             </label>
           ) : null}
-          {review.editedAfter > 0 ? (
+          {asked.editedAfter > 0 ? (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
@@ -920,18 +929,28 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
                 className="mt-1"
               />
               <span>
-                Also act on the {review.editedAfter.toLocaleString('en-US')}{' '}
-                {review.editedAfter === 1 ? 'record' : 'records'} edited again after the period.
-                Only fields that still hold the mistaken value are put back. Left unticked, they are
-                left alone.
+                Also act on the {asked.editedAfter.toLocaleString('en-US')}{' '}
+                {asked.editedAfter === 1 ? 'record' : 'records'} edited again after the period. Only
+                fields that still hold the mistaken value are put back. Left unticked, they are left
+                alone.
               </span>
             </label>
           ) : null}
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            {planLines(review, { removeAdded }).map((l) => (
+            {planLines(review).map((l) => (
               <li key={l}>{l}</li>
             ))}
           </ul>
+          {leftAloneLines(review).length > 0 ? (
+            <div>
+              <p className="mb-1 text-sm font-medium">Left alone</p>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+                {leftAloneLines(review).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="flex items-center gap-2">
             <button type="button" className={btn} onClick={() => setStep('find')}>
               <ArrowLeft className="h-3.5 w-3.5" /> Back
@@ -947,13 +966,32 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
         <section className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="space-y-3">
             <div className="rounded-md border border-border bg-surface-0 px-3 py-2 text-sm font-medium">
-              {review.count.toLocaleString('en-US')} {review.count === 1 ? 'record' : 'records'}
+              {review.count.toLocaleString('en-US')} {review.count === 1 ? 'record' : 'records'}{' '}
+              will be restored
+              {review.leftAlone.length > 0
+                ? `, ${review.leftAlone.length.toLocaleString('en-US')} left alone`
+                : ''}
             </div>
             <ul className="list-disc space-y-1 pl-5 text-sm">
-              {planLines(review, { removeAdded }).map((l) => (
+              {planLines(review).map((l) => (
                 <li key={l}>{l}</li>
               ))}
+              {review.count === 0 ? (
+                <li>Nothing. Every chosen record would be left alone.</li>
+              ) : null}
             </ul>
+            {leftAloneLines(review).length > 0 ? (
+              <div className="rounded-md border border-border bg-surface-1 p-3">
+                <p className="mb-1 text-sm font-medium">
+                  Left alone ({review.leftAlone.length.toLocaleString('en-US')})
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
+                  {leftAloneLines(review).map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="rounded-md border border-border bg-surface-0 p-3">
               <p className="mb-1 text-sm font-medium">Edited by</p>
               <table className="w-full text-sm">
@@ -1050,7 +1088,8 @@ export function RestoreFlow({ itemId, itemTitle, layers, initialLayerId, maxReco
             layerId={layerId}
             searchId={search.id}
             filters={{}}
-            chosen={chosenList}
+            chosen={review.acted}
+            leftAlone={leftAloneList}
             dimOthers
             fit={fit}
             focus={focus}

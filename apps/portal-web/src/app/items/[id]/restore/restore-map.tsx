@@ -9,24 +9,85 @@ import {
   KIND_COLOR,
   KIND_LABEL,
   KIND_ORDER,
+  KIND_SHAPE,
+  centerPoint,
   filterQuery,
-  representativePoint,
   type Change,
+  type RestoreKind,
   type SearchFilters,
 } from '@/lib/restore-flow';
+import { KindGlyph, SHAPE_PATH } from './kind-glyph';
 
 /**
  * The map of a frozen restore search. It draws the same records as the list
- * (the tiles take the list's filters), counted groups when zoomed out and
- * the records themselves when zoomed in. A record that was moved shows a
- * ring at its old place. Records the person has chosen are drawn on top.
+ * (the tiles take the list's filters): counted groups when zoomed out and
+ * the records themselves when zoomed in, as points, lines or polygons
+ * depending on the layer. A moved record also shows its old place. Each kind
+ * of change has its own shape (points and groups) or dash pattern (lines and
+ * outlines) as well as its own colour. Records the person has chosen are
+ * drawn on top, and chosen records that will be left alone as a grey ring.
  */
 
-const GREY_BASEMAP: maplibregl.StyleSpecification = {
+/** The same basemap the layer's own preview uses, lightened so the records stand out. */
+const OSM_STYLE: maplibregl.StyleSpecification = {
   version: 8,
-  sources: {},
-  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e8eaed' } }],
+  sources: {
+    osm: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '(c) OpenStreetMap contributors',
+    },
+  },
+  layers: [
+    {
+      id: 'osm',
+      type: 'raster',
+      source: 'osm',
+      paint: { 'raster-saturation': -0.6, 'raster-opacity': 0.9 },
+    },
+  ],
 };
+
+const GREY = '#8b93a1';
+
+/** Dash pattern per kind for lines and outlines; solid for changed. */
+const DASH: Record<RestoreKind, number[] | null> = {
+  deleted: [2, 2],
+  changed: null,
+  moved: [5, 2, 1, 2],
+  added: [1, 1.6],
+  unknown_before: [3, 3],
+};
+
+type Bbox = [number, number, number, number];
+
+/** A kind's shape in its colour (or grey) with a white edge, as map image data. */
+function shapeImage(kind: RestoreKind, grey: boolean): ImageData | null {
+  const px = 44;
+  const canvas = document.createElement('canvas');
+  canvas.width = px;
+  canvas.height = px;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.scale(px / 12, px / 12);
+  const path = new Path2D(SHAPE_PATH[KIND_SHAPE[kind]]);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke(path);
+  ctx.fillStyle = grey ? GREY : KIND_COLOR[kind];
+  ctx.fill(path);
+  return ctx.getImageData(0, 0, px, px);
+}
+
+const kindIcon = (prefix: string): maplibregl.ExpressionSpecification =>
+  [
+    'match',
+    ['get', 'kind'],
+    ...KIND_ORDER.flatMap((k) => [k, `${prefix}${k}`]),
+    `${prefix}changed`,
+  ] as unknown as maplibregl.ExpressionSpecification;
 
 const kindColor = (): maplibregl.ExpressionSpecification =>
   [
@@ -36,15 +97,15 @@ const kindColor = (): maplibregl.ExpressionSpecification =>
     '#6b7280',
   ] as unknown as maplibregl.ExpressionSpecification;
 
-type Bbox = [number, number, number, number];
-
 export function RestoreMap(props: {
   itemId: string;
   layerId: string;
   searchId: string;
   filters: SearchFilters;
-  /** Records the person has chosen, drawn on top. */
+  /** Records the person has chosen (or that will be restored), drawn on top. */
   chosen: Change[];
+  /** Chosen records that nothing will happen to, drawn as a grey ring. */
+  leftAlone?: Change[];
   /** Draw everything that is not chosen in grey (the review screen). */
   dimOthers?: boolean;
   /** Where to start: the layer's extent. */
@@ -56,13 +117,13 @@ export function RestoreMap(props: {
   height?: number;
   className?: string;
 }) {
-  const { itemId, layerId, searchId, filters, chosen, dimOthers, fit, focus, onView } = props;
+  const { itemId, layerId, searchId, filters, chosen, leftAlone, dimOthers, fit, focus } = props;
   const box = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const loaded = useRef(false);
   const [failed, setFailed] = useState(false);
-  const onViewRef = useRef(onView);
-  onViewRef.current = onView;
+  const onViewRef = useRef(props.onView);
+  onViewRef.current = props.onView;
 
   const tileUrl = () => {
     const q = filterQuery(dimOthers ? {} : filters);
@@ -73,80 +134,174 @@ export function RestoreMap(props: {
   };
 
   const addLayers = (map: maplibregl.Map) => {
-    map.addSource('restore', { type: 'vector', tiles: [tileUrl()], minzoom: 0, maxzoom: 22 });
     const dim = dimOthers === true;
+    for (const k of KIND_ORDER) {
+      for (const grey of [false, true]) {
+        const img = shapeImage(k, grey);
+        if (img) map.addImage(`${grey ? 'grey-' : 'kind-'}${k}`, img, { pixelRatio: 2 });
+      }
+    }
+    const prefix = dim ? 'grey-' : 'kind-';
+    const colour = dim ? GREY : kindColor();
+    map.addSource('restore', { type: 'vector', tiles: [tileUrl()], minzoom: 0, maxzoom: 22 });
+
+    // Polygons: a light fill; the outline is drawn with the lines below.
     map.addLayer({
-      id: 'restore-groups',
-      type: 'circle',
+      id: 'restore-fill',
+      type: 'fill',
       source: 'restore',
-      'source-layer': 'restore_groups',
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 1, 6, 50, 14, 500, 24],
-        'circle-color': dim ? '#b6bcc6' : kindColor(),
-        'circle-opacity': 0.55,
-        'circle-stroke-width': 1,
-        'circle-stroke-color': dim ? '#9aa1ad' : kindColor(),
-      },
+      'source-layer': 'restore',
+      filter: ['==', ['geometry-type'], 'Polygon'],
+      paint: { 'fill-color': colour, 'fill-opacity': 0.22 },
     });
+    // Lines and outlines: a white casing, then one coloured layer per kind so each has its own dashes.
     map.addLayer({
-      id: 'restore-group-count',
-      type: 'symbol',
+      id: 'restore-casing',
+      type: 'line',
       source: 'restore',
-      'source-layer': 'restore_groups',
-      layout: { 'text-field': ['to-string', ['get', 'n']], 'text-size': 11 },
-      paint: { 'text-color': '#111827' },
+      'source-layer': 'restore',
+      filter: ['!=', ['geometry-type'], 'Point'],
+      paint: { 'line-color': '#ffffff', 'line-width': 5.5, 'line-opacity': 0.9 },
+    });
+    for (const k of KIND_ORDER) {
+      const dash = DASH[k];
+      map.addLayer({
+        id: `restore-line-${k}`,
+        type: 'line',
+        source: 'restore',
+        'source-layer': 'restore',
+        filter: ['all', ['!=', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], k]],
+        paint: {
+          'line-color': dim ? GREY : KIND_COLOR[k],
+          'line-width': 3,
+          ...(dash ? { 'line-dasharray': dash } : {}),
+        },
+      });
+    }
+    // The old place of a record that was moved.
+    map.addLayer({
+      id: 'restore-prev-line',
+      type: 'line',
+      source: 'restore',
+      'source-layer': 'restore_prev',
+      filter: ['!=', ['geometry-type'], 'Point'],
+      paint: { 'line-color': KIND_COLOR.moved, 'line-width': 2, 'line-dasharray': [1, 2] },
     });
     map.addLayer({
       id: 'restore-prev',
       type: 'circle',
       source: 'restore',
       'source-layer': 'restore_prev',
+      filter: ['==', ['geometry-type'], 'Point'],
       paint: {
-        'circle-radius': 4,
+        'circle-radius': 5,
         'circle-color': '#ffffff',
-        'circle-stroke-width': 1.5,
+        'circle-stroke-width': 2,
         'circle-stroke-color': KIND_COLOR.moved,
       },
     });
+    // Counted groups, in the shape of their commonest kind.
     map.addLayer({
-      id: 'restore-points',
-      type: 'circle',
+      id: 'restore-groups',
+      type: 'symbol',
       source: 'restore',
-      'source-layer': 'restore',
+      'source-layer': 'restore_groups',
+      layout: {
+        'icon-image': kindIcon(prefix),
+        'icon-size': ['interpolate', ['linear'], ['get', 'n'], 1, 1, 50, 1.7, 500, 2.4],
+        'icon-allow-overlap': true,
+        'text-field': ['to-string', ['get', 'n']],
+        'text-size': 11,
+        'text-allow-overlap': true,
+      },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 18, 7],
-        'circle-color': dim ? '#b6bcc6' : kindColor(),
-        'circle-opacity': dim ? 0.7 : 0.85,
-        'circle-stroke-width': 0.8,
-        'circle-stroke-color': '#ffffff',
+        'text-color': '#ffffff',
+        'text-halo-color': 'rgba(17,24,39,0.85)',
+        'text-halo-width': 1.2,
       },
     });
+    // The records themselves, as points.
+    map.addLayer({
+      id: 'restore-points',
+      type: 'symbol',
+      source: 'restore',
+      'source-layer': 'restore',
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: {
+        'icon-image': kindIcon(prefix),
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.75, 18, 1.3],
+        'icon-allow-overlap': true,
+      },
+    });
+
     map.addSource('chosen', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({
       id: 'chosen-halo',
       type: 'circle',
       source: 'chosen',
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 6, 16, 11],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 8, 16, 13],
         'circle-color': 'rgba(0,0,0,0)',
         'circle-stroke-width': 2.5,
         'circle-stroke-color': '#111827',
       },
     });
     map.addLayer({
-      id: 'chosen-dot',
-      type: 'circle',
+      id: 'chosen-shape',
+      type: 'symbol',
       source: 'chosen',
+      layout: {
+        'icon-image': kindIcon('kind-'),
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 16, 1.2],
+        'icon-allow-overlap': true,
+      },
+    });
+    map.addSource('left-alone', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+    map.addLayer({
+      id: 'left-alone-ring',
+      type: 'circle',
+      source: 'left-alone',
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 3, 16, 7],
-        'circle-color': dim ? '#1f7a5c' : kindColor(),
-        'circle-stroke-width': 1,
-        'circle-stroke-color': '#ffffff',
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 7, 16, 11],
+        'circle-color': '#ffffff',
+        'circle-opacity': 0.9,
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#4b5563',
       },
     });
   };
 
-  // Make the map once.
+  // The chosen and left-alone records, drawn at the middle of each one.
+  const setOverlays = () => {
+    const map = mapRef.current;
+    if (!map || !loaded.current) return;
+    const points = (list: Change[]) => ({
+      type: 'FeatureCollection' as const,
+      features: list.flatMap((c) => {
+        const p = centerPoint(c.location) ?? centerPoint(c.previousLocation);
+        return p
+          ? [
+              {
+                type: 'Feature' as const,
+                properties: { kind: c.kind, id: c.id },
+                geometry: { type: 'Point' as const, coordinates: p },
+              },
+            ]
+          : [];
+      }),
+    });
+    (map.getSource('chosen') as maplibregl.GeoJSONSource | undefined)?.setData(points(chosen));
+    (map.getSource('left-alone') as maplibregl.GeoJSONSource | undefined)?.setData(
+      points(leftAlone ?? []),
+    );
+  };
+  const setOverlaysRef = useRef(setOverlays);
+  setOverlaysRef.current = setOverlays;
+
+  // Make the map once per search and layer.
   useEffect(() => {
     const container = box.current;
     if (!container) return;
@@ -155,7 +310,7 @@ export function RestoreMap(props: {
     try {
       map = new maplibregl.Map({
         container,
-        style: GREY_BASEMAP,
+        style: OSM_STYLE,
         center: fit ? [(fit[0] + fit[2]) / 2, (fit[1] + fit[3]) / 2] : [0, 20],
         zoom: fit ? 4 : 1.5,
         attributionControl: { compact: true },
@@ -188,6 +343,7 @@ export function RestoreMap(props: {
       };
       map.on('moveend', report);
       report();
+      setOverlaysRef.current();
     });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(container);
@@ -198,7 +354,6 @@ export function RestoreMap(props: {
       loaded.current = false;
     };
     // The map is made once per search and layer; filters and choices update it below.
-     
   }, [itemId, layerId, searchId]);
 
   // Start from the layer's extent when it arrives after the map.
@@ -213,7 +368,6 @@ export function RestoreMap(props: {
       ],
       { padding: 32, duration: 0, maxZoom: 15 },
     );
-     
   }, [fitKey]);
 
   // New filters: new tile URL.
@@ -223,42 +377,18 @@ export function RestoreMap(props: {
     if (!map || !loaded.current) return;
     const src = map.getSource('restore') as maplibregl.VectorTileSource | undefined;
     if (src && typeof src.setTiles === 'function') src.setTiles([tileUrl()]);
-     
   }, [filterKey]);
 
-  // The chosen records.
+  // Chosen and left-alone records change.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const apply = () => {
-      const src = map.getSource('chosen') as maplibregl.GeoJSONSource | undefined;
-      if (!src) return;
-      src.setData({
-        type: 'FeatureCollection',
-        features: chosen.flatMap((c) => {
-          const p = representativePoint(c.location) ?? representativePoint(c.previousLocation);
-          return p
-            ? [
-                {
-                  type: 'Feature' as const,
-                  properties: { kind: c.kind, id: c.id },
-                  geometry: { type: 'Point' as const, coordinates: p },
-                },
-              ]
-            : [];
-        }),
-      });
-    };
-    if (loaded.current) apply();
-    else map.once('load', apply);
-  }, [chosen]);
+    setOverlays();
+  }, [chosen, leftAlone]);
 
   // Fly to a record.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focus) return;
     map.flyTo({ center: focus.point, zoom: Math.max(map.getZoom(), 15), duration: 600 });
-     
   }, [focus?.at]);
 
   return (
@@ -277,32 +407,47 @@ export function RestoreMap(props: {
           The map failed to load. The list still works.
         </div>
       ) : null}
-      <div className="pointer-events-none absolute bottom-2 left-2 rounded border border-border bg-surface-0/95 px-2 py-1 text-2xs text-ink-1">
+      <div className="pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded border border-border bg-surface-0/95 px-2 py-1 text-2xs text-ink-1">
         {dimOthers ? (
-          <span className="inline-flex items-center gap-3">
-            <Dot color="#1f7a5c" /> Chosen <Dot color="#b6bcc6" /> Not chosen
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span className="inline-flex items-center gap-1">
+              <KindGlyph kind="changed" /> Restored (the shape is the kind of change)
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#4b5563] bg-white"
+                aria-hidden
+              />
+              Left alone
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: GREY }}
+                aria-hidden
+              />
+              Not chosen
+            </span>
           </span>
         ) : (
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {KIND_ORDER.filter((k) => k !== 'unknown_before').map((k) => (
               <span key={k} className="inline-flex items-center gap-1">
-                <Dot color={KIND_COLOR[k]} />
+                <KindGlyph kind={k} />
                 {k === 'deleted' ? 'Deleted (where it was)' : KIND_LABEL[k]}
               </span>
             ))}
+            <span className="inline-flex items-center gap-1">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-white"
+                style={{ borderColor: KIND_COLOR.moved }}
+                aria-hidden
+              />
+              Old place
+            </span>
           </span>
         )}
       </div>
     </div>
-  );
-}
-
-function Dot({ color }: { color: string }) {
-  return (
-    <span
-      className="inline-block h-2.5 w-2.5 rounded-full"
-      style={{ backgroundColor: color }}
-      aria-hidden
-    />
   );
 }

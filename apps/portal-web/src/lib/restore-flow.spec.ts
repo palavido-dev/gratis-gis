@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  centerPoint,
   filterBody,
   filterQuery,
+  formatDistance,
   fromLocalInput,
+  leftAloneLines,
+  planLines,
   periodAround,
   quickPeriods,
   representativePoint,
   reviewSelection,
   spanKm,
+  timeZoneLabel,
   toLocalInput,
   editedAfterChip,
   type Change,
@@ -147,21 +152,31 @@ describe('reviewSelection', () => {
     expect(near.warnings).toEqual([]);
   });
 
-  it('says what happens to records edited after, added ones and ones with no history', () => {
+  it('counts only the records acted on and lists the rest as left alone', () => {
     const rows = [
-      change({ editedAfter: true, editedAfterBy: ana, editedAfterVia: 'person' }),
-      change({ kind: 'added' }),
-      change({ kind: 'unknown_before' }),
+      change({ id: 'a', kind: 'changed' }),
+      change({ id: 'b', editedAfter: true, editedAfterBy: ana, editedAfterVia: 'person' }),
+      change({ id: 'c', kind: 'added' }),
+      change({ id: 'd', kind: 'unknown_before' }),
     ];
     const r = reviewSelection(rows, opts);
-    expect(r.warnings.join('\n')).toMatch(/edited again after the period and will be left alone/);
-    expect(r.warnings.join('\n')).toMatch(/added record will be left in place/);
-    expect(r.warnings.join('\n')).toMatch(/cannot be restored/);
+    expect(r.chosen).toBe(4);
+    expect(r.count).toBe(1);
+    expect(r.acted.map((c) => c.id)).toEqual(['a']);
+    expect(r.leftAlone.map((l) => [l.change.id, l.why])).toEqual([
+      ['b', 'edited_after'],
+      ['c', 'added'],
+      ['d', 'unknown_before'],
+    ]);
+    expect(planLines(r)).toEqual(['Put the old values back on 1 changed record.']);
+    expect(leftAloneLines(r)).toHaveLength(3);
     const ticked = reviewSelection(rows, { removeAdded: true, includeEditedAfter: true });
+    expect(ticked.count).toBe(3);
+    expect(ticked.leftAlone.map((l) => l.why)).toEqual(['unknown_before']);
     expect(ticked.warnings.join('\n')).toMatch(
       /Only the fields that still hold the mistaken value/,
     );
-    expect(ticked.warnings.join('\n')).not.toMatch(/left in place/);
+    expect(planLines(ticked).join(' ')).toMatch(/Remove 1 added record/);
   });
 
   it('counts records with no location and refuses more than one request restores', () => {
@@ -216,5 +231,29 @@ describe('chips and filters', () => {
     expect(filterQuery(f)).toBe(
       'kinds=deleted%2Cmoved&editor=e1&field=condition&includeNoLocation=true&bbox=1%2C2%2C3%2C4',
     );
+  });
+});
+
+describe('units, time zone and geometry helpers', () => {
+  it("shows distance in the person's units", () => {
+    expect(formatDistance(50, 'metric')).toMatch(/50 km/);
+    expect(formatDistance(50, 'imperial')).toMatch(/31 mi/);
+  });
+
+  it('finds the middle of a line or polygon', () => {
+    expect(centerPoint({ type: 'Point', coordinates: [1, 2] })).toEqual([1, 2]);
+    const mid = centerPoint({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [4, 2],
+      ],
+    });
+    expect(mid).toEqual([2, 1]);
+    expect(centerPoint(null)).toBeNull();
+  });
+
+  it('names a time zone', () => {
+    expect(timeZoneLabel(new Date('2026-12-24T12:00:00Z'), 'en-US')).toMatch(/\S/);
   });
 });

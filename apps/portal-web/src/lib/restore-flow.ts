@@ -4,6 +4,8 @@
 // the screens apply to them (the quick periods, how far apart a selection
 // is, when it needs a second look). Pure, so it is tested without a browser.
 
+import type { MeasureSystem } from '@gratis-gis/shared-types';
+
 export type RestoreKind = 'deleted' | 'added' | 'changed' | 'moved' | 'unknown_before';
 
 export const KIND_ORDER: RestoreKind[] = ['deleted', 'changed', 'moved', 'added', 'unknown_before'];
@@ -32,6 +34,19 @@ export const KIND_COLOR: Record<RestoreKind, string> = {
   moved: '#b8791a',
   added: '#2c4aa3',
   unknown_before: '#6b7280',
+};
+
+/**
+ * Each kind of change has its own shape as well as its own colour, so the
+ * map and the list can be read without telling red from green.
+ */
+export type KindShape = 'cross' | 'circle' | 'diamond' | 'square' | 'triangle';
+export const KIND_SHAPE: Record<RestoreKind, KindShape> = {
+  deleted: 'cross',
+  changed: 'circle',
+  moved: 'diamond',
+  added: 'square',
+  unknown_before: 'triangle',
 };
 
 export type Person = { id: string; name: string };
@@ -151,23 +166,43 @@ export function periodAround(s: Pick<Session, 'from' | 'to'>): { from: Date; to:
   };
 }
 
-/** The first coordinate of a GeoJSON geometry, as [lon, lat], or null. */
-export function representativePoint(g: unknown): [number, number] | null {
-  if (!g || typeof g !== 'object') return null;
+/** Every [lon, lat] pair of a GeoJSON geometry. */
+function coordinatePairs(g: unknown, out: Array<[number, number]> = []): Array<[number, number]> {
+  if (!g || typeof g !== 'object') return out;
   const geo = g as { type?: string; coordinates?: unknown; geometries?: unknown[] };
   if (geo.type === 'GeometryCollection') {
-    for (const sub of geo.geometries ?? []) {
-      const p = representativePoint(sub);
-      if (p) return p;
-    }
-    return null;
+    for (const sub of geo.geometries ?? []) coordinatePairs(sub, out);
+    return out;
   }
-  let c: unknown = geo.coordinates;
-  while (Array.isArray(c) && Array.isArray(c[0])) c = c[0];
-  if (Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'number') {
-    return [c[0], c[1]];
+  const walk = (c: unknown) => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === 'number' && typeof c[1] === 'number') out.push([c[0], c[1]]);
+    else for (const x of c) walk(x);
+  };
+  walk(geo.coordinates);
+  return out;
+}
+
+/** The first coordinate of a GeoJSON geometry, as [lon, lat], or null. */
+export function representativePoint(g: unknown): [number, number] | null {
+  return coordinatePairs(g)[0] ?? null;
+}
+
+/** The middle of a geometry's box (the point itself for a point): where to draw or fly to for a line or polygon. */
+export function centerPoint(g: unknown): [number, number] | null {
+  const pts = coordinatePairs(g);
+  if (pts.length === 0) return null;
+  let w = 180;
+  let s = 90;
+  let e = -180;
+  let n = -90;
+  for (const [x, y] of pts) {
+    w = Math.min(w, x);
+    e = Math.max(e, x);
+    s = Math.min(s, y);
+    n = Math.max(n, y);
   }
-  return null;
+  return [(w + e) / 2, (s + n) / 2];
 }
 
 /** Great-circle distance in kilometres. */
@@ -196,13 +231,53 @@ export function spanKm(points: Array<[number, number]>): number {
   return distanceKm([w, s], [e, n]);
 }
 
+/** A distance in the person's own units (miles or kilometres, as the rest of the portal shows them), rounded for "about". */
+export function formatDistance(km: number, system: MeasureSystem): string {
+  const miles = system === 'imperial';
+  const v = miles ? km * 0.621371192 : km;
+  return `${v >= 10 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1)} ${miles ? 'mi' : 'km'}`;
+}
+
+/** The name of the time zone the page's times are shown in, for example "PST" or "GMT+1". */
+export function timeZoneLabel(at: Date = new Date(), locale?: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat(locale, { timeZoneName: 'short' }).formatToParts(at);
+    const name = parts.find((p) => p.type === 'timeZoneName')?.value;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return name && zone
+      ? `${name} (${zone.replace(/_/g, ' ')})`
+      : (name ?? zone ?? 'your time zone');
+  } catch {
+    return 'your time zone';
+  }
+}
+
+/** Why a chosen record will be left alone, in the order the server checks. */
+export type LeftAloneWhy = 'unknown_before' | 'edited_after' | 'added';
+
+export const LEFT_ALONE_TEXT: Record<LeftAloneWhy, (n: number) => string> = {
+  unknown_before: (n) =>
+    `${plural(n, 'record has', 'records have')} no earlier history kept, so there is nothing to put back.`,
+  edited_after: (n) =>
+    `${plural(n, 'record was', 'records were')} edited again after the period. Tick "also act on records edited after the period" on the previous step to include ${n === 1 ? 'it' : 'them'}.`,
+  added: (n) =>
+    `${plural(n, 'record was', 'records were')} added in the period. Tick "also remove the added records" on the previous step to remove ${n === 1 ? 'it' : 'them'}.`,
+};
+
 export type Review = {
+  /** Records chosen on the list. */
+  chosen: number;
+  /** The records a restore will really act on, and the number of them. */
+  acted: Change[];
   count: number;
+  /** Records chosen that nothing will happen to, with the reason. */
+  leftAlone: Array<{ change: Change; why: LeftAloneWhy }>;
+  leftAloneBy: Record<LeftAloneWhy, number>;
+  /** The acted-on records by kind. */
+  byKind: Record<RestoreKind, number>;
   people: Array<{ name: string; records: number }>;
   withoutLocation: number;
   spanKm: number;
-  editedAfter: number;
-  byKind: Record<RestoreKind, number>;
   warnings: string[];
   /** The person has to type the number of records to continue. */
   needsTypedCount: boolean;
@@ -210,13 +285,26 @@ export type Review = {
   tooMany: boolean;
 };
 
-const plural = (n: number, one: string, many: string) =>
-  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+}
 
-/** What the review screen says about a selection. */
+/**
+ * What the review screen says about a selection. The same rules the server
+ * applies decide which chosen records it will touch: no history, a newer
+ * version than the period (unless ticked) and added records (unless ticked)
+ * are left alone. The button, the plan and the warnings count only the
+ * records acted on, and the rest are listed apart with the reason.
+ */
 export function reviewSelection(
   chosen: Change[],
-  opts: { removeAdded: boolean; includeEditedAfter: boolean; maxRecords?: number },
+  opts: {
+    removeAdded: boolean;
+    includeEditedAfter: boolean;
+    maxRecords?: number;
+    /** The person's own units for the distance in the warning. */
+    system?: MeasureSystem;
+  },
 ): Review {
   const byKind: Record<RestoreKind, number> = {
     deleted: 0,
@@ -225,25 +313,48 @@ export function reviewSelection(
     moved: 0,
     unknown_before: 0,
   };
+  const acted: Change[] = [];
+  const leftAlone: Review['leftAlone'] = [];
+  const leftAloneBy: Record<LeftAloneWhy, number> = {
+    unknown_before: 0,
+    edited_after: 0,
+    added: 0,
+  };
+  for (const c of chosen) {
+    const why: LeftAloneWhy | null =
+      c.kind === 'unknown_before'
+        ? 'unknown_before'
+        : c.editedAfter && !opts.includeEditedAfter
+          ? 'edited_after'
+          : c.kind === 'added' && !opts.removeAdded
+            ? 'added'
+            : null;
+    if (why) {
+      leftAlone.push({ change: c, why });
+      leftAloneBy[why] += 1;
+    } else {
+      acted.push(c);
+      byKind[c.kind] += 1;
+    }
+  }
   const people = new Map<string, { name: string; records: number }>();
   const points: Array<[number, number]> = [];
   let withoutLocation = 0;
-  let editedAfter = 0;
-  for (const c of chosen) {
-    byKind[c.kind] += 1;
-    if (c.editedAfter) editedAfter += 1;
+  let editedAfterActed = 0;
+  for (const c of acted) {
+    if (c.editedAfter) editedAfterActed += 1;
     for (const p of c.editors) {
       const e = people.get(p.id) ?? { name: p.name, records: 0 };
       e.records += 1;
       people.set(p.id, e);
     }
-    const pt = representativePoint(c.location) ?? representativePoint(c.previousLocation);
+    const pt = centerPoint(c.location) ?? centerPoint(c.previousLocation);
     if (pt) points.push(pt);
     else withoutLocation += 1;
   }
   const span = spanKm(points);
   const list = [...people.values()].sort((a, b) => b.records - a.records);
-  const count = chosen.length;
+  const count = acted.length;
   const warnings: string[] = [];
   if (list.length > 1) {
     warnings.push(
@@ -252,42 +363,45 @@ export function reviewSelection(
   }
   if (span > FAR_APART_KM) {
     warnings.push(
-      `The records are spread over about ${Math.round(span).toLocaleString('en-US')} km. A mistake is usually in one place; check this is what you mean.`,
+      `The records are spread over about ${formatDistance(span, opts.system ?? 'metric')}. A mistake is usually in one place; check this is what you mean.`,
     );
   }
-  if (editedAfter > 0) {
+  if (editedAfterActed > 0) {
     warnings.push(
-      opts.includeEditedAfter
-        ? `${plural(editedAfter, 'record was', 'records were')} edited again after the period. Only the fields that still hold the mistaken value are put back.`
-        : `${plural(editedAfter, 'record was', 'records were')} edited again after the period and will be left alone.`,
-    );
-  }
-  if (byKind.added > 0 && !opts.removeAdded) {
-    warnings.push(
-      `${plural(byKind.added, 'added record', 'added records')} will be left in place.`,
-    );
-  }
-  if (byKind.unknown_before > 0) {
-    warnings.push(
-      `${plural(byKind.unknown_before, 'record', 'records')} cannot be restored because their earlier history was not kept.`,
+      `${plural(editedAfterActed, 'record was', 'records were')} edited again after the period. Only the fields that still hold the mistaken value are put back.`,
     );
   }
   const max = opts.maxRecords ?? DEFAULT_MAX_RECORDS;
   return {
+    chosen: chosen.length,
+    acted,
     count,
+    leftAlone,
+    leftAloneBy,
+    byKind,
     people: list,
     withoutLocation,
     spanKm: span,
-    editedAfter,
-    byKind,
     warnings,
     needsTypedCount: list.length > 1 && count > TYPED_COUNT_ABOVE,
-    tooMany: count > max,
+    tooMany: chosen.length > max,
   };
 }
 
-/** One line for the review screen: what will happen to how many. */
-export function planLines(r: Pick<Review, 'byKind'>, o: { removeAdded: boolean }): string[] {
+/** Counts of the chosen records the Decide step asks about. */
+export function chosenCounts(chosen: Change[]): { added: number; editedAfter: number } {
+  let added = 0;
+  let editedAfter = 0;
+  for (const c of chosen) {
+    if (c.kind === 'unknown_before') continue;
+    if (c.kind === 'added') added += 1;
+    if (c.editedAfter) editedAfter += 1;
+  }
+  return { added, editedAfter };
+}
+
+/** What a restore will do, one line per kind of record it acts on. */
+export function planLines(r: Pick<Review, 'byKind'>): string[] {
   const lines: string[] = [];
   const k = r.byKind;
   if (k.deleted)
@@ -300,14 +414,15 @@ export function planLines(r: Pick<Review, 'byKind'>, o: { removeAdded: boolean }
     lines.push(
       `Move ${plural(k.moved, 'record', 'records')} back to where ${k.moved === 1 ? 'it was' : 'they were'}.`,
     );
-  if (k.added) {
-    lines.push(
-      o.removeAdded
-        ? `Remove ${plural(k.added, 'added record', 'added records')}.`
-        : `Leave ${plural(k.added, 'added record', 'added records')} as they are.`,
-    );
-  }
+  if (k.added) lines.push(`Remove ${plural(k.added, 'added record', 'added records')}.`);
   return lines;
+}
+
+/** The lines for the records chosen but left alone, one per reason that applies. */
+export function leftAloneLines(r: Pick<Review, 'leftAloneBy'>): string[] {
+  return (['edited_after', 'added', 'unknown_before'] as LeftAloneWhy[])
+    .filter((w) => r.leftAloneBy[w] > 0)
+    .map((w) => LEFT_ALONE_TEXT[w](r.leftAloneBy[w]));
 }
 
 /** The change chip text for a row of the list. */

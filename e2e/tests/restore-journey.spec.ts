@@ -60,11 +60,18 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
     if (path === '/restore/sessions') {
       return json({
         sessions: [
-          { editor: SAM, from: '2026-12-16T18:40:00Z', to: '2026-12-16T18:44:00Z', records: 4, versions: 4 },
+          {
+            editor: SAM,
+            from: '2026-12-16T18:40:00Z',
+            to: '2026-12-16T18:44:00Z',
+            records: 4,
+            versions: 4,
+          },
         ],
       });
     }
-    if (path === '/restore/searches') return json({ id: 's1', candidates: rows.length, expiresAt: '' });
+    if (path === '/restore/searches')
+      return json({ id: 's1', candidates: rows.length, expiresAt: '' });
     if (path.endsWith('/summary')) return json(summary);
     if (path.endsWith('/changes')) return json({ items: rows, nextAfter: null });
     if (path.includes('/tiles/')) return route.fulfill({ status: 204 });
@@ -73,30 +80,17 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
       run = {
         id: 'r1',
         status: 'applied',
-        counts: { selected: rows.length, restored: 5, partly: 0, skipped: 1 },
+        counts: {
+          selected: (body.entities as string[]).length,
+          restored: (body.entities as string[]).length,
+          partly: 0,
+          skipped: 0,
+        },
         undoCounts: null,
       };
       return json({ run });
     }
-    if (path.includes('/rows')) {
-      return json({
-        items: [
-          {
-            id: ids[1],
-            action: 'none',
-            reason: 'edited_after',
-            message: 'Someone edited it after the period. Left alone.',
-            fields: [],
-            geometry: false,
-            leftFields: [],
-            leftBy: null,
-            undoStatus: null,
-            undoReason: null,
-          },
-        ],
-        nextAfter: null,
-      });
-    }
+    if (path.includes('/rows')) return json({ items: [], nextAfter: null });
     if (path.endsWith('/undo')) {
       run = { ...run, status: 'undone', undoCounts: { undone: 5, skipped: 0 } };
       return json({ run });
@@ -119,14 +113,18 @@ test('restore: pick a period, find, choose, review, restore, undo', async ({ pag
 
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await expect(page.getByText('It includes work by 2 people')).toBeVisible();
-  await expect(page.getByText(/spread over about \d+ km/)).toBeVisible();
-  await expect(page.getByText('1 record was edited again after the period')).toBeVisible();
-  await page.getByRole('button', { name: /^Restore 6 records/ }).click();
+  await expect(page.getByText(/spread over about \d+ (km|mi)/)).toBeVisible();
+  // The one edited again after the period is left alone, so only 5 are restored.
+  await expect(
+    page.getByText(/6 chosen|5 records will be restored, 1 left alone/).first(),
+  ).toBeVisible();
+  await expect(page.getByText(/1 record was edited again after the period/)).toBeVisible();
+  await page.getByRole('button', { name: /^Restore 5 records/ }).click();
 
   await expect(page.getByText('The restore is done')).toBeVisible();
   expect(applied).toMatchObject({ mode: 'fields', removeAdded: false, includeEditedAfter: false });
-  expect((applied as unknown as { entities: string[] }).entities).toHaveLength(6);
-  await expect(page.getByText('Someone edited it after the period. Left alone.')).toBeVisible();
+  expect((applied as unknown as { entities: string[] }).entities).toHaveLength(5);
+  await expect(page.getByText(/^5 restored$/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Undo this restore' }).click();
   await page.getByRole('button', { name: 'Yes, undo it' }).click();
