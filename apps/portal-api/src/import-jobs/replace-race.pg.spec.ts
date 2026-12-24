@@ -76,6 +76,8 @@ d('replace import racing an online edit', () => {
       sourceFileName: 'notes.geojson',
       sourceLayerName: 'notes',
       mode,
+      idColumn: null,
+      guardEdits: false,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
