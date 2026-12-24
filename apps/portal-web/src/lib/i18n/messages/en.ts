@@ -3960,6 +3960,7 @@ export const en = {
     windowHint: 'Counted from when the portal received the record, not the phone\'s clock. Owners and admins are not limited.',
     saveFailed: 'Could not save (status {status}).',
     saved: 'Saved.',
+    needsEditHint: 'Only used when collectors can edit records. Choose “Add and edit records” above to change it.',
   },
   ownEditWindow: {
     title: 'Editing your own records',

@@ -8180,6 +8180,7 @@ export const de: Partial<CatalogShape> = {
     windowHint: 'Gerechnet ab dem Zeitpunkt, zu dem das Portal den Datensatz erhalten hat, nicht nach der Uhr des Telefons. Eigentümer und Administratoren sind nicht beschränkt.',
     saveFailed: 'Speichern nicht möglich (Status {status}).',
     saved: 'Gespeichert.',
+    needsEditHint: 'Wird nur verwendet, wenn Erfasser Datensätze bearbeiten können. Wählen Sie oben „Datensätze hinzufügen und bearbeiten“, um es zu ändern.',
   },
   landingSignedIn: {
     publicItemsEmpty: 'Noch nichts ist öffentlich freigegeben. Ihre eigenen Karten und Daten finden Sie unter Meine Elemente.',

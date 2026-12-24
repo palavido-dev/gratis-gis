@@ -79,6 +79,8 @@ export function CollectorAccessPanel({
   );
   const [saving, setSaving] = useState(false);
   const isPreset = PRESETS.some((p) => p.value === windowValue);
+  // The two lower settings only matter when collectors can edit.
+  const editOff = actions === 'add' || actions === 'none';
 
   async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void) {
     setSaving(true);
@@ -121,7 +123,7 @@ export function CollectorAccessPanel({
   }
 
   return (
-    <section className="rounded-md border border-border bg-surface-1 p-4">
+    <section aria-busy={saving} className="rounded-md border border-border bg-surface-1 p-4">
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
         <Users className="h-3.5 w-3.5" />
         {t('collectorAccess.title')}
@@ -158,7 +160,8 @@ export function CollectorAccessPanel({
           <select
             id="collector-rows"
             value={rows}
-            disabled={!canEdit || saving || actions === 'add' || actions === 'none'}
+            disabled={!canEdit || saving || editOff}
+            aria-describedby={editOff ? 'collector-rows-hint' : undefined}
             onChange={(e) => changeAccess({ rows: e.target.value as CollectorRows })}
             className={SELECT_CLASS}
           >
@@ -168,6 +171,11 @@ export function CollectorAccessPanel({
               </option>
             ))}
           </select>
+          {editOff && (
+            <p id="collector-rows-hint" className="mt-1 text-xs text-muted">
+              {t('collectorAccess.needsEditHint')}
+            </p>
+          )}
         </div>
         <div>
           <label htmlFor="own-edit-window" className={LABEL_CLASS}>
@@ -176,7 +184,8 @@ export function CollectorAccessPanel({
           <select
             id="own-edit-window"
             value={windowValue}
-            disabled={!canEdit || saving || actions === 'add' || actions === 'none'}
+            disabled={!canEdit || saving || editOff}
+            aria-describedby={editOff ? 'own-edit-window-hint' : undefined}
             onChange={(e) => changeWindow(e.target.value)}
             className={SELECT_CLASS}
           >
@@ -192,6 +201,11 @@ export function CollectorAccessPanel({
             )}
           </select>
           <p className="mt-1 text-xs text-muted">{t('collectorAccess.windowHint')}</p>
+          {editOff && (
+            <p id="own-edit-window-hint" className="mt-1 text-xs text-muted">
+              {t('collectorAccess.needsEditHint')}
+            </p>
+          )}
         </div>
       </div>
     </section>

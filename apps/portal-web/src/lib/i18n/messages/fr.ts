@@ -8169,6 +8169,7 @@ export const fr: Partial<CatalogShape> = {
     windowHint: 'Compté à partir du moment où le portail a reçu l\'enregistrement, et non selon l\'horloge du téléphone. Les propriétaires et les administrateurs ne sont pas limités.',
     saveFailed: 'Impossible d\'enregistrer (statut {status}).',
     saved: 'Enregistré.',
+    needsEditHint: 'Utilisé seulement lorsque les collecteurs peuvent modifier des enregistrements. Choisissez « Ajouter et modifier des enregistrements » ci-dessus pour le changer.',
   },
   landingSignedIn: {
     publicItemsEmpty: 'Rien n\'est encore partagé publiquement. Vos cartes et données se trouvent dans Mes éléments.',

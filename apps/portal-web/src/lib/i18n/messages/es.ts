@@ -8238,6 +8238,7 @@ export const es: Partial<CatalogShape> = {
     windowHint: 'Se cuenta desde que el portal recibió el registro, no según el reloj del teléfono. Los propietarios y administradores no tienen límite.',
     saveFailed: 'No se pudo guardar (estado {status}).',
     saved: 'Guardado.',
+    needsEditHint: 'Solo se usa cuando los recolectores pueden editar registros. Elige arriba «Añadir y editar registros» para cambiarlo.',
   },
   landingSignedIn: {
     publicItemsEmpty: 'Todavía no hay nada compartido públicamente. Tus mapas y datos están en Mis elementos.',
