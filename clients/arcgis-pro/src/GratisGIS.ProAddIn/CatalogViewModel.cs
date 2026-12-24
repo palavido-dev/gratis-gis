@@ -22,15 +22,22 @@ internal sealed class CatalogViewModel : DockPane
 
     public CatalogViewModel()
     {
-        Session.Changed += () => { NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut)); NotifyPropertyChanged(nameof(Heading)); };
+        Session.Changed += () =>
+        {
+            NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut));
+            NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
+            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; }
+            Recount();
+        };
         PortalAddress = PortalSession.LastPortalUrl ?? "";
         SignInCommand = new RelayCommand(async () => await RunAsync(SignInAsync), () => !Busy && PortalAddress.Trim().Length > 0);
         SignInKeyCommand = new RelayCommand(async () => await RunAsync(SignInWithKeyAsync), () => !Busy && PortalAddress.Trim().Length > 0 && ApiKey.Trim().Length > 0);
         SearchCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(null)), () => IsSignedIn && !Busy);
         MoreCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(_next)), () => IsSignedIn && !Busy && _next is not null);
-        AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { IsDataLayer: true });
-        OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Id}") { UseShellExecute = true }); }, () => Selected is not null);
+        AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
+        OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
+        ClearSearchCommand = new RelayCommand(async () => { Query = ""; OnlyMine = false; await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
     }
 
@@ -43,14 +50,28 @@ internal sealed class CatalogViewModel : DockPane
     private string _status = ""; public string Status { get => _status; private set => SetProperty(ref _status, value); }
     private bool _keyOpen; public bool KeyOptionOpen { get => _keyOpen; set => SetProperty(ref _keyOpen, value); }
     private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); Refresh(); } }
-    private ItemSummary? _selected; public ItemSummary? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
+    private string _error = ""; public string ErrorText { get => _error; private set { SetProperty(ref _error, value); NotifyPropertyChanged(nameof(HasError)); } }
+    public bool HasError => _error.Length > 0;
+    private bool _searched; private bool _searching;
+    public bool IsLoading => _searching;
+    public bool ShowEmpty => _searched && !_searching && Items.Count == 0 && !HasError && IsSignedIn;
+    public string EmptyTitle => string.IsNullOrWhiteSpace(Query) ? "Nothing here yet" : $"Nothing matches \"{Query.Trim()}\"";
+    public string CountText => Items.Count == 0 ? "" : _next is null ? $"{Items.Count} shown" : $"{Items.Count} shown, more available";
+    private void Recount()
+    {
+        NotifyPropertyChanged(nameof(IsLoading)); NotifyPropertyChanged(nameof(ShowEmpty));
+        NotifyPropertyChanged(nameof(EmptyTitle)); NotifyPropertyChanged(nameof(CountText));
+    }
+    private ItemRow? _selected; public ItemRow? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
     private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set => SetProperty(ref _onlyMine, value); }
     private bool _maps; public bool IncludeMaps { get => _maps; set => SetProperty(ref _maps, value); }
 
     public bool IsSignedIn => Session.IsSignedIn;
     public bool IsSignedOut => !Session.IsSignedIn;
-    public string Heading => Session.IsSignedIn ? $"{Session.Info?.Name}  ({Session.Username})" : "GratisGIS";
-    public ObservableCollection<ItemSummary> Items { get; } = new();
+    public string UserName => Session.Username ?? "";
+    public string Initial => UserName.Length > 0 ? UserName.Substring(0, 1).ToUpperInvariant() : "?";
+    public string PortalHost => Session.PortalUrl is { } u && Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri.Host : "";
+    public ObservableCollection<ItemRow> Items { get; } = new();
 
     public ICommand SignInCommand { get; }
     public ICommand SignInKeyCommand { get; }
@@ -59,6 +80,7 @@ internal sealed class CatalogViewModel : DockPane
     public ICommand AddCommand { get; }
     public ICommand OpenCommand { get; }
     public ICommand CancelCommand { get; }
+    public ICommand ClearSearchCommand { get; }
 
     private string? _next;
     private string? _myId;
@@ -70,17 +92,19 @@ internal sealed class CatalogViewModel : DockPane
     {
         _cts = new CancellationTokenSource();
         Busy = true;
+        ErrorText = "";
         try { await work(_cts.Token); }
         catch (OperationCanceledException) { Status = "Cancelled."; }
-        catch (PortalException ex) { Status = ex.Message; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
-        catch (Exception ex) { Status = "Something went wrong: " + ex.Message; }
-        finally { Busy = false; }
+        catch (PortalException ex) { ErrorText = ex.Message; Status = ""; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
+        catch (Exception ex) { ErrorText = "Something went wrong: " + ex.Message; Status = ""; }
+        finally { Busy = false; _searching = false; Recount(); }
     }
 
     private async Task ResumeAsync()
     {
         if (string.IsNullOrWhiteSpace(PortalAddress)) return;
-        if (await Session.TryResumeAsync(PortalAddress)) await RunAsync(ct => SearchAsync(null, ct));
+        // GratisModule resumes a saved sign-in when Pro starts; here only fill the list if that worked.
+        if (Session.IsSignedIn || await Session.TryResumeAsync(PortalAddress)) await RunAsync(ct => SearchAsync(null, ct));
     }
 
     private async Task SignInAsync(CancellationToken ct)
@@ -102,20 +126,23 @@ internal sealed class CatalogViewModel : DockPane
     private async Task SearchAsync(string? cursor, CancellationToken ct)
     {
         var client = Session.Client ?? throw new PortalException("You are not signed in.");
-        Status = "Searching...";
+        Status = $"Searching {PortalHost}...";
+        _searching = true; Recount();
         string? owner = null;
         if (OnlyMine) owner = _myId ??= (await new UsersApi(client).MeAsync(ct)).Id;
         var types = IncludeMaps ? new[] { "data_layer", "map" } : new[] { "data_layer" };
         var page = await new ItemsApi(client).ListAsync(Query, types, owner, null, 50, cursor, ct);
         if (cursor is null) Items.Clear();
-        foreach (var i in page.Items) Items.Add(i);
+        foreach (var i in page.Items) Items.Add(new ItemRow(i));
         _next = page.NextCursor;
-        Status = Items.Count == 0 ? "Nothing found." : $"{Items.Count} shown{(_next is null ? "" : ", more available")}.";
+        _searched = true; _searching = false;
+        Status = "";
+        Recount();
     }
 
     private async Task AddSelectedAsync(CancellationToken ct)
     {
-        var item = Selected!;
+        var item = Selected!.Item;
         var client = Session.Client!;
         var portal = Session.PortalUrl!;
         var detail = await new ItemsApi(client).GetAsync(item.Id, ct);
@@ -145,5 +172,26 @@ internal sealed class CatalogViewModel : DockPane
                 titles.Add(l.TryGetProperty("title", out var t) && t.GetString() is { Length: > 0 } s ? s : (l.TryGetProperty("id", out var id) ? id.GetString() ?? "layer" : "layer"));
         if (titles.Count == 0) titles.Add("layer");
         return titles;
+    }
+}
+
+/// <summary>One catalog row: the portal item plus what the list shows for it.</summary>
+internal sealed class ItemRow
+{
+    public ItemRow(ItemSummary item) => Item = item;
+    public ItemSummary Item { get; }
+    public string Title => Item.Title;
+    public string IconKey => Item.IsMap ? "map" : "feature";
+    public string Subtitle
+    {
+        get
+        {
+            var type = Item.IsMap ? "Map" : Item.IsDataLayer ? "Data layer" : Item.Type;
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(Item.OwnerName)) parts.Add(Item.OwnerName!);
+            parts.Add(type);
+            if (Item.UpdatedAt is { } u) parts.Add(u.ToLocalTime().ToString("d MMM yyyy"));
+            return string.Join(" \u00b7 ", parts);
+        }
     }
 }

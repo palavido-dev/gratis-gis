@@ -20,12 +20,34 @@ namespace GratisGIS.ProAddIn;
 /// <summary>Export a Pro layer to GeoJSON (WGS84) in a temp folder. The portal does the rest.</summary>
 internal static class LayerExport
 {
-    /// <summary>Call from the UI thread: ExecuteToolAsync does its own threading.</summary>
-    public static async Task<string> ToGeoJsonAsync(FeatureLayer layer)
+    /// <summary>
+    /// Call from the UI thread: ExecuteToolAsync does its own threading. By default the whole layer is
+    /// exported, even when something is selected. Pass <paramref name="onlySelected"/> to send just the selection.
+    /// </summary>
+    public static async Task<string> ToGeoJsonAsync(FeatureLayer layer, bool onlySelected = false)
+    {
+        // Pro's export tools honour a selection. With no selection, or when only the selection is wanted, use the layer as is.
+        if (onlySelected || await SelectedCountAsync(layer) == 0) return await FeaturesToJsonAsync(layer);
+
+        // A selection exists but the whole layer is wanted: copy the source (with the layer's definition query,
+        // without the selection) into Pro's in-memory workspace and export that.
+        var (source, where) = await QueuedTask.Run(() =>
+        {
+            using var fc = layer.GetFeatureClass();
+            var uri = fc.GetPath();
+            return (uri.IsFile ? uri.LocalPath : uri.AbsoluteUri, layer.DefinitionQuery ?? "");
+        });
+        var temp = @"memory\gg_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        var copy = await Geoprocessing.ExecuteToolAsync("conversion.ExportFeatures", Geoprocessing.MakeValueArray(source, temp, where), null, null, null, GPExecuteToolFlags.None);
+        if (copy.IsFailed) throw new PortalException("Pro could not read the whole layer: " + string.Join(" ", copy.Messages.Select(m => m.Text)));
+        try { return await FeaturesToJsonAsync(temp); }
+        finally { try { await Geoprocessing.ExecuteToolAsync("management.Delete", Geoprocessing.MakeValueArray(temp), null, null, null, GPExecuteToolFlags.None); } catch (Exception) { /* memory workspace goes with Pro */ } }
+    }
+
+    private static async Task<string> FeaturesToJsonAsync(object input)
     {
         var path = Path.Combine(Path.GetTempPath(), $"gratisgis-{Guid.NewGuid():N}.geojson");
-        // conversion.FeaturesToJSON honours the layer's selection and definition query.
-        var args = Geoprocessing.MakeValueArray(layer, path, "NOT_FORMATTED", "NO_Z_VALUES", "NO_M_VALUES", "GEOJSON", "WGS84", "USE_FIELD_NAME");
+        var args = Geoprocessing.MakeValueArray(input, path, "NOT_FORMATTED", "NO_Z_VALUES", "NO_M_VALUES", "GEOJSON", "WGS84", "USE_FIELD_NAME");
         var result = await Geoprocessing.ExecuteToolAsync("conversion.FeaturesToJSON", args, null, null, null, GPExecuteToolFlags.None);
         if (result.IsFailed || !File.Exists(path))
             throw new PortalException("Pro could not export the layer: " + string.Join(" ", result.Messages.Select(m => m.Text)));
@@ -48,26 +70,64 @@ internal static class LayerExport
         });
 }
 
-/// <summary>A small "name it, choose who sees it, publish" window with progress.</summary>
+internal sealed record PublishChoices(string Title, string Access, bool OnlySelected);
+
+/// <summary>
+/// The publish window: title, who can see it, what to publish (when something is selected), progress.
+/// <paramref name="warning"/> is a spot above the form for a notice such as "a similar layer already exists".
+/// </summary>
 internal static class PublishDialog
 {
-    public static Task RunAsync(string heading, string note, string defaultTitle,
-        Func<string, string, IProgress<(double, string)>, CancellationToken, Task> publish)
+    public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
+        Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null)
     {
-        var title = new TextBox { Text = defaultTitle, Margin = new Thickness(0, 2, 0, 10) };
-        var access = new ComboBox { ItemsSource = new[] { "Only me", "My organization", "Everyone" }, SelectedIndex = 0, Margin = new Thickness(0, 2, 0, 10) };
-        var bar = new ProgressBar { Height = 6, Minimum = 0, Maximum = 100, Margin = new Thickness(0, 0, 0, 4) };
-        var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 32 };
-        var go = new WpfButton { Content = "Publish", Padding = new Thickness(14, 4, 14, 4), IsDefault = true };
-        var cancel = new WpfButton { Content = "Cancel", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0) };
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = heading, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
-        if (note.Length > 0) panel.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
-        panel.Children.Add(new TextBlock { Text = "Title" }); panel.Children.Add(title);
-        panel.Children.Add(new TextBlock { Text = "Who can see it" }); panel.Children.Add(access);
-        panel.Children.Add(bar); panel.Children.Add(msg);
-        panel.Children.Add(new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0), Children = { go, cancel } });
-        var win = new ProWindow { Content = panel, Title = "GratisGIS", Width = 420, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
+        var win = new ProWindow { Title = "GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
+        win.Resources.MergedDictionaries.Add(Theme.Palette());
+        win.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
+        Brush B(string key) => (Brush)win.FindResource("Gg." + key);
+        win.Background = B("Bg");
+
+        TextBlock Label(string text) => new() { Text = text, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 10, 0, 3) };
+        RadioButton Radio(string text, string group, bool on) => new() { Content = text, GroupName = group, IsChecked = on };
+
+        var title = new TextBox { Text = defaultTitle };
+        var accessRadios = new[] { Radio("Only me", "who", true), Radio("My organization", "who", false), Radio("Everyone", "who", false) };
+        var wholeLayer = Radio(selectedCount > 0 ? "The whole layer" : "The whole layer", "what", true);
+        var onlySelected = Radio($"Only the {selectedCount} selected feature(s)", "what", false);
+        var bar = new ProgressBar { Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 4) };
+        var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2") };
+        var go = new WpfButton { Content = "Publish", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new WpfButton { Content = "Cancel" };
+
+        var form = new StackPanel { Margin = new Thickness(16, 6, 16, 12) };
+        form.Children.Add(new TextBlock { Text = heading, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4), TextWrapping = TextWrapping.Wrap });
+        if (warning is not null) { warning.Margin = new Thickness(0, 6, 0, 0); form.Children.Add(warning); }
+        if (note.Length > 0) form.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), Margin = new Thickness(0, 6, 0, 0) });
+        form.Children.Add(Label("Title")); form.Children.Add(title);
+        form.Children.Add(Label("Who can see it"));
+        foreach (var r in accessRadios) form.Children.Add(r);
+        if (selectedCount > 0)
+        {
+            form.Children.Add(Label("What to publish"));
+            wholeLayer.Content = "The whole layer";
+            form.Children.Add(wholeLayer); form.Children.Add(onlySelected);
+            form.Children.Add(new TextBlock
+            {
+                Text = "The whole layer keeps the portal copy complete, so it can be the one shared layer. A selection makes a partial layer.",
+                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 4, 0, 0),
+            });
+        }
+        form.Children.Add(bar); form.Children.Add(msg);
+
+        var footer = new Border
+        {
+            Background = B("Bg2"), BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 10, 16, 10),
+            Child = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Children = { go, cancel } },
+        };
+        var root = new StackPanel();
+        TextElement.SetForeground(root, B("Text"));
+        root.Children.Add(form); root.Children.Add(footer);
+        win.Content = root;
 
         var cts = new CancellationTokenSource();
         var running = false;
@@ -77,12 +137,19 @@ internal static class PublishDialog
         cancel.Click += (_, _) => { if (running) { cts.Cancel(); cancel.IsEnabled = false; msg.Text = "Cancelling..."; } else win.Close(); };
         go.Click += async (_, _) =>
         {
-            go.IsEnabled = title.IsEnabled = access.IsEnabled = false;
+            void Lock(bool on)
+            {
+                go.IsEnabled = title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = on;
+                foreach (var r in accessRadios) r.IsEnabled = on;
+            }
+            Lock(false);
             running = true;
+            msg.Foreground = B("Text2");
             var progress = new Progress<(double Percent, string Message)>(p => { if (!closed) { bar.Value = p.Percent; msg.Text = p.Message; } });
+            var choice = new PublishChoices(title.Text.Trim(), new[] { "private", "org", "public" }[Array.FindIndex(accessRadios, r => r.IsChecked == true)], selectedCount > 0 && onlySelected.IsChecked == true);
             try
             {
-                await publish(title.Text.Trim(), new[] { "private", "org", "public" }[access.SelectedIndex], progress, cts.Token);
+                await publish(choice, progress, cts.Token);
                 if (!closed) win.Close();
             }
             catch (OperationCanceledException) { if (!closed) win.Close(); }
@@ -90,8 +157,9 @@ internal static class PublishDialog
             {
                 running = false;
                 if (closed) return;
+                msg.Foreground = B("ErrBorder");
                 msg.Text = ex is PortalException or NoLayersProbedException ? ex.Message : "Something went wrong: " + ex.Message;
-                go.IsEnabled = title.IsEnabled = access.IsEnabled = true; cancel.IsEnabled = true;
+                Lock(true); cancel.IsEnabled = true;
             }
         };
         win.ShowDialog();
@@ -111,16 +179,13 @@ internal sealed class PublishLayerButton : ProButton
             if (layer is null) { ProMessageBox.Show("Select a feature layer in the Contents pane first."); return; }
 
             var selected = await LayerExport.SelectedCountAsync(layer);
-            var note = selected > 0
-                ? $"{selected} feature(s) are selected on this layer, so only those will be published. Clear the selection to publish the whole layer."
-                : "";
-            await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", note, layer.Name, async (title, access, progress, ct) =>
+            await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", "", layer.Name, selected, async (choice, progress, ct) =>
             {
                 progress.Report((2, "Exporting from Pro"));
-                var file = await LayerExport.ToGeoJsonAsync(layer);
+                var file = await LayerExport.ToGeoJsonAsync(layer, choice.OnlySelected);
                 try
                 {
-                    var outcome = await new PublishPipeline(session.Client!).PublishFileAsync(file, title, null, access, progress, null, ct);
+                    var outcome = await new PublishPipeline(session.Client!).PublishFileAsync(file, choice.Title, null, choice.Access, progress, null, ct);
                     progress.Report((100, "Published."));
                     ProMessageBox.Show($"\"{outcome.Title}\" is on the portal.", "GratisGIS");
                 }
@@ -154,11 +219,12 @@ internal sealed class PublishMapButton : ProButton
         var local = plan.Where(p => p.Source is null).ToList();
         if (plan.Count == 0) { ProMessageBox.Show("This map has no feature layers to publish."); return; }
         var note = local.Count > 0
-            ? $"{local.Count} layer(s) are not on the portal yet and will be published first: {string.Join(", ", local.Select(l => l.Layer.Name))}. Selected features are the only ones sent for a layer that has a selection."
+            ? $"{local.Count} layer(s) are not on the portal yet and will be published first, whole: {string.Join(", ", local.Select(l => l.Layer.Name))}."
             : "";
 
-        await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, async (title, access, progress, ct) =>
+        await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, 0, async (choice, progress, ct) =>
         {
+            var (title, access) = (choice.Title, choice.Access);
             var api = new ItemsApi(session.Client!);
             var pipeline = new PublishPipeline(session.Client!);
             var created = new List<string>(); // items this run made, removed again if it does not finish

@@ -18,7 +18,17 @@
   </AddInInfo>
 
   <modules>
-    <insertModule id="GratisGIS_Module" className="GratisModule" autoLoad="false" caption="GratisGIS">
+    <insertModule id="GratisGIS_Module" className="GratisModule" autoLoad="true" caption="GratisGIS">
+
+      <conditions>
+        <!-- Set by GratisModule when a portal sign-in is active. -->
+        <insertCondition id="gratis_signed_in_condition" caption="Signed in to a GratisGIS portal">
+          <state id="gratis_signed_in_state" />
+        </insertCondition>
+        <insertCondition id="gratis_signed_out_condition" caption="Not signed in to a GratisGIS portal">
+          <not><state id="gratis_signed_in_state" /></not>
+        </insertCondition>
+      </conditions>
 
       <tabs>
         <tab id="GratisGIS_Tab" caption="GratisGIS" keytip="GG">
@@ -30,7 +40,8 @@
       <groups>
         <group id="GratisGIS_PortalGroup" caption="Portal" appearsOnAddInTab="false">
           <button refID="GratisGIS_ShowCatalog" size="large" />
-          <button refID="GratisGIS_SignOut" size="middle" />
+          <button refID="GratisGIS_SignIn" size="large" />
+          <button refID="GratisGIS_SignOut" size="large" />
         </group>
         <group id="GratisGIS_PublishGroup" caption="Publish" appearsOnAddInTab="false">
           <button refID="GratisGIS_PublishLayer" size="large" />
@@ -43,17 +54,25 @@
                 smallImage="Images\Catalog16.png" largeImage="Images\Catalog32.png">
           <tooltip heading="GratisGIS Catalog">Browse and search a GratisGIS portal and add its layers to your map.</tooltip>
         </button>
+        <button id="GratisGIS_SignIn" caption="Sign in" className="SignInButton" loadOnClick="true"
+                condition="gratis_signed_out_condition"
+                smallImage="Images\SignIn16.png" largeImage="Images\SignIn32.png">
+          <tooltip heading="Sign in">Sign in to a GratisGIS portal. Opens the GratisGIS Catalog pane.</tooltip>
+        </button>
         <button id="GratisGIS_SignOut" caption="Sign out" className="SignOutButton" loadOnClick="true"
-                smallImage="Images\Catalog16.png">
+                condition="gratis_signed_in_condition"
+                smallImage="Images\SignOut16.png" largeImage="Images\SignOut32.png">
           <tooltip heading="Sign out">Sign out of the portal and remove this computer's saved sign-in.</tooltip>
         </button>
         <button id="GratisGIS_PublishLayer" caption="Publish layer" className="PublishLayerButton" loadOnClick="true"
-                smallImage="Images\Publish16.png" largeImage="Images\Publish32.png">
-          <tooltip heading="Publish layer">Send the selected layer to your GratisGIS portal as a data layer.</tooltip>
+                condition="gratis_signed_in_condition"
+                smallImage="Images\PublishLayer16.png" largeImage="Images\PublishLayer32.png">
+          <tooltip heading="Publish layer">Send the selected layer to your GratisGIS portal as a data layer.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
         </button>
         <button id="GratisGIS_PublishMap" caption="Publish map" className="PublishMapButton" loadOnClick="true"
-                smallImage="Images\Publish16.png" largeImage="Images\Publish32.png">
-          <tooltip heading="Publish map">Create a portal map from this map's GratisGIS layers.</tooltip>
+                condition="gratis_signed_in_condition"
+                smallImage="Images\PublishMap16.png" largeImage="Images\PublishMap32.png">
+          <tooltip heading="Publish map">Create a portal map from this map's GratisGIS layers.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
         </button>
       </controls>
 
