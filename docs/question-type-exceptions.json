@@ -1,5 +1,5 @@
 {
-  "_about": "Question types that cannot be answered yet, per surface. The check in scripts/check-question-type-parity.mjs fails when a gap is missing from this list, when a listed gap is answerable now, or when the two phones differ. Delete an entry the moment it works. The goal is an empty list. type@repeat means inside a repeating group; @picklist-offline means the pick list is not on the phone. See plan/question-type-parity.md.",
+  "_about": "Question types that cannot be answered yet, per surface (web, android, ios), and the pick-list situations (a select question whose list never reached the phone), under situations. type@repeat means inside a repeating group. scripts/check-question-type-parity.mjs fails when a gap is missing from this list, when a listed gap is answerable now, or when the two phones differ, and the form tests on each phone check the same list. Delete an entry the moment it works. The goal is an empty list.",
   "web": [
     "area-buffer",
     "geoshape",
@@ -24,8 +24,6 @@
     "pick-feature",
     "ranking",
     "route",
-    "select-many@picklist-offline",
-    "select-one@picklist-offline",
     "signature@repeat",
     "sketch",
     "video"
@@ -47,10 +45,18 @@
     "pick-feature",
     "ranking",
     "route",
-    "select-many@picklist-offline",
-    "select-one@picklist-offline",
     "signature@repeat",
     "sketch",
     "video"
-  ]
+  ],
+  "situations": {
+    "android": [
+      "select-many@picklist-offline",
+      "select-one@picklist-offline"
+    ],
+    "ios": [
+      "select-many@picklist-offline",
+      "select-one@picklist-offline"
+    ]
+  }
 }

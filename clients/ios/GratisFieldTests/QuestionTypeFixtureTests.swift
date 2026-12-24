@@ -38,16 +38,25 @@ final class QuestionTypeFixtureTests: XCTestCase {
             if isGap(q) || (group[type].map(isGap) ?? true) { found.insert(type) }
             else if rep[type].map(isGap) ?? true { found.insert("\(type)@repeat") }
         }
-        // A select question whose pick list is not on the phone has no choices to show.
+        // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
+        var situations = Set<String>()
         for type in ["select-one", "select-many"] {
             let bare = FormModelParser.parse(object(#"{"title":"T","questions":[{"id":"q","type":"\#(type)","label":"Q","pickListId":"missing"}]}"#))
-            if bare.questions.first?.kind == .unsupported { found.insert("\(type)@picklist-offline") }
+            if bare.questions.first?.kind == .unsupported { situations.insert("\(type)@picklist-offline") }
         }
 
         let listedText = try String(contentsOf: repoURL("docs/question-type-exceptions.json"), encoding: .utf8)
-        guard case .array(let items)? = object(listedText)["ios"] else { return XCTFail("no ios list") }
-        let listed = Set(items.compactMap { item -> String? in if case .string(let s) = item { return s } else { return nil } })
+        let listedObject = object(listedText)
+        func list(_ value: JSONValue?) -> Set<String> {
+            guard case .array(let items)? = value else { return [] }
+            return Set(items.compactMap { item -> String? in if case .string(let s) = item { return s } else { return nil } })
+        }
+        let listed = list(listedObject["ios"])
+        var listedSituations = Set<String>()
+        if case .object(let sit)? = listedObject["situations"] { listedSituations = list(sit["ios"]) }
         XCTAssertEqual(found.sorted(), listed.sorted(),
                        "Question types this app cannot answer must match docs/question-type-exceptions.json (ios). Unlisted: \(found.subtracting(listed).sorted()). Listed but answerable now: \(listed.subtracting(found).sorted()).")
+        XCTAssertEqual(situations.sorted(), listedSituations.sorted(),
+                       "Pick-list situations must match docs/question-type-exceptions.json (situations.ios). Unlisted: \(situations.subtracting(listedSituations).sorted()). Listed but fine now: \(listedSituations.subtracting(situations).sorted()).")
     }
 }

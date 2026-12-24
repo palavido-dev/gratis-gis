@@ -52,23 +52,33 @@ class QuestionTypeFixtureTest {
   @Test
   fun theQuestionsThisAppCannotAnswerAreExactlyTheListedOnes() {
     val form = Json.parseToJsonElement(repoFile("fixtures/every-question-type.json").readText()).jsonObject
-    val found = gapsOf(FormModelParser.parse(form, withoutQuestionId = null)).toMutableSet()
+    val found = gapsOf(FormModelParser.parse(form, withoutQuestionId = null)).toSortedSet()
 
-    // A select question whose pick list is not on the phone has no choices to show.
+    // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
+    val situations = sortedSetOf<String>()
     for (type in listOf("select-one", "select-many")) {
       val bare = Json.parseToJsonElement(
         """{"title":"T","questions":[{"id":"q","type":"$type","label":"Q","pickListId":"missing"}]}""",
       ).jsonObject
-      if (FormModelParser.parse(bare).questions.single().kind == QuestionKind.UNSUPPORTED) found += "$type@picklist-offline"
+      if (FormModelParser.parse(bare).questions.single().kind == QuestionKind.UNSUPPORTED) situations += "$type@picklist-offline"
     }
 
-    val listed = Json.parseToJsonElement(repoFile("docs/question-type-exceptions.json").readText())
-      .jsonObject.getValue("android").jsonArray.map { (it as JsonPrimitive).contentOrNull!! }.toSet()
+    val listed = Json.parseToJsonElement(repoFile("docs/question-type-exceptions.json").readText()).jsonObject
+    fun list(e: kotlinx.serialization.json.JsonElement?): Set<String> =
+      (e as JsonArray).map { (it as JsonPrimitive).contentOrNull!! }.toSortedSet()
+    val listedTypes = list(listed["android"])
+    val listedSituations = list(listed.getValue("situations").jsonObject["android"])
     assertEquals(
       "Question types this app cannot answer must match docs/question-type-exceptions.json (android). " +
-        "Unlisted: ${found - listed}. Listed but answerable now: ${listed - found}.",
-      listed.toSortedSet(),
-      found.toSortedSet(),
+        "Unlisted: ${found - listedTypes}. Listed but answerable now: ${listedTypes - found}.",
+      listedTypes,
+      found,
+    )
+    assertEquals(
+      "Pick-list situations must match docs/question-type-exceptions.json (situations.android). " +
+        "Unlisted: ${situations - listedSituations}. Listed but fine now: ${listedSituations - situations}.",
+      listedSituations,
+      situations,
     )
   }
 
@@ -77,5 +87,8 @@ class QuestionTypeFixtureTest {
     val form = Json.parseToJsonElement(repoFile("fixtures/every-question-type.json").readText()).jsonObject
     val qs = form.getValue("questions") as JsonArray
     assertTrue(qs.size > 40)
+    // Every type the schema lists is in the form (the generator and the CI check keep the form in step with the schema).
+    val types = qs.map { it.jsonObject.getValue("type").let { t -> (t as JsonPrimitive).content } }.toSet()
+    assertTrue("hidden missing", "hidden" in types && "photo" in types && "matrix-single" in types)
   }
 }
