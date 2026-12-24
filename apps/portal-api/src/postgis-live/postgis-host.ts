@@ -118,7 +118,10 @@ export function currentHostDenials(
  * dots removed (`postgres.` names the same host as `postgres`).
  */
 export function normalizePostgisHost(host: string): string {
-  return host.trim().replace(/\.+$/, '');
+  const trimmed = host.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed.charCodeAt(end - 1) === 46) end -= 1;
+  return trimmed.slice(0, end);
 }
 
 function ipv4ToInt(ip: string): number | null {
