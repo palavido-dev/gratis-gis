@@ -314,7 +314,8 @@ Removing the duplicate can lose work, so do these first, in order:
 2. **Records already sent.** Records the duplicate has already sent stay on
    the server, but afterwards the person cannot edit them as their own, and
    they show a removed user. In the collection, filter by **Created by** to
-   see what the duplicate collected, and reassign or accept it.
+   see what the duplicate collected. They stay as they are: who created a
+   record can't be changed. The layer's owner and admins can still edit them.
 3. **Items and groups.** Move everything the duplicate owns, including what
    is in the trash, to the original account. The portal refuses to remove a
    person who still owns any.
