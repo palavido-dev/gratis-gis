@@ -328,9 +328,9 @@ internal sealed class PublishMapButton : ProButton
                     if (source is { } k)
                     {
                         var detail = await api.GetAsync(k.ItemId, ct);
-                        var title = detail.TryGetProperty("title", out var tt) && tt.GetString() is { } ts ? ts : "";
+                        var itemTitle = detail.TryGetProperty("title", out var tt) && tt.GetString() is { } ts ? ts : "";
                         // Pro's layer number is the portal's own number for the layer, not its place in the list.
-                        var numbering = await LayerNumbering.FetchAsync(session.Client!, k.ItemId, title, ct);
+                        var numbering = await LayerNumbering.FetchAsync(session.Client!, k.ItemId, itemTitle, ct);
                         layerKey = LayerNumbering.Resolve(numbering, k.LayerIndex, detail)
                             ?? throw new PortalException(LayerNumbering.NotFoundMessage(layer.Name, numbering));
                         itemId = k.ItemId;
