@@ -60,6 +60,7 @@ struct CollectionPageGallery: View {
             }
         }
         .background(Contour.surface0)
+        .preferredColorScheme(ProcessInfo.processInfo.environment["GG_UITEST_DARK"] == "1" ? .dark : .light)
         .accessibilityIdentifier("gallery.collection_page")
     }
 }

@@ -10,6 +10,7 @@ final class CollectionPageShotsTests: FieldUITestCase {
     private func take(_ key: String, dark: Bool, largeText: Bool = false) {
         app.terminate()
         app.launchEnvironment["GG_UITEST_COLLECTION_PAGE"] = key
+        app.launchEnvironment["GG_UITEST_DARK"] = dark ? "1" : "0"
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-AppleInterfaceStyle", dark ? "Dark" : "Light"]
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] }
         app.launch()

@@ -28,7 +28,12 @@ struct CollectionTileGrid: View {
         Grid(horizontalSpacing: Spacing.s12, verticalSpacing: Spacing.s12) {
             ForEach(rows.indices, id: \.self) { r in
                 GridRow {
-                    ForEach(rows[r]) { CollectionTile(spec: $0).frame(maxHeight: .infinity) }
+                    ForEach(rows[r]) { tile in
+                        // A last tile left alone in its row takes the whole row, not half of it.
+                        CollectionTile(spec: tile)
+                            .frame(maxHeight: .infinity)
+                            .gridCellColumns(rows[r].count == 1 && columns == 2 ? 2 : 1)
+                    }
                 }
             }
         }

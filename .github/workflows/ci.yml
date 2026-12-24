@@ -1178,6 +1178,7 @@ jobs:
         run: |
           set -eu
           shopt -s nullglob
+          ls clients/android/build/emulator-screenshots | head -n 200
           files=(clients/android/build/emulator-screenshots/collection-page-*.png)
           [ "${#files[@]}" -gt 0 ] || { echo "No collection page pictures in this run."; exit 0; }
           if [ "$EVENT" = pull_request ]; then dest="android-emulator/pr-$PR_NUMBER"; else dest="android-emulator/$(echo "$REF_NAME" | tr '/' '-')"; fi

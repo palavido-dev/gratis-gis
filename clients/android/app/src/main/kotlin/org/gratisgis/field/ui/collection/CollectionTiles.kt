@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,8 +62,7 @@ internal fun TileGrid(tiles: List<TileSpec>, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
       ) {
         row.forEach { Tile(it, Modifier.weight(1f).fillMaxHeight()) }
-        // An odd tile out keeps the width of the others instead of stretching across the page.
-        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        // A tile alone in its row takes the whole row.
       }
     }
   }
