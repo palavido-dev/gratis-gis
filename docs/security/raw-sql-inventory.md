@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**443 sites** in 89 files. The guard counts the same 443.
+**444 sites** in 89 files. The guard counts the same 444.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 366 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 367 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 221 |
+| item-scoped | 222 |
 | system | 135 |
 | external | 9 |
 | org-scoped | 27 |
@@ -345,6 +345,7 @@ the statement they set up.
 | 50c | `import-jobs/import-jobs.worker.ts:678` | pg | `assertUneditedSinceCopy` | observation | scope from the job | **item-scoped** | Counts, dates and authors of edits since the last copy, to put in the refusal message. |
 | 50d | `import-jobs/import-jobs.worker.ts:687` | pg | `assertUneditedSinceCopy` | user | author ids read from this layer's observations | **item-scoped** | Turns author ids into usernames for that message. |
 | 50e | `data-layer/attachments.service.ts:609` | prisma | `attachmentEditCount` | item (the layer's `attachmentEdits` in data_json) | item and layer of an attachment the caller was just allowed to add or remove | **item-scoped** | Adds one to the layer's count of attachment changes, in the same transaction as the file row added or removed (or alone, before a delete-all), so the edit guard of a replace import sees it. All values bound. |
+| 50j | `data-layer/attachments.service.ts:655` | prisma | `featuresWithoutRow` | feature_attachment, observation | item and layer of a move the caller was allowed to run (all rows of the layer), scope from `scope(itemId, layerId)` | **item-scoped** | Read only: feature ids that have files and no live feature row now (latest version of the feature is a delete or there is none). Feeds the move clean-up plan. All values bound. |
 | 50f | `engine/data-layer.ts:1570` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
 | 50g | `engine/data-layer.ts:1580` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
 | 50h | `import-jobs/import-jobs.worker.ts:664` | pg | `assertUneditedSinceCopy` | feature_attachment | item and layer of the job being copied | **item-scoped** | Counts a layer's files when it was copied before attachment changes were counted, so the guard says it cannot tell. |
