@@ -100,6 +100,10 @@ fun FormScreenContent(
     if (withError >= 0 && pages[index].page.questions.none { q -> q.idsWithin().any { it in bad } }) pageKey = pages[withError].position
   }
 
+  // The required questions the phone cannot answer, named at the top of the first page and again above Submit.
+  val blocking = remember(model, snapshot.states, snapshot.response) {
+    if (model == null) emptyList() else WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snapshot))
+  }
   val frame = if (embedded) modifier else modifier.fillMaxSize().safeDrawingPadding().imePadding()
   Column(modifier = frame.testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -131,19 +135,7 @@ fun FormScreenContent(
         Text(message.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("form.drain_only"))
       } else if (model != null) {
         // A required question the phone cannot answer is said up front, on the first page, before anything is filled in.
-        if (index == 0) {
-          val blocking = remember(model, snapshot.states, snapshot.response) {
-            WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snapshot))
-          }
-          if (blocking.isNotEmpty()) {
-            Text(
-              stringResource(R.string.form_web_blocked, blocking.joinToString(", ")),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.error,
-              modifier = Modifier.fillMaxWidth().testTag("form.web_blocked"),
-            )
-          }
-        }
+        if (index == 0 && blocking.isNotEmpty()) WebBlockedNote(blocking)
         if (paged) {
           Text(
             pages[index].page.title,
@@ -168,6 +160,8 @@ fun FormScreenContent(
         )
       }
       val last = !paged || index == pages.size - 1
+      // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
+      if (last && blocking.isNotEmpty()) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { WebBlockedNote(blocking) }
       // One thumb-sized action row: Back (paged forms) beside a primary button that takes the rest of
       // the width, Next or Submit. A third button here squeezed Next into a tall narrow pill.
       Row(
@@ -273,4 +267,14 @@ private fun DriftNote(onDismiss: () -> Unit) {
       }
     }
   }
+}
+
+@Composable
+private fun WebBlockedNote(names: List<String>) {
+  Text(
+    stringResource(R.string.form_web_blocked, names.joinToString(", ")),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.error,
+    modifier = Modifier.fillMaxWidth().testTag("form.web_blocked"),
+  )
 }
