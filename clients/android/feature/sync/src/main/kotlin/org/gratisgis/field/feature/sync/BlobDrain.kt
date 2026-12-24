@@ -296,6 +296,8 @@ internal class BlobDrain(
     val present = entryIdsOf(row)
     return db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
       it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD &&
+        // A file with no place left in its record is never sent.
+        !BlobStates.isStranded(it.state, it.failureJson) &&
         (row.op == "insert" || it.state != BlobStates.INSERT_SENT) &&
         // A file of an entry goes with the write that holds the entry, and only while the entry is still there.
         (if (EntryFiles.isEntryKey(it.fieldKey!!)) EntryFiles.idsInKey(it.fieldKey!!).all { id -> id in present } else true)
@@ -318,7 +320,7 @@ internal class BlobDrain(
       val key = b.fieldKey ?: continue
       if (!EntryFiles.isEntryKey(key) || !scope.ownsBlob(b) || b.state == BlobStates.HELD) continue
       if (EntryFiles.idsInKey(key).all { it in present }) continue
-      if (b.state != BlobStates.FAILED) db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message("sync.unexpected", "error" to JsonPrimitive("The entry this file was taken for is no longer in the record.")).toString())
+      if (!BlobStates.isStranded(b.state, b.failureJson)) db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message(BlobStates.ENTRY_GONE, "error" to JsonPrimitive("The entry this file was taken for is no longer in the record.")).toString())
       n += 1
     }
     return n
@@ -333,7 +335,7 @@ internal class BlobDrain(
     for (b in db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)) {
       val key = b.fieldKey ?: continue
       if (key !in keys || !scope.ownsBlob(b)) continue
-      db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message("sync.unexpected", "error" to JsonPrimitive("The entry this file was taken for is not in the version you kept.")).toString())
+      db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message(BlobStates.ENTRY_GONE, "error" to JsonPrimitive("The entry this file was taken for is not in the version you kept.")).toString())
       out += b.id
     }
     return out

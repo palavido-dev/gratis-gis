@@ -782,6 +782,37 @@ class PhotoCaptureTest {
     assertEquals(BlobStates.FAILED, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
   }
 
+  @Test
+  fun anEntryFileThatOnlyFailedOnABadConnectionIsRetriedAndSent() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"one"}]}""")
+    val file = seedBlob(globalId, "later", state = BlobStates.FAILED, fieldKey = "visits[~aaa].photo",
+      failureJson = """{"code":"sync.unexpected","params":{"error":"timeout"}}""")
+
+    assertEquals(1, drain().synced)
+
+    assertEquals(1, patchedVisits(globalId)[0].jsonObject["photo"]!!.jsonArray.size)
+    assertFalse(file.exists())
+  }
+
+  @Test
+  fun aFileWithNoPlaceLeftIsNeverRetriedOrThrownAway() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"one"}]}""")
+    val file = seedBlob(globalId, "stranded", state = BlobStates.FAILED, fieldKey = "visits[~aaa].photo",
+      failureJson = """{"code":"${BlobStates.ENTRY_GONE}"}""")
+
+    drain()
+    drain()
+
+    assertTrue(portal.requestsTo("presign-upload").isEmpty())
+    assertTrue(file.isFile)
+    val kept = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertTrue(BlobStates.isStranded(kept.state, kept.failureJson))
+  }
+
   private fun queuedRow(globalId: String) = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).first { it.globalId == globalId } }
 
   @Test
@@ -874,6 +905,7 @@ class PhotoCaptureTest {
     state: String = BlobStates.PENDING,
     fieldKey: String? = null,
     storedAt: Instant? = null,
+    failureJson: String? = null,
   ): java.io.File = runBlocking(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
     val file = app.blobStore.newFile(scope, id)
@@ -898,7 +930,7 @@ class PhotoCaptureTest {
         lastAttemptAt = null,
         storageKey = storedAt?.let { "fixture/earlier-$name" },
         storageUrl = storedAt?.let { "${portal.baseUrl}/storage/public/earlier-$name" },
-        failureJson = null,
+        failureJson = failureJson,
         storedAt = storedAt?.toString(),
       ),
     )

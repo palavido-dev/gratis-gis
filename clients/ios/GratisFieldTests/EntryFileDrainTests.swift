@@ -184,6 +184,30 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertEqual(orphan?.state, BlobStates.failed)
     }
 
+    func testAnEntryFileThatOnlyFailedOnABadConnectionIsRetriedAndSent() async throws {
+        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
+        try await db.settleBlob(id: files[0].id, state: BlobStates.failed, retryCount: 1,
+                                failureJson: #"{"code":"sync.unexpected","params":{"error":"timeout"}}"#, attemptAt: nil)
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        if case .array(let a)? = patchedVisits(api)[0]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("the file was sent") }
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone)
+    }
+
+    func testAFileWithNoPlaceLeftIsNeverRetriedOrThrownAway() async throws {
+        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
+        try await db.settleBlob(id: files[0].id, state: BlobStates.failed, retryCount: 1,
+                                failureJson: #"{"code":"sync.entryGone"}"#, attemptAt: nil)
+        let api = EntryAPI()
+        _ = try await drain(db, store, api)
+        _ = try await drain(db, store, api)
+        XCTAssertEqual(api.presigns, 0)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertTrue(OutboxViewModel.isStranded(kept!))
+    }
+
     private func reapplier(_ db: FieldDatabase, _ store: BlobStore, _ api: EntryAPI) throws -> QueueDrain {
         QueueDrain(db: db, engine: FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))), api: api, blobs: store)
     }

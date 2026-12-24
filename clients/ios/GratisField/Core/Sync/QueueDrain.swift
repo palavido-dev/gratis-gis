@@ -483,7 +483,8 @@ final class QueueDrain {
         let present = entryIds(r)
         return ((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
             .filter { f in
-                guard let key = f.fieldKey, f.ownerUserId == scope.userId, f.portal == scope.portal, f.state != BlobStates.held else { return false }
+                guard let key = f.fieldKey, f.ownerUserId == scope.userId, f.portal == scope.portal, f.state != BlobStates.held,
+                      !BlobStates.isStranded(state: f.state, failureJson: f.failureJson) else { return false }
                 // A file of an entry goes with the record that holds the entry, and only while the entry is still there.
                 if EntryFiles.isEntryKey(key) { return EntryFiles.idsInKey(key).allSatisfy { present.contains($0) } }
                 return true
@@ -501,9 +502,9 @@ final class QueueDrain {
         guard r.op == "insert" || r.op == "update" else { return }
         let present = entryIds(r)
         for b in (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [] {
-            guard let key = b.fieldKey, EntryFiles.isEntryKey(key), scope.ownsBlob(b), b.state != BlobStates.held, b.state != BlobStates.failed else { continue }
+            guard let key = b.fieldKey, EntryFiles.isEntryKey(key), scope.ownsBlob(b), b.state != BlobStates.held, !BlobStates.isStranded(state: b.state, failureJson: b.failureJson) else { continue }
             if EntryFiles.idsInKey(key).allSatisfy({ present.contains($0) }) { continue }
-            let reason = Self.message("sync.unexpected", ["error": "The entry this file was taken for is no longer in the record."]).jsonString
+            let reason = Self.message(BlobStates.entryGone, ["error": "The entry this file was taken for is no longer in the record."]).jsonString
             try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))
         }
     }
@@ -1057,7 +1058,7 @@ extension QueueDrain {
                         properties = .object(o)
                         let left = Set(entryAnswers.keys).subtracting(placeable.keys)
                         if !left.isEmpty {
-                            let reason = Self.message("sync.unexpected", ["error": "The entry this file was taken for is not in the version you kept."]).jsonString
+                            let reason = Self.message(BlobStates.entryGone, ["error": "The entry this file was taken for is not in the version you kept."]).jsonString
                             for b in (try? await db.blobs(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)) ?? []
                             where b.fieldKey.map({ left.contains($0) }) == true && scope.ownsBlob(b) {
                                 try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))

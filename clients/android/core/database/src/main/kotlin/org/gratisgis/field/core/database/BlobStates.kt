@@ -35,6 +35,16 @@ object BlobStates {
   const val INSERT_SENT = "insert-sent"
 
   /**
+   * The reason code of a file taken for an entry the record no longer holds. Only the two paths that really strand a file
+   * set it; a file that merely failed to upload (poor signal) carries another reason and is retried as usual. No schema
+   * change: it is read from the failure the row already stores.
+   */
+  const val ENTRY_GONE = "sync.entryGone"
+
+  /** Whether a file has no place left in its record: failed with [ENTRY_GONE]. Such a file is never sent and never deleted on its own. */
+  fun isStranded(state: String, failureJson: String?): Boolean = state == FAILED && failureJson?.contains("\"$ENTRY_GONE\"") == true
+
+  /**
    * How long an uploaded photo's storage key is reused. The web reuses
    * one for a day; the server deletes an upload nothing has claimed
    * after 48 hours, so past a day the bytes are sent again.

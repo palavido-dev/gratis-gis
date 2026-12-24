@@ -221,7 +221,7 @@ final class OutboxViewModel: ObservableObject {
     /// A file taken for an entry of a repeating group whose place in the record is gone (the person kept the other version after
     /// a conflict, or the entry left the record some other way). It is never sent and never deleted on its own.
     nonisolated static func isStranded(_ b: BlobRecord) -> Bool {
-        b.state == BlobStates.failed && (b.fieldKey?.contains("[~") ?? false)
+        BlobStates.isStranded(state: b.state, failureJson: b.failureJson)
     }
 
     /// Save a copy of a stranded file off the phone (the share sheet) before the person decides about it. The file stays where it is.

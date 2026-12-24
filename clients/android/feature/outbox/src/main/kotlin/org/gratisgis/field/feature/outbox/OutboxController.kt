@@ -89,7 +89,7 @@ fun OutboxEnvironment.observePhotoTimes(): Flow<List<String>> =
  * after a conflict, or the entry left the record some other way). It is never sent and never deleted on its own.
  */
 fun isStrandedEntryFile(b: BlobEntity): Boolean =
-  b.state == BlobStates.FAILED && b.fieldKey?.contains("[~") == true
+  BlobStates.isStranded(b.state, b.failureJson)
 
 /** The photos the portal refused, and the entry files with no place left in their record: only a person can deal with them. */
 fun OutboxEnvironment.observeRefusedPhotos(): Flow<List<BlobEntity>> =
