@@ -195,10 +195,15 @@ export class DataLayerAttachmentsController {
       .split(';')[0]!
       .trim()
       .toLowerCase();
-    const inlineSafe = /^image\/(png|jpeg|webp|gif|avif)$/.test(servedType);
+    // A file recorded as a plain file (it said it was a picture and was not)
+    // is always offered as a download.
+    const plain = row.mime === 'application/octet-stream';
+    const inlineSafe = !plain && /^image\/(png|jpeg|webp|gif|avif)$/.test(servedType);
 
     res.status(upstream.statusCode);
-    if (upstream.contentType) {
+    if (plain) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+    } else if (upstream.contentType) {
       res.setHeader('Content-Type', upstream.contentType);
     }
     if (upstream.contentLength !== undefined) {

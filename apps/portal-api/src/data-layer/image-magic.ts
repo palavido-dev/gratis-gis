@@ -7,12 +7,17 @@
  * something else. Only the common camera and web formats are known;
  * anything else (including SVG, which is text) is not judged here.
  */
+/** ISO media brands of still pictures. Video brands (isom, mp42, qt) are not here. */
+const STILL_BRANDS = new Set([
+  'heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1', 'avif', 'avis',
+]);
+
 const SIGNATURES: Array<(b: Buffer) => boolean> = [
   (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, // JPEG
   (b) => b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), // PNG
   (b) => b.length >= 6 && (b.toString('latin1', 0, 6) === 'GIF87a' || b.toString('latin1', 0, 6) === 'GIF89a'),
   (b) => b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
-  (b) => b.length >= 12 && b.toString('latin1', 4, 8) === 'ftyp', // HEIC, HEIF, AVIF
+  (b) => b.length >= 12 && b.toString('latin1', 4, 8) === 'ftyp' && STILL_BRANDS.has(b.toString('latin1', 8, 12)), // HEIC, HEIF, AVIF
   (b) => b.length >= 2 && b.toString('latin1', 0, 2) === 'BM',
   (b) => b.length >= 4 && (b.toString('latin1', 0, 4) === 'II*\0' || b.toString('latin1', 0, 4) === 'MM\0*'), // TIFF
 ];

@@ -316,7 +316,7 @@ async function runSession(
   if (!encrypted) {
     if (opts.requireEncryption) {
       throw new Error(
-        'The SMTP server did not offer STARTTLS and SMTP_REQUIRE_ENCRYPTION is on, so nothing was sent. Use port 465 with TLS, or a server that supports STARTTLS.',
+        'The SMTP server did not offer STARTTLS and SMTP_REQUIRE_ENCRYPTION is on, so nothing was sent. Use port 465 with TLS, or a server that supports STARTTLS. For a local relay without TLS, remove SMTP_REQUIRE_ENCRYPTION or set it to false.',
       );
     }
     warnUnencryptedMail(opts.host);

@@ -13,7 +13,7 @@ import type {
 } from '@gratis-gis/shared-types';
 
 import { PrismaService } from '../prisma/prisma.service.js';
-import { imageBytesMatch } from './image-magic.js';
+import { labelForStoredFile } from './image-label.js';
 import {
   assertKeysAttachable,
   deleteIfUnreferenced,
@@ -323,25 +323,14 @@ export class DataLayerAttachmentsService {
     }
 
     // A file labelled as a picture should start like one. When it does not,
-    // the file is kept (a photographer never loses a photo to this check) and
-    // is recorded as a plain file, so it is offered as a download and not
-    // passed on as a picture. A read that fails changes nothing. Any picture
-    // type passes for any picture label, so a PNG labelled JPEG is fine.
-    let mime = input.mime;
-    if (/^image\//i.test(mime)) {
-      try {
-        const got = await this.storage.streamObject(input.storageKey, owner, 'bytes=0-63');
-        const chunks: Buffer[] = [];
-        for await (const chunk of got.body) chunks.push(Buffer.from(chunk as Buffer));
-        const head = Buffer.concat(chunks);
-        if (head.length > 0 && !imageBytesMatch(mime, head)) {
-          this.log.warn(`Attachment ${input.storageKey} says ${mime} but does not start like a picture; recorded as a plain file.`);
-          mime = 'application/octet-stream';
-        }
-      } catch {
-        // keep the label as sent
-      }
-    }
+    // the file is kept and recorded as a plain file (see labelForStoredFile).
+    const mime = await labelForStoredFile(
+      this.storage,
+      input.storageKey,
+      owner,
+      input.mime,
+      (m) => this.log.warn(m),
+    );
 
     // The real size against the org's storage limit. A refused upload
     // is deleted here and nothing is attached to it.
@@ -403,6 +392,7 @@ export class DataLayerAttachmentsService {
     let added = 0;
     let removed = 0;
     let owner: { orgId: string } | undefined;
+    const checkUntil = Date.now() + 5000;
     for (const f of args.features) {
       try {
         const cur = new Map(photoDescriptors(f.properties).map((d) => [d.key, d]));
@@ -448,13 +438,18 @@ export class DataLayerAttachmentsService {
           }
           const size = await this.storage.headObjectSize(d.key, owner);
           if (size === null || size > FEATURE_ATTACHMENT_MAX_BYTES) continue;
+          // New rows only, so saving a record never re-reads its existing
+          // photos. A few seconds in total at most, then the rest keep their label.
+          const mime = Date.now() < checkUntil
+            ? await labelForStoredFile(this.storage, d.key, owner, d.mime.slice(0, 127), (m) => this.log.warn(m))
+            : d.mime.slice(0, 127);
           await this.prisma.featureAttachment.create({
             data: {
               itemId,
               layerId,
               featureId: f.featureId,
               fileName: d.name.slice(0, 255),
-              mime: d.mime.slice(0, 127),
+              mime,
               sizeBytes: size,
               storageKey: d.key,
               storageUrl: StorageService.privateApiUrl('feature-attachment', d.key),
@@ -483,13 +478,13 @@ export class DataLayerAttachmentsService {
     layerId: string,
     featureId: string,
     attachmentId: string,
-  ): Promise<{ storageKey: string; fileName: string; owner: ObjectOwner }> {
+  ): Promise<{ storageKey: string; fileName: string; mime: string; owner: ObjectOwner }> {
     const found = await this.prisma.featureAttachment.findFirst({
       where: { id: attachmentId, itemId, layerId, featureId },
-      select: { storageKey: true, fileName: true, item: { select: { orgId: true } } },
+      select: { storageKey: true, fileName: true, mime: true, item: { select: { orgId: true } } },
     });
     const row = found
-      ? { storageKey: found.storageKey, fileName: found.fileName, owner: orgOwner(found.item.orgId) }
+      ? { storageKey: found.storageKey, fileName: found.fileName, mime: found.mime, owner: orgOwner(found.item.orgId) }
       : null;
     if (!row) throw new NotFoundException('Attachment not found');
     if (!isKeyOfKind(row.storageKey, 'feature-attachment')) {
