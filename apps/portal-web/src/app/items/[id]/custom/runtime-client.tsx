@@ -18,6 +18,7 @@ import {
 import { safeNavigationUrl } from '@gratis-gis/shared-types';
 import { isSameSitePath, safeLinkHref } from '@/lib/safe-link-href';
 import { AppHeaderBar } from './app-header';
+import { targetSelectionClause } from './chart-selection-target';
 import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
 import {
@@ -5406,13 +5407,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           value,
           label: `${xLabel || selectField}: ${name}`,
           clauses: [
-            value === null
-              ? { field: target2.field, op: 'is-null', value: '' }
-              : {
-                  field: target2.field,
-                  op: target2.op ?? '==',
-                  value,
-                },
+            targetSelectionClause(target2, value),
           ],
         });
         return;
