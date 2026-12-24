@@ -88,6 +88,8 @@ export function resolveRef(ref: Ref, victim: OrgFixture, caller: OrgFixture): st
       return victim.apiKeyId ?? fail();
     case 'attachment':
       return victim.attachmentId ?? fail();
+    case 'trashFile':
+      return victim.trashFileId || fail();
     case 'notification':
       return victim.notificationId || fail();
     case 'attachmentKey':

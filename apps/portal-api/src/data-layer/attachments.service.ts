@@ -851,10 +851,10 @@ export class DataLayerAttachmentsService {
   }
 
   /** One keyset page of the files the clean-up removed from this layer and that still wait in the trash. */
-  async moveTrashList(itemId: string, layerId: string, opts: { after?: string; limit: number }) {
+  async moveTrashList(orgId: string, itemId: string, layerId: string, opts: { after?: string; limit: number }) {
     const limit = Math.min(Math.max(Math.floor(opts.limit), 1), 1000);
     const rows = await this.prisma.featureAttachmentTrash.findMany({
-      where: { itemId, layerId, ...(opts.after ? { id: { gt: opts.after } } : {}) },
+      where: { orgId, itemId, layerId, ...(opts.after ? { id: { gt: opts.after } } : {}) },
       orderBy: { id: 'asc' },
       take: limit,
       select: {

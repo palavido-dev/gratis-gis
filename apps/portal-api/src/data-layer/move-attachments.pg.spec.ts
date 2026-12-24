@@ -244,10 +244,10 @@ d('move attachments clean-up', () => {
   });
 
   it('lists the trash a page at a time, with who removed each file', async () => {
-    const first = await svc.moveTrashList(ITEM, LAYER, { limit: 1 });
+    const first = await svc.moveTrashList(ORG, ITEM, LAYER, { limit: 1 });
     expect(first.files).toHaveLength(1);
     expect(first.nextCursor).toBe(first.files[0]!.id);
-    const all = await svc.moveTrashList(ITEM, LAYER, { limit: 100 });
+    const all = await svc.moveTrashList(ORG, ITEM, LAYER, { limit: 100 });
     expect(all.files.map((f) => f.id)).toEqual([file(2), file(4), file(5)].sort());
     expect(all.files[0]).toMatchObject({ deletedBy: ME });
     const one = await svc.moveTrashFile(ITEM, LAYER, file(5));

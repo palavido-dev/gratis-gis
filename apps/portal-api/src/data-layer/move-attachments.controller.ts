@@ -141,7 +141,7 @@ export class MoveAttachmentsController {
     }
     const n = limit === undefined || limit === '' ? 500 : Number(limit);
     if (!Number.isInteger(n) || n < 1 || n > 1000) throw new BadRequestException('limit must be from 1 to 1000.');
-    return this.attachments.moveTrashList(itemId, layerId, { ...(after ? { after: after.toLowerCase() } : {}), limit: n });
+    return this.attachments.moveTrashList(user.orgId, itemId, layerId, { ...(after ? { after: after.toLowerCase() } : {}), limit: n });
   }
 
   /**
