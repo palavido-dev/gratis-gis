@@ -1,10 +1,17 @@
 # Running GratisGIS on Azure
 
-> **Status: draft. The template compiles and lints, and the secret
-> scripts pass their tests against a fake Key Vault. It has not been
-> deployed to a real subscription yet. Sections that need a real run to
-> confirm are marked "Check on first deploy". Do not rely on it for a
-> production install until that run is recorded here.**
+> **Status.** The template was deployed to a real subscription on
+> 2026-12-23 and again with a managed database on 2026-12-24. Passed on
+> Azure: first boot, install, reboot and cold-start recovery, Key Vault
+> seeding and an outage fallback, the metadata guard, the database backup to
+> Blob with the VM's identity, the file copy and its restore drill, the VM
+> backup, locks, log shipping and a point-in-time restore of the database.
+> Not yet run on Azure: restoring after losing the whole VM (a rebuild on
+> a new VM from the backups), a real Entra sign-in, a connection through Bastion,
+> alert email delivery, a full day of log volume, and the optional settings in
+> [azure-hardening.md](azure-hardening.md). Those sections still say "Check on
+> first deploy". The template is not in release 2.6.2 or earlier, so use a
+> commit of `main` until the first release that carries it.
 
 This is Azure support for self-hosted installs. It is the normal
 GratisGIS stack (Docker Compose on one Linux VM, see
@@ -107,10 +114,11 @@ is a different project, not a parameter.
   containers that keep Docker's default capabilities) drop NET_RAW in the
   Compose file, and the app services drop all capabilities. Postgres itself
   is the exception being protected.
-  Check on first deploy: from a container
+  Checked on a real install, also after a reboot: from a container
   `curl -m 3 http://169.254.169.254/metadata/instance?api-version=2021-02-01 -H Metadata:true`
-  must time out after a reboot too, and `pgbackrest info` from postgres must
-  still work.
+  times out, and `pgbackrest info` from postgres still works. Not yet
+  proven: the watcher moving the exception when the postgres container comes
+  back on a different address.
 - **User scripts:** the script network firewall is not optional on a cloud
   VM ([scripts.md](../scripts.md)). Install it as described there after the
   stack is up (`gg-script-firewall.service` and `.timer`).
@@ -371,8 +379,9 @@ than this VM too: without it the backups cannot be read.
 With the metadata guard above in place, pgBackRest reaches the identity
 only from the postgres container.
 
-Check on first deploy: that the pgBackRest in the Postgres image accepts
-`auto` and reaches the container through the subnet's service endpoint.
+Checked on a real install: the pgBackRest in the Postgres image accepts
+`auto`, reaches the container through the subnet's service endpoint, and
+completed a full backup and a restore to a chosen minute.
 
 ### File backup to Blob storage
 
@@ -516,9 +525,10 @@ set `logTransformKql` to filter the stream before it is stored, or
 estimates, not measurements: look at the workspace's Usage and estimated
 costs after the first week.
 
-Check on first deploy: that a container line arrives in `Syslog` with
-`Facility` `user`, and that the alerts for the cap exist (the second alert
-reads `_LogOperation` rows with `OverQuota`, Microsoft's documented query).
+Checked on a real install: a container line (a Keycloak sign-in event, a
+request log line) arrives in `Syslog` with `Facility` `user`. Still to check:
+that the alerts for the cap exist and fire (the second alert reads
+`_LogOperation` rows with `OverQuota`, Microsoft's documented query).
 
 ## Defender for Servers and scanning
 

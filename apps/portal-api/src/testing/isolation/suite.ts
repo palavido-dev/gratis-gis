@@ -13,6 +13,8 @@ import { Pool } from 'pg';
 
 import type { TenancyMode } from '../../common/tenancy.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { StorageService } from '../../storage/storage.service.js';
+import { memoryS3Of } from '../memory-s3.js';
 import { installQueryTripwire, type Tripwire } from '../query-tripwire.js';
 import {
   changedTables,
@@ -88,6 +90,8 @@ export function resolveRef(ref: Ref, victim: OrgFixture, caller: OrgFixture): st
       return victim.apiKeyId ?? fail();
     case 'attachment':
       return victim.attachmentId ?? fail();
+    case 'trashFile':
+      return victim.trashFileId || fail();
     case 'notification':
       return victim.notificationId || fail();
     case 'attachmentKey':
@@ -506,6 +510,10 @@ export async function startSuite(
       ? installQueryTripwire(app.app.get(PrismaService) as unknown as Record<string, unknown>)
       : undefined;
   const fx = await seedTwoOrgs(databaseUrl, app.baseUrl, app.realm);
+  // The bytes of each org's seeded attachment, which its trashed file points at too.
+  for (const o of [fx.A, fx.B]) {
+    memoryS3Of(app.app.get(StorageService)).put(`feature-attachment/${o.attachmentKey}`, 'trash-bytes', 'text/plain');
+  }
   const pool = new Pool({ connectionString: databaseUrl, max: 2 });
   return {
     mode,

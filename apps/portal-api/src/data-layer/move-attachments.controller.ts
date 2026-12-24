@@ -7,15 +7,21 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
+import { contentDisposition } from '../common/content-disposition.js';
+import { StorageService } from '../storage/storage.service.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { CLEAN_UP_PAGE_MAX } from './move-attachments.js';
 
@@ -28,6 +34,10 @@ class PageDto {
   /** The last file id of the previous page, from its `nextCursor`. */
   @IsOptional() @IsUUID() after?: string;
   @IsOptional() @IsInt() @Min(1) @Max(CLEAN_UP_PAGE_MAX) limit?: number;
+}
+
+class RestoreDto {
+  @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids!: string[];
 }
 
 class CleanUpDto extends PageDto {
@@ -49,6 +59,8 @@ export class MoveAttachmentsController {
   constructor(
     private readonly items: ItemsService,
     private readonly attachments: DataLayerAttachmentsService,
+    private readonly storage: StorageService,
+    private readonly audit: AdminAuditService,
   ) {}
 
   private async assertAccess(user: AuthUser, itemId: string, layerId: string): Promise<void> {
@@ -118,5 +130,81 @@ export class MoveAttachmentsController {
       { ...(dto.after ? { after: dto.after } : {}), ...(dto.until ? { until: new Date(dto.until) } : {}), limit: dto.limit ?? 500 },
       { staleIds: dto.staleIds ?? [], agreeOwnFileIds: dto.agreeOwnFileIds ?? [] },
     );
+  }
+
+  /** The files the clean-up removed from this layer that still wait in the trash, a page at a time. */
+  @Get('trash')
+  async trash(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('after') after?: string,
+    @Query('limit') limit?: string,
+  ) {
+    await this.assertAccess(user, itemId, layerId);
+    if (after !== undefined && after !== '' && !/^[0-9a-f-]{36}$/i.test(after)) {
+      throw new BadRequestException('after must be the id the last page ended on.');
+    }
+    const n = limit === undefined || limit === '' ? 500 : Number(limit);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) throw new BadRequestException('limit must be from 1 to 1000.');
+    return this.attachments.moveTrashList(user.orgId, itemId, layerId, { ...(after ? { after: after.toLowerCase() } : {}), limit: n });
+  }
+
+  /**
+   * The bytes of one trashed file, for the person who needs a file whose feature is gone. Same right as the
+   * clean-up itself, and written to the audit log.
+   */
+  @Get('trash/:fileId/download')
+  async trashDownload(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('fileId', new ParseUUIDPipe()) fileId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.assertAccess(user, itemId, layerId);
+    const { row, owner } = await this.attachments.moveTrashFile(user.orgId, itemId, layerId, fileId);
+    const upstream = await this.storage.streamObject(row.storageKey, owner);
+    res.on('close', () => upstream.body.destroy());
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'layer.move_trash_download',
+      targetType: 'item',
+      targetId: itemId,
+      outcome: 'succeeded',
+      detail: { layerId, fileId, sizeBytes: row.sizeBytes },
+    });
+    res.status(upstream.statusCode);
+    // Always a download, never shown inline: the file is another person's upload.
+    res.setHeader('Content-Type', 'application/octet-stream');
+    if (upstream.contentLength !== undefined) res.setHeader('Content-Length', String(upstream.contentLength));
+    res.setHeader('Content-Disposition', contentDisposition('attachment', row.fileName));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    upstream.body.pipe(res);
+  }
+
+  /** Put files the clean-up removed back, within 7 days of the removal. */
+  @Post('restore')
+  @HttpCode(200)
+  async restore(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: RestoreDto,
+  ) {
+    await this.assertAccess(user, itemId, layerId);
+    const res = await this.attachments.moveRestore(user.orgId, itemId, layerId, dto.ids);
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'layer.move_trash_restore',
+      targetType: 'item',
+      targetId: itemId,
+      outcome: 'succeeded',
+      detail: { layerId, restored: res.restored.length, skipped: res.skipped.length },
+    });
+    return res;
   }
 }
