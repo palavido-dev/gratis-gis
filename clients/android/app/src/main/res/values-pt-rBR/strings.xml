@@ -483,7 +483,9 @@
         <item quantity="one">O portal recusou %1$d foto desta coleção. Abra a caixa de saída para mantê-la ou descartá-la.</item>
         <item quantity="other">O portal recusou %1$d fotos desta coleção. Abra a caixa de saída para mantê-las ou descartá-las.</item>
     </plurals>
-    <string name="collection_download_continues">Você pode sair desta tela. O download continua.</string>
+    <string name="collection_download_continues">Você pode sair desta tela. O download continua, mesmo se você trocar de app.</string>
     <string name="collection_description_more">Mostrar mais</string>
     <string name="collection_description_less">Mostrar menos</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">Você pode sair desta tela. Mantenha o GratisGIS aberto até o download terminar.</string>
 </resources>

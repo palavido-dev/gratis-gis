@@ -480,7 +480,9 @@
         <item quantity="one">The portal refused %1$d photo from this collection. Open the Outbox to keep or discard it.</item>
         <item quantity="other">The portal refused %1$d photos from this collection. Open the Outbox to keep or discard them.</item>
     </plurals>
-    <string name="collection_download_continues">You can leave this screen. The download carries on.</string>
+    <string name="collection_download_continues">You can leave this screen. The download carries on, even if you switch apps.</string>
     <string name="collection_description_more">Show more</string>
     <string name="collection_description_less">Show less</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">You can leave this screen. Keep GratisGIS open until the download finishes.</string>
 </resources>

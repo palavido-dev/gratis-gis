@@ -6742,31 +6742,66 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can leave this screen. The download carries on."
+            "value": "You can leave this screen. The download carries on, even if you switch apps."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez quitter cet écran. Le téléchargement continue."
+            "value": "Vous pouvez quitter cet écran. Le téléchargement continue, même si vous changez d'app."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puedes salir de esta pantalla. La descarga continúa."
+            "value": "Puedes salir de esta pantalla. La descarga continúa, incluso si cambias de app."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter."
+            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, auch wenn du die App wechselst."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você pode sair desta tela. O download continua."
+            "value": "Você pode sair desta tela. O download continua, mesmo se você trocar de app."
+          }
+        }
+      }
+    },
+    "collection_download_continues_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can leave this screen. Keep GratisGIS open until the download finishes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez quitter cet écran. Gardez GratisGIS ouvert jusqu'à la fin du téléchargement."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes salir de esta pantalla. Mantén GratisGIS abierto hasta que termine la descarga."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst diesen Bildschirm verlassen. Lass GratisGIS geöffnet, bis der Download abgeschlossen ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode sair desta tela. Mantenha o GratisGIS aberto até o download terminar."
           }
         }
       }

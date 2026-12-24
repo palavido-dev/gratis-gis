@@ -483,7 +483,9 @@
         <item quantity="one">Le portail a refusé %1$d photo de cette collection. Ouvrez la boîte d\'envoi pour la garder ou l\'écarter.</item>
         <item quantity="other">Le portail a refusé %1$d photos de cette collection. Ouvrez la boîte d\'envoi pour les garder ou les écarter.</item>
     </plurals>
-    <string name="collection_download_continues">Vous pouvez quitter cet écran. Le téléchargement continue.</string>
+    <string name="collection_download_continues">Vous pouvez quitter cet écran. Le téléchargement continue, même si vous changez d\'app.</string>
     <string name="collection_description_more">Afficher plus</string>
     <string name="collection_description_less">Afficher moins</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">Vous pouvez quitter cet écran. Gardez GratisGIS ouvert jusqu\'à la fin du téléchargement.</string>
 </resources>

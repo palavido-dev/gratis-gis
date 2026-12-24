@@ -199,7 +199,7 @@ struct CollectionPageView<Extras: View>: View {
         if state.running {
             HStack(spacing: Spacing.s12) {
                 ProgressView()
-                Text("collection_download_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                Text("collection_download_continues_ios").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
         }
         Button(action: actions.download) {
