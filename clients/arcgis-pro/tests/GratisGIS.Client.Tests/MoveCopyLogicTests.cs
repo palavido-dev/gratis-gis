@@ -469,6 +469,54 @@ public class AttachmentPlannerTests
         Assert.Empty(p.MatchedWithoutHash);
     }
 
+    // ---- a replaced file goes only once its new copy is confirmed
+
+    [Fact]
+    public void A_file_being_replaced_is_not_stale_until_its_new_copy_is_confirmed()
+    {
+        var old = L("a", "IMG.jpg", 10, "old-hash");
+        var changed = S("a", "IMG.jpg", 10, "new-hash", id: 7);
+        var p = Plan(new[] { changed }, new[] { old });
+        Assert.Single(p.Upload);
+        Assert.Empty(p.StaleIds());
+        Assert.Empty(p.ReleasedAfterUpload(new HashSet<long>()));
+    }
+
+    [Fact]
+    public void When_the_upload_fails_in_between_the_old_copy_is_kept()
+    {
+        var old = L("a", "IMG.jpg", 10, "old-hash");
+        var p = Plan(new[] { S("a", "IMG.jpg", 10, "new-hash", id: 7) }, new[] { old });
+        // Another file uploaded fine, this one did not.
+        Assert.Empty(p.ReleasedAfterUpload(new HashSet<long> { 99 }));
+    }
+
+    [Fact]
+    public void Once_the_new_copy_is_confirmed_the_old_one_is_released()
+    {
+        var old = L("a", "IMG.jpg", 10, "old-hash");
+        var p = Plan(new[] { S("a", "IMG.jpg", 10, "new-hash", id: 7) }, new[] { old });
+        Assert.Equal(new[] { old.Id }, p.ReleasedAfterUpload(new HashSet<long> { 7 }));
+    }
+
+    [Fact]
+    public void A_file_with_nothing_coming_in_its_place_is_stale_at_once()
+    {
+        var gone = L("a", "old.jpg", 10, "h9");
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { gone, L("a", "x.jpg", 10, "h1") });
+        Assert.Contains(gone.Id, p.StaleIds());
+    }
+
+    [Fact]
+    public void The_next_run_after_a_confirmed_replacement_sees_the_old_file_as_plain_stale()
+    {
+        var old = L("a", "IMG.jpg", 10, "old-hash");
+        var nw = L("a", "IMG (2).jpg", 10, "new-hash");
+        var p = Plan(new[] { S("a", "IMG.jpg", 10, "new-hash", id: 7) }, new[] { old, nw });
+        Assert.Empty(p.Upload);
+        Assert.Equal(new[] { old.Id }, p.StaleIds());
+    }
+
     // ---- names on the portal record
 
     [Fact]

@@ -24,16 +24,33 @@ public sealed record AttachmentPlan(
     /// <summary>Source files the add-in could not read.</summary>
     IReadOnlyList<SourceAttachment> Unreadable,
     /// <summary>Files this layer's own earlier moves uploaded that the source no longer has. Null when the plan stops: a plan that stops has no stale list at all.</summary>
-    IReadOnlyList<LedgerEntry>? Stale)
+    IReadOnlyList<LedgerEntry>? Stale,
+    /// <summary>Stale files whose replacement is still to be uploaded, with the uploads that replace them. Null when the plan stops.</summary>
+    IReadOnlyList<ReplacedFile>? Replaced = null)
 {
     /// <summary>An unreadable file stops the move. A stopped plan uploads nothing and removes nothing.</summary>
     public bool Stops => Unreadable.Count > 0;
 
-    /// <summary>What the clean-up may remove. Refuses unless the plan is complete, so a stopped plan can never be read as "everything is stale".</summary>
+    /// <summary>
+    /// What the clean-up may remove now. Refuses unless the plan is complete, so a stopped plan can never be read as
+    /// "everything is stale". A file whose replacement is not on the portal yet is not in this list: see <see cref="ReleasedAfterUpload"/>.
+    /// </summary>
     public IReadOnlyList<string> StaleIds()
     {
         if (Stops || Stale is null) throw new InvalidOperationException("The attachment plan is not complete, so nothing may be cleaned up.");
-        return Stale.Select(s => s.Id).ToList();
+        var held = (Replaced ?? Array.Empty<ReplacedFile>()).Select(r => r.Old.Id).ToHashSet();
+        return Stale.Where(s => !held.Contains(s.Id)).Select(s => s.Id).ToList();
+    }
+
+    /// <summary>
+    /// The replaced files that may go now, because every upload that replaces them is confirmed on the portal
+    /// (<paramref name="confirmedAttachmentIds"/> are source attachment ids the add-in saw registered). A file whose
+    /// replacement failed to upload is not released: the portal keeps the old copy rather than ending with neither.
+    /// </summary>
+    public IReadOnlyList<string> ReleasedAfterUpload(IReadOnlySet<long> confirmedAttachmentIds)
+    {
+        if (Stops || Replaced is null) throw new InvalidOperationException("The attachment plan is not complete, so nothing may be cleaned up.");
+        return Replaced.Where(r => r.ReplacedBy.All(u => confirmedAttachmentIds.Contains(u.AttachmentId))).Select(r => r.Old.Id).ToList();
     }
 
     /// <summary>One line per problem or change, naming the record by the OBJECTID Pro shows, with the file and what to do.</summary>
@@ -51,6 +68,9 @@ public sealed record AttachmentPlan(
 
     internal static string Size(long b) => b >= 1L << 20 ? $"{b / (double)(1L << 20):0.#} MB" : b >= 1L << 10 ? $"{b / 1024.0:0.#} KB" : $"{b} bytes";
 }
+
+/// <summary>A file of this move that the source no longer has as it was, with the upload(s) that take its place.</summary>
+public sealed record ReplacedFile(LedgerEntry Old, IReadOnlyList<SourceAttachment> ReplacedBy);
 
 /// <summary>One recorded step of a move, from the portal's move history.</summary>
 /// <param name="From">The state before the step, null for the first step of a layer.</param>
@@ -165,7 +185,15 @@ public static class AttachmentPlanner
 
         var stale = ledgerList.Where(l => l.CopyJobId is not null && currentMoveJobs.Contains(l.CopyJobId)
             && liveFeatureKeys.Contains(l.FeatureKey) && !used.Contains(l.Id)).ToList();
-        return new AttachmentPlan(upload, there, weak, renamed, Array.Empty<SourceAttachment>(), stale);
+        // A stale file with an upload of its own name coming is a replacement: it goes only after the new copy is confirmed.
+        var replaced = new List<ReplacedFile>();
+        foreach (var old in stale)
+        {
+            var coming = upload.Where(u => u.FeatureKey == old.FeatureKey &&
+                string.Equals(Family(u.OriginalName ?? u.FileName), Family(old.FileName), StringComparison.OrdinalIgnoreCase)).ToList();
+            if (coming.Count > 0) replaced.Add(new ReplacedFile(old, coming));
+        }
+        return new AttachmentPlan(upload, there, weak, renamed, Array.Empty<SourceAttachment>(), stale, replaced);
     }
 
     /// <summary>
