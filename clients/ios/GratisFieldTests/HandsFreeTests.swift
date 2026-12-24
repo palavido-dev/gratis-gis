@@ -167,6 +167,17 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.canShowProblem, "a cover holds it too")
     }
 
+    func testAStopWhileASheetIsUpWaitsForItAndIsThenSaid() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.sheetUp = true
+        hands.micStopped(.unavailable)
+        XCTAssertFalse(hands.canShowProblem, "an alert from under the details sheet would be dropped")
+        XCTAssertEqual(hands.problem, .unavailable, "kept for after the sheet")
+        hands.sheetUp = false
+        XCTAssertTrue(hands.canShowProblem)
+        XCTAssertEqual(hands.problem, .unavailable)
+    }
+
     func testAStopStaysForAFormOpenForAsLongAsItTakes() async {
         let (hands, _, _, _) = await makeSession()
         hands.covered = true

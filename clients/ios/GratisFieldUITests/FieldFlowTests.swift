@@ -204,6 +204,31 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
+    /// Listening stops while a sheet of the map is up (the Layers sheet stands for any of them): the stop is said once
+    /// the sheet has been closed, not lost under it.
+    func testHandsFreeStopWhileASheetIsUpIsSaidAfterIt() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        app.buttons["Layers"].tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")
+        close.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 15), "the stop was lost behind the sheet")
+        XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+        app.terminate()
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)

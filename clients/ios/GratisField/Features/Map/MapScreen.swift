@@ -556,7 +556,8 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
-            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil))
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil,
+                                       sheetUp: anySheetUp, forgetAlert: { locateDialog = nil }))
     }
 
     /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
@@ -567,6 +568,12 @@ struct MapScreen: View {
                 .frame(minHeight: Spacing.touchTarget)
         }
         .accessibilityLabel(Text("collection_drafts_title"))
+    }
+
+    /// Any sheet of the map is on screen. A stop message waits for them all: an alert from under a sheet is dropped.
+    private var anySheetUp: Bool {
+        showMore || !tapChoices.isEmpty || showRecent || showDrafts || previewDraft != nil || showList || showDownload
+            || shown != nil || showLayers || showTrace
     }
 
     private var withDetails: some View {
@@ -588,6 +595,12 @@ struct MapScreen: View {
                 LayersSheet(content: content, model: model, online: connectivity.online, previews: previews,
                             onOfflineMaps: { choice in moreChoice = choice; showLayers = false })
                     .presentationDetents([.medium, .large])
+            }
+        }
+        .onChange(of: showLayers) { open in
+            // UI tests: listening stops while a sheet is up, to check the stop message waits for it.
+            if open, UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_sheet" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { handsFree.micStopped(.unavailable) }
             }
         }
         .task {
