@@ -123,6 +123,13 @@ export type RestoreJob = {
   claim: string;
 };
 
+/** Thrown inside a job when the person it runs as may no longer restore the layer. */
+export class JobAccessLost extends Error {
+  constructor() {
+    super('The person this job runs as no longer has access to the layer.');
+  }
+}
+
 export type RestoreRunRowView = {
   id: string;
   action: 'update' | 'create' | 'delete' | 'none';
@@ -363,22 +370,27 @@ export class RestoreApplyService {
     // More than one request can do: keep the chosen records with the run and
     // let the background worker write them.
     const queued = picked.length > RESTORE_APPLY_MAX;
-    const run = (
-      await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        INSERT INTO restore_run (org_id, item_id, layer_key, user_id, search_id, from_time, to_time, mode,
-                                 remove_added, include_edited_after, counts, status, work)
-        VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${s.id}::uuid, ${s.from}, ${s.to},
-                ${options.mode}, ${options.removeAdded}, ${options.includeEditedAfter},
-                ${JSON.stringify({ selected: picked.length, restored: 0, partly: 0, skipped: 0 })}::jsonb,
-                ${queued ? 'queued' : 'applying'}, ${queued ? 'apply' : null})
-        RETURNING id::text AS id`)
-    )[0]!.id;
-    if (queued) {
-      await this.prisma.$executeRaw(Prisma.sql`
-        INSERT INTO restore_run_pick (run_id, org_id, picked)
-        VALUES (${run}::uuid, ${user.orgId}::uuid, ${JSON.stringify(picked)}::jsonb)`);
-      return { run: await this.getRun(user.id, run, itemId, layerKey) };
-    }
+    const counts = JSON.stringify({ selected: picked.length, restored: 0, partly: 0, skipped: 0 });
+    // A queued run and its chosen records are saved together: a worker must never
+    // find the run without them, and a failure must leave neither behind.
+    const run = await this.prisma.$transaction(async (tx) => {
+      const made = (
+        await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          INSERT INTO restore_run (org_id, item_id, layer_key, user_id, search_id, from_time, to_time, mode,
+                                   remove_added, include_edited_after, counts, status, work)
+          VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${s.id}::uuid, ${s.from}, ${s.to},
+                  ${options.mode}, ${options.removeAdded}, ${options.includeEditedAfter},
+                  ${counts}::jsonb, ${queued ? 'queued' : 'applying'}, ${queued ? 'apply' : null})
+          RETURNING id::text AS id`)
+      )[0]!.id;
+      if (queued) {
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO restore_run_pick (run_id, org_id, picked)
+          VALUES (${made}::uuid, ${user.orgId}::uuid, ${JSON.stringify(picked)}::jsonb)`);
+      }
+      return made;
+    });
+    if (queued) return { run: await this.getRun(user.id, run, itemId, layerKey) };
 
     try {
       const stopped = await this.applyLoop({
@@ -424,6 +436,8 @@ export class RestoreApplyService {
     picked: PickedCandidate[];
     options: RestoreOptions;
     claim?: string;
+    /** Asked before each chunk of a background job; false ends the job. */
+    stillAllowed?: () => Promise<boolean>;
   }): Promise<boolean> {
     const { user, itemId, layerKey, picked, options } = a;
     const scope = dataLayerScope(itemId, layerKey);
@@ -431,6 +445,7 @@ export class RestoreApplyService {
     const check = fieldCheck(schema.fields);
     const principal = { sub: user.id, displayName: user.username ?? '' };
     for (let i = 0; i < picked.length; i += CHUNK) {
+      if (a.stillAllowed && !(await a.stillAllowed())) throw new JobAccessLost();
       const chunk = picked.slice(i, i + CHUNK);
       const done = await this.dataLayer.commitLayerSync(
         itemId,
@@ -977,8 +992,7 @@ export class RestoreApplyService {
       undoneBy: r.undone_by ? { id: r.undone_by, name: r.undone_by_name ?? 'Someone' } : null,
       background: r.work !== null,
       note: r.note,
-      undoProgress:
-        r.undo_total !== null ? { done: r.undo_done ?? 0, total: r.undo_total } : null,
+      undoProgress: r.undo_total !== null ? { done: r.undo_done ?? 0, total: r.undo_total } : null,
     };
   }
 
@@ -1096,6 +1110,7 @@ export class RestoreApplyService {
     itemId: string,
     layerKey: string,
     claim?: string,
+    stillAllowed?: () => Promise<boolean>,
   ): Promise<void> {
     const scope = dataLayerScope(itemId, layerKey);
     const schema = await this.features.loadLayerSchema(itemId, layerKey);
@@ -1110,6 +1125,7 @@ export class RestoreApplyService {
       written_obs: string;
     };
     for (;;) {
+      if (stillAllowed && !(await stillAllowed())) throw new JobAccessLost();
       const more = await this.dataLayer.commitLayerSync(
         itemId,
         layerKey,
@@ -1313,9 +1329,10 @@ export class RestoreApplyService {
   // --- Background jobs (restores and undos of more than 500 records) -----
 
   /**
-   * Stops a restore that is queued or running in the background. Records
-   * already written stay written (the run becomes "partial", which can be
-   * undone); one that never started becomes "cancelled".
+   * Stops a restore or an undo that is queued or running in the background.
+   * Records already written stay as they are (the run becomes "partial", which
+   * can be undone, or undone again); a restore that never started becomes
+   * "cancelled".
    */
   async cancel(
     user: AuthUser,
@@ -1329,17 +1346,24 @@ export class RestoreApplyService {
       UPDATE restore_run
       SET status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'partial' END,
           finished_at = now(), work = NULL,
-          note = ${`Stopped by ${name}.`}
+          note = CASE WHEN work = 'undo'
+                      THEN ${`The undo was stopped by ${name}. What was undone stays undone; undo it again to finish.`}
+                      ELSE ${`Stopped by ${name}.`} END
       WHERE id = ${runId}::uuid AND item_id = ${itemId}::uuid AND layer_key = ${layerKey}
-        AND work = 'apply' AND status IN ('queued', 'applying')
+        AND work IS NOT NULL AND status IN ('queued', 'applying', 'undoing')
       RETURNING id::text AS id`);
     if (stopped.length === 0) {
       throw new HttpException(
-        { message: 'Only a restore that is waiting or running in the background can be stopped.' },
+        {
+          message:
+            'Only a restore or undo that is waiting or running in the background can be stopped.',
+        },
         HttpStatus.CONFLICT,
       );
     }
-    await this.prisma.$executeRaw(Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${runId}::uuid`);
+    await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${runId}::uuid`,
+    );
     return { run: await this.getRun(user.id, runId, itemId, layerKey) };
   }
 
@@ -1391,7 +1415,11 @@ export class RestoreApplyService {
       work: r.work,
       searchId: r.search_id,
       to: r.to_time,
-      options: { mode: r.mode, removeAdded: r.remove_added, includeEditedAfter: r.include_edited_after },
+      options: {
+        mode: r.mode,
+        removeAdded: r.remove_added,
+        includeEditedAfter: r.include_edited_after,
+      },
       claim: r.claim,
     };
   }
@@ -1410,14 +1438,20 @@ export class RestoreApplyService {
       SET status = 'partial', finished_at = now(), work = NULL, note = ${note}
       WHERE id = ${job.id}::uuid AND work_claimed_at::text = ${job.claim}
         AND status IN ('applying', 'undoing')`);
-    await this.prisma.$executeRaw(Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${job.id}::uuid`);
+    await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${job.id}::uuid`,
+    );
   }
 
   /** Does a claimed job, as the person who ran it (or undid it). */
-  async runJob(job: RestoreJob, user: AuthUser): Promise<void> {
+  async runJob(
+    job: RestoreJob,
+    user: AuthUser,
+    stillAllowed?: () => Promise<boolean>,
+  ): Promise<void> {
     if (job.work === 'undo') {
       try {
-        await this.undoLoop(user, job.id, job.itemId, job.layerKey, job.claim);
+        await this.undoLoop(user, job.id, job.itemId, job.layerKey, job.claim, stillAllowed);
       } catch (e) {
         if (e instanceof HttpException && e.getStatus() === HttpStatus.CONFLICT) {
           this.log.warn(`Undo of restore ${job.id} was taken over; leaving it to the other worker`);
@@ -1434,7 +1468,15 @@ export class RestoreApplyService {
     // The records still to write: the frozen choice, less those an earlier try already handled.
     const stored = await this.prisma.$queryRaw<Array<{ picked: unknown }>>(Prisma.sql`
       SELECT picked FROM restore_run_pick WHERE run_id = ${job.id}::uuid`);
-    const all = (stored[0]?.picked ?? []) as Array<
+    if (!stored[0]) {
+      // Never "applied" with nothing written: say what happened.
+      await this.failJob(
+        job,
+        'This restore lost its chosen records and could not start. Nothing was changed. Run the search again.',
+      );
+      return;
+    }
+    const all = stored[0].picked as Array<
       Omit<PickedCandidate, 'firstTx' | 'lastTx'> & { firstTx: string; lastTx: string }
     >;
     const handled = new Set(
@@ -1456,6 +1498,7 @@ export class RestoreApplyService {
       picked: pending,
       options: job.options,
       claim: job.claim,
+      ...(stillAllowed ? { stillAllowed } : {}),
     });
     if (stopped) {
       this.log.warn(`Restore run ${job.id} was stopped`);
@@ -1464,6 +1507,8 @@ export class RestoreApplyService {
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE restore_run SET status = 'applied', finished_at = now(), work = NULL
       WHERE id = ${job.id}::uuid AND status = 'applying' AND work_claimed_at::text = ${job.claim}`);
-    await this.prisma.$executeRaw(Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${job.id}::uuid`);
+    await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_run_pick WHERE run_id = ${job.id}::uuid`,
+    );
   }
 }

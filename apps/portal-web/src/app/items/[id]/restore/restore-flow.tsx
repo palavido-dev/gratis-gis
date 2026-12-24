@@ -1674,9 +1674,9 @@ function DoneStep(props: {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {active && run.status !== 'undoing' ? (
+        {active ? (
           <button type="button" className={btn} disabled={props.undoing} onClick={props.onStop}>
-            Stop it
+            {run.status === 'undoing' ? 'Stop the undo' : 'Stop it'}
           </button>
         ) : null}
         {!undone && !active && run.status !== 'cancelled' ? (

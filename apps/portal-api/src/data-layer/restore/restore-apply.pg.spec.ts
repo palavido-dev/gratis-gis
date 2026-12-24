@@ -973,6 +973,78 @@ d('restore apply and undo', () => {
       expect(new Set(await conditions(ids))).toEqual(new Set(['good']));
     });
 
+    it('never says applied for a run whose chosen records are missing, and saves run and records together', async () => {
+      const { ids, from, to } = await seedMistakes(505, 8000);
+      const s = await find(sam, from, to, SAM);
+      // The records cannot be saved: nothing is left behind, so no worker can find a run without them.
+      const before = (await pool.query(`SELECT count(*)::int AS n FROM restore_run`)).rows[0].n;
+      await pool.query(`ALTER TABLE restore_run_pick RENAME TO restore_run_pick_off`);
+      try {
+        await expect(apply(sam, s, { entities: ids })).rejects.toBeDefined();
+      } finally {
+        await pool.query(`ALTER TABLE restore_run_pick_off RENAME TO restore_run_pick`);
+      }
+      expect((await pool.query(`SELECT count(*)::int AS n FROM restore_run`)).rows[0].n).toBe(
+        before,
+      );
+      expect(await applier.claimJob()).toBeNull();
+
+      // A run that somehow has no records (kept apart from the run) ends with a note, never as applied.
+      const out = await apply(sam, s, { entities: ids });
+      await pool.query(`DELETE FROM restore_run_pick WHERE run_id = $1`, [out.run.id]);
+      const job = (await applier.claimJob())!;
+      await applier.runJob(job, sam);
+      const run = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(run.status).toBe('partial');
+      expect(run.note).toMatch(/Nothing was changed/);
+      expect(run.counts.restored).toBe(0);
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+    });
+
+    it('asks again before each chunk whether the person may still restore, and a background undo can be stopped', async () => {
+      const { ids, from, to } = await seedMistakes(600, 10_000);
+      const s = await find(sam, from, to, SAM);
+      const out = await apply(sam, s, { entities: ids });
+      const job = (await applier.claimJob())!;
+      let asked = 0;
+      await expect(
+        applier.runJob(job, sam, async () => {
+          asked += 1;
+          return asked === 1; // yes before the first chunk, no before the second
+        }),
+      ).rejects.toThrow(/no longer has access/);
+      await applier.failJob(job, 'The restore stopped because the person no longer has access.');
+      const run = await applier.getRun(SAM, out.run.id, ITEM, SITES);
+      expect(run.status).toBe('partial');
+      expect(run.counts.restored).toBe(250);
+      expect(run.note).toMatch(/no longer has access/);
+
+      // What it did can be undone (250 records, so in the request).
+      const undone = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(undone.run.status).toBe('undone');
+      expect(undone.run.undoCounts).toEqual({ undone: 250, skipped: 0 });
+    });
+
+    it('stops a waiting background undo, which stays as it was and can be undone again', async () => {
+      const { ids, from, to } = await seedMistakes(520, 12_000);
+      const s = await find(sam, from, to, SAM);
+      const out = await apply(sam, s, { entities: ids });
+      await applier.runJob((await applier.claimJob())!, sam);
+      const undoing = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(undoing.run).toMatchObject({ status: 'undoing', background: true });
+      const stopped = await applier.cancel(sam, out.run.id, ITEM, SITES);
+      expect(stopped.run.status).toBe('partial');
+      expect(stopped.run.note).toMatch(/undo was stopped/);
+      expect(await applier.claimJob()).toBeNull();
+      expect(new Set(await conditions(ids))).toEqual(new Set(['good']));
+      // Undo again: it goes to the worker and finishes.
+      const again = await applier.undo(sam, out.run.id, ITEM, SITES);
+      expect(again.run.background).toBe(true);
+      await applier.runJob((await applier.claimJob())!, sam);
+      expect((await applier.getRun(SAM, out.run.id, ITEM, SITES)).status).toBe('undone');
+      expect(new Set(await conditions(ids))).toEqual(new Set(['poor']));
+    });
+
     it('a job that cannot go on ends as partial with a note, and can still be undone', async () => {
       const { ids, from, to } = await seedMistakes(505, 6000);
       const s = await find(sam, from, to, SAM);

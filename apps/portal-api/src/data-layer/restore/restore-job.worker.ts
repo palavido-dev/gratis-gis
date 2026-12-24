@@ -7,7 +7,7 @@ import { ItemsService } from '../../items/items.service.js';
 import { SharingService } from '../../items/sharing.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { authorizeRestore } from './restore-access.js';
-import { RestoreApplyService, type RestoreJob } from './restore-apply.service.js';
+import { JobAccessLost, RestoreApplyService, type RestoreJob } from './restore-apply.service.js';
 
 /**
  * Runs the restores and undos of more than 500 records (restore to a time,
@@ -79,17 +79,16 @@ export class RestoreJobWorker implements OnModuleInit {
     try {
       const user = await this.liveUser(job);
       if (!user) {
-        await this.restore.failJob(
-          job,
-          job.work === 'undo'
-            ? 'The undo stopped because the person who started it no longer has access. Undo it again from a person who does.'
-            : 'The restore stopped because the person who started it no longer has access to this layer.',
-        );
+        await this.restore.failJob(job, this.lostAccessNote(job));
         return;
       }
       try {
-        await this.restore.runJob(job, user);
+        await this.restore.runJob(job, user, async () => (await this.liveUser(job)) !== null);
       } catch (err) {
+        if (err instanceof JobAccessLost) {
+          await this.restore.failJob(job, this.lostAccessNote(job));
+          return;
+        }
         this.log.error(`Restore job ${job.id} stopped: ${msg(err)}`);
         await this.restore.failJob(
           job,
@@ -101,6 +100,12 @@ export class RestoreJobWorker implements OnModuleInit {
     } finally {
       clearInterval(beat);
     }
+  }
+
+  private lostAccessNote(job: RestoreJob): string {
+    return job.work === 'undo'
+      ? 'The undo stopped because the person who started it no longer has access. What was undone stays undone; undo it again from a person who has access.'
+      : 'The restore stopped because the person who started it no longer has access to this layer. What was restored stays; you can undo it.';
   }
 
   /** The person the job runs as, if they may still restore this layer. */
