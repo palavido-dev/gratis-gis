@@ -122,6 +122,9 @@ final class HandsFreeState: ObservableObject {
         }
     }
 
+    /// A form was opened while an alert was up (see `MapScreen.building`): logged, so a run shows the order.
+    func noteAlertWait() { MapOpenLog.note("voice: a form was opened while an alert was up; the alert is said after the form") }
+
     /// The map has gone (left, not covered): nothing waits to be said on it.
     func mapClosed() {
         alerts?.clear()

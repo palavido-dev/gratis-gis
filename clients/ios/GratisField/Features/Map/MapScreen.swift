@@ -403,13 +403,15 @@ struct MapScreen: View {
             assistiveTechOn = Self.assistiveTechIsOn
         }
         .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
-        .alert(alertTitle, isPresented: Binding(get: { alerts.current != nil }, set: { if !$0 { alerts.answered() } })) {
+        .alert(alertTitle, isPresented: Binding(get: { alerts.current != nil }, set: { _ in })) {
+            // Only a tapped button is an answer: SwiftUI may reset the binding itself when it drops an alert.
             if alertOpensSettings {
                 Button(String(localized: "capture_settings_open")) {
+                    alerts.answered()
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             }
-            Button(String(localized: alertCloseKey), role: .cancel) {}
+            Button(String(localized: alertCloseKey), role: .cancel) { alerts.answered() }
         } message: { alertMessage }
         .fieldScreen(title: title, onBack: { handsFree.end(); dismiss() }, choices: titleMenuShown ? titleChoices : [], onChoose: switchCollection) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
@@ -1365,10 +1367,23 @@ struct MapScreen: View {
     /// A form is being built: the map counts as covered from now, so a voice stop that arrives meanwhile waits for the
     /// form to leave instead of colliding with its cover. It stays on once the cover is up (its dismissal turns it off).
     private func building<T>(_ make: () async throws -> T) async throws -> T {
+        // An alert is on screen as hands-free opens a form (the person said "point" with the alert up): the form's cover
+        // would be dropped over it. Going covered puts the alert back in the queue (nothing is lost, it is said after the
+        // form), and the form waits for the alert's dismissal to finish before it presents. With the screen off, the
+        // person is told something is waiting.
+        let alertWasUp = alerts.current != nil
+        if alertWasUp, !handsFree.visible {
+            handsFree.mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "a message is waiting, open the app", line: "Message waiting"))
+        }
+        defer { if alertWasUp { handsFree.noteAlertWait() } }
         handsFree.covered = true
         handsFree.formsBuilding += 1
         defer { handsFree.formsBuilding -= 1 }
-        do { return try await make() } catch {
+        do {
+            let made = try await make()
+            if alertWasUp { try? await Task.sleep(nanoseconds: 700_000_000) }
+            return made
+        } catch {
             // Another form (or the scanner) may be up: only turn it off when nothing is.
             handsFree.coverDismissed(stillCovered: formModel != nil || showScan)
             throw error

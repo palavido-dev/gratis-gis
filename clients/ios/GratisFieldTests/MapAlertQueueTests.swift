@@ -199,15 +199,15 @@ final class MapAlertQueuePutBackTests: XCTestCase {
         XCTAssertEqual(q.current, stop)
     }
 
-    func testAnAlertThePersonAnsweredInThatInstantIsNotSaidTwice() {
+    func testAnAnswerFromAnAlertThatIsNotOnScreenChangesNothing() {
         let q = makeQueue()
         q.add(stop)
         q.setSheet(true)
         q.answered()
-        XCTAssertTrue(q.pending.isEmpty, "the answer arrived after it was put back: it is gone for good")
+        XCTAssertEqual(q.pending, [stop], "a put-back alert is not on screen: only a tap on a shown alert is an answer")
         q.setSheet(false)
         settle()
-        XCTAssertNil(q.current)
+        XCTAssertEqual(q.current, stop)
     }
 
     func testAnAnswerBeforeTheSheetLeavesNothingToPutBack() {

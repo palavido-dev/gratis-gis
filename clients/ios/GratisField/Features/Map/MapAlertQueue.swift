@@ -30,9 +30,6 @@ final class MapAlertQueue: ObservableObject {
     @Published private(set) var current: MapAlert?
     /// The entry behind `current`, kept so it can be put back at the front if the screen turns out not to have shown it.
     private var currentEntry: Entry?
-    /// An alert that was put back because a cover or sheet went up as it was shown. If the person did answer it in that
-    /// instant, the answer arrives while it waits here, and it is then dropped rather than said a second time.
-    private var putBack: Entry?
 
     private struct Entry {
         let alert: MapAlert
@@ -76,16 +73,11 @@ final class MapAlertQueue: ObservableObject {
     /// Any sheet of the map is up.
     func setSheet(_ up: Bool) { set(&sheet, up) }
 
-    /// The person answered the alert that was on screen.
+    /// The person tapped a button of the alert on screen. Only a tap counts: SwiftUI may reset the alert's own binding
+    /// when it drops an alert, so that is never taken as an answer. An alert put back in the queue is not on screen, so
+    /// nothing can answer it.
     func answered() {
-        guard current != nil else {
-            // The alert was put back a moment ago, but the person had in fact answered it: it is not said again.
-            if let gone = putBack {
-                waiting.removeAll { $0.alert == gone.alert }
-                putBack = nil
-            }
-            return
-        }
+        guard current != nil else { return }
         current = nil
         currentEntry = nil
         settle()
@@ -94,7 +86,6 @@ final class MapAlertQueue: ObservableObject {
     /// The map has gone: nothing is left to say on it.
     func clear() {
         waiting.removeAll()
-        putBack = nil
         current = nil
         currentEntry = nil
         generation += 1
@@ -109,7 +100,6 @@ final class MapAlertQueue: ObservableObject {
             // instant, and it would never be asked for again. Put it back at the front; it shows after the cover has gone.
             if let entry = currentEntry {
                 waiting.insert(entry, at: 0)
-                putBack = entry
                 current = nil
                 currentEntry = nil
             }
@@ -137,7 +127,6 @@ final class MapAlertQueue: ObservableObject {
             if next.stillNeeded() {
                 current = next.alert
                 currentEntry = next
-                putBack = nil
                 next.onShow()
                 return
             }
