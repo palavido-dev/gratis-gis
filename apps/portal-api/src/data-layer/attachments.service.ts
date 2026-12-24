@@ -257,6 +257,11 @@ export class DataLayerAttachmentsService {
        *  repair re-registering a saved submission). Accepted without
        *  a presign grant, which is pruned after two days. */
       storedKeys?: readonly string[];
+      /**
+       * The copy job this file is part of. Refused unless it is a guarded replace import of the caller's
+       * own on this layer, so nobody can hide their own edits as part of a copy.
+       */
+      copyJobId?: string;
     } = {},
   ): Promise<FeatureAttachment> {
     if (
@@ -266,6 +271,17 @@ export class DataLayerAttachmentsService {
       throw new BadRequestException(
         'storageKey is not an attachment upload',
       );
+    }
+    if (opts.copyJobId !== undefined) {
+      const job = await this.prisma.importJob.findFirst({
+        where: { id: opts.copyJobId, itemId, layerId, createdBy: userId, mode: 'replace', guardEdits: true },
+        select: { id: true },
+      });
+      if (!job) {
+        throw new BadRequestException(
+          'copyJobId is not a guarded replace import of yours on this layer, so these attachments cannot be marked as part of a copy.',
+        );
+      }
     }
     // The prefix alone does not make the key this caller's: attachment
     // URLs carry the key to every download-tier reader, and remove()
@@ -347,6 +363,7 @@ export class DataLayerAttachmentsService {
         storageKey: input.storageKey,
         storageUrl: StorageService.privateApiUrl('feature-attachment', input.storageKey),
         createdBy: userId,
+        ...(opts.copyJobId !== undefined ? { copyJobId: opts.copyJobId } : {}),
       },
       select: ATTACHMENT_PUBLIC_SELECT,
     });

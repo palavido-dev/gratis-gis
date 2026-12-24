@@ -1205,6 +1205,25 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  */
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
+/**
+ * How many attachments a layer holds and a fingerprint of their ids, read on the given connection.
+ * Files a copy job uploaded as part of the copy are left out: they are the copy, not an edit of it.
+ */
+export async function attachmentSnapshot(
+  writer: Pick<import('./copy-writer.js').CopyWriter, 'query'>,
+  itemId: string,
+  layerId: string,
+): Promise<{ count: number; signature: string }> {
+  const r = await writer.query<{ n: number; sig: string | null }>(
+    `SELECT count(*)::int AS n, md5(string_agg(id::text, ',' ORDER BY id)) AS sig
+     FROM feature_attachment
+     WHERE item_id = $1::uuid AND layer_id = $2
+       AND copy_job_id IS NULL`,
+    [itemId, layerId],
+  );
+  return { count: r.rows[0]?.n ?? 0, signature: r.rows[0]?.sig ?? '' };
+}
+
 function asItemData(value: unknown): {
   version?: number;
   layers?: Array<Record<string, unknown>>;
@@ -1473,6 +1492,11 @@ export class DataLayerEngine {
        * whole copy is rolled back.
        */
       expectSyncVersion?: number;
+      /**
+       * A replace import: record where it left the layer (syncVersion, time, attachments) in the same
+       * transaction, so a guarded replace later has a copy point to compare with.
+       */
+      recordCopyPoint?: boolean;
     },
   ): Promise<{ wrote: boolean; syncVersion: number }> {
     const scope = this.scope(args.itemId, args.layerId);
@@ -1543,6 +1567,26 @@ export class DataLayerEngine {
       const layer = data?.layers?.find((l) => l.id === args.layerId);
       const prev =
         layer && typeof layer.syncVersion === 'number' ? layer.syncVersion : 0;
+      if (args.replace && args.recordCopyPoint && data && Array.isArray(data.layers)) {
+        // A replace that changed nothing still defines the layer as an untouched copy.
+        const lockedNow = await writer.query<{ data_json: unknown }>(
+          'SELECT data_json FROM item WHERE id = $1::uuid FOR UPDATE',
+          [args.itemId],
+        );
+        const nowData = asItemData(lockedNow.rows[0]?.data_json);
+        const at = nowData?.layers?.findIndex((l) => l.id === args.layerId) ?? -1;
+        if (nowData && Array.isArray(nowData.layers) && at >= 0) {
+          const layersNow = nowData.layers.slice();
+          const was = layersNow[at]!;
+          const syncNow = typeof was.syncVersion === 'number' ? was.syncVersion : 0;
+          layersNow[at] = { ...was, copyPoint: await this.copyPointOf(writer, args.itemId, args.layerId, syncNow) };
+          await writer.query(
+            `UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1::uuid`,
+            [args.itemId, JSON.stringify({ ...nowData, layers: layersNow })],
+          );
+          return { wrote: false, syncVersion: syncNow };
+        }
+      }
       return { wrote: false, syncVersion: prev };
     }
     locked ??= await writer.query<{ data_json: unknown }>(
@@ -1614,7 +1658,13 @@ export class DataLayerEngine {
       );
     }
     const nextLayers = data.layers.slice();
-    nextLayers[idx] = { ...current, syncVersion: next };
+    nextLayers[idx] = {
+      ...current,
+      syncVersion: next,
+      ...(args.replace && args.recordCopyPoint
+        ? { copyPoint: await this.copyPointOf(writer, args.itemId, args.layerId, next) }
+        : {}),
+    };
     await writer.query(
       `UPDATE item
        SET data_json = $2::jsonb, updated_at = now()
@@ -1622,6 +1672,20 @@ export class DataLayerEngine {
       [args.itemId, JSON.stringify({ ...data, layers: nextLayers })],
     );
     return { wrote: true, syncVersion: next };
+  }
+
+  /**
+   * The layer as a replace import leaves it, read on the import's own connection: its syncVersion, the time,
+   * and its attachments (count and a fingerprint of their ids). Adding or removing an attachment leaves no
+   * feature edit behind, so a guarded replace compares this fingerprint to see it.
+   */
+  async copyPointOf(
+    writer: import('./copy-writer.js').CopyWriter,
+    itemId: string,
+    layerId: string,
+    syncVersion: number,
+  ): Promise<{ syncVersion: number; copiedAt: string; attachments: { count: number; signature: string } }> {
+    return { syncVersion, copiedAt: new Date().toISOString(), attachments: await attachmentSnapshot(writer, itemId, layerId) };
   }
 
   /**

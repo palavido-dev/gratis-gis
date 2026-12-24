@@ -82,6 +82,25 @@ export function editedSinceCopyMessage(
   );
 }
 
+/** The layer's attachments are not what the last copy left. Adding or removing one leaves no feature edit behind. */
+export function attachmentsChangedMessage(then: number, now: number): string {
+  return (
+    `Attachments were added or removed on the portal copy of this layer since it was last copied (${then} then, ${now} now). ` +
+    'A replace would not keep the changes, so nothing was replaced. Look at the attachments first, or replace without the guard to discard them.'
+  );
+}
+
+/**
+ * A layer imported before the portal recorded where a copy left it. It holds features, so a replace could
+ * destroy edits, but there is no way to know. The person decides, knowing that.
+ */
+export function cannotTellMessage(features: number): string {
+  return (
+    `This layer holds ${features} feature${features === 1 ? '' : 's'} and was copied before the portal began recording whether anyone edits a copy, so the portal cannot tell whether anyone has edited it since. ` +
+    'Nothing was replaced. Check the layer yourself, then replace without the guard if you are sure it is untouched.'
+  );
+}
+
 /** A replace that must keep edits found the layer holding features that no copy made. */
 export function notACopyMessage(features: number): string {
   return (

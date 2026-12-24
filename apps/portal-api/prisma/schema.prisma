@@ -1553,6 +1553,10 @@ model FeatureAttachment {
   storageUrl String   @map("storage_url")
   createdAt  DateTime @default(now()) @map("created_at")
   createdBy  String   @map("created_by") @db.Uuid
+  /// Set when a copy job (a guarded replace import, such as a move to the portal) uploaded this file as
+  /// part of the copy. The guard that refuses a replace after edits ignores these, and only these.
+  /// Only the job's own creator can set it, on a job for this layer. Not a foreign key: job rows are pruned.
+  copyJobId  String?  @map("copy_job_id") @db.Uuid
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
 

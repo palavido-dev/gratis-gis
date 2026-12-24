@@ -70,6 +70,18 @@ edits, by whom and when. The server checks this when the replace starts
 and again under the layer lock when it commits, so an edit made while
 the copy runs is not lost.
 
+What counts as an edit: any change to a feature, and any attachment a
+person adds or removes. A replace records where it left the layer (its
+version, the time and its attachments) in the same transaction as the
+copy itself, so a copy always has that record. A layer copied before
+this existed holds features but no record, and a guarded replace says
+the portal cannot tell whether anyone has edited it; replace without
+the guard only when you are sure. Files that a copy job uploads as part
+of the copy are not edits. The upload names the job with `copyJobId`,
+and the server accepts that only for a guarded replace import of the
+caller's own on that layer. Row numbers in an import error are rows of
+the file, not of a batch.
+
 **Upgrading.** Upgrade every portal instance before using `idColumn`.
 A worker from before this change does not know the column, would claim
 the job, and would quietly make new ids. A move to GratisGIS compares

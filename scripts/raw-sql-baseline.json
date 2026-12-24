@@ -183,7 +183,7 @@
     },
     "apps/portal-api/src/engine/data-layer.ts": {
       "prisma": 30,
-      "pg": 8,
+      "pg": 11,
       "raw": 17
     },
     "apps/portal-api/src/engine/engine.service.ts": {
