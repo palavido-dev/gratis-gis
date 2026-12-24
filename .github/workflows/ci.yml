@@ -407,6 +407,16 @@ jobs:
             sleep 2
           done
 
+      # The JDBC driver comes from Maven Central, which rate-limits busy
+      # runners (HTTP 429). Restore it from the cache; the test downloads it
+      # (checksum pinned, three sources) only when the cache is empty.
+      - name: Cache the JDBC driver
+        id: jdbc-cache
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/tls/pgjdbc.jar
+          key: pgjdbc-42.7.7-157963d6 # gitleaks:allow
+
       - name: Check each client
         env:
           TLS_DB_USER: postgres
