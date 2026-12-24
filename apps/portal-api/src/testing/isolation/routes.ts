@@ -985,6 +985,22 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { sid: 'job:restoreSearch' },
     ...NO_CONTROL('the control would delete the seeded search the other routes read'),
   }),
+  // The writer: it changes people's records, so the control call is not made.
+  'POST /api/items/:id/layers/:layerId/restore/searches/:sid/apply': write({
+    params: { sid: 'job:restoreSearch' },
+    body: () => ({ entities: ['00000000-0000-4000-8000-000000000001'] }),
+    ...NO_CONTROL('the control would rewrite the seeded layer'),
+  }),
+  'GET /api/items/:id/layers/:layerId/restore/runs/:rid': read({
+    params: { rid: 'job:restoreRun' },
+  }),
+  'GET /api/items/:id/layers/:layerId/restore/runs/:rid/rows': read({
+    params: { rid: 'job:restoreRun' },
+  }),
+  'POST /api/items/:id/layers/:layerId/restore/runs/:rid/undo': write({
+    params: { rid: 'job:restoreRun' },
+    ...NO_CONTROL('the control would rewrite the seeded layer'),
+  }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments/:attId/download': read({

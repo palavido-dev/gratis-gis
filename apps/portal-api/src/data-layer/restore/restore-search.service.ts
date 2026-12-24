@@ -38,15 +38,35 @@ export const RESTORE_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESTORE_SEARCHES_PER_USER = 3;
 /** Live searches one organization keeps at a time; the oldest go first. */
 export const RESTORE_SEARCHES_PER_ORG = 20;
+/** A search nobody has used for this long may be closed to make room for another. */
+export const RESTORE_SEARCH_IDLE_MS = 60 * 60 * 1000;
 /** Most individual points one tile carries. */
 const TILE_POINT_LIMIT = 20_000;
 /** At this zoom and above the map shows records, below it counted groups. */
 export const RESTORE_POINT_ZOOM = 13;
 
 /** What narrows a search once it exists (the period and person are fixed at its creation). */
-export type SearchFilters = Pick<RestoreFilters, 'kinds' | 'field' | 'area' | 'bbox' | 'includeNoLocation'> & {
+export type SearchFilters = Pick<
+  RestoreFilters,
+  'kinds' | 'field' | 'area' | 'bbox' | 'includeNoLocation'
+> & {
   /** Only records this person wrote a matching edit on (a subset of the search's own person filter). */
   editor?: string;
+};
+
+/** One frozen record, as the writer reads it. */
+export type PickedCandidate = {
+  entity: string;
+  kind: RestoreKind;
+  changedFields: string[];
+  geometryChanged: boolean;
+  firstTx: Date;
+  lastTx: Date;
+  editCount: number;
+  editors: string[];
+  beforeObs: string | null;
+  lastObs: string;
+  headObs: string | null;
 };
 
 export type RestoreSearchRow = {
@@ -60,8 +80,32 @@ export type RestoreSearchRow = {
   expiresAt: Date;
 };
 
+function closedForRoom(): HttpException {
+  return new HttpException(
+    {
+      code: 'RESTORE_SEARCH_CLOSED',
+      message: 'This search was closed to make room for another one. Run it again.',
+    },
+    HttpStatus.NOT_FOUND,
+  );
+}
+
+function orgFull(): HttpException {
+  return new HttpException(
+    {
+      code: 'RESTORE_SEARCHES_BUSY',
+      message:
+        'Your organization has as many searches open as it can keep right now, and all of them are in use. Try again in a few minutes.',
+    },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+}
+
 function notFound(): HttpException {
-  return new HttpException({ message: 'Search not found or expired. Run it again.' }, HttpStatus.NOT_FOUND);
+  return new HttpException(
+    { message: 'Search not found or expired. Run it again.' },
+    HttpStatus.NOT_FOUND,
+  );
 }
 
 @Injectable()
@@ -95,12 +139,28 @@ export class RestoreSearchService {
           // Keep each person's newest searches only.
           await tx.$executeRaw(Prisma.sql`
             DELETE FROM restore_search WHERE id IN (
-              SELECT id FROM restore_search WHERE user_id = ${user.id}::uuid
+              SELECT id FROM restore_search WHERE user_id = ${user.id}::uuid AND closed_at IS NULL
               ORDER BY created_at DESC OFFSET ${RESTORE_SEARCHES_PER_USER - 1})`);
-          await tx.$executeRaw(Prisma.sql`
-            DELETE FROM restore_search WHERE id IN (
-              SELECT id FROM restore_search WHERE org_id = ${user.orgId}::uuid
-              ORDER BY created_at DESC OFFSET ${RESTORE_SEARCHES_PER_ORG - 1})`);
+          // The organization's limit closes only searches nobody has used for a while.
+          // A closed search keeps its row for a day so its owner is told why it is gone.
+          const open = await tx.$queryRaw<Array<{ id: string; idle: boolean }>>(Prisma.sql`
+            SELECT id::text AS id, (last_used_at < now() - ${RESTORE_SEARCH_IDLE_MS / 1000} * interval '1 second') AS idle
+            FROM restore_search
+            WHERE org_id = ${user.orgId}::uuid AND closed_at IS NULL
+            ORDER BY last_used_at ASC`);
+          const room = RESTORE_SEARCHES_PER_ORG - 1;
+          if (open.length > room) {
+            const need = open.length - room;
+            const idle = open.filter((r) => r.idle).slice(0, need);
+            if (idle.length < need) throw orgFull();
+            const ids = idle.map((r) => r.id);
+            await tx.$executeRaw(
+              Prisma.sql`DELETE FROM restore_candidate WHERE search_id = ANY(${ids}::uuid[])`,
+            );
+            await tx.$executeRaw(
+              Prisma.sql`UPDATE restore_search SET closed_at = now() WHERE id = ANY(${ids}::uuid[])`,
+            );
+          }
           const made = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
             INSERT INTO restore_search (org_id, item_id, layer_key, user_id, from_time, to_time, editor, expires_at)
             VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${f.from}, ${f.to},
@@ -117,7 +177,9 @@ export class RestoreSearchService {
                    ST_PointOnSurface(COALESCE(q.new_geom, q.old_geom)),
                    CASE WHEN q.kind = 'moved' THEN ST_PointOnSurface(q.old_geom) END
             FROM (${diffSql(scope, f)}) q`);
-          await tx.$executeRaw(Prisma.sql`UPDATE restore_search SET candidates = ${filled} WHERE id = ${id}::uuid`);
+          await tx.$executeRaw(
+            Prisma.sql`UPDATE restore_search SET candidates = ${filled} WHERE id = ${id}::uuid`,
+          );
           return {
             id,
             itemId,
@@ -135,24 +197,50 @@ export class RestoreSearchService {
     } catch (e) {
       if (e instanceof HttpException) throw e;
       const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''}`;
-      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)) throw tooMany();
+      if (
+        /57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)
+      )
+        throw tooMany();
       throw e;
     }
   }
 
   /** The search, if it is this person's, for this layer and still alive. */
-  async get(userId: string, searchId: string, itemId: string, layerKey: string): Promise<RestoreSearchRow> {
+  async get(
+    userId: string,
+    searchId: string,
+    itemId: string,
+    layerKey: string,
+  ): Promise<RestoreSearchRow> {
     if (!isUuid(searchId)) throw notFound();
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; item_id: string; layer_key: string; from_time: Date; to_time: Date; editor: string | null; candidates: number; expires_at: Date }>
+      Array<{
+        id: string;
+        item_id: string;
+        layer_key: string;
+        from_time: Date;
+        to_time: Date;
+        editor: string | null;
+        candidates: number;
+        expires_at: Date;
+        last_used_at: Date;
+        closed_at: Date | null;
+      }>
     >(Prisma.sql`
       SELECT id::text AS id, item_id::text AS item_id, layer_key, from_time, to_time, editor::text AS editor,
-             candidates, expires_at
+             candidates, expires_at, last_used_at, closed_at
       FROM restore_search
       WHERE id = ${searchId}::uuid AND user_id = ${userId}::uuid AND item_id = ${itemId}::uuid
         AND layer_key = ${layerKey} AND expires_at > now()`);
     const r = rows[0];
     if (!r) throw notFound();
+    if (r.closed_at !== null) throw closedForRoom();
+    // Note that it is in use, at most once a minute, so a busy map does not write on every tile.
+    if (Date.now() - new Date(r.last_used_at).getTime() > 60_000) {
+      await this.prisma.$executeRaw(
+        Prisma.sql`UPDATE restore_search SET last_used_at = now() WHERE id = ${r.id}::uuid`,
+      );
+    }
     return {
       id: r.id,
       itemId: r.item_id,
@@ -189,7 +277,44 @@ export class RestoreSearchService {
 
   private check(f: SearchFilters, s: RestoreSearchRow): void {
     checkFilters({ from: s.from, to: s.to, ...f } as RestoreFilters);
-    if (f.editor !== undefined && !isUuid(f.editor)) throw new HttpException({ message: 'editor must be a user id.' }, 400);
+    if (f.editor !== undefined && !isUuid(f.editor))
+      throw new HttpException({ message: 'editor must be a user id.' }, 400);
+  }
+
+  /**
+   * The frozen records a person chose, for the writer: an explicit list
+   * (each must be in this search) or the filters, less an exclusion list.
+   * Never more than `cap` (a longer selection is refused by the caller).
+   */
+  async pick(
+    s: RestoreSearchRow,
+    sel: { entities?: string[]; filters?: SearchFilters; exclude?: string[] },
+    cap: number,
+  ): Promise<PickedCandidate[]> {
+    const w: Prisma.Sql[] = [];
+    if (sel.entities !== undefined) {
+      if (!sel.entities.every(isUuid))
+        throw new HttpException({ message: 'entities must be record ids.' }, 400);
+      w.push(Prisma.sql`c.entity = ANY(${sel.entities}::uuid[])`);
+    } else {
+      const f = sel.filters ?? {};
+      this.check(f, s);
+      w.push(this.where(f));
+    }
+    if (sel.exclude && sel.exclude.length > 0) {
+      if (!sel.exclude.every(isUuid))
+        throw new HttpException({ message: 'exclude must be record ids.' }, 400);
+      w.push(Prisma.sql`NOT (c.entity = ANY(${sel.exclude}::uuid[]))`);
+    }
+    const rows = await this.prisma.$queryRaw<PickedCandidate[]>(Prisma.sql`
+      SELECT c.entity::text AS entity, c.kind, c.changed_fields AS "changedFields", c.geometry_changed AS "geometryChanged",
+             c.first_tx AS "firstTx", c.last_tx AS "lastTx", c.edit_count AS "editCount", c.editors,
+             c.before_obs::text AS "beforeObs", c.last_obs::text AS "lastObs", c.head_obs::text AS "headObs"
+      FROM restore_candidate c
+      WHERE c.search_id = ${s.id}::uuid AND ${Prisma.join(w, ' AND ')}
+      ORDER BY c.entity
+      LIMIT ${cap + 1}`);
+    return rows;
   }
 
   async summary(orgId: string, s: RestoreSearchRow, f: SearchFilters) {
@@ -215,8 +340,17 @@ export class RestoreSearchService {
         (SELECT count(*)::int FROM c WHERE old_geom IS NULL AND new_geom IS NULL) AS no_location,
         (SELECT count(*)::int FROM c WHERE head_obs IS DISTINCT FROM last_obs) AS edited_after`);
     const row = rows[0]!;
-    const names = await this.diff.people(orgId, row.editors.map((e) => e.editor));
-    const byKind: Record<RestoreKind, number> = { deleted: 0, added: 0, changed: 0, moved: 0, unknown_before: 0 };
+    const names = await this.diff.people(
+      orgId,
+      row.editors.map((e) => e.editor),
+    );
+    const byKind: Record<RestoreKind, number> = {
+      deleted: 0,
+      added: 0,
+      changed: 0,
+      moved: 0,
+      unknown_before: 0,
+    };
     for (const [k, n] of Object.entries(row.kinds ?? {})) byKind[k as RestoreKind] = n;
     return {
       total: row.total,
@@ -227,13 +361,20 @@ export class RestoreSearchService {
     };
   }
 
-  async changes(orgId: string, scope: string, s: RestoreSearchRow, f: SearchFilters, page: { limit: number; after?: string }) {
+  async changes(
+    orgId: string,
+    scope: string,
+    s: RestoreSearchRow,
+    f: SearchFilters,
+    page: { limit: number; after?: string },
+  ) {
     this.check(f, s);
     const limit = Math.min(Math.max(1, Math.trunc(page.limit)), RESTORE_PAGE_MAX);
     if (page.after !== undefined && !isUuid(page.after)) {
       throw new HttpException({ message: 'after must be a record id.' }, HttpStatus.BAD_REQUEST);
     }
-    const after = page.after !== undefined ? Prisma.sql`AND c.entity > ${page.after}::uuid` : Prisma.empty;
+    const after =
+      page.after !== undefined ? Prisma.sql`AND c.entity > ${page.after}::uuid` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<DiffRow[]>(Prisma.sql`
       SELECT c.entity::text AS entity, c.kind, c.changed_fields, c.geometry_changed, c.first_tx, c.last_tx,
              c.edit_count, c.editors, c.before_obs::text AS before_obs, c.last_obs::text AS last_obs,
@@ -245,7 +386,12 @@ export class RestoreSearchService {
       ORDER BY c.entity
       LIMIT ${limit + 1}`);
     const more = rows.length > limit;
-    const items = await this.diff.present(orgId, scope, { from: s.from, to: s.to }, more ? rows.slice(0, limit) : rows);
+    const items = await this.diff.present(
+      orgId,
+      scope,
+      { from: s.from, to: s.to },
+      more ? rows.slice(0, limit) : rows,
+    );
     const last = items[items.length - 1];
     return { items, nextAfter: more && last ? last.id : null };
   }
@@ -257,7 +403,13 @@ export class RestoreSearchService {
    * second layer. Filters are the same as the list's, so the map cannot show
    * what the list would not.
    */
-  async tile(s: RestoreSearchRow, f: SearchFilters, z: number, x: number, y: number): Promise<Buffer> {
+  async tile(
+    s: RestoreSearchRow,
+    f: SearchFilters,
+    z: number,
+    x: number,
+    y: number,
+  ): Promise<Buffer> {
     this.check(f, s);
     const w = this.where(f);
     const env = Prisma.sql`ST_TileEnvelope(${z}, ${x}, ${y})`;
@@ -309,9 +461,13 @@ export class RestoreSearchService {
   }
 
   async sweep(): Promise<number> {
-    let removed = await this.prisma.$executeRaw(Prisma.sql`DELETE FROM restore_search WHERE expires_at <= now()`);
+    let removed = await this.prisma.$executeRaw(
+      Prisma.sql`DELETE FROM restore_search WHERE expires_at <= now()`,
+    );
     // A search whose layer was taken out of its item (the item itself cascades).
-    const live = await this.prisma.$queryRaw<Array<{ id: string; item_id: string; layer_key: string; data: unknown }>>(Prisma.sql`
+    const live = await this.prisma.$queryRaw<
+      Array<{ id: string; item_id: string; layer_key: string; data: unknown }>
+    >(Prisma.sql`
       SELECT s.id::text AS id, s.item_id::text AS item_id, s.layer_key, i.data_json AS data
       FROM restore_search s JOIN item i ON i.id = s.item_id`);
     const gone = live

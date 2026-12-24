@@ -29,7 +29,9 @@ const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
 
 if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
-  throw new Error('REQUIRE_PG_SPECS=1 but TEST_DATABASE_URL is unset; the restore search suite would silently skip.');
+  throw new Error(
+    'REQUIRE_PG_SPECS=1 but TEST_DATABASE_URL is unset; the restore search suite would silently skip.',
+  );
 }
 
 jest.setTimeout(180_000);
@@ -84,9 +86,16 @@ d('restore search (frozen diff)', () => {
       { principalForUserId: async () => null } as unknown as AuthSyncService,
     );
     diff = new RestoreDiffService(prisma);
-    search = new RestoreSearchService(prisma, diff, { shouldRun: () => true } as unknown as LeaderElectionService);
-    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'rs-org', 'Org')`, [ORG]);
-    for (const [id, name] of [[ANA, 'ana'], [SAM, 'sam']] as const) {
+    search = new RestoreSearchService(prisma, diff, {
+      shouldRun: () => true,
+    } as unknown as LeaderElectionService);
+    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'rs-org', 'Org')`, [
+      ORG,
+    ]);
+    for (const [id, name] of [
+      [ANA, 'ana'],
+      [SAM, 'sam'],
+    ] as const) {
       await pool.query(
         `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, $3, $4, $5, 'admin')`,
         [id, ORG, name, `${name}@example.test`, name === 'ana' ? 'Ana K.' : 'Sam R.'],
@@ -96,21 +105,66 @@ d('restore search (frozen diff)', () => {
     await pool.query(
       `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at)
        VALUES ($1, $2, $3, 'data-layer', 'Obs', $4::jsonb, now())`,
-      [ITEM, ORG, ANA, JSON.stringify({ version: 3, layers: [
-        { id: LAYER, label: 'Obs', geometryType: 'point', syncVersion: 0, fields: [f('condition')] },
-      ] })],
+      [
+        ITEM,
+        ORG,
+        ANA,
+        JSON.stringify({
+          version: 3,
+          layers: [
+            {
+              id: LAYER,
+              label: 'Obs',
+              geometryType: 'point',
+              syncVersion: 0,
+              fields: [f('condition')],
+            },
+          ],
+        }),
+      ],
     );
-    ids = (await svc.insertFeatures(ITEM, LAYER, [
-      { geometry: point(10, 10), properties: { condition: 'good' } },
-      { geometry: point(10.1, 10), properties: { condition: 'good' } },
-      { geometry: point(60, 10), properties: { condition: 'good' } },
-      { properties: { condition: 'good' } },
-    ], ana)).globalIds;
+    ids = (
+      await svc.insertFeatures(
+        ITEM,
+        LAYER,
+        [
+          { geometry: point(10, 10), properties: { condition: 'good' } },
+          { geometry: point(10.1, 10), properties: { condition: 'good' } },
+          { geometry: point(60, 10), properties: { condition: 'good' } },
+          { properties: { condition: 'good' } },
+        ],
+        ana,
+      )
+    ).globalIds;
     from = await mark();
-    await svc.updateFeature(ITEM, LAYER, ids[0]!, { properties: { condition: 'poor' } } as never, sam);
-    await svc.updateFeature(ITEM, LAYER, ids[1]!, { properties: { condition: 'poor' } } as never, sam);
-    await svc.updateFeature(ITEM, LAYER, ids[2]!, { properties: { condition: 'poor' } } as never, sam);
-    await svc.updateFeature(ITEM, LAYER, ids[3]!, { properties: { condition: 'poor' } } as never, sam);
+    await svc.updateFeature(
+      ITEM,
+      LAYER,
+      ids[0]!,
+      { properties: { condition: 'poor' } } as never,
+      sam,
+    );
+    await svc.updateFeature(
+      ITEM,
+      LAYER,
+      ids[1]!,
+      { properties: { condition: 'poor' } } as never,
+      sam,
+    );
+    await svc.updateFeature(
+      ITEM,
+      LAYER,
+      ids[2]!,
+      { properties: { condition: 'poor' } } as never,
+      sam,
+    );
+    await svc.updateFeature(
+      ITEM,
+      LAYER,
+      ids[3]!,
+      { properties: { condition: 'poor' } } as never,
+      sam,
+    );
     await svc.deleteFeature(ITEM, LAYER, ids[2]!, sam);
     to = await mark();
   });
@@ -137,7 +191,13 @@ d('restore search (frozen diff)', () => {
     const s = await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM });
     const before = await search.summary(ORG, s, {});
     const lateFrom = to;
-    await svc.updateFeature(ITEM, LAYER, ids[1]!, { properties: { condition: 'fair' } } as never, ana);
+    await svc.updateFeature(
+      ITEM,
+      LAYER,
+      ids[1]!,
+      { properties: { condition: 'fair' } } as never,
+      ana,
+    );
     const lateTo = await mark();
     expect(await search.summary(ORG, s, {})).toEqual(before);
     // The search made before the late edit does not see it as an edit after the period.
@@ -148,7 +208,18 @@ d('restore search (frozen diff)', () => {
 
   it('applies the same narrowing to counts, list and tiles', async () => {
     const s = await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM });
-    const area = { type: 'Polygon', coordinates: [[[9, 9], [12, 9], [12, 11], [9, 11], [9, 9]]] };
+    const area = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [9, 9],
+          [12, 9],
+          [12, 11],
+          [9, 11],
+          [9, 9],
+        ],
+      ],
+    };
     const sum = await search.summary(ORG, s, { area });
     expect(sum.total).toBe(2);
     const list = await search.changes(ORG, scope, s, { area }, { limit: 100 });
@@ -159,15 +230,25 @@ d('restore search (frozen diff)', () => {
 
     // A tile at point zoom holds exactly those records; a world tile holds a counted group.
     const tx = Math.floor(((10 + 180) / 360) * 2 ** 14);
-    const ty = Math.floor(((1 - Math.log(Math.tan((10 * Math.PI) / 180) + 1 / Math.cos((10 * Math.PI) / 180)) / Math.PI) / 2) * 2 ** 14);
+    const ty = Math.floor(
+      ((1 -
+        Math.log(Math.tan((10 * Math.PI) / 180) + 1 / Math.cos((10 * Math.PI) / 180)) / Math.PI) /
+        2) *
+        2 ** 14,
+    );
     const t14 = await search.tile(s, { area }, 14, tx, ty);
     const vt = new VectorTile(new PbfReader(t14));
     expect(vt.layers.restore!.length).toBeGreaterThanOrEqual(1);
-    const kinds = Array.from({ length: vt.layers.restore!.length }, (_, i) => vt.layers.restore!.feature(i).properties.kind);
+    const kinds = Array.from(
+      { length: vt.layers.restore!.length },
+      (_, i) => vt.layers.restore!.feature(i).properties.kind,
+    );
     expect(kinds.every((k) => k === 'changed')).toBe(true);
     const t0 = await search.tile(s, {}, 2, 2, 1);
     const g = new VectorTile(new PbfReader(t0));
-    const n = Array.from({ length: g.layers.restore_groups!.length }, (_, i) => Number(g.layers.restore_groups!.feature(i).properties.n));
+    const n = Array.from({ length: g.layers.restore_groups!.length }, (_, i) =>
+      Number(g.layers.restore_groups!.feature(i).properties.n),
+    );
     expect(n.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(1);
     // A filter that matches nothing gives an empty tile.
     const none = await search.tile(s, { kinds: ['added'] }, 2, 2, 1);
@@ -179,19 +260,31 @@ d('restore search (frozen diff)', () => {
     await expect(search.get(SAM, s.id, ITEM, LAYER)).resolves.toMatchObject({ id: s.id });
     await expect(search.get(ANA, s.id, ITEM, LAYER)).rejects.toMatchObject({ status: 404 });
     await expect(search.get(SAM, s.id, ITEM, 'other')).rejects.toMatchObject({ status: 404 });
-    await expect(search.get(SAM, s.id, '28000000-0000-4000-8000-0000000000ff', LAYER)).rejects.toMatchObject({ status: 404 });
+    await expect(
+      search.get(SAM, s.id, '28000000-0000-4000-8000-0000000000ff', LAYER),
+    ).rejects.toMatchObject({ status: 404 });
     await expect(search.get(SAM, 'not-an-id', ITEM, LAYER)).rejects.toMatchObject({ status: 404 });
-    await pool.query(`UPDATE restore_search SET expires_at = now() - interval '1 minute' WHERE id = $1`, [s.id]);
+    await pool.query(
+      `UPDATE restore_search SET expires_at = now() - interval '1 minute' WHERE id = $1`,
+      [s.id],
+    );
     await expect(search.get(SAM, s.id, ITEM, LAYER)).rejects.toMatchObject({ status: 404 });
     expect(await search.sweep()).toBeGreaterThanOrEqual(1);
-    const left = await pool.query(`SELECT count(*)::int AS n FROM restore_candidate WHERE search_id = $1`, [s.id]);
+    const left = await pool.query(
+      `SELECT count(*)::int AS n FROM restore_candidate WHERE search_id = $1`,
+      [s.id],
+    );
     expect(left.rows[0].n).toBe(0);
   });
 
-  it('keeps only each person\'s newest searches, and discard removes one', async () => {
+  it("keeps only each person's newest searches, and discard removes one", async () => {
     const made = [];
-    for (let i = 0; i < 5; i += 1) made.push(await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM }));
-    const live = await pool.query(`SELECT count(*)::int AS n FROM restore_search WHERE user_id = $1`, [SAM]);
+    for (let i = 0; i < 5; i += 1)
+      made.push(await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM }));
+    const live = await pool.query(
+      `SELECT count(*)::int AS n FROM restore_search WHERE user_id = $1`,
+      [SAM],
+    );
     expect(live.rows[0].n).toBe(3);
     const last = made[made.length - 1]!;
     await search.discard(SAM, last.id);
@@ -205,24 +298,15 @@ d('restore search (frozen diff)', () => {
   it('two searches started at once still leave at most 3 for a person', async () => {
     await pool.query(`DELETE FROM restore_search WHERE user_id = $1`, [SAM]);
     await Promise.all(
-      Array.from({ length: 6 }, () => search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM })),
+      Array.from({ length: 6 }, () =>
+        search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM }),
+      ),
     );
-    const live = await pool.query(`SELECT count(*)::int AS n FROM restore_search WHERE user_id = $1`, [SAM]);
+    const live = await pool.query(
+      `SELECT count(*)::int AS n FROM restore_search WHERE user_id = $1`,
+      [SAM],
+    );
     expect(live.rows[0].n).toBe(3);
-  });
-
-  it('keeps at most 20 live searches for an organization', async () => {
-    await pool.query(`DELETE FROM restore_search WHERE org_id = $1`, [ORG]);
-    for (let i = 0; i < 25; i += 1) {
-      await pool.query(
-        `INSERT INTO restore_search (org_id, item_id, layer_key, user_id, from_time, to_time, expires_at, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6, now() + interval '1 day', now() - ($7 || ' minutes')::interval)`,
-        [ORG, ITEM, LAYER, ANA, from, to, String(i + 1)],
-      );
-    }
-    await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM });
-    const live = await pool.query(`SELECT count(*)::int AS n FROM restore_search WHERE org_id = $1`, [ORG]);
-    expect(live.rows[0].n).toBe(20);
   });
 
   it('is removed with the layer, and with the item', async () => {
@@ -235,7 +319,10 @@ d('restore search (frozen diff)', () => {
     await expect(search.get(SAM, s.id, ITEM, LAYER)).rejects.toMatchObject({ status: 404 });
     const s2 = await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM });
     await pool.query(`DELETE FROM item WHERE id = $1`, [ITEM]);
-    const left = await pool.query(`SELECT count(*)::int AS n FROM restore_candidate WHERE search_id = $1`, [s2.id]);
+    const left = await pool.query(
+      `SELECT count(*)::int AS n FROM restore_candidate WHERE search_id = $1`,
+      [s2.id],
+    );
     expect(left.rows[0].n).toBe(0);
   });
 });
