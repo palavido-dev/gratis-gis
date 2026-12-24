@@ -49,7 +49,11 @@ import { authorizeRestore } from './restore-access.js';
 import { assertRestoreEnabled } from './restore-enabled.js';
 import { RestoreDiffService } from './restore-diff.service.js';
 import { RestoreSearchService, type SearchFilters } from './restore-search.service.js';
-import { RestoreApplyService, type RestoreSelection } from './restore-apply.service.js';
+import {
+  RESTORE_APPLY_MAX,
+  RestoreApplyService,
+  type RestoreSelection,
+} from './restore-apply.service.js';
 
 export class RestoreSearchDto {
   @IsISO8601({ strict: true }) from!: string;
@@ -216,6 +220,23 @@ export class RestoreController {
     // Off by default until the screens exist: every route answers 404, before anything is read.
     assertRestoreEnabled();
     return authorizeRestore(this.items, this.sharing, user, itemId, layerId);
+  }
+
+  /**
+   * Whether the portal should offer Restore to a time for this layer to this
+   * person: the switch is on and they are the layer's owner or an admin.
+   * Everyone who may not restore this layer gets a 404 or 403, so the page hides the entry.
+   */
+  @AllowWhenReadOnly()
+  @Get('available')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async available(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    return { available: true, maxRecords: RESTORE_APPLY_MAX };
   }
 
   @AllowWhenReadOnly()
@@ -401,6 +422,25 @@ export class RestoreController {
       mode: dto.mode ?? 'fields',
       removeAdded: dto.removeAdded === true,
       includeEditedAfter: dto.includeEditedAfter === true,
+    });
+  }
+
+  @AllowWhenReadOnly()
+  @Get('runs')
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async runs(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('searchId') searchId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    const n = limit !== undefined ? Number(limit) : 20;
+    if (!Number.isFinite(n)) throw new BadRequestException('limit must be a number.');
+    return this.applier.listRuns(user, itemId, layerId, {
+      ...(searchId !== undefined ? { searchId } : {}),
+      limit: n,
     });
   }
 

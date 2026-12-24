@@ -37,6 +37,8 @@ export const RESTORE_REASONS = {
   unknown_before: 'The history before this edit was not kept, so there is nothing to put back.',
   changed_since_review: 'It was edited after the list was made. Run the search again to see it.',
   restored_already: 'It was restored already by an earlier restore of this search.',
+  undone:
+    'It was changed by your undo of an earlier restore of this search. Run the search again to see it.',
   edited_after: 'Someone edited it after the period. Left alone.',
   edited_by_others: 'Someone else edited it as well, so it was left alone.',
   changed_again: 'Every field that was changed has been changed again since.',
@@ -146,6 +148,8 @@ export type DecideInput = {
   beforeDeleteAuthorName: string | null;
   /** The head was written by an earlier restore of this same search. */
   headRestoredAlready: boolean;
+  /** The head was written by the undo of an earlier restore of this same search. */
+  headUndone: boolean;
   /** The record's head now. */
   head: Version | null;
   /** Somebody who is not a mistaken editor wrote a version after the first mistaken edit. */
@@ -174,7 +178,9 @@ export function decide(i: DecideInput): Decision {
   // The head guard: the person looked at the record as it was when the
   // search was built. If it moved on since, they have not seen what is there.
   if (head.id !== i.snapshotHead)
-    return none(i.headRestoredAlready ? 'restored_already' : 'changed_since_review');
+    return none(
+      i.headRestoredAlready ? 'restored_already' : i.headUndone ? 'undone' : 'changed_since_review',
+    );
   const editedAfter = head.id !== i.lastObs && head.txTime.getTime() > i.to.getTime();
   if (editedAfter && !i.options.includeEditedAfter) return none('edited_after');
 

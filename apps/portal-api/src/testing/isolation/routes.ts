@@ -956,6 +956,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
+  // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
+  'GET /api/items/:id/layers/:layerId/restore/available': read(),
   // Restore to a time (read side): the body names the period; the layer is org B's, so org A gets 404.
   'POST /api/items/:id/layers/:layerId/restore/summary': read({
     body: () => ({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }),
@@ -991,6 +993,7 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ entities: ['00000000-0000-4000-8000-000000000001'] }),
     ...NO_CONTROL('the control would rewrite the seeded layer'),
   }),
+  'GET /api/items/:id/layers/:layerId/restore/runs': read(),
   'GET /api/items/:id/layers/:layerId/restore/runs/:rid': read({
     params: { rid: 'job:restoreRun' },
   }),

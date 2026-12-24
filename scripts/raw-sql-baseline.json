@@ -137,7 +137,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/restore/restore-diff.service.ts": {
-      "prisma": 7,
+      "prisma": 8,
       "pg": 0,
       "raw": 0
     },
