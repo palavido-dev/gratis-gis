@@ -9,6 +9,7 @@ import {
   assertPostgisHostOnSave,
   currentHostDenials,
   guardedPostgisLookup,
+  normalizePostgisHost,
   postgisGuardedStream,
   postgisHostBlockReason,
 } from './postgis-host.js';
@@ -309,5 +310,88 @@ describe('postgisGuardedStream', () => {
   it('does not look up a literal address', async () => {
     const out = await dial('new', '192.0.2.1', '10.0.0.1', 1);
     expect(out.lookedUp).toEqual([]);
+  });
+});
+
+describe('trailing dots', () => {
+  it('reads postgres. as the stack service postgres', () => {
+    expect(normalizePostgisHost(' Postgres. ')).toBe('Postgres');
+    expect(postgisHostBlockReason('postgres.')).toBe('stack-service');
+    expect(postgisHostBlockReason('minio..')).toBe('stack-service');
+    expect(postgisHostBlockReason('localhost.')).toBe('loopback');
+    expect(postgisHostBlockReason('x.localhost.')).toBe('loopback');
+    expect(postgisHostBlockReason('db.example.org.')).toBeNull();
+  });
+
+  it('refuses a new connection to postgres.', async () => {
+    await expect(
+      assertPostgisHost('postgres.', async () => [{ address: '10.1.2.3' }]),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('addresses of the stack services', () => {
+  const none = currentHostDenials({}, {});
+  const stack = async () => new Set(['172.18.0.3']);
+
+  it('refuses a name that answers with a stack service address', async () => {
+    await expect(
+      assertPostgisHost('mine.example', async () => [{ address: '172.18.0.3' }], none, stack),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuses the address typed as a literal', async () => {
+    await expect(assertPostgisHost('172.18.0.3', undefined, none, stack)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('allows a neighbouring address and an external database server', async () => {
+    await expect(
+      assertPostgisHost('172.18.0.9', undefined, none, stack),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertPostgisHost('db.example.org', async () => [{ address: '203.0.113.7' }], none, stack),
+    ).resolves.toBeUndefined();
+  });
+
+  it('lets the allow list exempt a new connection', async () => {
+    const allowed = currentHostDenials({ POSTGIS_LIVE_ALLOW_HOSTS: '172.18.0.3' }, {});
+    await expect(assertPostgisHost('172.18.0.3', undefined, allowed, stack)).resolves.toBeUndefined();
+  });
+
+  it('refuses a saved name that answers with one too', async () => {
+    const guard = guardedPostgisLookup('saved', async () => [{ address: '172.18.0.3' }], () => none, stack);
+    const err = await new Promise<NodeJS.ErrnoException | null>((r) =>
+      guard('old.example', {}, (e) => r(e)),
+    );
+    expect(err?.code).toBe('EHOSTREFUSED');
+  });
+
+  it('skips names that do not resolve (no stack)', async () => {
+    await expect(
+      assertPostgisHost('db.example.org', async () => [{ address: '10.1.2.3' }], none, async () => new Set()),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('operator denials on saved connections', () => {
+  const deny = currentHostDenials({ POSTGIS_LIVE_DENY_HOSTS: 'old-db.example,10.7.7.7' }, {});
+  const empty = async () => new Set<string>();
+
+  async function savedDial(host: string) {
+    const socket = postgisGuardedStream('saved', host, async () => [{ address: '10.1.2.3' }], () => deny, empty)();
+    return new Promise<string | undefined>((resolve) => {
+      socket.once('error', (e: NodeJS.ErrnoException) => resolve(e.code));
+      socket.connect(5432, host);
+    }).finally(() => socket.destroy());
+  }
+
+  it('stops a saved name the operator now denies', async () => {
+    expect(await savedDial('old-db.example')).toBe('EHOSTREFUSED');
+  });
+
+  it('stops a saved address the operator now denies', async () => {
+    expect(await savedDial('10.7.7.7')).toBe('EHOSTREFUSED');
   });
 });

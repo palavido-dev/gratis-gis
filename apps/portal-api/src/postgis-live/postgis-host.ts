@@ -113,6 +113,14 @@ export function currentHostDenials(
   return { own, names, addresses, ranges, allowNames, allowAddresses };
 }
 
+/**
+ * The host as it is checked and dialed: trimmed, with any trailing
+ * dots removed (`postgres.` names the same host as `postgres`).
+ */
+export function normalizePostgisHost(host: string): string {
+  return host.trim().replace(/\.+$/, '');
+}
+
 function ipv4ToInt(ip: string): number | null {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
@@ -150,7 +158,7 @@ export function postgisHostBlockReason(
   host: string,
   denials: HostDenials = currentHostDenials(),
 ): string | null {
-  const trimmed = host.trim().toLowerCase();
+  const trimmed = normalizePostgisHost(host).toLowerCase();
   if (trimmed.length === 0) return 'empty';
   if (trimmed === 'localhost' || trimmed.endsWith('.localhost')) {
     return 'loopback';
@@ -171,24 +179,68 @@ export async function assertPostgisHost(
   host: string,
   lookup: HostLookup = defaultLookup,
   denials: HostDenials = currentHostDenials(),
+  stack: StackAddresses = stackServiceAddresses,
 ): Promise<void> {
   const reason = postgisHostBlockReason(host, denials);
   if (reason) throw new BadRequestException(REFUSAL);
-  const trimmed = host.trim();
-  // A literal address was already classified above.
-  if (unwrapIp(trimmed.toLowerCase()) !== null) return;
+  const trimmed = normalizePostgisHost(host);
+  const literal = unwrapIp(trimmed.toLowerCase());
   let answers: ReadonlyArray<{ address: string }>;
-  try {
-    answers = await lookup(trimmed);
-  } catch {
-    throw new BadRequestException('That host could not be resolved.');
+  if (literal !== null) {
+    answers = [{ address: literal }];
+  } else {
+    try {
+      answers = await lookup(trimmed);
+    } catch {
+      throw new BadRequestException('That host could not be resolved.');
+    }
+    if (answers.length === 0) {
+      throw new BadRequestException('That host could not be resolved.');
+    }
   }
-  if (answers.length === 0) {
-    throw new BadRequestException('That host could not be resolved.');
-  }
-  if (!answersAllowed(trimmed, answers, denials, 'new')) {
+  if (!answersAllowed(trimmed, answers, denials, 'new', await stack())) {
     throw new BadRequestException(REFUSAL);
   }
+}
+
+/** The addresses the stack's own services answer with right now. */
+export type StackAddresses = () => Promise<ReadonlySet<string>>;
+
+let stackCache: { at: number; value: ReadonlySet<string> } | null = null;
+const STACK_CACHE_MS = 30_000;
+const STACK_LOOKUP_MS = 1_000;
+
+/**
+ * Look up each of the stack's service names and collect what they
+ * answer with. A name that does not resolve is skipped, so an install
+ * without those containers (host network, no Docker) refuses nothing
+ * extra. Only addresses the stack's names have are refused, never a
+ * whole range, so an external database server is not caught by this.
+ */
+export async function stackServiceAddresses(): Promise<ReadonlySet<string>> {
+  const now = Date.now();
+  if (stackCache && now - stackCache.at < STACK_CACHE_MS) return stackCache.value;
+  const found = new Set<string>();
+  await Promise.all(
+    [...STACK_HOSTS].map(async (name) => {
+      try {
+        const answers = await Promise.race([
+          dnsLookup(name, { all: true, verbatim: true }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('timeout')), STACK_LOOKUP_MS).unref(),
+          ),
+        ]);
+        for (const answer of answers) {
+          const ip = unwrapIp(answer.address.toLowerCase());
+          if (ip) found.add(ip);
+        }
+      } catch {
+        // Not a name on this network.
+      }
+    }),
+  );
+  stackCache = { at: Date.now(), value: found };
+  return found;
 }
 
 /**
@@ -206,12 +258,22 @@ function answersAllowed(
   answers: ReadonlyArray<{ address: string }>,
   denials: HostDenials,
   mode: HostCheckMode,
+  stack: ReadonlySet<string>,
 ): boolean {
   const allowedName = mode === 'saved' || denials.allowNames.has(host.toLowerCase());
   for (const answer of answers) {
     const address = answer.address.toLowerCase();
     const ip = unwrapIp(address) ?? address;
     if (isBlockedAddress(ip) || isDeniedAddress(ip, denials, allowedName)) {
+      return false;
+    }
+    // Another container of this stack, reached by address. The
+    // operator's allow list can exempt a new connection, as it can
+    // for the own-address rule.
+    if (
+      stack.has(ip) &&
+      !(mode === 'new' && (denials.allowNames.has(host.toLowerCase()) || denials.allowAddresses.has(ip)))
+    ) {
       return false;
     }
   }
@@ -238,14 +300,23 @@ export function guardedPostgisLookup(
   mode: HostCheckMode,
   lookup: HostLookup = defaultLookup,
   getDenials: () => HostDenials = currentHostDenials,
+  stack: StackAddresses = stackServiceAddresses,
 ): GuardedLookup {
-  return (hostname, options, callback) => {
+  return (rawHostname, options, callback) => {
+    const hostname = normalizePostgisHost(rawHostname);
     const fail = (code: string, message: string) => {
       const err = new Error(message) as NodeJS.ErrnoException;
       err.code = code;
       callback(err, '');
     };
     void (async () => {
+      const denials = getDenials();
+      // The name itself, checked here as well as before the connection
+      // so a saved name the operator blocks later stops too.
+      const reason = postgisHostBlockReason(hostname, denials);
+      if (reason !== null && (mode === 'new' || reason === 'denied')) {
+        return fail('EHOSTREFUSED', REFUSAL);
+      }
       let answers: ReadonlyArray<{ address: string; family?: number }>;
       try {
         answers = await lookup(hostname);
@@ -255,7 +326,7 @@ export function guardedPostgisLookup(
       if (answers.length === 0) {
         return fail('ENOTFOUND', 'That host could not be resolved.');
       }
-      if (!answersAllowed(hostname, answers, getDenials(), mode)) {
+      if (!answersAllowed(hostname, answers, denials, mode, await stack())) {
         return fail('EHOSTREFUSED', REFUSAL);
       }
       const list = answers.map((a) => ({
@@ -285,19 +356,35 @@ export function postgisGuardedStream(
   host: string,
   lookup?: HostLookup,
   getDenials?: () => HostDenials,
+  stack?: StackAddresses,
 ): () => net.Socket {
   return () => {
     const socket = new net.Socket();
-    const isName = unwrapIp(host.trim().toLowerCase()) === null && !host.startsWith('/');
-    // A saved host that is blocked as written was working before the
-    // check existed and is not resolved by anything an attacker owns.
-    const skip = mode === 'saved' && postgisHostBlockReason(host) !== null;
-    if (!isName || skip) return socket;
-    const guarded = guardedPostgisLookup(mode, lookup, getDenials);
+    if (host.startsWith('/')) return socket;
+    const isName = unwrapIp(normalizePostgisHost(host).toLowerCase()) === null;
+    // A saved host that is blocked as written (localhost, a stack
+    // service name) was working before the check existed. An operator
+    // denial is not grandfathered.
+    const reason = postgisHostBlockReason(host, (getDenials ?? currentHostDenials)());
+    const skip = mode === 'saved' && reason !== null && reason !== 'denied';
+    if (skip) return socket;
+    const guarded = guardedPostgisLookup(mode, lookup, getDenials, stack);
     const connect = socket.connect.bind(socket) as (...args: unknown[]) => net.Socket;
     socket.connect = ((...args: unknown[]) => {
       if (args.length >= 2 && typeof args[0] === 'number' && typeof args[1] === 'string') {
-        return connect({ port: args[0], host: args[1], lookup: guarded });
+        if (!isName) {
+          // An address: nothing to look up, but the rules still hold.
+          if (reason !== null) {
+            process.nextTick(() => {
+              const err = new Error(REFUSAL) as NodeJS.ErrnoException;
+              err.code = 'EHOSTREFUSED';
+              socket.destroy(err);
+            });
+            return socket;
+          }
+          return connect(...args);
+        }
+        return connect({ port: args[0], host: normalizePostgisHost(args[1]), lookup: guarded });
       }
       return connect(...args);
     }) as typeof socket.connect;

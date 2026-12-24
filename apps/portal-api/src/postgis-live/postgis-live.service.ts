@@ -2,6 +2,8 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -24,7 +26,12 @@ import {
   MAX_TEST_CONNECTION_TABLES,
   type PostgisTablePreview,
 } from './postgis-table-preview.js';
-import { assertPostgisHost, isValidSrid, postgisGuardedStream } from './postgis-host.js';
+import {
+  assertPostgisHost,
+  isValidSrid,
+  normalizePostgisHost,
+  postgisGuardedStream,
+} from './postgis-host.js';
 import { compileSafeWhere } from './postgis-where.js';
 
 export {
@@ -103,7 +110,7 @@ export class PostgisLiveService_ {
     const item = await this.loadService(user, serviceItemId, { edit: true });
     const data = item.data as unknown as PostgisLiveService;
     const pool = await this.getPool(serviceItemId, data);
-    const client = await pool.connect();
+    const client = await this.connectSaved(pool);
     try {
       await applyStatementTimeout(client, data.statementTimeoutMs);
       const schema = data.defaultSchema ?? 'public';
@@ -341,7 +348,7 @@ export class PostgisLiveService_ {
       ` LIMIT $${params.length + 1}`;
     params.push(limit + 1);
     const pool = await this.getPool(serviceItemId, data);
-    const client = await pool.connect();
+    const client = await this.connectSaved(pool);
     try {
       await applyStatementTimeout(client, data.statementTimeoutMs);
       const res = await client.query<{ feature: unknown }>(sql, params);
@@ -361,6 +368,8 @@ export class PostgisLiveService_ {
    * so the wizard can preview what Save will register.
    */
   async testConnection(args: {
+    /** Who is testing; every test counts against that person's limit. */
+    userId?: string;
     host: string;
     port: number;
     database: string;
@@ -385,6 +394,19 @@ export class PostgisLiveService_ {
     if (!args.host || !args.database || !args.role) {
       return { ok: false, error: 'host, database, and role are required' };
     }
+    // Each test dials a host the person typed, so it is limited per
+    // person here, whatever the request limits are set to.
+    if (args.userId !== undefined) {
+      const wait = testAttempts.take(args.userId);
+      if (wait > 0) {
+        throw new HttpException(
+          `Too many connection tests. Wait ${wait} seconds and try again.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+    // The name that is checked is the name that is dialed.
+    args = { ...args, host: normalizePostgisHost(args.host) };
     try {
       await assertPostgisHost(args.host);
     } catch (err) {
@@ -443,7 +465,7 @@ export class PostgisLiveService_ {
     // An idle client's late error must not crash the process.
     pool.on('error', () => undefined);
     try {
-      const client = await pool.connect();
+      const client = await this.connectSaved(pool);
       try {
         await client.query(`SET statement_timeout = 5000`);
         const res = await client.query<{ v: string }>(`SELECT postgis_lib_version() AS v`);
@@ -502,6 +524,21 @@ export class PostgisLiveService_ {
       throw new ForbiddenException('Only the owner, an org admin or a manager can probe this service\'s database');
     }
     return item;
+  }
+
+  /**
+   * Open a client on a saved connection. A host that is no longer
+   * allowed says so, and what to do, instead of a generic failure.
+   */
+  private async connectSaved(pool: Pool) {
+    try {
+      return await pool.connect();
+    } catch (err) {
+      if (err && typeof err === 'object' && (err as { code?: unknown }).code === 'EHOSTREFUSED') {
+        throw new BadRequestException(SAVED_HOST_REFUSED);
+      }
+      throw err;
+    }
   }
 
   private async getPool(itemId: string, data: PostgisLiveService): Promise<Pool> {
@@ -649,6 +686,45 @@ const TLS_CERT_ERRORS = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID',
 ]);
 
+const COULD_NOT_REACH =
+  'Could not reach a PostGIS database at that host and port. Check the host, port, ' +
+  'and that the database accepts connections from this portal.';
+
+const SAVED_HOST_REFUSED =
+  "This connection's host now points at an address the portal may not use (loopback, " +
+  'link-local, or one the operator has blocked). Edit the connection and use the ' +
+  "database's own address.";
+
+/**
+ * Tests of a new connection, counted per person: 6 a minute and 30 an
+ * hour. In memory, per process.
+ */
+class AttemptLimiter {
+  private readonly seen = new Map<string, number[]>();
+  constructor(
+    private readonly perMinute: number,
+    private readonly perHour: number,
+  ) {}
+
+  /** 0 when allowed (and counted), else the seconds to wait. */
+  take(key: string, now = Date.now()): number {
+    const hour = (this.seen.get(key) ?? []).filter((t) => now - t < 3_600_000);
+    const lastMinute = hour.filter((t) => now - t < 60_000);
+    let wait = 0;
+    if (lastMinute.length >= this.perMinute) {
+      wait = Math.ceil((lastMinute[0]! + 60_000 - now) / 1000);
+    } else if (hour.length >= this.perHour) {
+      wait = Math.ceil((hour[0]! + 3_600_000 - now) / 1000);
+    } else {
+      hour.push(now);
+    }
+    if (hour.length === 0) this.seen.delete(key);
+    else this.seen.set(key, hour);
+    return wait;
+  }
+}
+export const testAttempts = new AttemptLimiter(6, 30);
+
 /**
  * A sentence a caller can see. The driver's own message can include
  * the server version, a file path, or the text of a query, so it
@@ -688,13 +764,13 @@ export function safeConnectionError(err: unknown): string {
     case 'ENOTFOUND':
     case 'EAI_AGAIN':
       return 'That host could not be resolved.';
-    case 'ECONNREFUSED':
-      return 'Nothing accepted a connection on that host and port.';
-    case 'ETIMEDOUT':
-    case 'CONNECT_TIMEOUT':
-      return 'The connection timed out.';
     default:
-      return 'Could not connect. Check the host, port, database, role, and password.';
+      // Refused, timed out, or answered by something that is not a
+      // PostGIS database all read the same, so a test cannot tell
+      // which ports of a network are open. The role, password and
+      // database messages above come only from a server that answered
+      // as PostgreSQL.
+      return COULD_NOT_REACH;
   }
 }
 
