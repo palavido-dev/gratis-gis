@@ -361,6 +361,28 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertFalse(OutboxViewModel.isStranded(kept!))
     }
 
+    func testWhenPlacingAFileInLaterWritesFailsTheFileStaysAndTheNextPassSendsItOnce() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
+        try await addRow(db, id: "q2", op: "update", properties: record([entry("one", [ph(files[0].id)])]), at: "2026-12-19T10:05:00.000Z")
+        // A full disk: the swap of a descriptor into the later write cannot be saved.
+        try await db.queue.write { d in
+            try d.execute(sql: "CREATE TRIGGER fail_swap BEFORE UPDATE ON queue WHEN NEW.propertiesJson LIKE '%feature-attachment%' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        }
+        let api = EntryAPI()
+        let first = try await drain(db, store, api)
+        XCTAssertEqual(first.synced, 1)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept, "the file stays while a later write still names it")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(files[0].id).path))
+        let later = try await db.queuedRows(collectionId: "c1").first { $0.id == "q2" }
+        XCTAssertTrue(later?.propertiesJson?.contains("pendingFile") ?? false)
+        try await db.queue.write { d in try d.execute(sql: "DROP TRIGGER fail_swap") }
+        let second = try await drain(db, store, api)
+        XCTAssertEqual(second.synced, 1)
+        XCTAssertEqual(api.presigns, 1, "no second upload")
+        XCTAssertEqual(count(patchedVisits(api)[0]["photo"]), 1)
+    }
+
     func testAnUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() async throws {
         let (db, store, files) = try await world(keys: ["visits[0].photo", "visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/landed.jpg", url: "https://storage.test/landed.jpg", at: "2026-12-19T10:00:00.000Z")

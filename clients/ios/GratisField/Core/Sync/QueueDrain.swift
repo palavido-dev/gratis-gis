@@ -509,8 +509,14 @@ final class QueueDrain {
     /// record's other unsent writes, and drop the file's row. Then the files themselves go.
     private func landed(_ ids: [String], of r: QueueRecord) async {
         if ids.isEmpty { return }
-        _ = try? await db.entryFilesLanded(of: r, ids: ids)
-        for id in ids { await blobs?.delete(id) }
+        // The files of entries go only once the later writes of the record carry their descriptors: when that step fails
+        // (a full disk, say) they stay, still named by those writes, and the next pass places them without a second upload.
+        var placed = true
+        do { try await db.entryFilesLanded(of: r, ids: ids) } catch { placed = false }
+        for id in ids {
+            if !placed, let file = try? await db.blob(id: id), Self.isEntryFile(file) { continue }
+            await blobs?.delete(id)
+        }
     }
 
     /// The sweep: files of entries that no unsent write of the record names. One the person removed goes. One the live record
