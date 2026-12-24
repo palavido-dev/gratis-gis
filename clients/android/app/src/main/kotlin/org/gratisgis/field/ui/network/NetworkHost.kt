@@ -84,6 +84,25 @@ class NetworkHost(private val app: FieldApplication) {
    */
   private suspend fun portalSaysGone(id: String): Boolean = app.portal?.itemIsGone(id) == true
 
+  /** A network saved on the phone: its id, the name the portal last gave it (the id when none was kept), and the file's size. */
+  data class SavedCopy(val id: String, val title: String, val bytes: Long)
+
+  /** Every network saved for the signed-in account, largest first, without starting the engine. */
+  fun savedCopies(): List<SavedCopy> {
+    val scope = app.accountScope() ?: return emptyList()
+    val dir = File(app.filesDir, "networks/${keyFor(scope.userId, scope.portal)}")
+    val titles = runCatching {
+      File(dir, "list.json").takeIf { it.isFile }?.readText()?.let { Json.parseToJsonElement(it).jsonArray }
+        ?.associate { it.jsonObject["id"]!!.jsonPrimitive.content to it.jsonObject["title"]!!.jsonPrimitive.content }
+    }.getOrNull().orEmpty()
+    return savedIds().map { id -> SavedCopy(id, titles[id] ?: id, File(dir, "network-$id.ndjson").length()) }.sortedByDescending { it.bytes }
+  }
+
+  /** Delete one saved copy by hand (the person asked). Nothing else is touched. */
+  suspend fun removeCopy(id: String) {
+    loader().forget(id)
+  }
+
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
   fun hasCopy(id: String): Boolean {
     val scope = app.accountScope() ?: return false

@@ -87,7 +87,7 @@ fun CollectionScreen(
   // What is on the device may have changed since this page was last shown (a draft left on the map).
   LaunchedEffect(Unit) { viewModel.refresh() }
   s.removeAsk?.let { ask ->
-    RemoveDialog(ask, onConfirm = viewModel::confirmRemove, onCancel = viewModel::cancelRemove)
+    RemoveDialog(ask, onConfirm = viewModel::confirmRemove, onCancel = viewModel::cancelRemove, onAlsoNetwork = viewModel::setAlsoNetwork)
   }
   s.discardAsk?.let { ask ->
     DiscardDraftDialog(
@@ -233,7 +233,7 @@ fun CollectionScreen(
 
 /** Remove from device: what goes first, then (only when unsent work would be lost) a sharper second question. */
 @Composable
-private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> Unit) {
+private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> Unit, onAlsoNetwork: (Boolean) -> Unit = {}) {
   val p = ask.preview
   val context = androidx.compose.ui.platform.LocalContext.current
   AlertDialog(
@@ -246,6 +246,15 @@ private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> 
         } else {
           Text(stringResource(R.string.collection_remove_body))
           if (p.bytes > 0) Text(stringResource(R.string.collection_remove_frees, android.text.format.Formatter.formatShortFileSize(context, p.bytes)))
+          ask.network?.let { net ->
+            androidx.compose.foundation.layout.Row(
+              verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+              modifier = Modifier.testTag("collection.remove.network"),
+            ) {
+              androidx.compose.material3.Checkbox(checked = ask.alsoNetwork, onCheckedChange = onAlsoNetwork)
+              Text(stringResource(R.string.collection_remove_network, android.text.format.Formatter.formatShortFileSize(context, net.bytes)))
+            }
+          }
           if (p.losesWork) {
             Text(
               stringResource(R.string.collection_remove_unsent, p.unsentEdits, p.drafts, p.photos),

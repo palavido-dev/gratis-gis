@@ -1366,15 +1366,36 @@ final class AppModel: ObservableObject {
         return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
     }
 
+    /// The collection's saved utility network, when there is one and no other collection downloaded on this phone links to
+    /// the same network (removing it would only mean downloading it again for that one).
+    func removalNetworkOffer(collectionId: String) async -> NetworkHost.SavedCopy? {
+        guard let scope = await accountScope(), let rows = try? await database.allCollections(),
+              let own = rows.first(where: { $0.id == collectionId }),
+              let network = CollectionNetwork.id(dataJson: own.dataJson),
+              let copy = await networks.savedCopies().first(where: { $0.id == network }) else { return nil }
+        let usedElsewhere = rows.contains { $0.id != collectionId && $0.downloadedAt != nil && scope.ownsCollection($0)
+            && CollectionNetwork.id(dataJson: $0.dataJson) == network }
+        return usedElsewhere ? nil : copy
+    }
+
+    /// The utility networks saved on this phone, for the Account screen.
+    func savedNetworks() async -> [NetworkHost.SavedCopy] { await networks.savedCopies() }
+
+    /// Delete one saved utility network by hand.
+    func removeSavedNetwork(_ id: String) async { await networks.removeCopy(id) }
+
     /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
-    func removeCollection(collectionId: String) async throws -> Bool {
+    /// `alsoNetwork` is a saved utility network to remove with it, when the person chose that.
+    func removeCollection(collectionId: String, alsoNetwork: String? = nil) async throws -> Bool {
         guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         let supportDir = try FieldDatabase.supportDirectory()
         let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
         // Under the collection's lock, so a download of it is not mid-way through writing.
-        return try await collectionLocks.withLock(collectionId) {
+        let done = try await collectionLocks.withLock(collectionId) {
             try await removal.remove(scope: scope, collectionId: collectionId)
         }
+        if done, let alsoNetwork { await networks.removeCopy(alsoNetwork) }
+        return done
     }
 
     /// What the account holds on this device, for the Account screen's storage block.

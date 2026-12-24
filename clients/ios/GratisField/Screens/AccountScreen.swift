@@ -18,6 +18,8 @@ struct AccountScreen: View {
     @State private var storage: StorageReport?
     @State private var storageLoaded = false
     @State private var sharedToRemove: SharedMap?
+    @State private var savedNetworks: [NetworkHost.SavedCopy] = []
+    @State private var networkToRemove: NetworkHost.SavedCopy?
     @State private var basemapCheck: String?
     @State private var basemapChecking = false
     @State private var galleryRefused = false
@@ -186,6 +188,23 @@ struct AccountScreen: View {
                     Text("account_storage_empty").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
             }
+            if !savedNetworks.isEmpty {
+                Section("account_networks_title") {
+                    Text("account_networks_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    ForEach(savedNetworks) { n in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: n.title).font(FieldFont.secondary)
+                                Text(verbatim: StorageModel.formatBytes(n.bytes)).font(FieldFont.caption).foregroundStyle(Contour.muted)
+                            }
+                            Spacer()
+                            Button("account_shared_remove", role: .destructive) { networkToRemove = n }
+                                .buttonStyle(.bordered).accessibilityIdentifier("account.network.remove")
+                        }
+                    }
+                }
+                .accessibilityIdentifier("account.networks")
+            }
             Section {
                 Text("account_diagnostics_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
                 Button(action: shareDiagnostics) { Text("account_diagnostics").frame(maxWidth: .infinity) }
@@ -223,6 +242,23 @@ struct AccountScreen: View {
                 }
             }
             #endif
+        }
+        .confirmationDialog("account_network_remove_title", isPresented: Binding(get: { networkToRemove != nil }, set: { if !$0 { networkToRemove = nil } }),
+                            titleVisibility: .visible) {
+            Button("account_shared_remove", role: .destructive) {
+                if let n = networkToRemove {
+                    networkToRemove = nil
+                    Task {
+                        await model.removeSavedNetwork(n.id)
+                        savedNetworks = await model.savedNetworks()
+                    }
+                }
+            }
+            Button("dialog_cancel", role: .cancel) { networkToRemove = nil }
+        } message: {
+            if let n = networkToRemove {
+                Text(verbatim: String(format: String(localized: "account_network_remove_body"), n.title, StorageModel.formatBytes(n.bytes)))
+            }
         }
         .confirmationDialog("account_shared_remove_title", isPresented: Binding(get: { sharedToRemove != nil }, set: { if !$0 { sharedToRemove = nil } }),
                             titleVisibility: .visible) {
@@ -279,6 +315,7 @@ struct AccountScreen: View {
             if let v = settings.gpsRequiredM { gpsText = Self.format(v) }
             storage = await model.storageReport()
             storageLoaded = true
+            savedNetworks = await model.savedNetworks()
             engineLines = await Task.detached { Self.loadEngineLines() }.value
         }
     }

@@ -35,6 +35,8 @@ private struct CollectionContent: View {
     /// Remove from device: the first question, then (only when unsent work would be lost) a sharper second one.
     @State private var removeAsk: RemovalPreview?
     @State private var removeFinal = false
+    /// The collection's saved utility network, offered for removal too when no other collection on the phone uses it.
+    @State private var removeNetwork: NetworkHost.SavedCopy?
     @State private var removeBusy = false
     @State private var removeError: String?
 
@@ -136,6 +138,10 @@ private struct CollectionContent: View {
         .alert(Text(removeFinal ? "collection_remove_final_title" : "collection_remove_title"), isPresented: removeShown, presenting: removeAsk) { p in
             Button(removeFinal ? "collection_remove_final_confirm" : (p.losesWork ? "collection_remove_next" : "collection_remove_confirm"),
                    role: .destructive) { confirmRemove(p) }
+            if let net = removeNetwork, !removeFinal, !p.losesWork {
+                Button(String(format: String(localized: "collection_remove_with_network"), ByteCountFormatter.string(fromByteCount: net.bytes, countStyle: .file)),
+                       role: .destructive) { confirmRemove(p, alsoNetwork: net.id) }
+            }
             Button("collection_remove_keep", role: .cancel) { removeAsk = nil; removeFinal = false }
         } message: { p in
             Text(verbatim: Self.removeMessage(p, final: removeFinal))
@@ -239,11 +245,14 @@ private struct CollectionContent: View {
 
     private func askRemove() {
         removeError = nil
-        Task { removeAsk = await app.removalPreview(collectionId: collectionId) }
+        Task {
+            removeNetwork = await app.removalNetworkOffer(collectionId: collectionId)
+            removeAsk = await app.removalPreview(collectionId: collectionId)
+        }
     }
 
     /// The first Continue moves on to the sharper question when work would be lost; otherwise (or on the second) it removes.
-    private func confirmRemove(_ preview: RemovalPreview) {
+    private func confirmRemove(_ preview: RemovalPreview, alsoNetwork: String? = nil) {
         if preview.losesWork && !removeFinal {
             // The alert closes itself when a button is pressed: show the second question on the next turn.
             Task { @MainActor in
@@ -256,7 +265,7 @@ private struct CollectionContent: View {
         removeBusy = true
         Task {
             do {
-                if try await app.removeCollection(collectionId: collectionId) == false {
+                if try await app.removeCollection(collectionId: collectionId, alsoNetwork: alsoNetwork) == false {
                     removeError = String(localized: "collection_remove_sending")
                 }
             } catch { removeError = AppModel.describe(error) }
