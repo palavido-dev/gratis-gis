@@ -1349,7 +1349,7 @@ export const fr: Partial<CatalogShape> = {
       legend: 'Légende',
       legendOther: 'Autres',
       legendMore: '+ {n} autres',
-      legendMoreLayers: '+ {n} autres couches',
+      legendMoreLayers: '{n, plural, one {+ # autre couche} other {+ # autres couches}}',
       overview: 'Aperçu',
       overviewNote: 'Aperçu, hors échelle',
       indexNote: 'Les numéros de page renvoient aux pages de carte.',

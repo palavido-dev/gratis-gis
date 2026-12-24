@@ -1351,7 +1351,7 @@ export const de: Partial<CatalogShape> = {
       legend: 'Legende',
       legendOther: 'Andere',
       legendMore: '+ {n} weitere',
-      legendMoreLayers: '+ {n} weitere Ebenen',
+      legendMoreLayers: '{n, plural, one {+ # weitere Ebene} other {+ # weitere Ebenen}}',
       overview: 'Übersicht',
       overviewNote: 'Übersicht, nicht maßstabsgetreu',
       indexNote: 'Die Seitenzahlen beziehen sich auf die Kartenseiten.',

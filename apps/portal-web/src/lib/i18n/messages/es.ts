@@ -1350,7 +1350,7 @@ export const es: Partial<CatalogShape> = {
       legend: 'Leyenda',
       legendOther: 'Otros',
       legendMore: '+ {n} más',
-      legendMoreLayers: '+ {n} capas más',
+      legendMoreLayers: '{n, plural, one {+ # capa más} other {+ # capas más}}',
       overview: 'Resumen',
       overviewNote: 'Resumen, sin escala',
       indexNote: 'Los números de página son los de las páginas del mapa.',
