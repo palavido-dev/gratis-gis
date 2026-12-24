@@ -101,7 +101,6 @@ enum EntryIds {
     /// True when `key` names an entry by id (as opposed to a plain question id or a position).
     static func isEntryKey(_ key: String) -> Bool { key.contains("[~") }
 
-    /// `root` with every `_eid` taken out, at any depth.
     /// Every entry id found in `root`, at any depth.
     static func all(_ v: JSONValue) -> Set<String> {
         switch v {
@@ -114,6 +113,7 @@ enum EntryIds {
         }
     }
 
+    /// `root` with every `_eid` taken out, at any depth.
     static func strip(_ root: JSONObject) -> JSONObject {
         root.filter { $0.key != key }.mapValues(stripValue)
     }
