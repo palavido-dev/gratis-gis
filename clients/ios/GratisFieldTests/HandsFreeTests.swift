@@ -185,10 +185,11 @@ final class HandsFreeTests: XCTestCase {
     func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
         let (hands, _, _, _) = await makeSession()
         XCTAssertFalse(hands.mic.sessionOver)
-        hands.end()
-        XCTAssertTrue(hands.mic.sessionOver, "a form that borrowed it must not start it again")
+        // A form that borrowed it while the session was on.
         let input = VoiceInput()
         input.useMic(hands.mic)
+        hands.end()
+        XCTAssertTrue(hands.mic.sessionOver, "a form that borrowed it must not start it again")
         XCTAssertTrue(input.leaveEndedSession(), "even with no stop message")
         hands.begin(layer)
         XCTAssertFalse(hands.mic.sessionOver)
