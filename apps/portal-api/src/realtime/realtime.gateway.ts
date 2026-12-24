@@ -15,6 +15,7 @@ import {
 } from '../common/tenant-context.js';
 import { addressMatchesOrg, addressMatchesOrgAsync } from '../common/tenant-host.js';
 import { addressAnswersFor, HostOrgResolver } from '../common/host-context.middleware.js';
+import { websocketOriginOk } from './ws-origin.js';
 import {
   PRESENCE_WS_MAX_PAYLOAD_BYTES,
   isPresenceFrameWithinBudget,
@@ -83,6 +84,10 @@ export class RealtimeGateway
 
   async handleConnection(client: WebSocket, ...args: unknown[]): Promise<void> {
     const req = args[0] as IncomingMessage | undefined;
+    if (!websocketOriginOk(req)) {
+      this.close(client, 'Unauthorized');
+      return;
+    }
     const url = new URL(req?.url ?? '/', 'http://localhost');
     const mapId = url.searchParams.get('mapId') ?? '';
     const ticket = url.searchParams.get('ticket') ?? '';

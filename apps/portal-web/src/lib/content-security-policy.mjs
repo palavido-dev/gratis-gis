@@ -27,7 +27,7 @@ const DEV = process.env.NODE_ENV === 'development';
 
 export const PAGE_CSP = [
   "default-src 'self'",
-  "base-uri 'self'",
+  "base-uri 'none'",
   "object-src 'none'",
   "frame-ancestors 'self'",
   "form-action 'self'",

@@ -333,6 +333,10 @@ DEFAULT_ORG_NAME=${ORG_NAME}
 # portal-api containers. One fits a 4 GB box; the compose default
 # without this line is 2, which is what the public demo runs.
 GG_API_REPLICAS=1
+
+# Refuse to send mail that is not encrypted. Remove this line only to use
+# a plain local relay that offers no TLS.
+SMTP_REQUIRE_ENCRYPTION=true
 EOF
 # No GG_VERSION here: deploy.sh stamps it from git on every deploy,
 # and a value written at setup time overrode that stamp for good.
