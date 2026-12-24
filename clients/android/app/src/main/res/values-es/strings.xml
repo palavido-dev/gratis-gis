@@ -483,7 +483,7 @@
         <item quantity="one">El portal rechazó %1$d foto de esta colección. Abra la bandeja de salida para conservarla o descartarla.</item>
         <item quantity="other">El portal rechazó %1$d fotos de esta colección. Abra la bandeja de salida para conservarlas o descartarlas.</item>
     </plurals>
-    <string name="collection_download_continues">Puedes salir de esta pantalla. La descarga continúa mientras la app esté abierta.</string>
+    <string name="collection_download_continues">Puedes salir de esta pantalla. La descarga continúa.</string>
     <string name="collection_description_more">Mostrar más</string>
     <string name="collection_description_less">Mostrar menos</string>
 </resources>

@@ -6,7 +6,7 @@ import SwiftUI
 /// launches the app with `GG_UITEST_COLLECTION_PAGE=<key>` (Debug builds only, compiled out of the TestFlight archive)
 /// and takes a picture; light or dark and the text size come from the launch arguments.
 enum CollectionPageGalleryStates {
-    static let keys = ["not-downloaded", "downloading", "downloaded", "unsent", "offline", "refused", "no-add", "long-name", "map"]
+    static let keys = ["not-downloaded", "downloading", "downloaded", "unsent", "offline", "refused", "no-add", "long-name", "map", "tile-alignment"]
 
     static func state(_ key: String) -> CollectionPageState {
         var s = CollectionPageState(title: "Invasive Species Sighting (example)", formFirst: true, hasMap: false, targetLabels: ["Sighting"])
@@ -20,7 +20,7 @@ enum CollectionPageGalleryStates {
         case "downloaded":
             s.downloaded = true
             s.phoneDetail = summary
-        case "unsent":
+        case "unsent", "tile-alignment":
             s.downloaded = true; s.phoneDetail = summary
             s.toSend = 3; s.needYou = 1; s.drafts = 2
         case "offline":

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.sync
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -195,8 +196,11 @@ class OfflineDownloader(
         portal = scope.portal,
       ),
     )
-    db.layers().deleteForCollection(collection.id)
-    db.layers().upsertAll(layers)
+    // One step, so a form opened during an update never finds the layers missing.
+    db.withTransaction {
+      db.layers().deleteForCollection(collection.id)
+      db.layers().upsertAll(layers)
+    }
     storeLinks(collection.id, links, Instant.now().toString())
     LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     report(progress.copy(phase = "features", layers = layers.size))
@@ -369,8 +373,11 @@ class OfflineDownloader(
         portal = scope.portal,
       ),
     )
-    db.layers().deleteForCollection(collection.id)
-    db.layers().upsertAll(layers)
+    // One step, so a form opened during an update never finds the layers missing.
+    db.withTransaction {
+      db.layers().deleteForCollection(collection.id)
+      db.layers().upsertAll(layers)
+    }
     storeLinks(collection.id, links, Instant.now().toString())
     LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())

@@ -117,7 +117,7 @@ struct CollectionPageView<Extras: View>: View {
                         } } icon: { FieldIcon(FieldIcons.plus, size: 20) }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(state.running)
+                    .disabled(state.running && !state.downloaded)
                     .accessibilityIdentifier("collection.new_record")
                 }
             } else if !state.hasLayers {
@@ -199,7 +199,7 @@ struct CollectionPageView<Extras: View>: View {
         if state.running {
             HStack(spacing: Spacing.s12) {
                 ProgressView()
-                Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                Text("collection_download_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
         }
         Button(action: actions.download) {

@@ -6742,31 +6742,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can leave this screen. The download carries on while the app is open."
+            "value": "You can leave this screen. The download carries on."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez quitter cet écran. Le téléchargement continue tant que l'app est ouverte."
+            "value": "Vous pouvez quitter cet écran. Le téléchargement continue."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puedes salir de esta pantalla. La descarga continúa mientras la app esté abierta."
+            "value": "Puedes salir de esta pantalla. La descarga continúa."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, solange die App geöffnet ist."
+            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você pode sair desta tela. O download continua enquanto o app estiver aberto."
+            "value": "Você pode sair desta tela. O download continua."
           }
         }
       }

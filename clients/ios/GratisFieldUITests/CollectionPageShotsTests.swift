@@ -5,7 +5,7 @@ import XCTest
 /// plain values (CollectionPageGallery, Debug builds only), so no portal or sign-in is involved. The long-name state
 /// is also taken at an accessibility text size, where the tiles stack in one column.
 final class CollectionPageShotsTests: FieldUITestCase {
-    private let keys = ["not-downloaded", "downloading", "downloaded", "unsent", "offline", "refused", "no-add", "long-name", "map"]
+    private let keys = ["not-downloaded", "downloading", "downloaded", "unsent", "offline", "refused", "no-add", "long-name", "map", "tile-alignment"]
 
     private func take(_ key: String, dark: Bool, largeText: Bool = false) {
         app.terminate()

@@ -52,6 +52,8 @@ class CollectionPageGalleryTest {
     "downloading" to base.copy(busy = true, phoneDetail = "Downloading: 2 layers, 61 features so far"),
     "downloaded" to downloaded,
     "unsent" to downloaded.copy(toSend = 3, needYou = 1, drafts = 2),
+    // One tile has an extra "Needs attention" line: the numbers and titles of both must still line up.
+    "tile-alignment" to downloaded.copy(toSend = 3, needYou = 1, drafts = 2),
     "offline" to downloaded.copy(online = false, toSend = 1),
     "refused" to downloaded.copy(toSend = 1, refusedPhotos = 2),
     "no-add" to downloaded.copy(noAdd = true, targetLabels = emptyList()),

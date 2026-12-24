@@ -141,7 +141,8 @@ internal fun CollectionPageContent(
           PrimaryButton(
             text = if (p.targetLabels.size == 1) stringResource(R.string.collection_new_survey) else stringResource(R.string.collection_new_named, label),
             onClick = { a.newRecord(index) },
-            enabled = !p.busy,
+            // The first download has nothing to fill in yet; an update keeps the old copy usable until it is whole.
+            enabled = !(p.busy && !p.downloaded),
             icon = FieldIcons.plus,
             modifier = Modifier.fillMaxWidth().testTag("collection.new_record"),
           )
