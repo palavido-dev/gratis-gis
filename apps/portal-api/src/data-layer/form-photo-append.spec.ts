@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { appendPhotoAnswers, parsePhotoAppend } from './form-photo-append.js';
+import { appendPhotoAnswers, formPhotoQuestionNames, formsForPhotoAppend, parsePhotoAppend } from './form-photo-append.js';
 
 const K1 = 'feature-attachment/aaaa-1.jpg';
 const K2 = 'feature-attachment/bbbb-2.jpg';
@@ -45,5 +45,67 @@ describe('appendPhotoAnswers', () => {
   it('refuses a question that does not hold photos', () => {
     expect(() => appendPhotoAnswers({ photo: 'pothole' }, added(K1))).toThrow(BadRequestException);
     expect(() => appendPhotoAnswers({ photo: [{ a: 1 }] }, added(K1))).toThrow(BadRequestException);
+  });
+});
+
+describe('formPhotoQuestionNames', () => {
+  const schema = {
+    questions: [
+      { id: 'species', type: 'select-one' },
+      { id: 'notes', type: 'text' },
+      { id: 'where', type: 'geopoint' },
+      { id: 'photos', type: 'photo' },
+      { id: 'p1', type: 'page', children: [{ id: 'close_up', type: 'photo' }, { id: 'g', type: 'group', children: [{ id: 'deep', type: 'photo' }] }] },
+      { id: 'sig', type: 'signature' },
+      { id: 'voice', type: 'audio' },
+      { id: 'doc', type: 'file' },
+      { id: 'visits', type: 'group', repeat: {}, children: [{ id: 'visit_photo', type: 'photo' }] },
+    ],
+  };
+
+  it('names a photo question that is bound to no layer column (the invasive species form)', () => {
+    const names = formPhotoQuestionNames([schema]);
+    expect(names.has('photos')).toBe(true);
+    // The route then accepts it even though the layer has no such field.
+    expect(parsePhotoAppend({ answers: { photos: [{ key: K1 }] } }, names).has('photos')).toBe(true);
+  });
+
+  it('looks through pages and plain groups, not repeat groups, signature, audio and file questions too, and refuses every other question type', () => {
+    expect([...formPhotoQuestionNames([schema])].sort()).toEqual(['close_up', 'deep', 'doc', 'photos', 'sig', 'voice']);
+    expect(formPhotoQuestionNames([null, {}, { questions: 'x' }]).size).toBe(0);
+  });
+});
+
+describe('formsForPhotoAppend', () => {
+  const user = { id: 'u1', orgId: 'o1' } as never;
+  const form = (linkedLayerKey?: string) => ({ data: { linkedLayerId: 'item', ...(linkedLayerKey ? { linkedLayerKey } : {}), questions: [] } });
+  const make = (forms: Array<{ data: unknown }>, dc?: unknown) => {
+    const findMany = jest.fn(async () => forms);
+    const findFirst = jest.fn(async ({ where }: { where: { id: string; type: string } }) =>
+      where.type === 'form' ? { data: { questions: [{ id: 'bound', type: 'photo' }] } } : null,
+    );
+    const items = { get: jest.fn(async () => dc) };
+    return { prisma: { item: { findMany, findFirst } } as never, items: items as never, findMany };
+  };
+
+  it('reads this layer\'s forms, newest first, and leaves out forms for another sublayer', async () => {
+    const { prisma, items, findMany } = make([form('sightings'), form('other'), form()]);
+    const out = await formsForPhotoAppend(prisma, items, user, undefined, 'o1', 'item', 'sightings');
+    expect(out).toHaveLength(2);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: 50 }));
+  });
+
+  it('adds the collection\'s bound form to the layer\'s own forms, so a question only in another form is still accepted', async () => {
+    const dc = { type: 'data_collection', data: { formBindings: { sightings: { formItemId: 'formA' } } } };
+    const formB = { data: { linkedLayerId: 'item', linkedLayerKey: 'sightings', questions: [{ id: 'only_in_b', type: 'photo' }] } };
+    const { prisma, items } = make([formB], dc);
+    const mod = await import('./data-collection-link.js');
+    const spy = jest.spyOn(mod, 'linkedDataCollection').mockResolvedValue({ item: dc } as never);
+    const out = await formsForPhotoAppend(prisma, items, user, 'dc1', 'o1', 'item', 'sightings');
+    spy.mockRestore();
+    const names = formPhotoQuestionNames(out);
+    // Form A (the bound one) names "bound"; form B on the same layer names "only_in_b". Both are accepted.
+    expect(names.has('bound')).toBe(true);
+    expect(parsePhotoAppend({ answers: { only_in_b: [{ key: K1 }] } }, names).has('only_in_b')).toBe(true);
   });
 });

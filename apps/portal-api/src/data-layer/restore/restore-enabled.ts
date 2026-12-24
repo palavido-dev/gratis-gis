@@ -8,6 +8,10 @@ import { NotFoundException } from '@nestjs/common';
  * answers as if it did not exist (404).
  *
  * Read per call so a compose restart flips it without a rebuild.
+ *
+ * Only portal-api reads it. The portal-worker, which runs restores and
+ * undos of more than 500 records, does not: a job already queued keeps
+ * running if the switch is turned off, though no route can show it.
  */
 export function isRestoreEnabled(): boolean {
   const raw = (process.env.PORTAL_RESTORE_TO_A_TIME ?? '').trim().toLowerCase();

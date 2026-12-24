@@ -61,6 +61,10 @@ d('stampV3LayerSource keeps a concurrent syncVersion bump', () => {
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 4 });
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: 4 }) });
+    // Open the client's first connection now. Left to the stamp, the cold start (engine and pool)
+    // happens inside its transaction, and on a CI machine busy with other suites it can pass
+    // Prisma's 2 second wait to start one ("Unable to start a transaction in the given time").
+    await prisma.$queryRaw`SELECT 1`;
     await pool.query(
       `INSERT INTO organization (id, slug, name) VALUES ($1, 'stamp-org', 'Stamp Org')`,
       [ORG],
@@ -114,16 +118,25 @@ d('stampV3LayerSource keeps a concurrent syncVersion bump', () => {
         settled = true;
       });
 
-      // The stamp is now queued behind our lock. Prove it is waiting.
+      // The stamp is now queued behind our lock. Prove it is waiting. If it fails first, say why
+      // (a rejection here is the real cause), instead of reporting only that no lock wait showed.
+      const failed = stamp.then(
+        () => null,
+        (err: unknown) => err,
+      );
       let waiting = false;
-      for (let i = 0; i < 50 && !waiting; i++) {
+      const deadline = Date.now() + 30_000;
+      while (!waiting && Date.now() < deadline) {
         const r = await pool.query<{ n: string }>(
           `SELECT count(*)::text AS n FROM pg_stat_activity
            WHERE datname = $1 AND wait_event_type = 'Lock'`,
           [DB],
         );
         waiting = Number(r.rows[0]!.n) > 0;
-        if (!waiting) await new Promise((r2) => setTimeout(r2, 100));
+        if (!waiting) {
+          const early = await Promise.race([failed, new Promise((r2) => setTimeout(() => r2('pending'), 100))]);
+          if (early !== 'pending') throw early instanceof Error ? early : new Error('stamp ended before it waited');
+        }
       }
       expect(waiting).toBe(true);
       expect(settled).toBe(false);

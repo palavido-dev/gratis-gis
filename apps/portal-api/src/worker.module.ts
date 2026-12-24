@@ -17,6 +17,7 @@ import { TravelTimeJobsWorkerModule } from './travel-time-jobs/travel-time-jobs-
 import { MapBooksWorkerModule } from './map-books/map-books-worker.module.js';
 import { OrgExportWorkerModule } from './org-export/org-export-worker.module.js';
 import { FeedRefreshWorkerModule } from './feed-refresh/feed-refresh-worker.module.js';
+import { RestoreJobWorkerModule } from './data-layer/restore/restore-job-worker.module.js';
 import { AssistantEditWorkerModule } from './assistant-edit/assistant-edit-worker.module.js';
 
 /**
@@ -74,6 +75,8 @@ import { AssistantEditWorkerModule } from './assistant-edit/assistant-edit-worke
     // Runs approved assistant bulk edits (add a column, calculate, map
     // values, update where) in the background.
     AssistantEditWorkerModule,
+    // Restores and undos of more than 500 records (restore to a time).
+    RestoreJobWorkerModule,
   ],
 })
 export class WorkerAppModule {}

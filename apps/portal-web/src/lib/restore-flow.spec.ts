@@ -10,6 +10,10 @@ import {
   fromLocalInput,
   leftAloneLines,
   periodZoneLabel,
+  moveSummary,
+  runIsActive,
+  runProgress,
+  wrapLongitude,
   showPlace,
   showValue,
   planLines,
@@ -285,15 +289,83 @@ describe('limits, others and zones', () => {
     expect(whole.leftAlone[0]?.why).toBe('others_edited');
   });
 
-  it('names the offset and the zone of the period itself', () => {
-    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC[+-]\d\d:\d\d$/);
+  it('says the zone once, and both only when the clocks changed', () => {
+    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC([+-]\d+(:\d\d)?)?$/);
+    const one = periodZoneLabel(
+      new Date('2026-12-01T12:00:00Z'),
+      new Date('2026-12-02T12:00:00Z'),
+      'en-US',
+    );
+    expect(one).toMatch(/^Times are in your time zone \(.+\)\.$/);
+    expect(one).not.toMatch(/From|To as|UTC\+00:00/);
+    expect(one.match(/UTC/g)).toHaveLength(1);
+    // A period across a clock change (or any two offsets) names both.
+    const spans = periodZoneLabel(
+      new Date('2026-01-15T12:00:00Z'),
+      new Date('2026-07-15T12:00:00Z'),
+      'en-US',
+    );
+    const jan = utcOffset(new Date('2026-01-15T12:00:00Z'));
+    const jul = utcOffset(new Date('2026-07-15T12:00:00Z'));
+    expect(spans.match(/UTC/g)).toHaveLength(jan === jul ? 1 : 2);
+  });
+
+  it('describes a move by distance and direction', () => {
+    const a = { type: 'Point', coordinates: [-117.0, 33.0] };
+    const north = { type: 'Point', coordinates: [-117.0, 33.003] };
+    expect(moveSummary(a, north, 'metric')).toBe('about 330 m north');
+    expect(moveSummary(a, { type: 'Point', coordinates: [-116.9, 33.0] }, 'metric')).toMatch(
+      /km east$/,
+    );
+    expect(moveSummary(a, a, 'metric')).toBeNull();
+    expect(moveSummary(a, null, 'metric')).toBeNull();
+  });
+});
+
+describe('background restores', () => {
+  it('knows which runs are still going and how far they are', () => {
+    const counts = { selected: 600, restored: 250, partly: 0, skipped: 10 };
+    expect(runIsActive({ status: 'queued' })).toBe(true);
+    expect(runIsActive({ status: 'undoing' })).toBe(true);
+    expect(runIsActive({ status: 'applied' })).toBe(false);
+    expect(runIsActive({ status: 'cancelled' })).toBe(false);
+    expect(runProgress({ status: 'applying', counts, undoProgress: null })).toEqual({
+      done: 260,
+      total: 600,
+    });
     expect(
-      periodZoneLabel(new Date('2026-07-01T12:00:00Z'), new Date('2026-07-02T12:00:00Z')),
-    ).toMatch(/\S/);
+      runProgress({ status: 'queued', counts: { selected: 600 }, undoProgress: null }),
+    ).toEqual({
+      done: 0,
+      total: 600,
+    });
+    expect(
+      runProgress({ status: 'undoing', counts, undoProgress: { done: 100, total: 590 } }),
+    ).toEqual({ done: 100, total: 590 });
+    expect(runProgress({ status: 'applied', counts, undoProgress: null })).toBeNull();
   });
 });
 
 describe('drawn areas and compare values', () => {
+  it('brings corners from a repeated world copy back, and refuses a shape wider than half the world', () => {
+    expect(wrapLongitude(190)).toBe(-170);
+    expect(wrapLongitude(-190)).toBe(170);
+    expect(wrapLongitude(45)).toBe(45);
+    const copy = areaFromCorners([
+      [-117 + 360, 33],
+      [-116 + 360, 33],
+      [-116.5 + 360, 34],
+    ]);
+    expect(copy?.coordinates[0]![0]).toEqual([-117, 33]);
+    expect(
+      areaFromCorners([
+        [-170, 0],
+        [170, 0],
+        [0, 10],
+      ]),
+    ).toBeNull();
+  });
+
   it('closes the corners into a polygon, rounds them and caps their number', () => {
     expect(
       areaFromCorners([

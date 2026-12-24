@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+private final class EntryAPI: FeatureWriteAPI {
+    var failInserts = 0
+    private(set) var presigns = 0
+    private(set) var sentProperties: [JSONValue] = []
+
+    func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
+                       geometry: JSONValue?, properties: JSONValue) async throws {
+        if failInserts > 0 {
+            failInserts -= 1
+            throw URLError(.networkConnectionLost)
+        }
+        sentProperties.append(properties)
+    }
+    func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
+        throw PortalError.notFound(message: "none")
+    }
+    func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
+        presigns += 1
+        return PresignedUpload(uploadUrl: "https://storage.test/put", key: "feature-attachment/k\(presigns).jpg", publicUrl: "https://storage.test/k\(presigns).jpg", maxBytes: nil)
+    }
+    func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {}
+    func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? { nil }
+}
+
+/// Files taken for the entries of a repeating group, through the drain: they land in the entry their id names, once,
+/// and no id leaves the phone.
+@MainActor
+final class EntryFileDrainTests: XCTestCase {
+    private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+    private var tmp: URL!
+    private let record = #"{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"},{"_eid":"ccc","note":"three"}]}"#
+
+    override func setUp() async throws {
+        tmp = FileManager.default.temporaryDirectory.appendingPathComponent("efd-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    }
+
+    private func world(properties: String, keys: [String]) async throws -> (FieldDatabase, BlobStore, [BlobRecord]) {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
+        try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                        fieldsJson: "[]", schemaHash: "h1", editingPolicy: "open", addable: true, boundFormItemId: "f1"))
+        let access = CollectionFieldAccess(layers: [LayerFieldAccess(dataLayerId: "dl", layerKey: "pts", canAdd: true, canEdit: true, canDelete: false, editRows: "own")],
+                                           photosAfterRecord: true)
+        try await db.upsert(FormRecord(id: CollectionFieldAccess.key("c1"), schemaJson: access.encoded, requiredEngineVersion: nil, cachedAt: "t"))
+        try await db.saveQueueRow(QueueRecord(
+            id: "q1", collectionId: "c1", op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+            geometryJson: #"{"type":"Point","coordinates":[1,2]}"#, propertiesJson: properties, queuedAt: "2026-12-19T10:00:00.000Z",
+            schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
+            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
+        let store = BlobStore(supportDir: tmp, db: db)
+        var saved: [BlobRecord] = []
+        for (i, key) in keys.enumerated() {
+            saved.append(try await store.save(BlobRecord(id: UUID().uuidString, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+                                                         fieldKey: key, fileName: "shot\(i).jpg", mimeType: "image/jpeg", sizeBytes: 3,
+                                                         capturedAt: "2026-12-19T09:0\(i):00.000Z", ownerUserId: "u1", portal: scope.portal,
+                                                         state: BlobStates.pending), data: Data([1, 2, 3])))
+        }
+        return (db, store, saved)
+    }
+
+    private func drain(_ db: FieldDatabase, _ store: BlobStore, _ api: EntryAPI) async throws -> SyncResult {
+        try await QueueDrain(db: db, engine: FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))), api: api, blobs: store)
+            .drain(collectionId: "c1", scope: scope, manual: true)
+    }
+
+    private func visits(_ api: EntryAPI) -> [JSONValue] {
+        guard case .array(let list)? = api.sentProperties.last?["visits"] else { return [] }
+        return list
+    }
+
+    func testAFileTakenForAnEntryGoesIntoThatEntryAndNoEntryIdLeavesThePhone() async throws {
+        let (db, store, files) = try await world(properties: record, keys: ["visits[~bbb].photo", "visits[~ccc].photo"])
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        let text = api.sentProperties.last?.jsonString ?? ""
+        XCTAssertFalse(text.contains("_eid"))
+        XCTAssertFalse(text.contains("[~"))
+        let v = visits(api)
+        XCTAssertEqual(v.count, 3)
+        XCTAssertNil(v[0]["photo"])
+        XCTAssertEqual(v[1]["note"], .string("two"))
+        if case .array(let a)? = v[1]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry two has its file") }
+        if case .array(let a)? = v[2]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry three has its file") }
+        for f in files {
+            let left = try await db.blob(id: f.id)
+            XCTAssertNil(left, "deleted once the record landed")
+        }
+    }
+
+    func testARecordThatFailedAfterTheUploadsLandsTheSameFilesInTheSameEntriesOnRetry() async throws {
+        let (db, store, files) = try await world(properties: record, keys: ["visits[~bbb].photo", "visits[~ccc].photo"])
+        let api = EntryAPI()
+        api.failInserts = 1
+        let first = try await drain(db, store, api)
+        XCTAssertEqual(first.synced, 0)
+        XCTAssertEqual(api.presigns, 2)
+        for f in files {
+            let kept = try await db.blob(id: f.id)
+            XCTAssertNotNil(kept, "the files wait for the retry")
+        }
+        // A new drain, as after the app is reopened.
+        let second = try await drain(db, store, api)
+        XCTAssertEqual(second.synced, 1)
+        XCTAssertEqual(api.presigns, 2, "the bytes were not sent again")
+        let v = visits(api)
+        XCTAssertNil(v[0]["photo"])
+        if case .array(let a)? = v[1]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry two has its file") }
+        if case .array(let a)? = v[2]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry three has its file") }
+    }
+
+    func testAFileWhoseEntryIsGoneIsNeitherUploadedNorThrownAwayAndShowsAsNeedingAttention() async throws {
+        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"ccc","note":"three"}]}"#,
+                                                 keys: ["visits[~bbb].photo", "visits[~ccc].photo"])
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(api.presigns, 1, "only the file whose entry is there went up")
+        let v = visits(api)
+        XCTAssertEqual(v.count, 2)
+        XCTAssertNil(v[0]["photo"])
+        if case .array(let a)? = v[1]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry three has its file") }
+        let orphan = try await db.blob(id: files[0].id)
+        XCTAssertEqual(orphan?.state, BlobStates.failed)
+        let sent = try await db.blob(id: files[1].id)
+        XCTAssertNil(sent)
+    }
+}

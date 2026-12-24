@@ -31,7 +31,9 @@ module.exports = {
   testEnvironment: 'node',
   rootDir: '.',
   // src/lib only, on purpose. See above.
-  testMatch: ['<rootDir>/src/lib/**/*.spec.ts'],
+  // One narrow exception: a component spec that renders the form runtime to markup (no DOM, no clicks) to show where
+  // a record's answers appear. It needs the stylesheet import stubbed, below.
+  testMatch: ['<rootDir>/src/lib/**/*.spec.ts', '<rootDir>/src/components/**/*.spec.tsx'],
   setupFiles: ['<rootDir>/jest.setup.cjs'],
   // A production build leaves a whole second copy of the workspace in
   // .next/standalone, package.json included, and jest's module map
@@ -44,6 +46,7 @@ module.exports = {
     // CommonJS resolver here cannot load it. See the stub for why a
     // stub is the right answer rather than an ESM runner.
     '^maplibre-gl$': '<rootDir>/test/maplibre-gl-stub.ts',
+    '\\.css$': '<rootDir>/test/maplibre-gl-stub.ts',
     '^@gratis-gis/shared-types$':
       '<rootDir>/../../packages/shared-types/src/index.ts',
     '^@gratis-gis/form-schema$':

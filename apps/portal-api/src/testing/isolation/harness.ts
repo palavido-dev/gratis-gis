@@ -121,23 +121,102 @@ function withLogin(base: string, name: string, user: string, password: string): 
   return u.toString();
 }
 
-async function createManagedDatabase(baseUrl: string, name: string): Promise<string> {
+async function createManagedDatabase(rootUrl: string, name: string): Promise<string> {
   const ownerRole = `${name}_own`.slice(0, 40);
   const adminRole = `${name}_adm`.slice(0, 40);
   const groupRole = `${name}_grp`.slice(0, 40);
+  const azRole = `${name}_az`.slice(0, 40);
+  const templateDb = `${name}_tpl`;
   const ownerPw = randomUUID().replaceAll('-', '');
   const adminPw = randomUUID().replaceAll('-', '');
-  const admin = new Pool({ connectionString: baseUrl, max: 1 });
-  // On a real managed server the connection in baseUrl is already the
-  // platform's administrator (not a superuser, a member of the group that owns
-  // `public`), so the database is set up through it directly. On a plain
-  // Postgres (CI, a laptop) baseUrl is a superuser: this stands in for the
-  // platform, and a second, ordinary administrator login does the setup the
-  // way Azure's administrator does.
-  let platformIsSuperuser = true;
+  const infraDir = join(__dirname, '../../../../../infra/postgres');
+  const setupSql = readFileSync(join(infraDir, 'external-db-setup.sql'), 'utf8');
+  const hasPartman = async (url: string): Promise<boolean> => {
+    const probe = new Pool({ connectionString: url, max: 1 });
+    try {
+      const r = await probe.query(
+        "SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'",
+      );
+      return (r.rowCount ?? 0) > 0;
+    } finally {
+      await probe.end();
+    }
+  };
+  const asLogin = (url: string, user: string, password: string): string => {
+    const u = new URL(url);
+    u.username = user;
+    u.password = password;
+    return u.toString();
+  };
+
+  // On a real managed server rootUrl is already the platform's own
+  // administrator (not a superuser, a member of the group that owns `public`)
+  // and everything below runs through it. On a plain Postgres (CI, a laptop)
+  // rootUrl is a superuser: it only stands in for the platform, by creating
+  // an administrator like Azure's and a template database that looks the way
+  // a managed server hands a new database over. From then on the stand-in
+  // takes exactly the same steps as the real server.
+  let url = rootUrl;
+  let template = '';
+  const root = new Pool({ connectionString: rootUrl, max: 1 });
   try {
-    const me = await admin.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
-    platformIsSuperuser = me.rows[0]?.rolsuper === true;
+    const me = await root.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
+    if (me.rows[0]?.rolsuper === true) {
+      const azPw = randomUUID().replaceAll('-', '');
+      await root.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      await root
+        .query(`ALTER DATABASE ${templateDb} WITH IS_TEMPLATE false`)
+        .catch(() => undefined);
+      await root.query(`DROP DATABASE IF EXISTS ${templateDb} WITH (FORCE)`);
+      for (const role of [adminRole, ownerRole, azRole, groupRole]) {
+        await root.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
+      }
+      await root.query(`CREATE ROLE ${groupRole} NOLOGIN`);
+      await root.query(
+        `CREATE ROLE ${azRole} LOGIN PASSWORD '${azPw}' NOSUPERUSER CREATEDB CREATEROLE BYPASSRLS`,
+      );
+      await root.query(`GRANT ${groupRole} TO ${azRole} WITH ADMIN OPTION`);
+      await root.query(`CREATE DATABASE ${templateDb}`);
+      const tpl = new Pool({ connectionString: databaseUrl(rootUrl, templateDb), max: 1 });
+      try {
+        // The platform allows these extensions and installs them.
+        const names = [
+          ...setupSql.matchAll(/^CREATE EXTENSION IF NOT EXISTS\s+("?)([\w-]+)\1\s*;/gm),
+        ].map((m) => m[2]!);
+        for (const ext of names) await tpl.query(`CREATE EXTENSION IF NOT EXISTS "${ext}"`);
+        // Azure's public schema belongs to an administrators' group and gives
+        // everyone else only USAGE; the administrator is a member of the group.
+        await tpl.query(`ALTER SCHEMA public OWNER TO ${groupRole}`);
+        await tpl.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+        await tpl.query('GRANT USAGE ON SCHEMA public TO PUBLIC');
+        // Azure refuses CREATE EXTENSION to a login that is not an
+        // administrator, even when the extension is installed. Do the same
+        // for the owner, so only the guarded copy of the migrations can pass.
+        await tpl.query(`
+          CREATE FUNCTION pg_catalog.gg_test_refuse_extension() RETURNS event_trigger
+          LANGUAGE plpgsql AS $f$
+          BEGIN
+            IF session_user = '${ownerRole}' THEN
+              RAISE EXCEPTION 'permission denied to create extension "%": must be azure_pg_admin', 'any';
+            END IF;
+          END $f$`);
+        await tpl.query(
+          "CREATE EVENT TRIGGER gg_test_refuse_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION pg_catalog.gg_test_refuse_extension()",
+        );
+      } finally {
+        await tpl.end();
+      }
+      await root.query(`ALTER DATABASE ${templateDb} WITH IS_TEMPLATE true`);
+      url = asLogin(rootUrl, azRole, azPw);
+      template = ` TEMPLATE ${templateDb}`;
+    }
+  } finally {
+    await root.end();
+  }
+
+  // The administrator's own steps, the same on a real server.
+  const admin = new Pool({ connectionString: url, max: 1 });
+  try {
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     for (const role of [adminRole, ownerRole]) {
       await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
@@ -148,93 +227,55 @@ async function createManagedDatabase(baseUrl: string, name: string): Promise<str
     );
     await admin.query(`GRANT ${ownerRole} TO ${adminRole}`);
     // CREATE DATABASE ... OWNER needs the creating login to be a member of the
-    // owner (a superuser is anyway; a managed administrator is not by default).
-    if (!platformIsSuperuser) await admin.query(`GRANT ${ownerRole} TO CURRENT_USER`);
-    await admin.query(`CREATE DATABASE ${name} OWNER ${ownerRole}`);
+    // owner.
+    await admin.query(`GRANT ${ownerRole} TO CURRENT_USER`);
+    await admin.query(`CREATE DATABASE ${name} OWNER ${ownerRole}${template}`);
   } finally {
     await admin.end();
+  }
+  if (template) {
+    const cleanup = new Pool({ connectionString: rootUrl, max: 1 });
+    try {
+      await cleanup.query(`ALTER DATABASE ${templateDb} WITH IS_TEMPLATE false`);
+      await cleanup.query(`DROP DATABASE IF EXISTS ${templateDb} WITH (FORCE)`);
+    } finally {
+      await cleanup.end();
+    }
   }
   // Set the database up the way a managed server hands it over, using the
   // same SQL files as infra/init-external-db.sh so the two cannot drift: the
   // administrator gives the owner CREATE on public and installs what the
-  // migrations need; the owner may not create an extension.
-  const infraDir = join(__dirname, '../../../../../infra/postgres');
-  const adminUrl = withLogin(baseUrl, name, adminRole, adminPw);
-  const psqlFile = (url: string, file: string): void => {
+  // migrations need; the owner may not create an extension. If a statement
+  // in the file needs more than the administrator has, the owner ends up
+  // without its rights and the migrations stop with "permission denied for
+  // schema public", as on a managed server.
+  const adminUrl = withLogin(rootUrl, name, adminRole, adminPw);
+  const psqlFile = (loginUrl: string, file: string): void => {
     const r = spawnSync(
       'psql',
-      [url, '-v', 'ON_ERROR_STOP=1', '-q', '-v', `owner=${ownerRole}`, '-f', join(infraDir, file)],
+      [
+        loginUrl,
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-q',
+        '-v',
+        `owner=${ownerRole}`,
+        '-f',
+        join(infraDir, file),
+      ],
       { encoding: 'utf8' },
     );
     if (r.status !== 0) throw new Error(`${file} failed\n${r.stderr}`);
   };
-  const hasPartman = async (url: string): Promise<boolean> => {
-    const probe = new Pool({ connectionString: url, max: 1 });
-    try {
-      const r = await probe.query("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_partman'");
-      return (r.rowCount ?? 0) > 0;
-    } finally {
-      await probe.end();
-    }
-  };
-  const platformUrl = databaseUrl(baseUrl, name);
+  const dbUrl = databaseUrl(url, name);
+  psqlFile(dbUrl, 'external-db-setup.sql');
   // The stock PostGIS image used by most CI runs has no pg_partman;
-  // applyTestMigrations replaces the partman calls there.
-  const partman = await hasPartman(platformUrl);
-  if (platformIsSuperuser) {
-    // 1. The platform installs the extensions (an ordinary login may not):
-    //    the ones external-db-setup.sql names, read from the file so the list
-    //    cannot drift, and pg_partman where the server has it.
-    const setupSql = readFileSync(join(infraDir, 'external-db-setup.sql'), 'utf8');
-    const names = [...setupSql.matchAll(/^CREATE EXTENSION IF NOT EXISTS\s+("?)([\w-]+)\1\s*;/gm)].map(
-      (m) => m[2]!,
-    );
-    const plat = new Pool({ connectionString: platformUrl, max: 1 });
-    try {
-      for (const ext of names) await plat.query(`CREATE EXTENSION IF NOT EXISTS "${ext}"`);
-    } finally {
-      await plat.end();
-    }
-    if (partman) psqlFile(platformUrl, 'external-db-partman.sql');
-    // 2. Azure's public schema belongs to an administrators' group and gives
-    //    everyone else only USAGE; its administrator is a member of that group
-    //    and is not a superuser.
-    const db = new Pool({ connectionString: platformUrl, max: 1 });
-    try {
-      await db.query(`DROP ROLE IF EXISTS ${groupRole}`).catch(() => undefined);
-      await db.query(`CREATE ROLE ${groupRole} NOLOGIN`);
-      await db.query(`GRANT ${groupRole} TO ${adminRole}`);
-      await db.query(`ALTER SCHEMA public OWNER TO ${groupRole}`);
-      await db.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
-      await db.query('GRANT USAGE ON SCHEMA public TO PUBLIC');
-      // Azure refuses CREATE EXTENSION to a login that is not an
-      // administrator, even when the extension is installed. Do the same for
-      // the owner, so only the guarded copy of the migrations can pass.
-      await db.query(`
-        CREATE FUNCTION pg_catalog.gg_test_refuse_extension() RETURNS event_trigger
-        LANGUAGE plpgsql AS $f$
-        BEGIN
-          IF session_user = '${ownerRole}' THEN
-            RAISE EXCEPTION 'permission denied to create extension "%": must be azure_pg_admin', 'any';
-          END IF;
-        END $f$`);
-      await db.query(
-        "CREATE EVENT TRIGGER gg_test_refuse_extension ON ddl_command_start WHEN TAG IN ('CREATE EXTENSION') EXECUTE FUNCTION pg_catalog.gg_test_refuse_extension()",
-      );
-    } finally {
-      await db.end();
-    }
-    // 3. The real setup file, run for the first time by the ordinary
-    //    administrator. If a statement in it needs more than that login has,
-    //    the owner ends up without its rights and the migrations stop with
-    //    "permission denied for schema public", as on a managed server.
-    psqlFile(adminUrl, 'external-db-setup.sql');
-  } else {
-    // A real server: its own administrator, its own public schema.
-    psqlFile(platformUrl, 'external-db-setup.sql');
-    if (partman) psqlFile(platformUrl, 'external-db-partman.sql');
-  }
-  const ownerUrl = withLogin(baseUrl, name, ownerRole, ownerPw);
+  // applyTestMigrations replaces the partman calls there. Where it exists,
+  // the platform installs it (the stand-in's superuser, as an extension
+  // outside the allow-list would be).
+  if (await hasPartman(dbUrl))
+    psqlFile(template ? databaseUrl(rootUrl, name) : dbUrl, 'external-db-partman.sql');
+  const ownerUrl = withLogin(rootUrl, name, ownerRole, ownerPw);
   // The migrations run from a guarded copy, as on a real external database.
   const guardDir = mkdtempSync(join(tmpdir(), 'gg-guarded-migrations-'));
   try {
@@ -350,7 +391,12 @@ export async function dropLockLogins(baseUrl: string, logins: LockLogins): Promi
     );
     if (managedName) {
       const m = managedLogins.get(managedName)!;
-      for (const role of [m.adminRole, m.ownerRole, `${managedName}_grp`.slice(0, 40)]) {
+      for (const role of [
+        m.adminRole,
+        m.ownerRole,
+        `${managedName}_az`.slice(0, 40),
+        `${managedName}_grp`.slice(0, 40),
+      ]) {
         await admin.query(`DROP ROLE IF EXISTS ${role}`);
       }
       managedLogins.delete(managedName);

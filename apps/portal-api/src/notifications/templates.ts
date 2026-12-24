@@ -395,6 +395,16 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
     { name: 'connectedAt', label: 'Connected at', example: 'yesterday' },
     { name: 'scopes', label: 'Access', example: 'read' },
   ],
+  sign_in_address: [
+    {
+      name: 'kind',
+      label: 'Kind',
+      description: 'sign_in_address, sign_in_address_cannot_check or sign_in_address_ok.',
+    },
+    { name: 'alias', label: 'Sign-in method' },
+    { name: 'host', label: 'Sign-in address host' },
+    { name: 'turnedOff', label: 'Turned off' },
+  ],
   backup_failed: [
     { name: 'runId', label: 'Backup run ID' },
     {
@@ -730,6 +740,26 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
       `<p>${escapeHtml(access)}</p>` +
       `<p>If this was not you, <a href="${escapeAttr(url)}">disconnect it now</a>.</p>`;
     return { subject, text, html };
+  }) as Renderer<unknown>,
+
+  sign_in_address: ((payload: { kind?: string; alias?: string; host?: string; turnedOff?: boolean }) => {
+    const alias = typeof payload.alias === 'string' ? payload.alias : '';
+    const host = typeof payload.host === 'string' ? payload.host : '';
+    const subject =
+      payload.kind === 'sign_in_address_ok'
+        ? `Sign-in method ${alias} is back on a public address`
+        : payload.kind === 'sign_in_address_cannot_check'
+          ? `The address of sign-in method ${alias} could not be checked`
+          : `Sign-in method ${alias} points at a private address`;
+    const line =
+      payload.kind === 'sign_in_address_ok'
+        ? `The address of the sign-in method ${alias} answers a public address again.`
+        : payload.kind === 'sign_in_address_cannot_check'
+          ? `The address ${host} of the sign-in method ${alias} has not answered for three days, so it could not be checked. Sign-in is not affected.`
+          : payload.turnedOff === true
+            ? `The sign-in method ${alias} was turned off because ${host} now answers a private address. Fix the address, then turn it on again in Admin, Security.`
+            : `The sign-in method ${alias} was left on, but ${host} now answers a private address. If you did not expect this, check the address in Admin, Security.`;
+    return { subject, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
   }) as Renderer<unknown>,
 
   backup_failed: ((

@@ -96,6 +96,8 @@ services:
       # 1 = no setup questions on the status page (scripted installs):
       # the first admin password is printed in this container's log.
       GRATIS_UNATTENDED: ${GRATIS_UNATTENDED:-}
+      # Set to false to send mail through a relay that offers no TLS.
+      SMTP_REQUIRE_ENCRYPTION: ${SMTP_REQUIRE_ENCRYPTION:-}
       GRATIS_HTTP_PORT: *GRATIS_HTTP_PORT
       GRATIS_S3_PORT: *GRATIS_S3_PORT
       GRATIS_S3_URL: ${GRATIS_S3_URL:-}
@@ -314,6 +316,7 @@ __NAS_INIT_BODY__
       POSTGIS_LIVE_DENY_HOSTS: ${POSTGIS_LIVE_DENY_HOSTS:-}
       POSTGIS_LIVE_ALLOW_HOSTS: ${POSTGIS_LIVE_ALLOW_HOSTS:-}
       SMTP_ALLOW_PLAINTEXT_AUTH: ${SMTP_ALLOW_PLAINTEXT_AUTH:-}
+      SMTP_REQUIRE_ENCRYPTION: ${SMTP_REQUIRE_ENCRYPTION:-}
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
       OGC_RENDER_WORKERS: ${OGC_RENDER_WORKERS:-}
       OGC_RENDER_QUEUE: ${OGC_RENDER_QUEUE:-}

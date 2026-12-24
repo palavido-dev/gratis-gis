@@ -54,8 +54,12 @@ class QuestionTypeFixtureTest {
     val form = Json.parseToJsonElement(repoFile("fixtures/every-question-type.json").readText()).jsonObject
     val found = gapsOf(FormModelParser.parse(form, withoutQuestionId = null)).toSortedSet()
 
-    // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
+    // Editing a record that may already hold files in its entries leaves them to the web. A situation, not a type.
     val situations = sortedSetOf<String>()
+    val editing = gapsOf(FormModelParser.parse(form, withoutQuestionId = null, filesInRepeats = false))
+    for (g in editing - found) situations += g.replace("@repeat", "@entry-files-edit")
+
+    // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
     for (type in listOf("select-one", "select-many")) {
       val bare = Json.parseToJsonElement(
         """{"title":"T","questions":[{"id":"q","type":"$type","label":"Q","pickListId":"missing"}]}""",

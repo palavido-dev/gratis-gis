@@ -101,7 +101,29 @@ export type RunView = {
   undoneAt: string | null;
   by?: { id: string; name: string };
   undoneBy?: { id: string; name: string } | null;
+  /** True while the background worker owns it (a restore or undo of more than 500 records). */
+  background?: boolean;
+  /** Why it stopped early, in the server's words. */
+  note?: string | null;
+  /** How far a background undo has got. */
+  undoProgress?: { done: number; total: number } | null;
 };
+
+/** Still going: waiting in the queue, being written, or being undone. */
+export function runIsActive(run: Pick<RunView, 'status'>): boolean {
+  return run.status === 'queued' || run.status === 'applying' || run.status === 'undoing';
+}
+
+/** How far a restore or undo has got, or null when it is not running. */
+export function runProgress(
+  run: Pick<RunView, 'status' | 'counts' | 'undoProgress'>,
+): { done: number; total: number } | null {
+  if (run.status === 'undoing') return run.undoProgress ?? null;
+  if (run.status !== 'queued' && run.status !== 'applying') return null;
+  const total = run.counts.selected ?? 0;
+  const done = (run.counts.restored ?? 0) + (run.counts.partly ?? 0) + (run.counts.skipped ?? 0);
+  return total > 0 ? { done: Math.min(done, total), total } : null;
+}
 
 export type RunRow = {
   id: string;
@@ -132,12 +154,24 @@ export const MAX_AREA_CORNERS = 40;
 
 export type DrawnArea = { type: 'Polygon'; coordinates: Array<Array<[number, number]>> };
 
-/** A closed polygon from the corners the person clicked; null when fewer than three. */
+/** A longitude on a repeated copy of the world, brought back to -180 to 180. */
+export function wrapLongitude(x: number): number {
+  const w = ((((x + 180) % 360) + 360) % 360) - 180;
+  return w === -180 && x > 0 ? 180 : w;
+}
+
+/**
+ * A closed polygon from the corners the person clicked; null when fewer than
+ * three, or when the shape is wider than half the world (it would cross the
+ * date line, where a flat polygon matches nothing).
+ */
 export function areaFromCorners(corners: Array<[number, number]>): DrawnArea | null {
   const pts = corners
     .slice(0, MAX_AREA_CORNERS)
-    .map(([x, y]): [number, number] => [Number(x.toFixed(5)), Number(y.toFixed(5))]);
+    .map(([x, y]): [number, number] => [Number(wrapLongitude(x).toFixed(5)), Number(y.toFixed(5))]);
   if (pts.length < 3) return null;
+  const xs = pts.map((p) => p[0]);
+  if (Math.max(...xs) - Math.min(...xs) > 180) return null;
   return { type: 'Polygon', coordinates: [[...pts, pts[0]!]] };
 }
 
@@ -148,6 +182,8 @@ export function cornersOf(a: DrawnArea): Array<[number, number]> {
 
 /** More records than this are not restored in one go (the server refuses them too). */
 export const DEFAULT_MAX_RECORDS = 500;
+/** Up to this many records are restored while the person waits; more run in the background. */
+export const DIRECT_RECORDS = 500;
 /** Selections wider than this get a warning. */
 export const FAR_APART_KM = 25;
 /** A selection by more than one person and more than this many records needs its count typed. */
@@ -278,21 +314,45 @@ export function timeZoneLabel(at: Date = new Date(), locale?: string): string {
   }
 }
 
-/** "UTC-08:00" for the browser's offset at that moment. */
+/** "UTC-8" or "UTC+5:30": the browser's offset at that moment. */
 export function utcOffset(d: Date): string {
   const m = -d.getTimezoneOffset();
+  if (m === 0) return 'UTC';
   const sign = m < 0 ? '-' : '+';
   const a = Math.abs(m);
-  return `UTC${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  const h = Math.floor(a / 60);
+  const min = a % 60;
+  return `UTC${sign}${h}${min ? `:${String(min).padStart(2, '0')}` : ''}`;
 }
 
-/** The time zone name for the period itself (a summer period viewed in winter says PDT), both when the clocks changed in between. */
+/** The short zone name at that moment, for example "PST" or "GMT+1". */
+function zoneName(at: Date, locale?: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat(locale, { timeZoneName: 'short' }).formatToParts(at);
+    return parts.find((p) => p.type === 'timeZoneName')?.value ?? utcOffset(at);
+  } catch {
+    return utcOffset(at);
+  }
+}
+
+/**
+ * The sentence under the From and To boxes: one zone for the whole period
+ * ("Times are in your time zone (PST, UTC-8)."), and both only when the
+ * clocks changed between the two times.
+ */
 export function periodZoneLabel(from: Date | null, to: Date | null, locale?: string): string {
   const a = from ?? to ?? new Date();
   const b = to ?? from ?? a;
-  const la = timeZoneLabel(a, locale);
-  const lb = timeZoneLabel(b, locale);
-  return la === lb ? la : `${la} at the start, ${lb} at the end`;
+  const name = (d: Date) => {
+    const n = zoneName(d, locale);
+    const o = utcOffset(d);
+    return n === o || n === 'UTC' ? o : `${n}, ${o}`;
+  };
+  const la = name(a);
+  const lb = name(b);
+  return la === lb
+    ? `Times are in your time zone (${la}).`
+    : `Times are in your time zone: ${la} at the start, ${lb} at the end.`;
 }
 
 /** Why a chosen record will be left alone, in the order the server checks. */
@@ -574,4 +634,43 @@ export function showPlace(g: unknown): string {
   const p = representativePoint(g);
   if (!p) return 'no location';
   return `${p[1].toFixed(5)}, ${p[0].toFixed(5)}`;
+}
+
+const COMPASS = [
+  'north',
+  'north-east',
+  'east',
+  'south-east',
+  'south',
+  'south-west',
+  'west',
+  'north-west',
+];
+
+/** A short distance in the person's units: metres or feet under a kilometre or mile, else km or mi. */
+export function formatShortDistance(km: number, system: MeasureSystem): string {
+  if (system === 'imperial') {
+    const ft = km * 3280.839895;
+    return ft < 1000
+      ? `${Math.max(1, Math.round(ft / 10) * 10 || 1)} ft`
+      : formatDistance(km, system);
+  }
+  const m = km * 1000;
+  return m < 1000 ? `${Math.max(1, Math.round(m / 10) * 10 || 1)} m` : formatDistance(km, system);
+}
+
+/** "about 340 m north-east", or null when the two places are not both known or are the same. */
+export function moveSummary(from: unknown, to: unknown, system: MeasureSystem): string | null {
+  const a = representativePoint(from);
+  const b = representativePoint(to);
+  if (!a || !b) return null;
+  const km = distanceKm(a, b);
+  if (km < 0.001) return null;
+  const rad = Math.PI / 180;
+  const y = Math.sin((b[0] - a[0]) * rad) * Math.cos(b[1] * rad);
+  const x =
+    Math.cos(a[1] * rad) * Math.sin(b[1] * rad) -
+    Math.sin(a[1] * rad) * Math.cos(b[1] * rad) * Math.cos((b[0] - a[0]) * rad);
+  const bearing = (Math.atan2(y, x) / rad + 360) % 360;
+  return `about ${formatShortDistance(km, system)} ${COMPASS[Math.round(bearing / 45) % 8]}`;
 }

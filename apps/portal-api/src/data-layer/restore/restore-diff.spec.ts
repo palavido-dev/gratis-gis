@@ -32,6 +32,51 @@ describe('restore diff filters', () => {
       /Polygon/,
     );
   });
+  it('refuses a malformed area with a plain message, not a database error', () => {
+    const poly = (ring: unknown) => ({ type: 'Polygon', coordinates: [ring] }) as never;
+    const ok = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+    ];
+    expect(() => checkFilters(base({ area: poly(ok) }))).not.toThrow();
+    for (const bad of [
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ],
+      [
+        [0, 0],
+        [1, 0],
+        [Number.NaN, 1],
+        [0, 0],
+      ],
+      [
+        [0, 0],
+        [1, 0],
+        [400, 1],
+        [0, 0],
+      ],
+      [
+        [0, 0],
+        [1, 0],
+        ['1', 1],
+        [0, 0],
+      ],
+    ]) {
+      expect(() => checkFilters(base({ area: poly(bad) }))).toThrow(/could not be read/);
+    }
+    expect(() =>
+      checkFilters(base({ area: { type: 'MultiPolygon', coordinates: [] } as never })),
+    ).toThrow(/could not be read/);
+  });
   it('recognises uuids', () => {
     expect(isUuid('26000000-0000-4000-8000-000000000002')).toBe(true);
     expect(isUuid('system')).toBe(false);

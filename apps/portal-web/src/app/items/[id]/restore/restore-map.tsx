@@ -415,7 +415,7 @@ export function RestoreMap(props: {
       setOverlaysRef.current();
       setAreaRef.current();
       map.on('click', (e) => {
-        if (drawingRef.current) onCornerRef.current?.([e.lngLat.lng, e.lngLat.lat]);
+        if (drawingRef.current) onCornerRef.current?.([e.lngLat.wrap().lng, e.lngLat.lat]);
       });
     });
     const ro = new ResizeObserver(() => map.resize());
