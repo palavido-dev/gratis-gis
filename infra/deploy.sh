@@ -422,10 +422,46 @@ if [[ "$GG_DB_EXTERNAL" == "1" ]]; then
       echo "  Or, for a new empty install that is meant to start fresh, set GG_EXTERNAL_DB_EMPTY_OK=1." >&2
       exit 1
     fi
+    # Keycloak keeps its users in its own database. An empty one starts, imports
+    # the realm template, and every account is gone, so check it the same way.
+    GG_KC_HOST="${POSTGRES_HOST:-$(gg_env_file_value infra/.env.prod POSTGRES_HOST)}"
+    GG_KC_PORT="${POSTGRES_PORT:-$(gg_env_file_value infra/.env.prod POSTGRES_PORT)}"
+    GG_KC_PARAMS="${POSTGRES_URL_PARAMS:-$(gg_env_file_value infra/.env.prod POSTGRES_URL_PARAMS)}"
+    GG_KC_REALMS="$(KC_DB_URL="postgresql://keycloak@${GG_KC_HOST}:${GG_KC_PORT:-5432}/keycloak${GG_KC_PARAMS}" \
+      KC_DB_PASSWORD="$(gg_env_file_value infra/.env.prod KEYCLOAK_DB_PASSWORD)" \
+      "${COMPOSE[@]}" run --rm -T --no-deps -e KC_DB_URL -e KC_DB_PASSWORD --entrypoint sh portal-api -c \
+      'PGPASSWORD="$KC_DB_PASSWORD" psql "$KC_DB_URL" -Atc "SELECT CASE WHEN to_regclass('"'"'public.realm'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/c/text()'"'"', query_to_xml('"'"'select count(*) as c from public.realm'"'"', false, true, '"'"''"'"')))[1]::text::int END"' \
+      2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+    if [[ ! "$GG_KC_REALMS" =~ ^[0-9]+$ ]]; then
+      echo "FATAL: this install still has data in the bundled database (volume $GG_OLD_PGDATA), and Keycloak's database on the external server could not be read to check it." >&2
+      echo "  Fix the connection, or set GG_EXTERNAL_DB_EMPTY_OK=1 if the external database is meant to start empty." >&2
+      exit 1
+    fi
+    if [[ "$GG_KC_REALMS" == "0" ]]; then
+      echo "FATAL: Keycloak's database on the external server has no realm, and the old data is still in the bundled database (volume $GG_OLD_PGDATA)." >&2
+      echo "  Starting now would make Keycloak import a fresh realm, and every user account would be gone." >&2
+      echo "  Move Keycloak's database too: docs/cloud/external-database.md, \"Moving an existing install\"." >&2
+      echo "  Or, for a new empty install that is meant to start fresh, set GG_EXTERNAL_DB_EMPTY_OK=1." >&2
+      exit 1
+    fi
   fi
   # The database server keeps its own backups. If this release's migrations
   # go wrong, a point-in-time restore to just before them needs this time.
   echo "Migrations start after $(date -u '+%Y-%m-%d %H:%M:%S') UTC. A point-in-time restore to just before that time undoes them."
+fi
+# Multi-organization installs: refuse to start if the restricted logins can get
+# around the row policy on feature_current (wide grants, for example after a
+# restore that ran the role script first). Skipped when nothing is set up yet.
+GG_MULTI_ROLES="$(gg_multi_roles infra/.env.prod)"
+if [[ -n "$GG_MULTI_ROLES" && -f infra/postgres/multi-grants-check.sql ]]; then
+  if GG_GRANT_PROBLEMS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+      "psql \"\${MIGRATE_DATABASE_URL:-\$DATABASE_URL}\" -At -v ON_ERROR_STOP=1 -v app=${GG_MULTI_ROLES% *} -v sys=${GG_MULTI_ROLES#* }" \
+      < infra/postgres/multi-grants-check.sql 2>/dev/null)" && [[ -n "$GG_GRANT_PROBLEMS" ]]; then
+    echo "FATAL: the app or system login can get around the row policy on feature_current:" >&2
+    echo "$GG_GRANT_PROBLEMS" | sed 's/^/  /' >&2
+    echo "  Run infra/postgres/create-db-roles.sh again (it repeats the revokes), then deploy." >&2
+    exit 1
+  fi
 fi
 "${COMPOSE[@]}" up -d --remove-orphans
 # Drop the layers of the release that was just replaced.

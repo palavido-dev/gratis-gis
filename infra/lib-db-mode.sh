@@ -85,3 +85,19 @@ gg_db_refuse_external() {
     exit 1
   fi
 }
+
+# gg_url_user URL: the login name in a postgresql:// URL (empty if none).
+gg_url_user() {
+  printf '%s' "$1" | sed -n -E 's#^[a-z]+://([^:@/]+)[:@].*#\1#p'
+}
+
+# gg_multi_roles FILE: "app system" login names for a multi-organization
+# install (GRATIS_TENANCY=multi in the env file), nothing otherwise.
+gg_multi_roles() {
+  local app sys
+  [ "$(gg_env_file_value "$1" GRATIS_TENANCY)" = "multi" ] || return 0
+  app="$(gg_url_user "$(gg_env_file_value "$1" APP_DATABASE_URL)")"
+  sys="$(gg_url_user "$(gg_env_file_value "$1" SYSTEM_DATABASE_URL)")"
+  [ -n "$app" ] && [ -n "$sys" ] || return 0
+  printf '%s %s' "$app" "$sys"
+}

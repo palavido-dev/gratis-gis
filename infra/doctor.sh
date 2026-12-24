@@ -542,6 +542,33 @@ else
   warn "skipped partition check (postgres not running or $RUNWAY_SQL missing)"
 fi
 
+# Multi-organization installs: the restricted logins must not get around the
+# row policy on feature_current (see postgres/multi-grants-check.sql).
+_mr="$(gg_multi_roles "$ENV_FILE")"
+if [ -n "$_mr" ]; then
+  section "Row-level isolation grants"
+  GRANTS_SQL="${SCRIPT_DIR}/postgres/multi-grants-check.sql"
+  if [ -n "${PG_CTR:-}" ] && [ -f "$GRANTS_SQL" ]; then
+    if _out="$(pgx "${POSTGRES_PASSWORD:-}" -i \
+        -U "${POSTGRES_USER:-gratisgis}" -d "${POSTGRES_DB:-gratisgis}" -At \
+        -v ON_ERROR_STOP=1 -v "app=${_mr% *}" -v "sys=${_mr#* }" < "$GRANTS_SQL" 2>/dev/null)"; then
+      if [ -z "$_out" ]; then
+        pass "the app and system logins cannot write feature_current or read its partitions"
+      else
+        while IFS= read -r _l; do
+          [ -n "$_l" ] && fail "$_l (remediation: run infra/postgres/create-db-roles.sh again; it repeats the revokes)"
+        done <<GRANTS
+$_out
+GRANTS
+      fi
+    else
+      fail "could not read the grants of the app and system logins"
+    fi
+  else
+    warn "skipped the isolation grants check (postgres not running or $GRANTS_SQL missing)"
+  fi
+fi
+
 section "Identity realm"
 # #198 Gap 5: expected clients present; users missing org attribute.
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \

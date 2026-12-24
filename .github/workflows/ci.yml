@@ -341,6 +341,18 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/init-external-db.pg.test.sh
 
+      - name: Moving an existing install (dump, restore list, restore as the owner)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: |
+          # pg_dump and pg_restore must match the server's major version.
+          # The runner image's own repository stops at an older major version.
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          PATH=/usr/lib/postgresql/17/bin:$PATH bash infra/restore-list.pg.test.sh
+
       - name: Real prisma migrate deploy from the guarded migrations
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres

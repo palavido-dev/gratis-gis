@@ -427,5 +427,14 @@ class ExternalDatabaseTests(unittest.TestCase):
             self.assertEqual(rc == 0, want, text)
 
 
+class MultiGrantsCheckTests(unittest.TestCase):
+    def test_deploy_and_doctor_run_the_isolation_grants_check_in_multi_mode(self):
+        for name in ("deploy.sh", "doctor.sh"):
+            text = (INFRA / name).read_text(encoding="utf-8")
+            self.assertIn("multi-grants-check.sql", text, name)
+            self.assertIn("gg_multi_roles", text, name)
+        self.assertTrue((INFRA / "postgres" / "multi-grants-check.sql").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

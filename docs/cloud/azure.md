@@ -295,6 +295,12 @@ sudo systemctl restart gratisgis-secrets
 unset GG_KV_TOKEN
 ```
 
+To check what is stored, list the secrets from the VM, not from your own
+computer. Key Vault only accepts traffic from the VM's subnet (and the ranges
+in `adminAllowedIpRanges`), so `az keyvault secret list` from an
+administrator's PC fails with `ForbiddenByFirewall` unless that address is
+allowed.
+
 Each variable becomes one secret: `POSTGRES_PASSWORD` is stored as
 `prod-postgres-password`, `PGBACKREST_REPO1_TYPE` in `.env.pitr` as
 `pitr-pgbackrest-repo1-type`. Empty values are stored as `__EMPTY__`.
