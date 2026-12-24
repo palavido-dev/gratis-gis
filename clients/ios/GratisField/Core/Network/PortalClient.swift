@@ -55,11 +55,24 @@ struct CollectionPreviewAnswer: Equatable {
 /// merge and offline rules can be tested without a network.
 protocol CollectionsAPI {
     func listCollections(limit: Int) async throws -> [ItemSummary]
+    /// The whole list, read page by page, and whether it is known to be whole.
+    func listCollectionsPaged() async throws -> PagedItems
     func collectionGroups() async throws -> [CollectionGroup]
 }
 
 extension CollectionsAPI {
     func collectionGroups() async throws -> [CollectionGroup] { [] }
+    /// A source that answers in one piece (a test's fake): whole unless it sent a full page of the old size.
+    func listCollectionsPaged() async throws -> PagedItems {
+        let items = try await listCollections(limit: 200)
+        return PagedItems(items: items, complete: items.count < 200)
+    }
+}
+
+/// A list read from the portal, and whether it is known to be the whole list (nothing past it, nothing skipped).
+struct PagedItems: Equatable {
+    var items: [ItemSummary]
+    var complete: Bool
 }
 
 /// The portal-api client. One instance per signed-in portal.
@@ -90,13 +103,65 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
 
     /// `GET /api/items?type=data_collection&full=1`. A collection with neither a `mapId` nor `targets` has nothing
     /// to open and is left out; a form-first collection (no map, a list of targets) is kept.
-    func listCollections(limit: Int = 200) async throws -> [ItemSummary] {
-        let items: [ItemSummary] = try await get("items", query: [
-            URLQueryItem(name: "type", value: "data_collection"),
-            URLQueryItem(name: "full", value: "1"),
-            URLQueryItem(name: "limit", value: String(limit)),
-        ])
-        return items.filter(\.isUsable)
+    func listCollections(limit: Int = PortalClient.listPage) async throws -> [ItemSummary] {
+        try await listCollectionsPaged(pageSize: limit).items
+    }
+
+    /// Rows asked for in one request of a list read to the end.
+    static let listPage = 100
+    /// A stop for a list that never ends (10,000 rows).
+    private static let maxListPages = 100
+
+    /// `listCollections`, with whether the list is known to be whole. The full row is asked for because the cards need
+    /// its data (the map, the form targets, how it opens, its network); the list is read a page at a time.
+    func listCollectionsPaged() async throws -> PagedItems { try await listCollectionsPaged(pageSize: Self.listPage) }
+
+    func listCollectionsPaged(pageSize: Int) async throws -> PagedItems {
+        let all = try await readAllPages(type: "data_collection", full: true, pageSize: pageSize)
+        return PagedItems(items: all.items.filter(\.isUsable), complete: all.complete)
+    }
+
+    /// Reads `GET /api/items?type=...` page by page (`limit` and `offset`; the portal sorts by when each changed, then by
+    /// id, so a page edge never splits a tie). A row met twice counts once. `complete` is true only when the end was
+    /// reached and the count agrees with the portal's `X-Total-Count`; if it does not (the list moved while it was read)
+    /// the read starts again once. A failed page throws, so a list with a hole is never handed on as whole.
+    private func readAllPages(type: String, full: Bool, pageSize: Int) async throws -> PagedItems {
+        var last = PagedItems(items: [], complete: false)
+        for _ in 0..<2 {
+            last = try await readPagesOnce(type: type, full: full, pageSize: pageSize)
+            if last.complete { return last }
+        }
+        return last
+    }
+
+    private func readPagesOnce(type: String, full: Bool, pageSize: Int) async throws -> PagedItems {
+        var order: [String] = []
+        var seen: [String: ItemSummary] = [:]
+        var total: Int?
+        func list() -> [ItemSummary] { order.compactMap { seen[$0] } }
+        for page in 0..<Self.maxListPages {
+            var query = [URLQueryItem(name: "type", value: type)]
+            if full { query.append(URLQueryItem(name: "full", value: "1")) }
+            query.append(URLQueryItem(name: "limit", value: String(pageSize)))
+            query.append(URLQueryItem(name: "offset", value: String(page * pageSize)))
+            let (data, response) = try await send(path: "items", query: query)
+            let rows: [ItemSummary]
+            do { rows = try JSONDecoder().decode([ItemSummary].self, from: data) }
+            catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "items")) }
+            total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) } ?? total
+            let before = seen.count
+            for row in rows {
+                if seen[row.id] == nil { order.append(row.id) }
+                seen[row.id] = row
+            }
+            // A portal that ignores `offset` sends the same rows again: stop rather than loop, and say the list is not known whole.
+            if !rows.isEmpty, seen.count == before { return PagedItems(items: list(), complete: false) }
+            if rows.count < pageSize {
+                // The count the portal gave must agree; without one (an older portal), the short page is the end.
+                return PagedItems(items: list(), complete: total.map { seen.count >= $0 } ?? true)
+            }
+        }
+        return PagedItems(items: list(), complete: false)
     }
 
     /// `GET /api/items/{id}/preview.jpg`: a small picture of a collection's map. `etag` is the one stored with the
@@ -135,13 +200,10 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
 
     /// `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
     /// networks does not know the type and answers with every item, so the answer is filtered here too.
-    /// `whole` is false when the portal may have more than it sent (a full page), so nothing is concluded from absence.
-    func listNetworks(limit: Int = 200) async throws -> (items: [ItemSummary], whole: Bool) {
-        let items: [ItemSummary] = try await get("items", query: [
-            URLQueryItem(name: "type", value: "network"),
-            URLQueryItem(name: "limit", value: String(limit)),
-        ])
-        return (items.filter { $0.type == "network" }, items.count < limit)
+    /// The list is read to the end. `whole` is false when it may still be missing rows, so nothing is concluded from absence.
+    func listNetworks(pageSize: Int = PortalClient.listPage) async throws -> (items: [ItemSummary], whole: Bool) {
+        let all = try await readAllPages(type: "network", full: false, pageSize: pageSize)
+        return (all.items.filter { $0.type == "network" }, all.complete)
     }
 
     /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive from the

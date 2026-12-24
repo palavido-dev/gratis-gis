@@ -110,12 +110,13 @@ class NetworkHost(private val app: FieldApplication) {
 
   private suspend fun listUncached(): Listing {
     val file = listFile()
-    val online = runCatching { app.portal?.listNetworks()?.map { Entry(it.id, it.title) } }.getOrNull()
+    val answer = runCatching { app.portal?.listNetworksPaged() }.getOrNull()
+    val online = answer?.items?.map { Entry(it.id, it.title) }
     if (online != null) {
       // A network that is gone from the portal's list is gone for this person: its saved copy goes too.
       runCatching {
-        // A full page may be only part of the list: sweep only when the portal clearly sent everything.
-        if (online.size >= 200) return@runCatching
+        // A list that may be missing networks must not sweep: only a list known to be whole does.
+        if (answer?.complete != true) return@runCatching
         val ids = online.map { it.id }.toSet()
         val stale = savedIds().filter { it !in ids }
         // Only start the engine when there is something to delete.

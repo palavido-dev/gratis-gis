@@ -131,6 +131,7 @@ comment and not a failure.
 | Forms with all question types, repeats and signature | yes | yes | |
 | Slider, star rating, likert and NPS questions answered on the phone | yes | yes | |
 | Consent, name and address questions answered on the phone | yes | yes | |
+| Collections and utility network lists read to the end, a page at a time, with nothing tidied up after a partial list | yes | yes | |
 | A wrong or unknown portal address gets a plain sentence, not the system's error text | yes | yes | |
 | Date and time questions that name the question to a screen reader and store nothing until picked | yes | yes | |
 | Photo capture with an open camera that stays open between shots, flash, and Retake for the last shot | yes | yes | |

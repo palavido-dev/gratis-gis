@@ -1389,17 +1389,19 @@ export class ItemsService {
         ? { skip: Math.floor(opts.offset) }
         : {}),
     };
+    // The id breaks ties between rows saved in the same instant, so a caller reading the list page by page
+    // (limit and offset) never gets a row twice or misses one at a page edge.
     const rows = opts.lite
       ? await this.prisma.item.findMany({
           where,
           select: baseSelect,
-          orderBy: { updatedAt: 'desc' },
+          orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
           ...page,
         })
       : await this.prisma.item.findMany({
           where,
           select: { ...baseSelect, data: true },
-          orderBy: { updatedAt: 'desc' },
+          orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
           ...page,
         });
 

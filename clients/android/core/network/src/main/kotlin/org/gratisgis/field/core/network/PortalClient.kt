@@ -40,6 +40,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** A list read from the portal, and whether it is known to be the whole list (nothing past it, nothing skipped). */
+data class PagedItems(val items: List<ItemSummary>, val complete: Boolean)
+
 /**
  * The portal-api client. One instance per signed-in portal.
  *
@@ -110,26 +113,71 @@ class PortalClient(
   }
 
   /**
-   * `GET /api/items?type=data_collection&full=1`. A collection with neither a
+   * `GET /api/items?type=data_collection&full=1`, read to the end. A collection with neither a
    * `mapId` nor `targets` has nothing to open and is left out; a form-first
    * collection (no map, a list of targets) is kept.
    */
-  suspend fun listCollections(limit: Int = 200): List<ItemSummary> =
-    http.get("items") {
-      parameter("type", "data_collection")
-      parameter("full", "1")
-      parameter("limit", limit)
-    }.body<List<ItemSummary>>().filter { it.isUsable() }
+  suspend fun listCollections(pageSize: Int = Companion.LIST_PAGE): List<ItemSummary> = listCollectionsPaged(pageSize).items
 
   /**
-   * `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
-   * networks does not know the type and answers with every item, so the answer is filtered here too.
+   * [listCollections] with whether the list is known to be whole. The full row is asked for because the cards need its
+   * data (the map, the form targets, how it opens, its network); the list is read a page at a time.
    */
-  suspend fun listNetworks(limit: Int = 200): List<ItemSummary> =
-    http.get("items") {
-      parameter("type", "network")
-      parameter("limit", limit)
-    }.body<List<ItemSummary>>().filter { it.type == "network" }
+  suspend fun listCollectionsPaged(pageSize: Int = Companion.LIST_PAGE): PagedItems {
+    val all = readAllPages("data_collection", full = true, pageSize = pageSize)
+    return all.copy(items = all.items.filter { it.isUsable() })
+  }
+
+  /**
+   * `GET /api/items?type=network`: the utility networks the signed-in person can open, read to the end. A portal that
+   * predates networks does not know the type and answers with every item, so the answer is filtered here too.
+   */
+  suspend fun listNetworks(pageSize: Int = Companion.LIST_PAGE): List<ItemSummary> = listNetworksPaged(pageSize).items
+
+  /** [listNetworks] with whether the list is known to be whole. */
+  suspend fun listNetworksPaged(pageSize: Int = Companion.LIST_PAGE): PagedItems {
+    val all = readAllPages("network", full = false, pageSize = pageSize)
+    return all.copy(items = all.items.filter { it.type == "network" })
+  }
+
+  /**
+   * Reads `GET /api/items?type=...` page by page (`limit` and `offset`; the portal sorts by when each changed, then by id,
+   * so a page edge never splits a tie). A row met twice counts once. [PagedItems.complete] is true only when the end was
+   * reached and the count agrees with the portal's `X-Total-Count`; if it does not (the list moved while it was read) the
+   * read is started again once. A failed page throws, so a list with a hole is never handed on as whole.
+   */
+  private suspend fun readAllPages(type: String, full: Boolean, pageSize: Int): PagedItems {
+    var last = PagedItems(emptyList(), complete = false)
+    repeat(2) {
+      last = readPagesOnce(type, full, pageSize)
+      if (last.complete) return last
+    }
+    return last
+  }
+
+  private suspend fun readPagesOnce(type: String, full: Boolean, pageSize: Int): PagedItems {
+    val seen = LinkedHashMap<String, ItemSummary>()
+    var total: Int? = null
+    for (page in 0 until MAX_LIST_PAGES) {
+      val response = http.get("items") {
+        parameter("type", type)
+        if (full) parameter("full", "1")
+        parameter("limit", pageSize)
+        parameter("offset", page * pageSize)
+      }
+      val rows = response.body<List<ItemSummary>>()
+      total = response.headers["X-Total-Count"]?.toIntOrNull() ?: total
+      val before = seen.size
+      for (row in rows) seen[row.id] = row
+      // A portal that ignores `offset` sends the same rows again: stop rather than loop, and say the list is not known whole.
+      if (rows.isNotEmpty() && seen.size == before) return PagedItems(seen.values.toList(), complete = false)
+      if (rows.size < pageSize) {
+        // The count the portal gave must agree; without one (an older portal), the short page is the end.
+        return PagedItems(seen.values.toList(), complete = total == null || seen.size >= total)
+      }
+    }
+    return PagedItems(seen.values.toList(), complete = false)
+  }
 
   /** `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker. */
   suspend fun listBasemaps(limit: Int = 200): List<ItemSummary> =
@@ -661,6 +709,10 @@ class PortalClient(
   }
 
   companion object {
+    /** Rows asked for in one request of a list read to the end. */
+    const val LIST_PAGE = 100
+    /** A stop for a list that never ends (10,000 rows). */
+    private const val MAX_LIST_PAGES = 100
     private const val NEWLINE = '\n'.code.toByte()
     private const val MAX_LINE_BYTES = 64 * 1024 * 1024
     private const val END_PREFIX = "{\"end\""

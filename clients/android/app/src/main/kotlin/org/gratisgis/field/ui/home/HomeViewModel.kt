@@ -646,11 +646,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return@launch
       }
       try {
-        val network = client.listCollections()
+        val answer = client.listCollectionsPaged()
+        val network = answer.items
         previews.saveMeta(network)
-        // Saved network copies that no collection links to any more are dead weight. Only a complete answer counts
-        // (a full page may be part of the list), and the Room copies of collections still count as links.
-        if (network.size < 200) {
+        // Saved network copies that no collection links to any more are dead weight. Only a list known to be whole
+        // counts (a list that stopped short, or that moved while it was read, may be missing collections), and the
+        // Room copies of collections still count as links. A load that failed never gets here: it throws above.
+        if (answer.complete) {
           runCatching {
             val linked = (network + roomMeta.summaries).mapNotNull(::linkedNetworkId).toSet()
             withContext(Dispatchers.IO) { app.networks.keepOnly(linked) }

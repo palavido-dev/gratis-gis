@@ -34,7 +34,7 @@ class PortalClientTest {
     var seenAuth: String? = null
     val engine = MockEngine { request ->
       seenAuth = request.headers[HttpHeaders.Authorization]
-      assertEquals("https://portal.example/api/items?type=data_collection&full=1&limit=200", request.url.toString())
+      assertEquals("https://portal.example/api/items?type=data_collection&full=1&limit=100&offset=0", request.url.toString())
       respond(
         """[{"id":"c1","title":"Trail survey","type":"data_collection","data":{"version":1,"mapId":"m1"},"extra":true}]""",
         HttpStatusCode.OK,
@@ -48,6 +48,109 @@ class PortalClientTest {
       assertEquals("Trail survey", rows[0].title)
       assertEquals("m1", rows[0].data?.get("mapId")?.toString()?.trim('"'))
       assertNull(rows[0].description)
+    }
+  }
+
+  /** A portal with [total] collections that answers `limit` and `offset` and sends `X-Total-Count`, as the real one does. */
+  private fun pagedPortal(total: Int, seen: MutableList<String> = mutableListOf(), countHeader: Boolean = true, honourOffset: Boolean = true) =
+    MockEngine { request ->
+      seen += request.url.toString()
+      val limit = request.url.parameters["limit"]!!.toInt()
+      val offset = if (honourOffset) request.url.parameters["offset"]!!.toInt() else 0
+      val n = maxOf(0, minOf(limit, total - offset))
+      val rows = (0 until n).joinToString(",", "[", "]") { """{"id":"c${offset + it}","title":"C","type":"data_collection","data":{"mapId":"m"}}""" }
+      val headers = if (countHeader) {
+        headersOf(HttpHeaders.ContentType to listOf("application/json"), "X-Total-Count" to listOf(total.toString()))
+      } else {
+        jsonHeaders
+      }
+      respond(rows, HttpStatusCode.OK, headers)
+    }
+
+  @Test
+  fun aListOfThreeHundredFiftyCollectionsIsReadToTheEnd() = runTest {
+    val seen = mutableListOf<String>()
+    PortalClient("https://portal.example/api", FakeTokens("tok"), pagedPortal(350, seen)).use { client ->
+      val answer = client.listCollectionsPaged()
+      assertEquals(350, answer.items.size)
+      assertEquals(350, answer.items.map { it.id }.toSet().size)
+      assertTrue(answer.complete)
+      assertEquals(4, seen.size)
+      assertTrue(seen[1].endsWith("limit=100&offset=100"))
+    }
+  }
+
+  @Test
+  fun aListThatEndsOnAFullPageIsStillReadToTheEnd() = runTest {
+    PortalClient("https://portal.example/api", FakeTokens("tok"), pagedPortal(200)).use { client ->
+      val answer = client.listCollectionsPaged()
+      assertEquals(200, answer.items.size)
+      assertTrue(answer.complete)
+    }
+  }
+
+  @Test
+  fun anOlderPortalWithNoCountStillEndsOnTheShortPage() = runTest {
+    PortalClient("https://portal.example/api", FakeTokens("tok"), pagedPortal(250, countHeader = false)).use { client ->
+      val answer = client.listCollectionsPaged()
+      assertEquals(250, answer.items.size)
+      assertTrue(answer.complete)
+    }
+  }
+
+  @Test
+  fun aPortalThatIgnoresOffsetIsNeverTakenForWhole() = runTest {
+    PortalClient("https://portal.example/api", FakeTokens("tok"), pagedPortal(350, honourOffset = false)).use { client ->
+      val answer = client.listCollectionsPaged()
+      assertEquals(100, answer.items.size)
+      assertEquals(false, answer.complete)
+    }
+  }
+
+  @Test
+  fun aListThatCameUpShortOfTheCountIsNotWhole() = runTest {
+    // The portal says 120 but only ever sends 100 (rows moved while the pages were read, twice).
+    val engine = MockEngine { request ->
+      val offset = request.url.parameters["offset"]!!.toInt()
+      val rows = if (offset == 0) (0 until 100).joinToString(",", "[", "]") { """{"id":"c$it","title":"C","type":"data_collection","data":{"mapId":"m"}}""" } else "[]"
+      respond(rows, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json"), "X-Total-Count" to listOf("120")))
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      assertEquals(false, client.listCollectionsPaged().complete)
+    }
+  }
+
+  @Test
+  fun aPageThatFailsFailsTheWholeRead() = runTest {
+    val engine = MockEngine { request ->
+      if (request.url.parameters["offset"] == "0") {
+        respond((0 until 100).joinToString(",", "[", "]") { """{"id":"c$it","title":"C","type":"data_collection","data":{"mapId":"m"}}""" }, HttpStatusCode.OK, jsonHeaders)
+      } else {
+        respond("""{"message":"down"}""", HttpStatusCode.InternalServerError, jsonHeaders)
+      }
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      try {
+        client.listCollectionsPaged()
+        fail("a failed page must not hand back the pages before it")
+      } catch (_: Exception) {
+        // expected
+      }
+    }
+  }
+
+  @Test
+  fun theNetworkListIsReadPastTwoHundredToo() = runTest {
+    val engine = MockEngine { request ->
+      val limit = request.url.parameters["limit"]!!.toInt()
+      val offset = request.url.parameters["offset"]!!.toInt()
+      val n = maxOf(0, minOf(limit, 230 - offset))
+      respond((0 until n).joinToString(",", "[", "]") { """{"id":"n${offset + it}","title":"N","type":"network"}""" }, HttpStatusCode.OK, jsonHeaders)
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      val answer = client.listNetworksPaged()
+      assertEquals(230, answer.items.size)
+      assertTrue(answer.complete)
     }
   }
 
