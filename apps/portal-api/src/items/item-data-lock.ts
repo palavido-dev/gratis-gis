@@ -78,13 +78,18 @@ const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint', 
 export function dropServerOwnedLayerKeys(data: unknown): unknown {
   const rec = data as { layers?: unknown } | null | undefined;
   if (!rec || typeof rec !== 'object' || !Array.isArray(rec.layers)) return data;
+  let changed = false;
   const layers = (rec.layers as unknown[]).map((layer) => {
     if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return layer;
+    const has = SERVER_OWNED_LAYER_KEYS.some((key) => key in (layer as object));
+    if (!has) return layer;
+    changed = true;
     const rest: Record<string, unknown> = { ...(layer as Record<string, unknown>) };
     for (const key of SERVER_OWNED_LAYER_KEYS) delete rest[key];
     return rest;
   });
-  return { ...(data as object), layers };
+  // Same object when there was nothing to drop: a save that changes nothing should not rebuild the blob.
+  return changed ? { ...(data as object), layers } : data;
 }
 
 /**

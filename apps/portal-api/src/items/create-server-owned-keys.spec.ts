@@ -64,5 +64,8 @@ describe('a new data layer starts without server-owned layer fields', () => {
     expect(dropServerOwnedLayerKeys(null)).toBeNull();
     expect(dropServerOwnedLayerKeys({ version: 3 })).toEqual({ version: 3 });
     expect(dropServerOwnedLayerKeys({ layers: ['x', null] })).toEqual({ layers: ['x', null] });
+    // Nothing to drop: the very same object comes back.
+    const clean = { version: 3, layers: [{ id: 'a' }] };
+    expect(dropServerOwnedLayerKeys(clean)).toBe(clean);
   });
 });
