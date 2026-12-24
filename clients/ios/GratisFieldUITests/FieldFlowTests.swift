@@ -426,15 +426,18 @@ final class FieldFlowTests: FieldUITestCase {
         let lines = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        // Wait until the sheet has stopped moving, then tap the switch itself (the toggle inside the row), so the tap
-        // lands on the knob and not on the row's label.
+        // Wait until the sheet has stopped moving and the row has a real frame, then tap the switch itself (the toggle
+        // inside the row), so the tap lands on the knob and not on the row's label. A frame of zero height is a row that
+        // is not laid out yet: two equal readings of it are not "stopped" (a tap there landed on the screen's top edge).
         var frame = lines.frame
-        for _ in 0..<10 {
+        var settled = false
+        for _ in 0..<30 {
             Thread.sleep(forTimeInterval: 0.3)
             let now = lines.frame
-            if now == frame { break }
+            if now == frame, now.height > 0, lines.isHittable { settled = true; break }
             frame = now
         }
+        let before = lines.frame
         let knob = lines.switches.firstMatch
         let off = NSPredicate(format: "value == '0'")
         func tapKnob() {
@@ -443,10 +446,11 @@ final class FieldFlowTests: FieldUITestCase {
                 lines.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: frame.width - 30, dy: 0)).tap()
             }
         }
+        if !settled { note("Layer switch: the row had not settled before the tap (frame \(before))") }
         tapKnob()
         if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5) != .completed {
             // A tap that did nothing is said in the run's notes, not hidden by trying again.
-            note("Layer switch: the first tap did not turn Sample lines off, so it was tapped once more (inner switch found: \(knob.exists))")
+            note("Layer switch: the first tap did not turn Sample lines off, so it was tapped once more (inner switch found: \(knob.exists); frame before \(before), after \(lines.frame))")
             tapKnob()
             wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
         }
