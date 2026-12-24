@@ -303,6 +303,7 @@ describe('feature attachments (failure c)', () => {
     const prisma = {
       ...prismaWith({ grants: { [own]: 'attacker' } }),
       $executeRaw: jest.fn(async () => 1),
+      $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
       featureAttachment: {
         findFirst: jest.fn(async () => null),
         create: jest.fn(async (args: unknown) => ({
@@ -337,6 +338,7 @@ describe('feature attachments (failure c)', () => {
     const prisma = {
       ...prismaWith({ referenced: true }),
       $executeRaw: jest.fn(async () => 1),
+      $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
       featureAttachment: {
         findFirst: jest.fn(async () => ({ id: 'a1', storageKey: VICTIM_ATTACHMENT })),
         delete: jest.fn(async () => ({})),

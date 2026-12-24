@@ -462,7 +462,7 @@ d('an import that keeps the source ids', () => {
     // with the parts that only touch storage left out.
     const attachmentsService = () =>
       new DataLayerAttachmentsService(prismaClient as never, {} as never, {} as never) as unknown as {
-        noteAttachmentEdit(itemId: string, layerId: string): Promise<void>;
+        attachmentEditCount(itemId: string, layerId: string): PromiseLike<unknown>;
       };
     const COPY_JOB = '32000000-0000-4000-8000-000000000010';
 
@@ -478,7 +478,7 @@ d('an import that keeps the source ids', () => {
 
     it('treats an attachment a person adds after the copy as an edit', async () => {
       await addAttachment('layer-g4', G1, 'k-person', null);
-      await attachmentsService().noteAttachmentEdit(ITEM, 'layer-g4');
+      await attachmentsService().attachmentEditCount(ITEM, 'layer-g4');
       expect((await layerJson('layer-g4')).attachmentEdits).toBe(1);
       await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g4', 'GlobalID', true));
       expect(failures).toHaveLength(1);
@@ -497,7 +497,7 @@ d('an import that keeps the source ids', () => {
       expect(failures).toEqual([]);
       // A person removes it: the row is gone, so only the counter can tell.
       await pool.query(`DELETE FROM feature_attachment WHERE storage_key = 'k-move-a'`);
-      await attachmentsService().noteAttachmentEdit(ITEM, 'layer-g7');
+      await attachmentsService().attachmentEditCount(ITEM, 'layer-g7');
       await worker([{ GlobalID: braces(G2) }]).runJob(job('replace', 'layer-g7', 'GlobalID', true));
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatch(/Attachments were added or removed once/);
@@ -519,7 +519,7 @@ d('an import that keeps the source ids', () => {
       await worker([{ GlobalID: braces(G1) }]).runJob(job('replace', 'layer-g9', 'GlobalID', true));
       expect(failures).toEqual([]);
       await worker([{ GlobalID: braces(G2) }], undefined, async () => {
-        await attachmentsService().noteAttachmentEdit(ITEM, 'layer-g9');
+        await attachmentsService().attachmentEditCount(ITEM, 'layer-g9');
       }).runJob(job('replace', 'layer-g9', 'GlobalID', true));
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatch(/edited while the copy was running/);

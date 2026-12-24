@@ -72,7 +72,7 @@ the copy runs is not lost.
 
 What counts as an edit: any change to a feature, and any attachment a
 person adds or removes. The layer keeps a count of attachment changes
-(`attachmentEdits`), and a replace records where it left the layer (its
+(`attachmentEdits`), counted in the same transaction as the file row (a delete of all files is counted before the first file goes), kept by the server on every item save, and a replace records where it left the layer (its
 version, the time, that count and the job that made it) in the same
 transaction as the copy itself, so a copy always has that record. The
 count is also checked again under the layer lock at commit, so a file

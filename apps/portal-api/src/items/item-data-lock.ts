@@ -63,8 +63,16 @@ export async function withLockedItem<T>(
 }
 
 /**
- * Pure half of carryLayerSyncVersions: keep the stored per-layer
- * syncVersion from `currentData` (read under the row lock) on every
+ * The per-layer fields the server owns and a client's save must never change: the layer's syncVersion, the
+ * count of attachment changes, and where the last replace import left the layer. A settings save sends the
+ * whole layer list from a copy the client loaded earlier, so writing its values would roll these back (an
+ * attachment added since would stop counting) or let a client write a copy point of its own choosing.
+ */
+const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint'] as const;
+
+/**
+ * Pure half of carryLayerSyncVersions: keep the stored per-layer server-owned fields
+ * (SERVER_OWNED_LAYER_KEYS) from `currentData` (read under the row lock) on every
  * layer of `next`, and drop whatever value `next` carried.
  */
 export function carryLayerSyncVersionsFrom(
@@ -72,24 +80,28 @@ export function carryLayerSyncVersionsFrom(
   next: Prisma.InputJsonValue,
 ): Prisma.InputJsonValue {
   const current = currentData as
-    | { layers?: Array<{ id?: unknown; syncVersion?: unknown }> }
+    | { layers?: Array<Record<string, unknown>> }
     | null
     | undefined;
   const incoming = next as { layers?: unknown };
   if (!current || !Array.isArray(incoming.layers)) return next;
-  const stored = new Map<string, unknown>();
+  const stored = new Map<string, Record<string, unknown>>();
   for (const layer of current.layers ?? []) {
-    if (typeof layer.id === 'string') stored.set(layer.id, layer.syncVersion);
+    if (layer && typeof layer.id === 'string') stored.set(layer.id, layer);
   }
   const layers = (incoming.layers as Array<Record<string, unknown>>).map(
     (layer) => {
       if (!layer || typeof layer !== 'object') return layer;
       const layerId = layer.id;
-      const { syncVersion: _clientValue, ...rest } = layer;
-      void _clientValue;
-      if (typeof layerId !== 'string' || !stored.has(layerId)) return rest;
-      const keep = stored.get(layerId);
-      return keep === undefined ? rest : { ...rest, syncVersion: keep };
+      const rest: Record<string, unknown> = { ...layer };
+      for (const key of SERVER_OWNED_LAYER_KEYS) delete rest[key];
+      if (typeof layerId !== 'string') return rest;
+      const was = stored.get(layerId);
+      if (!was) return rest;
+      for (const key of SERVER_OWNED_LAYER_KEYS) {
+        if (was[key] !== undefined) rest[key] = was[key];
+      }
+      return rest;
     },
   );
   return { ...(next as object), layers } as Prisma.InputJsonValue;

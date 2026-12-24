@@ -19,6 +19,7 @@ function make(read: (() => Promise<{ body: Readable }>) | null, existing = false
   const prisma = {
     item: { findFirst: jest.fn(async () => ({ orgId: ORG })) },
     $executeRaw: jest.fn(async () => 1),
+    $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
     featureAttachment: {
       findMany: jest.fn(async () => (existing ? [{ id: 'r1', storageKey: KEY }] : [])),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {

@@ -138,6 +138,7 @@ describe('form mirror repair re-registers photos after the presign grant expires
       // Grant expired and pruned: nothing on file for anyone.
       storageUploadGrant: { findMany: jest.fn(async () => []) },
       $executeRaw: jest.fn(async () => 1),
+      $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops)),
       featureAttachment: {
         findFirst: jest.fn(async () => null),
         create: jest.fn(async (a: unknown) => {
