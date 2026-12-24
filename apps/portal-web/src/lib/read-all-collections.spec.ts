@@ -41,6 +41,23 @@ describe('readAllCollections', () => {
     expect(rows).toHaveLength(101);
   });
 
+  it('has no count to check, so a removal between pages only leaves one card out until a reload; no row twice, no error', async () => {
+    // 300 collections; c50 is unshared after page 1, so page 2 starts one row late and c100 is not read.
+    let live = Array.from({ length: 300 }, (_, i) => ({ id: `c${i}` }));
+    let calls = 0;
+    const get = async (path: string) => {
+      const u = new URL(path, 'http://x');
+      const limit = Number(u.searchParams.get('limit'));
+      const offset = Number(u.searchParams.get('offset'));
+      const page = live.slice(offset, offset + limit);
+      if (calls++ === 0) live = live.filter((r) => r.id !== 'c50');
+      return page;
+    };
+    const rows = await readAllCollections(get);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    expect(rows).toHaveLength(299);
+  });
+
   it('throws when a page fails, so a list with a hole is never shown', async () => {
     const { get } = portal(350, 200);
     await expect(readAllCollections(get)).rejects.toThrow('boom');

@@ -143,12 +143,14 @@ class PortalClient(
   /**
    * Reads `GET /api/items?type=...` page by page (`limit` and `offset`; the portal sorts by when each changed, then by id,
    * so a page edge never splits a tie). A row met twice counts once. [PagedItems.complete] is true only when the end was
-   * reached and the count agrees with the portal's `X-Total-Count`; if it does not (the list moved while it was read) the
-   * read is started again once. A failed page throws, so a list with a hole is never handed on as whole.
+   * reached, every page reported the same `X-Total-Count` as the first, and the rows read are exactly that many. A count
+   * that changes between pages means the list moved while it was read (a row removed shifts the later rows up, and one
+   * would be skipped), so the read starts again, up to [READ_TRIES] times, and otherwise reports incomplete. A failed page
+   * throws, so a list with a hole is never handed on as whole.
    */
   private suspend fun readAllPages(type: String, full: Boolean, pageSize: Int): PagedItems {
     var last = PagedItems(emptyList(), complete = false)
-    repeat(2) {
+    repeat(READ_TRIES) {
       last = readPagesOnce(type, full, pageSize)
       if (last.complete) return last
     }
@@ -166,18 +168,38 @@ class PortalClient(
         parameter("offset", page * pageSize)
       }
       val rows = response.body<List<ItemSummary>>()
-      total = response.headers["X-Total-Count"]?.toIntOrNull() ?: total
+      val count = response.headers["X-Total-Count"]?.toIntOrNull()
+      // The count is taken from the first page; every later page must say the same, or the list moved while it was read.
+      if (page == 0) total = count else if (count != total) return PagedItems(seen.values.toList(), complete = false)
       val before = seen.size
       for (row in rows) seen[row.id] = row
       // A portal that ignores `offset` sends the same rows again: stop rather than loop, and say the list is not known whole.
       if (rows.isNotEmpty() && seen.size == before) return PagedItems(seen.values.toList(), complete = false)
       if (rows.size < pageSize) {
-        // The count the portal gave must agree; without one (an older portal), the short page is the end.
-        return PagedItems(seen.values.toList(), complete = total == null || seen.size >= total)
+        // Exactly the count the portal gave; without one (an older portal), the short page is the end.
+        return PagedItems(seen.values.toList(), complete = total == null || seen.size == total)
       }
     }
     return PagedItems(seen.values.toList(), complete = false)
   }
+
+  /**
+   * Whether the portal says this item is gone for the signed-in person: 404 (deleted) or 403 (no longer shared). Any
+   * other answer (401, a timeout, a server error) says nothing, so it is never "gone". Used before a saved copy is deleted.
+   */
+  suspend fun itemIsGone(id: String): Boolean =
+    try {
+      getItem(id)
+      false
+    } catch (_: PortalError.NotFound) {
+      true
+    } catch (e: PortalError.Auth) {
+      e.status == 403
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      false
+    }
 
   /** `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker. */
   suspend fun listBasemaps(limit: Int = 200): List<ItemSummary> =
@@ -713,6 +735,8 @@ class PortalClient(
     const val LIST_PAGE = 100
     /** A stop for a list that never ends (10,000 rows). */
     private const val MAX_LIST_PAGES = 100
+    /** How many times a list that moved while it was read is read again. */
+    private const val READ_TRIES = 3
     private const val NEWLINE = '\n'.code.toByte()
     private const val MAX_LINE_BYTES = 64 * 1024 * 1024
     private const val END_PREFIX = "{\"end\""

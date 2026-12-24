@@ -88,6 +88,41 @@ final class PortalClientTests: XCTestCase {
         XCTAssertFalse(answer.complete)
     }
 
+    func testACollectionUnsharedBetweenPageOneAndPageTwoIsNeverTakenForWhole() async throws {
+        // 300 collections; one is unshared after page 1, so the count drops to 299 and every later row moves up one.
+        // Page 2 then skips an old row and the read still ends on 299 rows, which only the changed count gives away.
+        var asked = 0
+        let session = StubURLProtocol.makeSession { req in
+            asked += 1
+            let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let offset = Int(q.first { $0.name == "offset" }?.value ?? "") ?? 0
+            let total = offset == 0 ? 300 : 299
+            let n = max(0, min(100, total - offset))
+            let rows = (0..<n).map { #"{"id":"c\#(offset + $0)","title":"C","type":"data_collection","data":{"mapId":"m"}}"# }
+            return StubURLProtocol.Reply(status: 200, body: Data(("[" + rows.joined(separator: ",") + "]").utf8), headers: ["X-Total-Count": String(total)])
+        }
+        let client = PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session)
+        let answer = try await client.listCollectionsPaged()
+        XCTAssertFalse(answer.complete)
+        XCTAssertTrue((4...12).contains(asked), "it should read again a limited number of times, not \(asked)")
+    }
+
+    func testAnItemIsGoneOnlyOnA404Or403() async throws {
+        func gone(_ status: Int) async -> Bool {
+            let session = StubURLProtocol.makeSession { _ in StubURLProtocol.Reply(status: status, body: Data(#"{"message":"x"}"#.utf8)) }
+            return await PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session).itemIsGone(id: "n1")
+        }
+        let notFound = await gone(404), forbidden = await gone(403), unauthorized = await gone(401), failed = await gone(500), busy = await gone(503)
+        XCTAssertTrue(notFound)
+        XCTAssertTrue(forbidden)
+        XCTAssertFalse(unauthorized)
+        XCTAssertFalse(failed)
+        XCTAssertFalse(busy)
+        let session = StubURLProtocol.makeSession { _ in StubURLProtocol.Reply(status: 200, body: Data(#"{"id":"n1","title":"N","type":"network"}"#.utf8)) }
+        let present = await PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session).itemIsGone(id: "n1")
+        XCTAssertFalse(present)
+    }
+
     func testAPageThatFailsFailsTheWholeRead() async throws {
         let session = StubURLProtocol.makeSession { req in
             let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []

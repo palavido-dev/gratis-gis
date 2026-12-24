@@ -73,10 +73,16 @@ class NetworkHost(private val app: FieldApplication) {
    * keep tens of megabytes on the phone. Pass every network id the person's collections link to.
    */
   suspend fun keepOnly(linked: Set<String>) {
-    val stale = savedIds().filter { it !in linked }
+    val stale = savedIds().filter { it !in linked }.filter { portalSaysGone(it) }
     // Only start the engine when there is something to delete.
     if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
   }
+
+  /**
+   * Asked of the portal for that one network before its saved copy goes: only a 404 or 403 says it is gone. Nothing
+   * said (no connection, a 401, a timeout, any other answer) keeps the copy, so a list that was wrong never deletes one.
+   */
+  private suspend fun portalSaysGone(id: String): Boolean = app.portal?.itemIsGone(id) == true
 
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
   fun hasCopy(id: String): Boolean {
@@ -118,7 +124,7 @@ class NetworkHost(private val app: FieldApplication) {
         // A list that may be missing networks must not sweep: only a list known to be whole does.
         if (answer?.complete != true) return@runCatching
         val ids = online.map { it.id }.toSet()
-        val stale = savedIds().filter { it !in ids }
+        val stale = savedIds().filter { it !in ids }.filter { portalSaysGone(it) }
         // Only start the engine when there is something to delete.
         if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
       }

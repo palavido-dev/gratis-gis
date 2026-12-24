@@ -121,6 +121,41 @@ class PortalClientTest {
   }
 
   @Test
+  fun aCollectionUnsharedBetweenPageOneAndPageTwoIsNeverTakenForWhole() = runTest {
+    // 300 collections; one is unshared after page 1, so the count drops to 299 and every later row moves up one.
+    // Page 2 then skips an old row and the read still ends on 299 rows, which only the changed count gives away.
+    val seen = mutableListOf<String>()
+    val engine = MockEngine { request ->
+      seen += request.url.toString()
+      val offset = request.url.parameters["offset"]!!.toInt()
+      val total = if (offset == 0) 300 else 299
+      val n = maxOf(0, minOf(100, total - offset))
+      val rows = (0 until n).joinToString(",", "[", "]") { """{"id":"c${offset + it}","title":"C","type":"data_collection","data":{"mapId":"m"}}""" }
+      respond(rows, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json"), "X-Total-Count" to listOf(total.toString())))
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      assertEquals(false, client.listCollectionsPaged().complete)
+      // It tried again, a limited number of times.
+      assertTrue(seen.size in 4..12)
+    }
+  }
+
+  @Test
+  fun anItemIsGoneOnlyOnA404Or403() = runTest {
+    suspend fun gone(status: HttpStatusCode): Boolean {
+      val engine = MockEngine { respond("""{"message":"x"}""", status, jsonHeaders) }
+      return PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { it.itemIsGone("n1") }
+    }
+    assertEquals(true, gone(HttpStatusCode.NotFound))
+    assertEquals(true, gone(HttpStatusCode.Forbidden))
+    assertEquals(false, gone(HttpStatusCode.Unauthorized))
+    assertEquals(false, gone(HttpStatusCode.InternalServerError))
+    assertEquals(false, gone(HttpStatusCode.ServiceUnavailable))
+    val ok = MockEngine { respond("""{"id":"n1","title":"N","type":"network"}""", HttpStatusCode.OK, jsonHeaders) }
+    assertEquals(false, PortalClient("https://portal.example/api", FakeTokens("tok"), ok).use { it.itemIsGone("n1") })
+  }
+
+  @Test
   fun aPageThatFailsFailsTheWholeRead() = runTest {
     val engine = MockEngine { request ->
       if (request.url.parameters["offset"] == "0") {
