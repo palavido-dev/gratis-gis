@@ -571,6 +571,8 @@ async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
         `${datname}_sys`.slice(0, 40),
         `${datname}_adm`.slice(0, 40),
         `${datname}_own`.slice(0, 40),
+        `${datname}_az`.slice(0, 40),
+        `${datname}_grp`.slice(0, 40),
       ]) {
         await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
       }
