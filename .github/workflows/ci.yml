@@ -1189,7 +1189,10 @@ jobs:
             o="$out/$(basename "${f%.png}").jpg"
             if command -v convert >/dev/null; then convert "$f" -resize 800x -quality 60 "$o"
             elif command -v magick >/dev/null; then magick "$f" -resize 800x -quality 60 "$o"
-            else ffmpeg -loglevel error -y -i "$f" -vf scale=800:-1 -q:v 6 "$o"; fi
+            else
+              python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow
+              python3 -c "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((800,10000)); im.save(sys.argv[2],quality=60)" "$f" "$o"
+            fi
           done
           echo "commit ${GITHUB_SHA} run ${GITHUB_RUN_ID}" > "$out/commit.txt"
           repo="$RUNNER_TEMP/shots-repo"
