@@ -4781,6 +4781,8 @@ export const ptBR: Partial<CatalogShape> = {
     whatsNew: 'Novidades',
     whatsNewViewAll: 'Ver histórico completo',
     builtOn: 'Construído sobre',
+    skipToMain: 'Ir para o conteúdo principal',
+    opensInNewTab: '(abre em uma nova aba)',
     projectEyebrow: 'Portal GIS de código aberto',
     projectHeadline: 'Um portal auto-hospedado, um PWA de campo e QGIS',
     projectBody1:

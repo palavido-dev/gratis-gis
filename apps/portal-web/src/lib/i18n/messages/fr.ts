@@ -4793,6 +4793,8 @@ export const fr: Partial<CatalogShape> = {
     whatsNew: 'Nouveautés',
     whatsNewViewAll: 'Voir tout l’historique',
     builtOn: 'Construit avec',
+    skipToMain: 'Aller au contenu principal',
+    opensInNewTab: '(s’ouvre dans un nouvel onglet)',
     projectEyebrow: 'Portail SIG open source',
     projectHeadline: 'Un portail auto-hébergé, une PWA de terrain et QGIS',
     projectBody1:

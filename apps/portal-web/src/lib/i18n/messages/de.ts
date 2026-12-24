@@ -4804,6 +4804,8 @@ export const de: Partial<CatalogShape> = {
     whatsNew: 'Neuigkeiten',
     whatsNewViewAll: 'Gesamte Historie anzeigen',
     builtOn: 'Aufgebaut auf',
+    skipToMain: 'Zum Hauptinhalt springen',
+    opensInNewTab: '(öffnet in einem neuen Tab)',
     projectEyebrow: 'Open-Source-GIS-Portal',
     projectHeadline: 'Ein selbst gehostetes Portal, eine Field-PWA und QGIS',
     projectBody1:
