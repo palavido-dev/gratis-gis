@@ -20,7 +20,6 @@ import {
   leftAloneLines,
   planLines,
   periodZoneLabel,
-  utcOffset,
   quickPeriods,
   representativePoint,
   reviewSelection,
@@ -693,13 +692,7 @@ export function RestoreFlow({
             </button>
           </div>
 
-          {zone ? (
-            <p className="text-xs text-muted">
-              Times are in your time zone: {zone}. From is sent as{' '}
-              {fromLocalInput(fromStr) ? utcOffset(fromLocalInput(fromStr)!) : '?'}, To as{' '}
-              {fromLocalInput(toStr) ? utcOffset(fromLocalInput(toStr)!) : '?'}.
-            </p>
-          ) : null}
+          {zone ? <p className="text-xs text-muted">{zone}</p> : null}
           {sessionsErr ? <p className="text-sm text-danger">{sessionsErr}</p> : null}
           {sessions ? (
             sessions.length === 0 ? (
@@ -1441,6 +1434,7 @@ export function RestoreFlow({
 
       {comparing && search ? (
         <CompareDialog
+          system={system}
           url={`${api}/searches/${search.id}/records/${comparing.id}`}
           recordId={comparing.id}
           recordName={comparing.name ?? null}

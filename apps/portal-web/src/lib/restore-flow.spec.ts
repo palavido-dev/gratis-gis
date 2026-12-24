@@ -10,6 +10,7 @@ import {
   fromLocalInput,
   leftAloneLines,
   periodZoneLabel,
+  moveSummary,
   showPlace,
   showValue,
   planLines,
@@ -285,11 +286,36 @@ describe('limits, others and zones', () => {
     expect(whole.leftAlone[0]?.why).toBe('others_edited');
   });
 
-  it('names the offset and the zone of the period itself', () => {
-    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC[+-]\d\d:\d\d$/);
-    expect(
-      periodZoneLabel(new Date('2026-07-01T12:00:00Z'), new Date('2026-07-02T12:00:00Z')),
-    ).toMatch(/\S/);
+  it('says the zone once, and both only when the clocks changed', () => {
+    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC([+-]\d+(:\d\d)?)?$/);
+    const one = periodZoneLabel(
+      new Date('2026-12-01T12:00:00Z'),
+      new Date('2026-12-02T12:00:00Z'),
+      'en-US',
+    );
+    expect(one).toMatch(/^Times are in your time zone \(.+\)\.$/);
+    expect(one).not.toMatch(/From|To as|UTC\+00:00/);
+    expect(one.match(/UTC/g)).toHaveLength(1);
+    // A period across a clock change (or any two offsets) names both.
+    const spans = periodZoneLabel(
+      new Date('2026-01-15T12:00:00Z'),
+      new Date('2026-07-15T12:00:00Z'),
+      'en-US',
+    );
+    const jan = utcOffset(new Date('2026-01-15T12:00:00Z'));
+    const jul = utcOffset(new Date('2026-07-15T12:00:00Z'));
+    expect(spans.match(/UTC/g)).toHaveLength(jan === jul ? 1 : 2);
+  });
+
+  it('describes a move by distance and direction', () => {
+    const a = { type: 'Point', coordinates: [-117.0, 33.0] };
+    const north = { type: 'Point', coordinates: [-117.0, 33.003] };
+    expect(moveSummary(a, north, 'metric')).toBe('about 330 m north');
+    expect(moveSummary(a, { type: 'Point', coordinates: [-116.9, 33.0] }, 'metric')).toMatch(
+      /km east$/,
+    );
+    expect(moveSummary(a, a, 'metric')).toBeNull();
+    expect(moveSummary(a, null, 'metric')).toBeNull();
   });
 });
 
