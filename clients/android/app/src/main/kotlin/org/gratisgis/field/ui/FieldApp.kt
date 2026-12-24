@@ -62,6 +62,7 @@ import org.gratisgis.field.R
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.gratisgis.field.feature.map.RecordsInView
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.ui.recent.RecentSheet
@@ -422,9 +423,14 @@ fun FieldApp(viewModel: HomeViewModel) {
         var switchTo by remember { mutableStateOf<org.gratisgis.field.feature.offline.SavedPortal?>(null) }
         val homeState by viewModel.state.collectAsStateWithLifecycle()
         val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+        // Drafts not finished stay on the phone under the account too: the notice says so, so nobody hands the phone on thinking all was sent.
+        val unfinishedDrafts by remember(app) {
+          app.db.drafts().observeAll().map { rows -> app.accountScope()?.let { s -> rows.count { s.ownsDraft(it) } } ?: 0 }
+        }.collectAsStateWithLifecycle(initialValue = 0)
         if (confirmSignOut) {
           SignOutDialog(
             unsentEdits = unsent,
+            drafts = unfinishedDrafts,
             onConfirm = {
               confirmSignOut = false
               viewModel.signOut()
@@ -435,6 +441,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         switchTo?.let { target ->
           SignOutDialog(
             unsentEdits = unsent,
+            drafts = unfinishedDrafts,
             onConfirm = {
               switchTo = null
               viewModel.switchPortal(target)

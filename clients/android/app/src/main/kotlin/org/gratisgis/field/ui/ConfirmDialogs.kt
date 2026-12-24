@@ -39,14 +39,16 @@ fun DiscardDraftDialog(photoCount: Int, onConfirm: () -> Unit, onCancel: () -> U
 
 /** Asks before signing out: signing in again is a round trip to the portal, which needs a connection. */
 @Composable
-fun SignOutDialog(unsentEdits: Int, onConfirm: () -> Unit, onCancel: () -> Unit) {
+fun SignOutDialog(unsentEdits: Int, onConfirm: () -> Unit, onCancel: () -> Unit, drafts: Int = 0) {
   AlertDialog(
     onDismissRequest = onCancel,
     title = { Text(stringResource(R.string.signout_title)) },
     text = {
       Text(
-        if (unsentEdits > 0) pluralStringResource(R.plurals.signout_body_unsent, unsentEdits, unsentEdits)
-        else stringResource(R.string.signout_body),
+        (
+          if (unsentEdits > 0) pluralStringResource(R.plurals.signout_body_unsent, unsentEdits, unsentEdits)
+          else stringResource(R.string.signout_body)
+          ) + if (drafts > 0) " " + pluralStringResource(R.plurals.signout_drafts, drafts, drafts) else "",
       )
     },
     confirmButton = {

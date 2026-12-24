@@ -177,6 +177,7 @@ comment and not a failure.
 | Tap the map while placing to bring that spot under the cross | yes | yes | |
 | Switch collection from the map title menu | yes | yes | |
 | Sign-out dialog and Account say how many edits are unsent | yes | yes | |
+| Sign-out dialog also says how many unfinished drafts stay on the phone | yes | yes | |
 | GPS chip names the receiver after the accuracy and word | yes | yes | |
 | Related cards say "None yet." and mark unsent rows "Not sent", with translated Add and For words | yes | yes | |
 | Related records of a collection that is not downloaded, read from the portal | yes | yes | |
