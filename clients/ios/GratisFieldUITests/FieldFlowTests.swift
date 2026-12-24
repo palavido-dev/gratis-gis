@@ -204,6 +204,84 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
+    /// Listening stops while a sheet of the map is up (the Layers sheet stands for any of them): the stop is said once
+    /// the sheet has been closed, not lost under it.
+    func testHandsFreeStopWhileASheetIsUpIsSaidAfterIt() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        app.buttons["Layers"].tap()
+        let close = app.buttons["OK"].firstMatch
+        XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")
+        close.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 15), "the stop was lost behind the sheet")
+        XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+        app.terminate()
+    }
+
+    /// The location alert asked for while a sheet is up is held and shown once the sheet is closed (an alert asked for from
+    /// under a sheet is dropped by SwiftUI). The test mode asks for it as the list sheet opens.
+    func testTheLocationAlertAskedForUnderASheetIsShownAfterIt() {
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_with_sheet"
+        launchAndSignIn()
+        openMap()
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        list.tap()
+        let close = element("inview.close")
+        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the alert was asked for from under the sheet")
+        close.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 15), "the location alert was lost: it was never shown after the sheet closed")
+        app.terminate()
+    }
+
+    /// A stop message and a location alert both wait behind the same sheet: once it is closed both are said, one after the
+    /// other, and neither is lost.
+    func testAStopAndALocationAlertBehindOneSheetAreBothSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_with_sheet"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        list.tap()
+        let close = element("inview.close")
+        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
+        // The stop arrives about a second and a half after the sheet opened.
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "an alert was shown over the sheet")
+        close.tap()
+        let first = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(first, 15), "neither alert was shown once the sheet was closed")
+        // Both have one button here (no Settings): the one on screen is answered, then the other must follow.
+        first.buttons.firstMatch.tap()
+        let second = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(second, 15), "the second alert was lost")
+        app.terminate()
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)
@@ -314,7 +392,8 @@ final class FieldFlowTests: FieldUITestCase {
         let remove = element("form.stored.remove.doc.0")
         for _ in 0..<6 where !remove.exists { app.swipeUp() }
         XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
-        XCTAssertTrue(app.staticTexts["survey-1.pdf"].exists && app.staticTexts["survey-2.pdf"].exists, "the stored files are not listed by name")
+        // Listed with their Remove, but their names can still be on their way on a slow runner: wait for each.
+        XCTAssertTrue(waitFor(app.staticTexts["survey-1.pdf"], 15) && waitFor(app.staticTexts["survey-2.pdf"], 15), "the stored files are not listed by name")
         shot("stored-files-listed")
         // Keep leaves the file where it is.
         remove.tap()
