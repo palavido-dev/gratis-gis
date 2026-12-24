@@ -32,6 +32,7 @@ import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
+import org.gratisgis.field.core.database.replaceLayers
 import org.gratisgis.field.core.database.SharedPackages
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
@@ -196,13 +197,12 @@ class OfflineDownloader(
         portal = scope.portal,
       ),
     )
-    // One step, so a form opened during an update never finds the layers missing.
-    db.withTransaction {
-      db.layers().deleteForCollection(collection.id)
-      db.layers().upsertAll(layers)
-    }
-    storeLinks(collection.id, links, Instant.now().toString())
-    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
+    // The layers and what goes with them (links, rules) in one step: a stop part way leaves the old set whole.
+    db.replaceLayers(
+      collection.id,
+      layers,
+      listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
+    )
     report(progress.copy(phase = "features", layers = layers.size))
 
     val now = Instant.now().toString()
@@ -373,13 +373,12 @@ class OfflineDownloader(
         portal = scope.portal,
       ),
     )
-    // One step, so a form opened during an update never finds the layers missing.
-    db.withTransaction {
-      db.layers().deleteForCollection(collection.id)
-      db.layers().upsertAll(layers)
-    }
-    storeLinks(collection.id, links, Instant.now().toString())
-    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
+    // The layers and what goes with them (links, rules) in one step: a stop part way leaves the old set whole.
+    db.replaceLayers(
+      collection.id,
+      layers,
+      listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
+    )
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
     fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
@@ -992,9 +991,8 @@ class OfflineDownloader(
   }
 
   /** Keep the collection's related links where the details sheet and the add flow read them. */
-  private suspend fun storeLinks(collectionId: String, links: List<RelatedLink>, now: String) {
-    db.forms().upsert(FormEntity(id = RelatedLinks.key(collectionId), schemaJson = RelatedLinks.encode(links), requiredEngineVersion = null, cachedAt = now))
-  }
+  private fun linksEntity(collectionId: String, links: List<RelatedLink>, now: String): FormEntity =
+    FormEntity(id = RelatedLinks.key(collectionId), schemaJson = RelatedLinks.encode(links), requiredEngineVersion = null, cachedAt = now)
 
   /** Same FNV-1a fallback key as offline-download.ts `stableId`. */
   private fun stableId(f: JsonObject): String {
