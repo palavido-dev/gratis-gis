@@ -67,7 +67,8 @@ The single authoritative backend. Exposes REST + JSON; modules:
   `GET /items/:id/web-map.json` (Esri WebMap export)
 - `policy/`: Cedar (`@cedar-policy/cedar-wasm`) policy evaluator;
   `SharingService` delegates canRead / canEdit / canDownload /
-  canAdmin to it
+  canAdmin to it. The share levels (view, download, edit, admin) and what
+  each allows are in [docs/item-permissions.md](docs/item-permissions.md)
 - `engine/`: observation-log substrate (append-only feature store,
   bitemporal reads, current-truth projection, lens query planner)
 - `data-layer/`: feature CRUD + attachments routed through the

@@ -42,6 +42,26 @@ A useful report typically has:
 - Once a fix is public, we will credit you in the hall of fame below
   unless you ask to stay anonymous.
 
+### Target times for a fix
+
+Once we have confirmed a report, we aim to ship a fix (or, where a fix
+needs longer, a written workaround) within these times, counted from
+confirmation. We rate severity with CVSS v3.1 and adjust for how
+GratisGIS is usually deployed.
+
+| Severity | What it looks like | Target |
+| --- | --- | --- |
+| Critical | Anyone on the network, with no sign-in, can read or change data, or take over the server or an admin account. Or a flaw that is already being used against installs. | 7 days |
+| High | A signed-in person can read or change data they should not reach (another organization's data, for example), or reach an administrator's powers. | 30 days |
+| Medium | Harm that needs unusual conditions, an administrator's help, or a mistake in how the install was set up. | 90 days |
+| Low | Hardening gaps and weaknesses with little practical impact. | Next regular release, or sooner |
+
+These are targets, not guarantees. A fix goes out as a patch release,
+and the release notes say that it is a security fix once details are
+safe to publish. If we expect to miss a target we will tell the reporter
+before it passes and say why. For Critical issues we will also give
+operators a workaround as early as we have one.
+
 GratisGIS is currently maintained by a single developer; we will not
 always be able to ship a fix as fast as a larger project would. We
 will be honest about the timeline.
