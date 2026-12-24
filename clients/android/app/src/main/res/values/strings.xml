@@ -220,6 +220,8 @@
     <string name="collection_remove_frees">Frees about %1$s.</string>
     <string name="collection_remove_network">Also remove its saved utility network (%1$s)</string>
     <string name="collection_remove_with_network">Remove and its utility network (%1$s)</string>
+    <string name="collection_remove_keep_network">Remove, keep its utility network</string>
+    <string name="collection_remove_network_kept">Its utility network stays on the phone, because another downloaded collection uses it.</string>
     <string name="collection_remove_unsent">Not sent yet: edits %1$d, drafts %2$d, photos %3$d. These are lost if you remove it.</string>
     <string name="collection_remove_confirm">Remove</string>
     <string name="collection_remove_next">Continue</string>

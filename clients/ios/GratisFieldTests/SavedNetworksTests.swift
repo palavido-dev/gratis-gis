@@ -26,4 +26,25 @@ final class SavedNetworksTests: XCTestCase {
         let copies = await host.savedCopies()
         XCTAssertTrue(copies.isEmpty)
     }
+
+    func testTheRemovalQuestionSaysWhenASavedNetworkStaysForAnotherCollection() {
+        let preview = RemovalPreview(unsentEdits: 0, drafts: 0, photos: 0, bytes: 0)
+        XCTAssertFalse(CollectionScreen.removeMessage(preview, final: false).contains(String(localized: "collection_remove_network_kept")))
+        XCTAssertTrue(CollectionScreen.removeMessage(preview, final: false, networkKept: true).contains(String(localized: "collection_remove_network_kept")))
+    }
+
+    func testRemovingTheCollectionWithItsNetworkTakesTheNetworkToo() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("saved-networks-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scope = AccountScope(userId: "u1", portal: "https://p.example.org")
+        let dir = root.appendingPathComponent(NetworkHost.key(userId: scope.userId, portal: scope.portal), isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: dir.appendingPathComponent("network-n1.ndjson"))
+        let host = NetworkHost(client: { nil }, scope: { scope }, directory: root)
+        let before = await host.savedCopies().map(\.id)
+        XCTAssertEqual(before, ["n1"])
+        await host.removeCopy("n1")
+        let after = await host.savedCopies().map(\.id)
+        XCTAssertTrue(after.isEmpty)
+    }
 }

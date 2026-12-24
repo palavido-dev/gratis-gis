@@ -7471,6 +7471,41 @@
         }
       }
     },
+    "collection_remove_keep_network": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove, keep its utility network"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer, garder son réseau de services publics"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar, conservar su red de servicios públicos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen, Versorgungsnetz behalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover, manter a rede de utilidades"
+          }
+        }
+      }
+    },
     "collection_remove_network": {
       "extractionState": "manual",
       "localizations": {
@@ -7502,6 +7537,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remover também a rede de utilidades salva (%1$@)"
+          }
+        }
+      }
+    },
+    "collection_remove_network_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its utility network stays on the phone, because another downloaded collection uses it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son réseau de services publics reste sur le téléphone, car une autre collection téléchargée l’utilise."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su red de servicios públicos se queda en el teléfono, porque otra colección descargada la usa."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Versorgungsnetz bleibt auf dem Telefon, weil eine andere heruntergeladene Sammlung es nutzt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A rede de utilidades continua no celular, porque outra coleção baixada a usa."
           }
         }
       }

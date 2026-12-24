@@ -67,6 +67,8 @@ data class RemoveAsk(
   val network: org.gratisgis.field.ui.network.NetworkHost.SavedCopy? = null,
   /** The person's choice for [network]; on until they turn it off. */
   val alsoNetwork: Boolean = true,
+  /** The collection has a saved network that stays, because another downloaded collection uses it. */
+  val networkKept: Boolean = false,
 )
 
 /**
@@ -218,7 +220,8 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     val scope = app.accountScope() ?: return fail("Signed out")
     viewModelScope.launch {
       val preview = CollectionRemoval(app.db, app.blobStore).preview(scope, _state.value.collection.id)
-      _state.update { it.copy(removeAsk = RemoveAsk(preview, network = networkOnlyThisCollectionUses(scope)), error = null) }
+      val offer = networkOffer(scope)
+      _state.update { it.copy(removeAsk = RemoveAsk(preview, network = offer.first, networkKept = offer.second), error = null) }
     }
   }
 
@@ -231,16 +234,16 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
    * The saved copy of this collection's network, when there is one and no other collection downloaded on this phone
    * links to the same network (removing it would only mean downloading it again for that one).
    */
-  private suspend fun networkOnlyThisCollectionUses(scope: org.gratisgis.field.core.database.AccountScope): org.gratisgis.field.ui.network.NetworkHost.SavedCopy? =
+  private suspend fun networkOffer(scope: org.gratisgis.field.core.database.AccountScope): Pair<org.gratisgis.field.ui.network.NetworkHost.SavedCopy?, Boolean> =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
       val own = _state.value.collection
-      val id = networkIdOf(own.data) ?: return@withContext null
-      val copy = app.networks.savedCopies().firstOrNull { it.id == id } ?: return@withContext null
+      val id = networkIdOf(own.data) ?: return@withContext null to false
+      val copy = app.networks.savedCopies().firstOrNull { it.id == id } ?: return@withContext null to false
       val others = app.db.collections().all().filter { it.id != own.id && it.downloadedAt != null && scope.ownsCollection(it) }
       val usedElsewhere = others.any { row ->
         networkIdOf(runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.dataJson) as? kotlinx.serialization.json.JsonObject }.getOrNull()) == id
       }
-      if (usedElsewhere) null else copy
+      if (usedElsewhere) null to true else copy to false
     }
 
   private fun networkIdOf(data: kotlinx.serialization.json.JsonObject?): String? =

@@ -134,7 +134,7 @@ fun AccountScreen(
   /** Shown just above Sign out: the About row, which the app module supplies (it owns the About screen). */
   aboutRow: @Composable () -> Unit = {},
   /** The utility networks saved on this phone (the app module owns them); empty hides the section. */
-  savedNetworks: () -> List<SavedNetwork> = { emptyList() },
+  savedNetworks: suspend () -> List<SavedNetwork> = { emptyList() },
   /** Deletes one saved network by hand. */
   onRemoveNetwork: (suspend (String) -> Unit)? = null,
 ) {
@@ -290,7 +290,7 @@ fun AccountScreen(
       }
     })
 
-    SavedNetworksCard(savedNetworks, onRemoveNetwork, removeEnabled = !jobsRunning)
+    SavedNetworksCard(savedNetworks, onRemoveNetwork, removeEnabled = !jobsRunning, accountKey = name to host)
 
     Card(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
@@ -608,9 +608,11 @@ data class SavedNetwork(val id: String, val title: String, val bytes: Long)
  * more is never tidied up on its own, so this is where the person takes one off. Hidden when there are none.
  */
 @Composable
-private fun SavedNetworksCard(list: () -> List<SavedNetwork>, onRemove: (suspend (String) -> Unit)?, removeEnabled: Boolean) {
+private fun SavedNetworksCard(list: suspend () -> List<SavedNetwork>, onRemove: (suspend (String) -> Unit)?, removeEnabled: Boolean, accountKey: Any?) {
   val scope = rememberCoroutineScope()
-  var networks by remember { mutableStateOf(list()) }
+  var networks by remember(accountKey) { mutableStateOf<List<SavedNetwork>>(emptyList()) }
+  // Read off the main thread, and again if the screen outlives a switch of account.
+  LaunchedEffect(accountKey) { networks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { list() } }
   var toRemove by remember { mutableStateOf<SavedNetwork?>(null) }
   toRemove?.let { n ->
     AlertDialog(
@@ -623,7 +625,7 @@ private fun SavedNetworksCard(list: () -> List<SavedNetwork>, onRemove: (suspend
             toRemove = null
             scope.launch {
               onRemove?.invoke(n.id)
-              networks = list()
+              networks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { list() }
             }
           },
           modifier = Modifier.testTag("account.network.remove.confirm"),

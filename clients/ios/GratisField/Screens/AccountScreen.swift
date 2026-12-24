@@ -199,7 +199,7 @@ struct AccountScreen: View {
                             }
                             Spacer()
                             Button("account_shared_remove", role: .destructive) { networkToRemove = n }
-                                .buttonStyle(.bordered).accessibilityIdentifier("account.network.remove")
+                                .buttonStyle(.bordered).disabled(model.anyDownloadRunning).accessibilityIdentifier("account.network.remove")
                         }
                     }
                 }

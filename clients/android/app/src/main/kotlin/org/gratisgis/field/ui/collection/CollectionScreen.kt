@@ -255,6 +255,7 @@ private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> 
               Text(stringResource(R.string.collection_remove_network, android.text.format.Formatter.formatShortFileSize(context, net.bytes)))
             }
           }
+          if (ask.networkKept) Text(stringResource(R.string.collection_remove_network_kept), modifier = Modifier.testTag("collection.remove.network_kept"))
           if (p.losesWork) {
             Text(
               stringResource(R.string.collection_remove_unsent, p.unsentEdits, p.drafts, p.photos),

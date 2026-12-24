@@ -1369,20 +1369,31 @@ final class AppModel: ObservableObject {
     /// The collection's saved utility network, when there is one and no other collection downloaded on this phone links to
     /// the same network (removing it would only mean downloading it again for that one).
     func removalNetworkOffer(collectionId: String) async -> NetworkHost.SavedCopy? {
+        await removalNetwork(collectionId: collectionId).offer
+    }
+
+    /// The same, and whether the collection has a saved network that stays because another downloaded collection uses it.
+    func removalNetwork(collectionId: String) async -> (offer: NetworkHost.SavedCopy?, keptForOthers: Bool) {
         guard let scope = await accountScope(), let rows = try? await database.allCollections(),
               let own = rows.first(where: { $0.id == collectionId }),
               let network = CollectionNetwork.id(dataJson: own.dataJson),
-              let copy = await networks.savedCopies().first(where: { $0.id == network }) else { return nil }
+              let copy = await networks.savedCopies().first(where: { $0.id == network }) else { return (nil, false) }
         let usedElsewhere = rows.contains { $0.id != collectionId && $0.downloadedAt != nil && scope.ownsCollection($0)
             && CollectionNetwork.id(dataJson: $0.dataJson) == network }
-        return usedElsewhere ? nil : copy
+        return usedElsewhere ? (nil, true) : (copy, false)
     }
+
+    /// Whether any collection's download is running now (a saved network may be in use by it).
+    var anyDownloadRunning: Bool { downloadModels.values.contains { $0.running } }
 
     /// The utility networks saved on this phone, for the Account screen.
     func savedNetworks() async -> [NetworkHost.SavedCopy] { await networks.savedCopies() }
 
     /// Delete one saved utility network by hand.
-    func removeSavedNetwork(_ id: String) async { await networks.removeCopy(id) }
+    func removeSavedNetwork(_ id: String) async {
+        guard !anyDownloadRunning else { return }
+        await networks.removeCopy(id)
+    }
 
     /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
     /// `alsoNetwork` is a saved utility network to remove with it, when the person chose that.
