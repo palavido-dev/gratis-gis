@@ -157,7 +157,7 @@ export class MoveAttachmentsController {
     @Res() res: Response,
   ): Promise<void> {
     await this.assertAccess(user, itemId, layerId);
-    const { row, owner } = await this.attachments.moveTrashFile(itemId, layerId, fileId);
+    const { row, owner } = await this.attachments.moveTrashFile(user.orgId, itemId, layerId, fileId);
     const upstream = await this.storage.streamObject(row.storageKey, owner);
     res.on('close', () => upstream.body.destroy());
     await this.audit.record({
@@ -189,7 +189,7 @@ export class MoveAttachmentsController {
     @Body() dto: RestoreDto,
   ) {
     await this.assertAccess(user, itemId, layerId);
-    const res = await this.attachments.moveRestore(itemId, layerId, dto.ids);
+    const res = await this.attachments.moveRestore(user.orgId, itemId, layerId, dto.ids);
     await this.audit.record({
       orgId: user.orgId,
       actorUserId: user.id,

@@ -690,14 +690,6 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     );
   }
   for (const v of Object.values(fx.jobs)) fx.secrets.push(v);
-  // A file a move's clean-up removed, waiting for the 7-day sweep.
-  const trashKey = randomUUID();
-  fx.trashFileId = await ins(
-    `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by)
-     VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'trashed.txt', 'text/plain', 5, $4, 'u', now(), $5, $5) RETURNING id`,
-    [id, layer, LAYER_ID, `feature-attachment/${trashKey}`, admin.id],
-  );
-  fx.secrets.push(fx.trashFileId);
   fx.attachmentKey = randomUUID();
   fx.secrets.push(fx.attachmentKey);
   // An attachment on the first private feature. The bytes live in the
@@ -723,6 +715,14 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'feature-attachment', 5, $3) RETURNING key AS id`,
     [`feature-attachment/${fx.attachmentKey}`, id, layer],
   );
+  // A file a move's clean-up removed, waiting for the 7-day sweep. It points at the attachment's object,
+  // whose bytes the suite puts in the test store, so the owner's download answers 200.
+  fx.trashFileId = await ins(
+    `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by)
+     VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'trashed.txt', 'text/plain', 5, $4, 'u', now(), $5, $5) RETURNING id`,
+    [id, layer, LAYER_ID, `feature-attachment/${fx.attachmentKey}`, admin.id],
+  );
+  fx.secrets.push(fx.trashFileId);
   // One row of every other table that carries an org id, so a list or
   // lookup probe on it cannot pass because the table is empty (see
   // seed-coverage.ts). The values are inert placeholders.

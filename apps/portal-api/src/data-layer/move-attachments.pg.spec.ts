@@ -233,7 +233,7 @@ d('move attachments clean-up', () => {
 
   it('puts removed files back within 7 days, skipping one whose feature is gone', async () => {
     // File 2 hangs on a live feature, file 4 and 5 on a gone one.
-    const res = await svc.moveRestore(ITEM, LAYER, [file(2), file(4), file(9)]);
+    const res = await svc.moveRestore(ORG, ITEM, LAYER, [file(2), file(4), file(9)]);
     expect(res.restored).toEqual([file(2)]);
     expect(res.skipped.map((s) => s.id)).toEqual([file(4)]);
     expect(res.notInTrash).toEqual([file(9)]);
@@ -250,10 +250,10 @@ d('move attachments clean-up', () => {
     const all = await svc.moveTrashList(ORG, ITEM, LAYER, { limit: 100 });
     expect(all.files.map((f) => f.id)).toEqual([file(2), file(4), file(5)].sort());
     expect(all.files[0]).toMatchObject({ deletedBy: ME });
-    const one = await svc.moveTrashFile(ITEM, LAYER, file(5));
+    const one = await svc.moveTrashFile(ORG, ITEM, LAYER, file(5));
     expect(one.row.storageKey).toBe(`feature-attachment/${ORG}/k5`);
-    await expect(svc.moveTrashFile(ITEM, LAYER, file(1))).rejects.toThrow(/not in the trash/);
-    await expect(svc.moveTrashFile(ITEM, '[other layer]', file(5))).rejects.toThrow(/not in the trash/);
+    await expect(svc.moveTrashFile(ORG, ITEM, LAYER, file(1))).rejects.toThrow(/not in the trash/);
+    await expect(svc.moveTrashFile(ORG, ITEM, '[other layer]', file(5))).rejects.toThrow(/not in the trash/);
   });
 
   it('counts a restored file a person added by hand as an attachment edit, and a copy\'s own as none', async () => {
@@ -264,7 +264,7 @@ d('move attachments clean-up', () => {
        VALUES ($1, $2, $3, $4, $5, 'own.jpg', 'image/jpeg', 1, $6, 'u', now(), $7, $7)`,
       [file(30), ORG, ITEM, LAYER, LIVE, `feature-attachment/${ORG}/k30`, OTHER],
     );
-    const res = await svc.moveRestore(ITEM, LAYER, [file(30)]);
+    const res = await svc.moveRestore(ORG, ITEM, LAYER, [file(30)]);
     expect(res.restored).toEqual([file(30)]);
     expect(await edits()).toBe(before + 1);
     await pool.query('DELETE FROM feature_attachment WHERE id = $1', [file(30)]);

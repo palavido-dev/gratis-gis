@@ -874,8 +874,8 @@ export class DataLayerAttachmentsService {
   }
 
   /** One trashed file, for a download: the row and who owns the object. */
-  async moveTrashFile(itemId: string, layerId: string, fileId: string) {
-    const row = await this.prisma.featureAttachmentTrash.findFirst({ where: { id: fileId, itemId, layerId } });
+  async moveTrashFile(orgId: string, itemId: string, layerId: string, fileId: string) {
+    const row = await this.prisma.featureAttachmentTrash.findFirst({ where: { id: fileId, orgId, itemId, layerId } });
     if (!row) throw new NotFoundException('That file is not in the trash.');
     return { row, owner: orgOwner(row.orgId) };
   }
@@ -886,9 +886,9 @@ export class DataLayerAttachmentsService {
    * feature that does not exist; download it from the trash list instead). A file a person added by hand
    * counts as an attachment edit again, like any file a person adds; one a copy uploaded does not.
    */
-  async moveRestore(itemId: string, layerId: string, ids: string[]) {
+  async moveRestore(orgId: string, itemId: string, layerId: string, ids: string[]) {
     if (ids.length > 1000) throw new BadRequestException('At most 1000 files per request.');
-    const rows = await this.prisma.featureAttachmentTrash.findMany({ where: { id: { in: ids }, itemId, layerId } });
+    const rows = await this.prisma.featureAttachmentTrash.findMany({ where: { id: { in: ids }, orgId, itemId, layerId } });
     const gone = await this.featuresWithoutRow(itemId, layerId, [...new Set(rows.map((r) => r.featureId))]);
     const restored: string[] = [];
     const skipped: Array<{ id: string; reason: string }> = [];
