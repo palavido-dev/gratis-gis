@@ -1094,13 +1094,13 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'GET /api/geoservices/rest/services/:service/FeatureServer/:layer/:operation': pub({
     params: { service: 'data_layer:private', layer: '=0', operation: '=generateRenderer' },
-    ...NO_CONTROL('an unsupported operation always answers 400, so there is no 2xx control'),
+    control: [400], // always 400: it proves the route matched, so a 404 on the private service means hidden
     expect: [401, 404],
   }),
   'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/:operation': pub({
     params: { service: 'data_layer:private', layer: '=0', operation: '=generateRenderer' },
     body: () => ({}),
-    ...NO_CONTROL('an unsupported operation always answers 400, so there is no 2xx control'),
+    control: [400], // always 400: it proves the route matched, so a 404 on the private service means hidden
     expect: [401, 404],
   }),
   'GET /api/geoservices/rest/services/:service/FeatureServer/:layer': pub({

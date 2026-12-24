@@ -64,6 +64,30 @@ export function geojsonToEsri(
   g: { type?: string; coordinates?: unknown; geometries?: unknown } | null | undefined,
   type: EsriGeometryType,
 ): Record<string, unknown> | null {
+  if (!g || !Array.isArray(g.coordinates)) return null;
+  const out = shapeToEsri(g, type);
+  return out && !isEmptyEsri(out) ? out : null;
+}
+
+/**
+ * True when an Esri shape holds no usable coordinate: a point without x and y, or a multipoint,
+ * polyline or polygon with no vertices (what POINT EMPTY, POLYGON EMPTY and the like become).
+ * Such a shape must be answered as no geometry: a "geometry": {} makes ArcGIS Pro stop reading
+ * rows silently at that record.
+ */
+function isEmptyEsri(g: Record<string, unknown>): boolean {
+  const finite = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n);
+  if ('x' in g || 'y' in g) return !finite(g.x) || !finite(g.y);
+  const parts = (g.points ?? g.paths ?? g.rings) as unknown;
+  if (!Array.isArray(parts)) return true;
+  if ('points' in g) return parts.length === 0;
+  return !parts.some((part) => Array.isArray(part) && part.length > 0);
+}
+
+function shapeToEsri(
+  g: { type?: string; coordinates?: unknown; geometries?: unknown } | null | undefined,
+  type: EsriGeometryType,
+): Record<string, unknown> | null {
   if (!g || typeof g.type !== 'string') return null;
   const c = g.coordinates as never;
   switch (type) {

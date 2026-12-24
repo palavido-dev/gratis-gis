@@ -43,6 +43,13 @@ describe('jwt-allowed-azp', () => {
     expect(arcgisProAddinEnabled(' TRUE ')).toBe(true);
   });
 
+  it('words the refusal so the ArcGIS Pro add-in can recognise it', () => {
+    // The add-in tells "this portal is not set up for the add-in" from a plain bad token
+    // by the text "allowed client" in the 401 answer. Change that text and the add-in's
+    // sign-in help silently stops showing (clients/arcgis-pro, PortalClient.SendAsync).
+    expect(() => assertAllowedAzp('portal-api-admin')).toThrow(/allowed client/);
+  });
+
   it('rejects missing or unknown azp', () => {
     expect(() => assertAllowedAzp(undefined)).toThrow(UnauthorizedException);
     expect(() => assertAllowedAzp('')).toThrow(UnauthorizedException);
