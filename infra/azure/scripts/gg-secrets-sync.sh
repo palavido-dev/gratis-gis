@@ -23,7 +23,8 @@
 # With --check it changes nothing: it compares the vault with the env
 # files and prints the NAMES (never values) of variables that differ, that
 # only the file has, or that only the vault has. Exit 0 when they agree,
-# 3 when they differ. infra/doctor.sh runs it.
+# 3 when they differ, 2 when it could not compare (vault unreachable, file
+# unreadable). infra/doctor.sh runs it.
 #
 # Never prints a secret value. If the vault cannot be reached and an env
 # file already exists, it keeps that file and exits 0, so a vault outage
@@ -72,6 +73,12 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Existing files are kept when the vault is unreachable.
 keep_existing_or_fail() {
+  # --check compares; when the vault cannot be read nothing was compared, and
+  # that must not look like "they agree" (exit 0). Exit 2 means "could not check".
+  if [ "$CHECK" -eq 1 ]; then
+    log "$1 Nothing was compared."
+    exit 2
+  fi
   if [ -f "$GRATIS_DIR/infra/.env.prod" ]; then
     log "$1 Keeping the existing $GRATIS_DIR/infra/.env.prod."
     exit 0
@@ -137,6 +144,10 @@ write_env() {
   fi
   if [ "$CHECK" -eq 1 ]; then
     local key v_new v_old
+    if [ -f "$out" ] && [ ! -r "$out" ]; then
+      log "Cannot read $out (it is root-only). Run doctor.sh with sudo. Nothing was compared."
+      exit 2
+    fi
     while IFS= read -r key; do
       v_new="$(grep -m 1 "^${key}=" "$tmp" || true)"
       v_old="$(grep -m 1 "^${key}=" "$out" 2>/dev/null || true)"

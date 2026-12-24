@@ -110,11 +110,29 @@ The certificate file is therefore a way to restrict trust to the two roots
 below where the client honors it, not a guarantee for every client. Keycloak
 is tested through its driver, not the full container.
 
-The bundle holds two roots, DigiCert Global Root G2 and Microsoft RSA Root
-Certificate Authority 2017, each as PEM. Download them from their publishers
-(DigiCert: https://www.digicert.com/kb/digicert-root-certificates.htm,
-Microsoft: https://www.microsoft.com/pkiops/docs/repository.htm) and join them
-into one file. Microsoft publishes which roots Azure services use at
+The bundle holds two roots. Download each file from its publisher and check
+the SHA-1 thumbprint (below) before you trust it:
+
+- DigiCert Global Root G2:
+  https://cacerts.digicert.com/DigiCertGlobalRootG2.crt,
+  thumbprint `DF3C24F9BFD666761B268073FE06D1CC8D4F82A4`
+  (the publisher's page is https://knowledge.digicert.com/general-information/digicert-trusted-root-authority-certificates)
+- Microsoft RSA Root Certificate Authority 2017:
+  https://www.microsoft.com/pkiops/certs/Microsoft%20RSA%20Root%20Certificate%20Authority%202017.crt,
+  thumbprint `73A5E64A3BFF8316FF0EDCCC618A906E4EAE4D74`
+  (index: https://www.microsoft.com/pkiops/docs/repository.htm)
+
+Both `.crt` files are DER, not PEM. Convert each, check it, and join them:
+
+```bash
+openssl x509 -inform DER -in DigiCertGlobalRootG2.crt -out g2.pem
+openssl x509 -inform DER -in "Microsoft RSA Root Certificate Authority 2017.crt" -out msroot.pem
+openssl x509 -noout -fingerprint -sha1 -in g2.pem     # compare with the thumbprint
+openssl x509 -noout -fingerprint -sha1 -in msroot.pem
+cat g2.pem msroot.pem | sudo tee /etc/gratisgis/azure-db-ca.pem >/dev/null   # then POSTGRES_CA_FILE=/etc/gratisgis/azure-db-ca.pem
+```
+
+Microsoft lists which roots Azure services use at
 https://learn.microsoft.com/azure/security/fundamentals/azure-ca-details.
 Roots rotate, so check that page when you rebuild the file.
 

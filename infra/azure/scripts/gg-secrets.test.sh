@@ -113,6 +113,20 @@ GG_SYNC_PRUNE=1 bash "$HERE/gg-secrets-sync.sh" 2>/dev/null
 bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || fail "$(cat "$T/err") --check should pass when the file matches the vault"
 ok "--check reports differing variables by name only and writes nothing"
 
+# 2d. --check must not say "agree" when it could not compare.
+rc=0; GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || rc=$?
+[ "$rc" = "2" ] || fail "--check with an unreachable vault should exit 2 (got $rc)"
+grep -q 'agree' "$T/err" && fail "--check claimed agreement without comparing"
+ok "--check exits 2 when the vault cannot be reached"
+if [ "$(id -u)" != "0" ]; then
+  chmod 000 "$T/gg/infra/.env.prod"
+  rc=0; bash "$HERE/gg-secrets-sync.sh" --check 2>"$T/err" || rc=$?
+  chmod 600 "$T/gg/infra/.env.prod"
+  [ "$rc" = "2" ] || fail "--check with an unreadable file should exit 2 (got $rc)"
+  grep -q 'with sudo' "$T/err" || fail "--check did not say to run with sudo"
+  ok "--check exits 2 and says so when the file is not readable"
+fi
+
 # 3. Vault unreachable: keeps the existing file, exits 0.
 cp "$T/gg/infra/.env.prod" "$T/before"
 GG_VAULT_URL="http://127.0.0.1:1" GG_IMDS_URL="http://127.0.0.1:1/token" bash "$HERE/gg-secrets-sync.sh" 2>/dev/null || fail "outage with an existing file should exit 0"

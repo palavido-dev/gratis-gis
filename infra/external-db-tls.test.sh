@@ -38,11 +38,18 @@ run() {
   local host=db.test.local ip=127.0.0.1
   # expect NAME CMD...: first the right CA connects, then the three refusals.
   local jar="$d/pgjdbc.jar"
+  local sum="157963d60ae66d607e09466e8c0cdf8087e9cb20d0159899ffca96bca2528460"
+  # A jar that is already there (restored from CI's cache) is checked too: a
+  # partial or tampered cache entry is thrown away and fetched again.
+  if [[ -f "$jar" ]] && ! echo "$sum  $jar" | sha256sum -c - >/dev/null 2>&1; then
+    echo "cached JDBC driver does not match its checksum; downloading it again" >&2
+    rm -f "$jar"
+  fi
   if [[ ! -f "$jar" ]]; then
     # Maven Central answers 429 to busy CI runners. CI restores the jar from
     # its cache; otherwise try the sources in turn (the same file, so the same
     # pinned checksum applies to all of them).
-    local url got=0 sum="157963d60ae66d607e09466e8c0cdf8087e9cb20d0159899ffca96bca2528460"
+    local url got=0
     for url in \
       https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar \
       https://maven-central.storage-download.googleapis.com/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar \
