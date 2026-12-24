@@ -497,7 +497,7 @@ struct MapScreen: View {
         .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
-                                  voiceSession: handsFree.on ? handsFree.mic : nil,
+                                  voiceSession: (handsFree.on || handsFree.stoppedNotice != nil) ? handsFree.mic : nil,
                                   onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil) {
                     let queued = form.submitted
                     formModel = nil
@@ -1294,8 +1294,11 @@ struct MapScreen: View {
     /// form to leave instead of colliding with its cover. It stays on once the cover is up (its dismissal turns it off).
     private func building<T>(_ make: () async throws -> T) async throws -> T {
         handsFree.covered = true
+        handsFree.formsBuilding += 1
+        defer { handsFree.formsBuilding -= 1 }
         do { return try await make() } catch {
-            handsFree.coverDismissed(stillCovered: showScan)
+            // Another form (or the scanner) may be up: only turn it off when nothing is.
+            handsFree.coverDismissed(stillCovered: formModel != nil || showScan)
             throw error
         }
     }

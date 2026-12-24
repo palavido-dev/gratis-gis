@@ -107,6 +107,64 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertEqual(hands.mic.stopped, .unavailable, "any open form shows it, voiceable or not")
     }
 
+    // MARK: whichever comes first, the stop or the form, the person is told
+
+    func testAStopBeforeAnyFormIsHeldForTheMapAndTheNextForm() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.micStopped(.unavailable)
+        XCTAssertEqual(hands.problem, .unavailable, "the map says it")
+        XCTAssertEqual(hands.stoppedNotice, .unavailable, "a form that opens next shows it too")
+        XCTAssertFalse(hands.covered)
+    }
+
+    func testAStopWhileAFormIsBeingBuiltWaitsForTheFormAndIsStillSaid() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.covered = true
+        hands.formsBuilding = 1
+        hands.micStopped(.noLanguagePack)
+        XCTAssertEqual(hands.problem, .noLanguagePack, "kept, not cleared, while the form covers the map")
+        XCTAssertEqual(hands.stoppedNotice, .noLanguagePack, "the form shows it as soon as it is up")
+        let tick = hands.coverTick
+        hands.coverDismissed(stillCovered: false)
+        XCTAssertEqual(hands.coverTick, tick + 1, "the map is told the cover is gone, so it shows the alert")
+        XCTAssertEqual(hands.problem, .noLanguagePack, "the alert still has its message")
+        XCTAssertNil(hands.stoppedNotice, "the form's own line has done its job")
+        XCTAssertFalse(hands.covered)
+    }
+
+    func testAStopDuringTheFormsSlideOutStaysUntilTheCoverHasGone() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.covered = true
+        hands.micStopped(.unavailable)
+        // The form is leaving but its dismissal has not arrived: still covered, nothing cleared.
+        XCTAssertTrue(hands.covered)
+        XCTAssertEqual(hands.problem, .unavailable)
+        hands.coverDismissed(stillCovered: false)
+        XCTAssertFalse(hands.covered)
+    }
+
+    func testACoverLeavingWhileAnotherIsUpKeepsTheMapCovered() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.covered = true
+        let tick = hands.coverTick
+        hands.coverDismissed(stillCovered: true)
+        XCTAssertTrue(hands.covered, "the scanner left but a form is still up")
+        XCTAssertEqual(hands.coverTick, tick, "nothing is said until the map is uncovered")
+    }
+
+    func testANewSessionDoesNotUncoverAMapWhileAFormIsBeingBuilt() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.end()
+        hands.covered = true
+        hands.formsBuilding = 1
+        hands.request(points: [layer], capture: capture)
+        XCTAssertTrue(hands.covered, "a form is about to present")
+        hands.end()
+        hands.formsBuilding = 0
+        hands.request(points: [layer], capture: capture)
+        XCTAssertFalse(hands.covered, "nothing is being built: a cover whose dismissal never came cannot stay on")
+    }
+
     func testARestrictedSpeechPermissionHasNoSettingsButton() async {
         XCTAssertFalse(VoiceProblem.restricted.opensSettings, "Screen Time or a device policy cannot be fixed in the app's Settings")
         XCTAssertTrue(VoiceProblem.noMicrophone.opensSettings)

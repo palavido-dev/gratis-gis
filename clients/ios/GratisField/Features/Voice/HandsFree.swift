@@ -85,6 +85,12 @@ final class HandsFreeState: ObservableObject {
     /// The point's form or the scanner is over the map, as the map screen last said. Read here (not from a copy of the
     /// view) so a message is never shown, or lost, on a stale value.
     var covered = false
+    /// The session stopped by itself and a form may be open: the form shows it (see `MapScreen`, which hands the session's
+    /// microphone to a form while this is set, whichever came first, the stop or the form's screen).
+    @Published private(set) var stoppedNotice: VoiceProblem?
+    /// Forms being built right now (the map counts as covered while any is), so a new session does not turn `covered` off
+    /// under one that is about to present.
+    var formsBuilding = 0
     /// Counts the covers that have finished leaving the map, so a message that waited for one is shown then.
     @Published private(set) var coverTick = 0
 
@@ -92,7 +98,12 @@ final class HandsFreeState: ObservableObject {
     /// is sliding away the map still cannot show an alert, so a stop that arrives then waits for this call.
     func coverDismissed(stillCovered: Bool = false) {
         covered = stillCovered
-        if !stillCovered { coverTick += 1 }
+        if !stillCovered {
+            // The form is gone, and the map says it (an alert) from here: its own line has done its job.
+            stoppedNotice = nil
+            mic.stopped = nil
+            coverTick += 1
+        }
     }
 
     /// Set by a form that was told "point": the next point is dropped once that form has closed.
@@ -151,7 +162,9 @@ final class HandsFreeState: ObservableObject {
         // Over an open form the person is talking to the form: it shows that listening stopped, and the map says it
         // again once the form is closed. With the screen off nobody can read it, so it is said aloud if the phone can.
         mic.stopped = why
+        stoppedNotice = why
         problem = why
+        MapOpenLog.note("voice: stopped (\(why)), form open \(formOpen), covered \(covered), screen on \(seen)")
         if !seen {
             mic.feedback.play(VoiceResult(writes: [], cue: .rejected, speak: "voice points stopped, open the app", line: "Voice stopped"))
         }
@@ -169,6 +182,7 @@ final class HandsFreeState: ObservableObject {
         template = chosen
         // A new session starts clean: a message about the last one must not show over it.
         problem = nil
+        stoppedNotice = nil
         mic.stopped = nil
         awaitingPick = false
         mic.paused = false
@@ -197,7 +211,7 @@ final class HandsFreeState: ObservableObject {
         problem = nil
         // Asked for from the map's menu, so nothing covers the map now: a cover whose dismissal never arrived cannot
         // leave this stuck on.
-        covered = false
+        if formsBuilding == 0 { covered = false }
         // With nothing to drop points on, say that first: no language pack would not help.
         if points.isEmpty {
             problemIsStop = false
@@ -428,7 +442,12 @@ struct HandsFreeHooks: ViewModifier {
     /// `state.problem` in that callback would still give the old one. It is cleared on the next turn, once stored.
     /// While the form or the scanner covers the map the message waits: an alert cannot show from under a cover.
     private func takeProblem(_ p: VoiceProblem?) {
-        guard !state.covered, let p else { return }
+        guard let p else { return }
+        if state.covered {
+            MapOpenLog.note("voice: stop message held until the form or scanner has left")
+            return
+        }
+        MapOpenLog.note("voice: stop message shown")
         shown = p
         shownIsStop = state.problemIsStop
         DispatchQueue.main.async { if state.problem == p { state.problem = nil } }
