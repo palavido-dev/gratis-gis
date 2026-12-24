@@ -331,8 +331,8 @@ internal sealed class PublishMapButton : ProButton
                         var title = detail.TryGetProperty("title", out var tt) && tt.GetString() is { } ts ? ts : "";
                         // Pro's layer number is the portal's own number for the layer, not its place in the list.
                         var numbering = await LayerNumbering.FetchAsync(session.Client!, k.ItemId, title, ct);
-                        layerKey = (k.LayerIndex is { } number ? LayerNumbering.LayerIdFor(numbering, number) : LayerNumbering.OnlyLayerId(numbering))
-                            ?? throw new PortalException(LayerNumbering.NotFoundMessage(layer.Name));
+                        layerKey = LayerNumbering.Resolve(numbering, k.LayerIndex, detail)
+                            ?? throw new PortalException(LayerNumbering.NotFoundMessage(layer.Name, numbering));
                         itemId = k.ItemId;
                     }
                     else if (found.Count > 0 && choice.Reuse[offerIndex++] is { } existing)
@@ -340,8 +340,8 @@ internal sealed class PublishMapButton : ProButton
                         // Same feature class, already on the portal: point the map at it. Nothing is uploaded or changed in the source.
                         // Offered only when it holds exactly one layer, so that layer is the one.
                         var numbering = await LayerNumbering.FetchAsync(session.Client!, existing.Id, existing.Title, ct);
-                        layerKey = LayerNumbering.OnlyLayerId(numbering)
-                            ?? throw new PortalException(LayerNumbering.NotFoundMessage(existing.Title));
+                        layerKey = LayerNumbering.Resolve(numbering, null, await api.GetAsync(existing.Id, ct))
+                            ?? throw new PortalException(LayerNumbering.NotFoundMessage(existing.Title, numbering));
                         itemId = existing.Id;
                         notes.Add($"{layer.Name}: used the layer already on the portal ({existing.Describe()}). Edits in the database since then are not in it.");
                     }

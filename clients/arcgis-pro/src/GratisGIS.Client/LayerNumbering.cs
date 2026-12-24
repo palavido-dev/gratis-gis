@@ -59,7 +59,46 @@ public static class LayerNumbering
         return Parse(doc);
     }
 
+    /// <summary>True when the portal named at least one layer with its own id. False means a portal older than the add-in needs.</summary>
+    public static bool PortalNamesLayers(IReadOnlyList<ServiceLayer> layers) => layers.Any(l => l.LayerId is not null);
+
+    /// <summary>The id of the only layer in the item's own data, or null when it holds none, several, or has no readable list.</summary>
+    private static string? OnlyItemLayerId(JsonElement item)
+    {
+        if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object &&
+            d.TryGetProperty("layers", out var arr) && arr.ValueKind == JsonValueKind.Array && arr.GetArrayLength() == 1 &&
+            arr[0].TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
+            return id.GetString();
+        return null;
+    }
+
+    /// <summary>
+    /// The item layer id for a Pro layer, by the portal's own numbering. <paramref name="number"/> is null for a bare
+    /// FeatureServer address with no layer number. On a portal that does not name its layers, an item that holds exactly
+    /// one layer still resolves (there is nothing to mix up). Anything else is null: never the first layer, never the same position.
+    /// </summary>
+    public static string? Resolve(IReadOnlyList<ServiceLayer> layers, int? number, JsonElement item)
+    {
+        if (number is { } n)
+        {
+            var hit = layers.FirstOrDefault(l => l.Number == n);
+            if (hit is null) return null;
+            if (hit.LayerId is not null) return hit.LayerId;
+        }
+        else if (OnlyLayerId(layers) is { } only) return only;
+        // An older portal: the one-layer case is safe because the list and the item both have only that layer.
+        return layers.Count == 1 && (number is null || layers[0].Number == number) ? OnlyItemLayerId(item) : null;
+    }
+
     /// <summary>What to tell the person when a layer cannot be named. Used by every caller so the wording is the same.</summary>
     public static string NotFoundMessage(string layerName) =>
         $"GratisGIS cannot tell which layer \"{layerName}\" is any more. It may have been removed, or this portal is too old to say. Nothing was changed.";
+
+    /// <summary>
+    /// The same, but when the portal named none of its layers it says so plainly: that is an old portal, not a removed layer.
+    /// </summary>
+    public static string NotFoundMessage(string layerName, IReadOnlyList<ServiceLayer> layers) =>
+        layers.Count > 0 && !PortalNamesLayers(layers)
+            ? "This portal is older than the add-in needs. Update the portal to use this layer in a map. Nothing was changed."
+            : $"GratisGIS cannot tell which layer \"{layerName}\" is any more. It may have been removed. Nothing was changed.";
 }

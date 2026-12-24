@@ -96,4 +96,48 @@ public class LayerNumberingTests
     [Fact]
     public void TheNotFoundMessageNamesTheLayerAndSaysNothingWasChanged() =>
         Assert.Equal("GratisGIS cannot tell which layer \"Signs\" is any more. It may have been removed, or this portal is too old to say. Nothing was changed.", LayerNumbering.NotFoundMessage("Signs"));
+
+    private static JsonElement Item(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.Clone(); }
+    private const string OneLayerItem = """{"data":{"version":3,"layers":[{"id":"signs"}]}}""";
+    private const string TwoLayerItem = """{"data":{"version":3,"layers":[{"id":"roads"},{"id":"signs"}]}}""";
+
+    [Fact]
+    public void ResolveUsesThePortalsNumberingWhenItNamesTheLayers()
+    {
+        var layers = Parse(AfterARemoval);
+        Assert.Equal("signs", LayerNumbering.Resolve(layers, 2, Item(TwoLayerItem)));
+        Assert.Null(LayerNumbering.Resolve(layers, 1, Item(TwoLayerItem)));
+        Assert.Null(LayerNumbering.Resolve(layers, null, Item(TwoLayerItem)));
+    }
+
+    [Fact]
+    public void AnOlderPortalStillResolvesAnItemWithExactlyOneLayer()
+    {
+        var layers = Parse("""{"layers":[{"id":3,"name":"Signs"}],"tables":[]}""");
+        Assert.Equal("signs", LayerNumbering.Resolve(layers, 3, Item(OneLayerItem)));
+        Assert.Equal("signs", LayerNumbering.Resolve(layers, null, Item(OneLayerItem)));
+        Assert.Null(LayerNumbering.Resolve(layers, 0, Item(OneLayerItem))); // a number the portal does not have
+    }
+
+    [Fact]
+    public void AnOlderPortalDoesNotGuessWhenThereIsMoreThanOneLayer()
+    {
+        var layers = Parse("""{"layers":[{"id":0,"name":"Roads"},{"id":2,"name":"Signs"}],"tables":[]}""");
+        Assert.Null(LayerNumbering.Resolve(layers, 2, Item(TwoLayerItem)));
+        // One layer left in the portal's list but two in the item: the two lists disagree, so refuse.
+        var one = Parse("""{"layers":[{"id":2,"name":"Signs"}],"tables":[]}""");
+        Assert.Null(LayerNumbering.Resolve(one, 2, Item(TwoLayerItem)));
+    }
+
+    [Fact]
+    public void AnOldPortalIsToldToUpdateAndARemovedLayerIsToldApart()
+    {
+        var old = Parse("""{"layers":[{"id":0,"name":"Roads"},{"id":1,"name":"Signs"}],"tables":[]}""");
+        Assert.Equal("This portal is older than the add-in needs. Update the portal to use this layer in a map. Nothing was changed.", LayerNumbering.NotFoundMessage("Signs", old));
+        var current = Parse(AfterARemoval);
+        var removed = LayerNumbering.NotFoundMessage("Signs", current);
+        Assert.Contains("may have been removed", removed);
+        Assert.DoesNotContain("too old", removed);
+        Assert.DoesNotContain("older than the add-in needs", removed);
+    }
 }
