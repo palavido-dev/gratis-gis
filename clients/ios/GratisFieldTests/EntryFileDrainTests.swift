@@ -407,6 +407,28 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(files[0].id).path))
     }
 
+    func testARecordGoesWithoutItsQuestionFilesNeverWhenTheFilesCannotBeRead() async throws {
+        let (db, store, _) = try await world(keys: ["pics"], op: "insert") { _ in #"{"name":"A"}"# }
+        // The list of files is unreadable at the moment the files are gathered: the record must not go without them.
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE blob RENAME TO blob_unreadable") }
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 0)
+        XCTAssertTrue(api.sentProperties.isEmpty, "no record went out without its files")
+        let row = try await XCTUnwrap(db.queuedRows(collectionId: "c1").first)
+        XCTAssertFalse(MissingFile.isMissing(row.failureJson), "the person sees the real error, not a missing file")
+    }
+
+    func testAnEditNeverReplacesPhotosItCouldNotReadFromTheCachedCopy() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        _ = files
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE feature RENAME TO feature_unreadable") }
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 0)
+        XCTAssertTrue(api.patched.isEmpty, "a patch that would replace photos it could not see is not sent")
+    }
+
     func testARecordIsNotSentFirstWhenItsFilesCannotBeRead() async throws {
         let (db, store, _) = try await world(keys: ["visits[0].photo"], op: "insert") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
         let drain = try queueDrain(db, store, EntryAPI())
