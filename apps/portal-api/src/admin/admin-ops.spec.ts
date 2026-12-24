@@ -201,6 +201,7 @@ describe('diagnostics redaction', () => {
       analysisJob: { groupBy: jest.fn(async () => []) },
       backupRun: { groupBy: jest.fn(async () => [{ status: 'succeeded', _count: { _all: 1 } }]) },
       organization: { findFirst: jest.fn(async () => ({ id: 'org-1' })) },
+      itemSourceFingerprint: { count: jest.fn(async () => 0) },
     };
     const audit = { record: jest.fn(async (row) => { created.push(row); }) };
     const bundle = await new DiagnosticsService(
@@ -232,6 +233,7 @@ describe('install-wide admin data', () => {
       analysisJob: { groupBy: jest.fn(async () => []) },
       backupRun: { groupBy: backupGroupBy },
       organization: { findFirst: jest.fn(async () => ({ id: 'org-operator' })) },
+      itemSourceFingerprint: { count: jest.fn(async () => 0) },
     };
     const bundle = await new DiagnosticsService(
       prisma as unknown as PrismaService,

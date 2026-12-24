@@ -360,6 +360,7 @@ model Organization {
   formSubmissions       FormSubmission[]
   provisioningSteps     OrgProvisioning[]
   orgInvites            OrgInvite[]
+  itemSourceFingerprints ItemSourceFingerprint[]
 
   @@map("organization")
 }
@@ -914,6 +915,7 @@ model GroupMember {
 model Item {
   restoreSearches RestoreSearch[]
   id                  String     @id @default(uuid()) @db.Uuid
+  sourceFingerprint   ItemSourceFingerprint?
   orgId               String     @map("org_id") @db.Uuid
   ownerId             String     @map("owner_id") @db.Uuid
   type                ItemType
@@ -3286,4 +3288,28 @@ model RestoreCandidate {
   @@index([searchId, kind], map: "restore_candidate_search_kind_idx")
   @@index([orgId], map: "restore_candidate_org_id_idx")
   @@map("restore_candidate")
+}
+
+/// Where a data layer's data came from, as a keyed fingerprint: an HMAC of the normalized source
+/// (server, database and feature class, as the ArcGIS Pro add-in names it) under a key derived
+/// from the server secret and the organization. It lets the add-in find a layer that was already
+/// published. Its own table so it never travels with the item row; it is not copied with an item
+/// and no route returns it. The only reads are the lookup, which answers with items the caller
+/// can already see.
+model ItemSourceFingerprint {
+  itemId      String   @id @map("item_id") @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  fingerprint String
+  /// Short id of the key it was made with, so a changed server secret can be told from a record that was never matched.
+  keyId       String   @default("") @map("key_id")
+  setBy       String?  @map("set_by") @db.Uuid
+  /// When the data was copied from its source (set again by each later copy), not when the item was last edited.
+  copiedAt    DateTime @default(now()) @map("copied_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  item Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, fingerprint])
+  @@map("item_source_fingerprint")
 }

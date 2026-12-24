@@ -722,6 +722,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     'loads large sample content into the caller org; no foreign input',
   ),
   'POST /api/items/:id/copy-to-data-layer': write({ params: { id: 'service:private' } }),
+  'PUT /api/source-fingerprints/:itemId': write({
+    params: { itemId: 'data_layer:private' },
+    body: () => ({ identity: 'sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels' }),
+  }),
+  'POST /api/source-fingerprints/lookup': own({
+    body: () => ({ identities: ['sde|gisdb01|sde:sqlserver:gisdb01|infra|infra.dbo.parcels'] }),
+    expect: [200],
+  }),
   'POST /api/items/:id/report': write({
     params: { id: 'report_template:private' },
     body: (v) => ({ featureIds: [v.featureIds[0]] }),
@@ -1555,6 +1563,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/items/app-package/preview': READ,
   'POST /api/items/app-package/check': READ,
   'POST /api/items/:id/report': READ,
+  'POST /api/source-fingerprints/lookup': READ,
   'POST /api/networks/:id/trace': READ,
   'POST /api/reports/preview': READ,
   'POST /api/items/:id/layers/:layerId/expressions/evaluate': READ,

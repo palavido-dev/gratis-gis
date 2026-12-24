@@ -4,7 +4,9 @@ import { existsSync } from 'node:fs';
 import { Injectable } from '@nestjs/common';
 
 import { operatorOrgId } from '../backup/operator-org.js';
+import { esriSigningSecret } from '../auth/esri-signing-secret.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { keyIdOf, orgFingerprintKey } from '../source-fingerprint/source-fingerprint.js';
 import { AdminAuditService } from './admin-audit.service.js';
 
 /**
@@ -94,6 +96,14 @@ export class DiagnosticsService {
         : Promise.resolve([]),
     ]);
 
+    // Saved layer sources (the ArcGIS Pro add-in's "already on the portal" matching) are keyed with the signing
+    // secret. After it changes they stop matching and layers get published again as duplicates; this shows how many.
+    const keyId = keyIdOf(orgFingerprintKey(esriSigningSecret(process.env).secret, orgId));
+    const [sourcesSaved, sourcesEarlierKey] = await Promise.all([
+      this.prisma.itemSourceFingerprint.count({ where: { orgId } }).catch(() => null),
+      this.prisma.itemSourceFingerprint.count({ where: { orgId, NOT: { keyId } } }).catch(() => null),
+    ]);
+
     const body = {
       kind: 'gratis-admin-diagnostics',
       generatedAt: new Date().toISOString(),
@@ -112,6 +122,7 @@ export class DiagnosticsService {
             },
           }
         : {}),
+      sourceMatching: { saved: sourcesSaved, madeUnderEarlierKey: sourcesEarlierKey },
       jobs: {
         import: await countsBy(
           imports.map((row) => ({ key: row.status, n: row._count._all })),
