@@ -89,19 +89,53 @@ printf 'POSTGRES_HOST=old.example.org\n' > "$tmp/site/infra/.env.prod"
 [[ "$(choose "")" == 0 ]] || fail "the same host needs no choice"
 printf 'POSTGRES_HOST=new.example.org\n' > "$tmp/site/infra/.env.prod"
 GG_DB_EXTERNAL=0 gg_rollback_db_choice "$tmp/copy" >/dev/null || fail "bundled mode needs no choice"
-# current: the copy is put back, then the database lines of the current file win.
-cp "$tmp/copy/env.prod" "$tmp/restored"
+# current: the copy's file with the database lines of the current file.
 printf 'POSTGRES_HOST=new.example.org\nPOSTGRES_PORT=6432\nPOSTGRES_PASSWORD=newsecret\nAPP_DATABASE_URL=postgresql://a@new.example.org/db\n' > "$tmp/currentfile"
-printf 'POSTGRES_PASSWORD=oldsecret\n' >> "$tmp/restored"
-gg_keep_db_lines "$tmp/currentfile" "$tmp/restored"
-grep -qx 'POSTGRES_HOST=new.example.org' "$tmp/restored" || fail "current host not kept"
-grep -qx 'POSTGRES_PORT=6432' "$tmp/restored" || fail "current port not kept"
-grep -qx 'APP_DATABASE_URL=postgresql://a@new.example.org/db' "$tmp/restored" || fail "current URL not kept"
-grep -qx 'POSTGRES_PASSWORD=newsecret' "$tmp/restored" || fail "current password not kept"
-[[ "$(grep -c '^POSTGRES_PASSWORD=' "$tmp/restored")" == 1 ]] || fail "the password line must appear once"
-gg_keep_db_lines "$tmp/currentfile" "$tmp/restored" | grep -q secret && fail "a password was printed"
-grep -qx 'KEEP=1' "$tmp/restored" || fail "other lines of the copy must stay"
-[[ "$(grep -c '^POSTGRES_HOST=' "$tmp/restored")" == 1 ]] || fail "the host line must appear once"
+printf 'POSTGRES_HOST=old.example.org\nPOSTGRES_PASSWORD=oldsecret\nSYSTEM_DATABASE_URL=postgresql://s@old.example.org/db\nKEEP=1\n' > "$tmp/copy/env.prod"
+gg_merged_env "$tmp/copy/env.prod" "$tmp/currentfile" "$tmp/merged" > "$tmp/merged.out" || fail "merge failed"
+[[ ! -s "$tmp/merged.out" ]] || fail "the merge must print nothing"
+grep -qx 'POSTGRES_HOST=new.example.org' "$tmp/merged" || fail "current host not kept"
+grep -qx 'POSTGRES_PORT=6432' "$tmp/merged" || fail "current port not kept"
+grep -qx 'POSTGRES_PASSWORD=newsecret' "$tmp/merged" || fail "current password not kept"
+grep -qx 'APP_DATABASE_URL=postgresql://a@new.example.org/db' "$tmp/merged" || fail "current URL not kept"
+grep -qx 'KEEP=1' "$tmp/merged" || fail "other lines of the copy must stay"
+[[ "$(grep -c '^POSTGRES_HOST=' "$tmp/merged")" == 1 ]] || fail "the host line must appear once"
+grep -q 'oldsecret\|old.example.org' "$tmp/merged" && fail "an old database setting survived (also: a listed key the current file lacks must go)"
+# put in place in one move; a failed step leaves the file as it was
+mkdir -p "$tmp/inst/infra"
+printf 'POSTGRES_HOST=new.example.org\nPOSTGRES_PASSWORD=newsecret\nKEEP=2\n' > "$tmp/inst/infra/.env.prod"
+before="$(cat "$tmp/inst/infra/.env.prod")"
+GG_TMP=()
+(cd "$tmp/inst" && cp() { return 1; } && ! gg_put_env_current "$tmp/copy") || fail "a failed write must be reported"
+[[ "$(cat "$tmp/inst/infra/.env.prod")" == "$before" ]] || fail "a failed write must leave .env.prod as it was"
+(cd "$tmp/inst" && mv() { return 1; } && ! gg_put_env_current "$tmp/copy") || fail "a failed move must be reported"
+[[ "$(cat "$tmp/inst/infra/.env.prod")" == "$before" ]] || fail "a failed move must leave .env.prod as it was"
+(cd "$tmp/inst" && gg_put_env_current "$tmp/copy") || fail "put in place failed"
+grep -qx 'POSTGRES_HOST=new.example.org' "$tmp/inst/infra/.env.prod" || fail ".env.prod lacks the current host"
+grep -qx 'KEEP=1' "$tmp/inst/infra/.env.prod" || fail ".env.prod lacks the copy's other lines"
+[[ "$(stat -c %a "$tmp/inst/infra/.env.prod")" == 600 ]] || fail ".env.prod must be 600, is $(stat -c %a "$tmp/inst/infra/.env.prod")"
+ls "$tmp/inst/infra" | grep -q 'env.prod\.' && fail "temp files left behind"
+# gg_recover reports the failure instead of saying the settings were kept
+awk '/^gg_recover\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$here/upgrade.sh" > "$tmp/recover.sh"
+grep -q gg_put_env_current "$tmp/recover.sh" || fail "could not read gg_recover out of upgrade.sh"
+. "$tmp/recover.sh"
+gg_emergency_space() { :; }; gg_logged() { shift; "$@"; }; gg_restore_volumes() { :; }
+gg_run_deploy() { GG_RC=0; }; gg_restart_services() { :; }; gg_container_ids() { :; }
+git() { return 0; }
+mkdir -p "$tmp/dir2"; printf 'FROM_REF=v1\nFROM_COMMIT=abc\n' > "$tmp/dir2/STATE"; cp "$tmp/copy/env.prod" "$tmp/dir2/env.prod"
+: > "$tmp/said"
+rc=0; (cd "$tmp/inst" && cp() { return 1; } && GG_DB_EXTERNAL=0 GG_KEEP_CURRENT_DB=1 gg_recover "$tmp/dir2" 0 >/dev/null) || rc=$?
+[[ "$rc" != 0 ]] || fail "gg_recover must fail when the settings could not be put back"
+! grep -q "kept the database settings" "$tmp/said" || fail "gg_recover must not claim the settings were kept"
+# With "saved" the migration check reads the database named in the copy.
+printf 'FROM_REF=v1\nFROM_COMMIT=abc\nDB_RESTORE_BEFORE=2026-12-23 19:30:00\nDB_MIGRATIONS_AT_STOP=40\n' > "$tmp/dir2/STATE"
+: > "$FAKE_LOG"
+(cd "$tmp/inst" && COMPOSE=("$tmp/fake-compose" --env-file infra/.env.prod) && GG_DB_EXTERNAL=1 FAKE_COUNT=40 GG_USE_SAVED_DB=1 && export GG_DB_EXTERNAL FAKE_COUNT GG_USE_SAVED_DB && gg_recover "$tmp/dir2" 0 >"$tmp/rec.out" 2>&1; true)
+grep -q -- "--env-file $tmp/dir2/env.prod" "$FAKE_LOG" || fail "with saved, the check must read the saved database settings"
+: > "$FAKE_LOG"
+(cd "$tmp/inst" && COMPOSE=("$tmp/fake-compose" --env-file infra/.env.prod) && GG_DB_EXTERNAL=1 FAKE_COUNT=40 && export GG_DB_EXTERNAL FAKE_COUNT && gg_recover "$tmp/dir2" 0 >"$tmp/rec.out" 2>&1; true)
+grep -q -- "--env-file infra/.env.prod" "$FAKE_LOG" || fail "otherwise the check reads the database in use now"
+unset -f gg_emergency_space gg_logged gg_restore_volumes gg_run_deploy gg_restart_services gg_container_ids git
 # the wiring in the script itself
 grep -q 'gg_rollback_db_choice "\$ROLLBACK_DIR"' "$here/upgrade.sh" || fail "--rollback must ask for the choice"
 awk '/rrc" -eq 4/{f=1} f&&/open an issue/{bad=1} f&&/exit 4/{f=0} END{exit bad}' "$here/upgrade.sh" || fail "no issue request when the site is left stopped on purpose"
