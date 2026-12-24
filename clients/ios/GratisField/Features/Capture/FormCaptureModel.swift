@@ -137,8 +137,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if let d = draft, setup.scope.ownsDraft(d), case .object(let o)? = JSONValue.parse(d.responseJson), RelatedParent.from(o[RelatedParent.key]) != nil { isRelated = true }
         let placedByForm = setup.editing == nil && setup.geometry == nil && !isRelated && FormPlacement.isPointLayer(setup.layer.geometryType)
         if placedByForm { schema = FormPlacement.withLocationQuestion(schema, label: String(localized: "form_location_question")) }
-        // A new record keeps the files of its repeating groups' entries (each entry has an id); an edit leaves them to the web.
-        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm, entryFiles: true)
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm)
         let own = draft.flatMap { setup.scope.ownsDraft($0) ? $0 : nil }
         var saved: JSONObject = [:]
         if let own, case .object(let o)? = JSONValue.parse(own.responseJson) { saved = o }
@@ -180,6 +179,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 for (id, name) in held.names {
                     if let row = try? await db.blob(id: id) { session.blobFacts[id] = BlobFacts(fileName: name, mimeType: row.mimeType, sizeBytes: row.sizeBytes) }
                 }
+            }
+        }
+        // The files a waiting write of this record names in an entry's answer (a placeholder) are shown again and are not new.
+        if setup.editing != nil {
+            for id in PendingFiles.all(.object(setup.editing?.original ?? [:])) {
+                model.sentFileIds.insert(id)
+                if let row = try? await db.blob(id: id) { session.blobFacts[id] = BlobFacts(fileName: row.fileName, mimeType: row.mimeType, sizeBytes: row.sizeBytes) }
             }
         }
         let hasFileQuestions = !session.blobIds.isEmpty || !session.entryBlobQuestionIds.isEmpty
@@ -531,8 +537,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 if warnsFirst(ruled, recordKey: JSONValue.object(properties).jsonString) { return false }
                 stamped = ruled.properties
             }
-            // The entries' ids stay on the record until it is sent: they say which entry each file belongs to.
-            if controller.session.entryFiles { stamped = EntryIds.carry(from: properties, to: stamped) }
+            // A file an entry holds is named in its answer by a placeholder until the file has gone up: rules keep only what they know.
+            stamped = controller.session.keepEntryFiles(from: properties, to: stamped)
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
                 layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,
@@ -605,15 +611,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let session = controller.session
         let isAnswer = EditDiff.nullable(isQuestion: { session.model.find($0) != nil }, statesAtOpen: controller.statesAtOpen)
         let ids = Set(session.blobIds)
-        // An entry's id is the phone's own, so it alone is never a change; what is sent keeps the ids (a file added to an
-        // entry is placed by its id when the update goes out). A group that got a new file is sent whole.
-        var changed = EditDiff.changed(original: EntryIds.strip(editing.original), submitted: EntryIds.strip(properties), isAnswer: isAnswer,
-                                       isFiles: { ids.contains($0) })
-        for (k, v) in changed where v != .null { changed[k] = properties[k] ?? v }
-        for (path, held) in newFiles where !held.isEmpty && path.contains("[") {
-            let group = String(path.prefix(while: { $0 != "[" }))
-            changed[group] = properties[group] ?? .null
-        }
+        // A file still on the phone is named in its entry's answer by a placeholder, so a new file changes the answer and the
+        // whole group goes; opening and saving with no change leaves the answer as it was.
+        var changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
         let addedPhotos = !(attachments?.ids.isEmpty ?? true)
         // Photos added to a photo question go up with the update, which carries them even when no answer changed.
         let addedAnswerPhotos = newFiles.values.contains { !$0.isEmpty }
@@ -681,8 +681,6 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                    releasing: release,
                                    label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson))
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
-            // An entry the person took out of a record not yet sent takes its files with it.
-            await photos?.deleteEntryFiles(ids: EntryIds.all(.object(editing.original)).subtracting(EntryIds.all(.object(properties))))
             closed = true
             submitted = true
             return true

@@ -83,7 +83,7 @@ final class FormController: ObservableObject {
 
     func addEntry(_ groupPath: String) {
         touched = true
-        snapshot.response = session.withEntryIds(ResponsePath.addEntry(snapshot.response, groupPath))
+        snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)
         recalculate()
     }
 

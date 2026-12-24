@@ -27,6 +27,9 @@ object BlobStates {
   const val FAILED = "failed"
   const val REJECTED = "rejected"
 
+  /** A file the person removed from a form while a drain was sending it: it is never sent again, and the sweep deletes it. */
+  const val REMOVED = "removed"
+
   /**
    * A form photo that an insert attempt took with it. It stays on the device until the insert is
    * known to have landed (the answer may be lost), so a retry of the insert sends it again, while

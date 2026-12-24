@@ -21,8 +21,12 @@ private final class EntryAPI: FeatureWriteAPI {
         if !checkOnly { patched.append(properties) }
         return nil
     }
+    /// What the portal answers for the record: no feature by default. `lookupFails` makes the portal unreachable.
+    var live = #"{"type":"FeatureCollection","features":[]}"#
+    var lookupFails = false
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
-        throw PortalError.notFound(message: "none")
+        if lookupFails { throw URLError(.notConnectedToInternet) }
+        return Data(live.utf8)
     }
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
         presigns += 1
@@ -32,20 +36,28 @@ private final class EntryAPI: FeatureWriteAPI {
     func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? { nil }
 }
 
-/// Files taken for the entries of a repeating group, through the drain: they land in the entry their id names, once,
-/// and no id leaves the phone.
+/// Files taken for the entries of a repeating group, through the drain: a file belongs to the unsent writes whose answer
+/// names it (a placeholder), is uploaded once, lands in the entry that names it, and nothing of the rule leaves the phone.
 @MainActor
 final class EntryFileDrainTests: XCTestCase {
     private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
     private var tmp: URL!
-    private let record = #"{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"},{"_eid":"ccc","note":"three"}]}"#
 
     override func setUp() async throws {
         tmp = FileManager.default.temporaryDirectory.appendingPathComponent("efd-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
     }
 
-    private func world(properties: String, keys: [String], op: String = "insert") async throws -> (FieldDatabase, BlobStore, [BlobRecord]) {
+    private func ph(_ id: String) -> String { #"{"pendingFile":"\#(id)"}"# }
+    private func entry(_ note: String, _ files: [String] = []) -> String {
+        files.isEmpty ? #"{"note":"\#(note)"}"# : #"{"note":"\#(note)","photo":[\#(files.joined(separator: ","))]}"#
+    }
+    private func record(_ entries: [String]) -> String { #"{"visits":[\#(entries.joined(separator: ","))]}"# }
+
+    /// A phone holding one file per key (captured at that answer path) and one queued write, whose answer `properties`
+    /// builds from the files' ids.
+    private func world(keys: [String], op: String = "insert", _ properties: ([String]) -> String)
+        async throws -> (FieldDatabase, BlobStore, [BlobRecord]) {
         let db = try FieldDatabase()
         try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
         try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
@@ -53,11 +65,6 @@ final class EntryFileDrainTests: XCTestCase {
         let access = CollectionFieldAccess(layers: [LayerFieldAccess(dataLayerId: "dl", layerKey: "pts", canAdd: true, canEdit: true, canDelete: false, editRows: "own")],
                                            photosAfterRecord: true)
         try await db.upsert(FormRecord(id: CollectionFieldAccess.key("c1"), schemaJson: access.encoded, requiredEngineVersion: nil, cachedAt: "t"))
-        try await db.saveQueueRow(QueueRecord(
-            id: "q1", collectionId: "c1", op: op, dataLayerId: "dl", layerKey: "pts", globalId: "f1",
-            geometryJson: #"{"type":"Point","coordinates":[1,2]}"#, propertiesJson: properties, queuedAt: "2026-12-19T10:00:00.000Z",
-            schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
-            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
         let store = BlobStore(supportDir: tmp, db: db)
         var saved: [BlobRecord] = []
         for (i, key) in keys.enumerated() {
@@ -66,12 +73,24 @@ final class EntryFileDrainTests: XCTestCase {
                                                          capturedAt: "2026-12-19T09:0\(i):00.000Z", ownerUserId: "u1", portal: scope.portal,
                                                          state: BlobStates.pending), data: Data([1, 2, 3])))
         }
+        try await addRow(db, id: "q1", op: op, properties: properties(saved.map(\.id)), at: "2026-12-19T10:00:00.000Z")
         return (db, store, saved)
     }
 
+    private func addRow(_ db: FieldDatabase, id: String, op: String, properties: String, at: String) async throws {
+        try await db.saveQueueRow(QueueRecord(
+            id: id, collectionId: "c1", op: op, dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+            geometryJson: #"{"type":"Point","coordinates":[1,2]}"#, propertiesJson: properties, queuedAt: at,
+            schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
+            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
+    }
+
     private func drain(_ db: FieldDatabase, _ store: BlobStore, _ api: EntryAPI) async throws -> SyncResult {
-        try await QueueDrain(db: db, engine: FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))), api: api, blobs: store)
-            .drain(collectionId: "c1", scope: scope, manual: true)
+        try await queueDrain(db, store, api).drain(collectionId: "c1", scope: scope, manual: true)
+    }
+
+    private func queueDrain(_ db: FieldDatabase, _ store: BlobStore, _ api: EntryAPI) throws -> QueueDrain {
+        QueueDrain(db: db, engine: FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))), api: api, blobs: store)
     }
 
     private func visits(_ api: EntryAPI) -> [JSONValue] {
@@ -79,81 +98,71 @@ final class EntryFileDrainTests: XCTestCase {
         return list
     }
 
-    func testAFileTakenForAnEntryGoesIntoThatEntryAndNoEntryIdLeavesThePhone() async throws {
-        let (db, store, files) = try await world(properties: record, keys: ["visits[~bbb].photo", "visits[~ccc].photo"])
+    private func patchedVisits(_ api: EntryAPI) -> [JSONValue] {
+        guard case .array(let list)? = api.patched.last?["visits"] else { return [] }
+        return list
+    }
+
+    private func count(_ v: JSONValue?) -> Int { if case .array(let a)? = v { return a.count } else { return 0 } }
+
+    private let stored = #"{"name":"old.jpg","mimeType":"image/jpeg","sizeBytes":9,"url":"https://storage.test/old.jpg","key":"feature-attachment/old.jpg"}"#
+
+    func testAFileNamedInAnEntryGoesIntoThatEntryAndNothingOfTheRuleLeavesThePhone() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo", "visits[2].photo"]) { ids in
+            self.record([self.entry("one"), self.entry("two", [self.ph(ids[0])]), self.entry("three", [self.ph(ids[1])])])
+        }
         let api = EntryAPI()
         let r = try await drain(db, store, api)
         XCTAssertEqual(r.synced, 1)
-        let text = api.sentProperties.last?.jsonString ?? ""
-        XCTAssertFalse(text.contains("_eid"))
-        XCTAssertFalse(text.contains("[~"))
+        XCTAssertFalse(api.sentProperties.last?.jsonString.contains("pendingFile") ?? true)
         let v = visits(api)
         XCTAssertEqual(v.count, 3)
         XCTAssertNil(v[0]["photo"])
         XCTAssertEqual(v[1]["note"], .string("two"))
-        if case .array(let a)? = v[1]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry two has its file") }
-        if case .array(let a)? = v[2]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry three has its file") }
-        for f in files {
-            let left = try await db.blob(id: f.id)
-            XCTAssertNil(left, "deleted once the record landed")
-        }
+        XCTAssertEqual(count(v[1]["photo"]), 1)
+        XCTAssertEqual(count(v[2]["photo"]), 1)
+        for f in files { let left = try await db.blob(id: f.id); XCTAssertNil(left, "deleted once the record landed") }
     }
 
-    func testARecordThatFailedAfterTheUploadsLandsTheSameFilesInTheSameEntriesOnRetry() async throws {
-        let (db, store, files) = try await world(properties: record, keys: ["visits[~bbb].photo", "visits[~ccc].photo"])
+    func testARecordThatFailedAfterTheUploadsLandsTheSameFilesOnRetryWithoutSendingTheBytesAgain() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo", "visits[2].photo"]) { ids in
+            self.record([self.entry("one"), self.entry("two", [self.ph(ids[0])]), self.entry("three", [self.ph(ids[1])])])
+        }
         let api = EntryAPI()
         api.failInserts = 1
         let first = try await drain(db, store, api)
         XCTAssertEqual(first.synced, 0)
         XCTAssertEqual(api.presigns, 2)
-        for f in files {
-            let kept = try await db.blob(id: f.id)
-            XCTAssertNotNil(kept, "the files wait for the retry")
-        }
+        for f in files { let kept = try await db.blob(id: f.id); XCTAssertNotNil(kept, "the files wait for the retry") }
         // A new drain, as after the app is reopened.
         let second = try await drain(db, store, api)
         XCTAssertEqual(second.synced, 1)
         XCTAssertEqual(api.presigns, 2, "the bytes were not sent again")
         let v = visits(api)
         XCTAssertNil(v[0]["photo"])
-        if case .array(let a)? = v[1]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry two has its file") }
-        if case .array(let a)? = v[2]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry three has its file") }
+        XCTAssertEqual(count(v[1]["photo"]), 1)
+        XCTAssertEqual(count(v[2]["photo"]), 1)
     }
 
-    func testAFileWhoseEntryIsGoneIsNeitherUploadedNorThrownAwayAndShowsAsNeedingAttention() async throws {
-        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"ccc","note":"three"}]}"#,
-                                                 keys: ["visits[~bbb].photo", "visits[~ccc].photo"])
+    func testAWriteThatNamesAFileThePhoneNoLongerHasIsNotSentAndFailsWhereThePersonSeesIt() async throws {
+        let (db, store, _) = try await world(keys: []) { _ in self.record([self.entry("one", [self.ph("no-such-file")])]) }
         let api = EntryAPI()
         let r = try await drain(db, store, api)
-        XCTAssertEqual(r.synced, 1)
-        XCTAssertEqual(api.presigns, 1, "only the file whose entry is there went up")
-        let v = visits(api)
-        XCTAssertEqual(v.count, 2)
-        XCTAssertNil(v[0]["photo"])
-        if case .array(let a)? = v[1]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("entry three has its file") }
-        let orphan = try await db.blob(id: files[0].id)
-        XCTAssertEqual(orphan?.state, BlobStates.failed)
-        let sent = try await db.blob(id: files[1].id)
-        XCTAssertNil(sent)
+        XCTAssertEqual(r.synced, 0)
+        XCTAssertTrue(api.sentProperties.isEmpty, "nothing was sent without the photo")
+        let row = try await db.queuedRows(scope: scope).first!
+        XCTAssertEqual(row.syncStatus, "failed")
+        XCTAssertTrue(row.failureJson?.contains("missing on this phone") ?? false)
     }
-
-    private func patchedVisits(_ api: EntryAPI) -> [JSONValue] {
-        guard case .array(let list)? = api.patched.last?["visits"] else { return [] }
-        return list
-    }
-
-    private let stored = #"{"name":"old.jpg","mimeType":"image/jpeg","sizeBytes":9,"url":"https://storage.test/old.jpg","key":"feature-attachment/old.jpg"}"#
 
     func testAFileAddedToAnEntryOfAnEditGoesAfterWhatTheEntryHolds() async throws {
-        let (db, store, files) = try await world(
-            properties: #"{"visits":[{"_eid":"aaa","note":"one","photo":[\#(stored)]},{"_eid":"bbb","note":"two"}]}"#,
-            keys: ["visits[~aaa].photo"], op: "update")
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { ids in
+            self.record([self.entry("one", [self.stored, self.ph(ids[0])]), self.entry("two")])
+        }
         let api = EntryAPI()
         let r = try await drain(db, store, api)
         XCTAssertEqual(r.synced, 1)
-        let text = api.patched.last?.jsonString ?? ""
-        XCTAssertFalse(text.contains("_eid"))
-        XCTAssertFalse(text.contains("[~"))
+        XCTAssertFalse(api.patched.last?.jsonString.contains("pendingFile") ?? true)
         let v = patchedVisits(api)
         guard case .array(let photos)? = v[0]["photo"] else { return XCTFail("entry one has files") }
         XCTAssertEqual(photos.count, 2)
@@ -164,9 +173,7 @@ final class EntryFileDrainTests: XCTestCase {
     }
 
     func testAStoredFileThePersonTookOffStaysOffWhenANewOneIsAdded() async throws {
-        // The saved entry holds no stored file any more: the server's copy is not consulted.
-        let (db, store, _) = try await world(
-            properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
+        let (db, store, _) = try await world(keys: ["visits[0].photo"], op: "update") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
         let api = EntryAPI()
         _ = try await drain(db, store, api)
         guard case .array(let photos)? = patchedVisits(api)[0]["photo"] else { return XCTFail("entry one has its file") }
@@ -174,32 +181,21 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertNotEqual(photos[0]["key"], .string("feature-attachment/old.jpg"))
     }
 
-    func testAnEditsFileWhoseEntryIsGoneIsKeptAndFlagged() async throws {
-        let (db, store, files) = try await world(
-            properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~bbb].photo"], op: "update")
-        let api = EntryAPI()
-        _ = try await drain(db, store, api)
-        XCTAssertEqual(api.presigns, 0)
-        let orphan = try await db.blob(id: files[0].id)
-        XCTAssertEqual(orphan?.state, BlobStates.failed)
-    }
-
     func testAnEntryFileThatOnlyFailedOnABadConnectionIsRetriedAndSent() async throws {
-        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
         try await db.settleBlob(id: files[0].id, state: BlobStates.failed, retryCount: 1,
                                 failureJson: #"{"code":"sync.unexpected","params":{"error":"timeout"}}"#, attemptAt: nil)
         let api = EntryAPI()
         let r = try await drain(db, store, api)
         XCTAssertEqual(r.synced, 1)
-        if case .array(let a)? = patchedVisits(api)[0]["photo"] { XCTAssertEqual(a.count, 1) } else { XCTFail("the file was sent") }
+        XCTAssertEqual(count(patchedVisits(api)[0]["photo"]), 1)
         let gone = try await db.blob(id: files[0].id)
         XCTAssertNil(gone)
     }
 
     func testAFileWithNoPlaceLeftIsNeverRetriedOrThrownAway() async throws {
-        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
-        try await db.settleBlob(id: files[0].id, state: BlobStates.failed, retryCount: 1,
-                                failureJson: #"{"code":"sync.entryGone"}"#, attemptAt: nil)
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.settleBlob(id: files[0].id, state: BlobStates.failed, retryCount: 1, failureJson: #"{"code":"sync.entryGone"}"#, attemptAt: nil)
         let api = EntryAPI()
         _ = try await drain(db, store, api)
         _ = try await drain(db, store, api)
@@ -208,52 +204,11 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertTrue(OutboxViewModel.isStranded(kept!))
     }
 
-    private func reapplier(_ db: FieldDatabase, _ store: BlobStore, _ api: EntryAPI) throws -> QueueDrain {
-        QueueDrain(db: db, engine: FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))), api: api, blobs: store)
-    }
-
-    func testAConflictPatchNeverCarriesAnEntryIdWhateverTheRowHolds() async throws {
-        let (db, store, _) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: [], op: "update")
-        let row = try await db.queuedRows(scope: scope).first!
-        let api = EntryAPI()
-        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: JSONValue.parse(#"{"visits":[{"_eid":"aaa","note":"one"}]}"#)!, geometry: nil, baseObservationId: "obs")
-        _ = try await reapplier(db, store, api).reapply(row, plan: plan, scope: scope)
-        let text = api.patched.last?.jsonString ?? ""
-        XCTAssertFalse(text.contains("_eid"))
-        XCTAssertTrue(text.contains("one"))
-    }
-
-    func testKeepingTheServersVersionLeavesAnEntryFileOnThePhoneAndShowsItInTheOutbox() async throws {
-        let (db, store, files) = try await world(properties: #"{"visits":[{"_eid":"aaa","note":"mine"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
-        let row = try await db.queuedRows(scope: scope).first!
-        let api = EntryAPI()
-        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["note": .string("theirs")]), geometry: nil, baseObservationId: "obs")
-        _ = try await reapplier(db, store, api).reapply(row, plan: plan, scope: scope)
-        let text = api.patched.last?.jsonString ?? ""
-        XCTAssertFalse(text.contains("_eid"))
-        XCTAssertFalse(text.contains("[~"))
-        let kept = try await db.blob(id: files[0].id)
-        XCTAssertEqual(kept?.state, BlobStates.failed)
-        XCTAssertTrue(OutboxViewModel.isStranded(kept!), "the Outbox lists it under what needs the person")
-    }
-
     // MARK: offline orders with more than one unsent write of the same record
 
-    private let one = #"{"visits":[{"_eid":"aaa","note":"one"}]}"#
-    private let two = #"{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"}]}"#
-
-    /// A second unsent write of the same record, queued after the first.
-    private func addRow(_ db: FieldDatabase, id: String, op: String, properties: String, at: String) async throws {
-        try await db.saveQueueRow(QueueRecord(
-            id: id, collectionId: "c1", op: op, dataLayerId: "dl", layerKey: "pts", globalId: "f1",
-            geometryJson: #"{"type":"Point","coordinates":[1,2]}"#, propertiesJson: properties, queuedAt: at,
-            schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
-            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
-    }
-
     func testASecondOfflineEditThatAddsAnEntryWithAPhotoKeepsItsPhotoWhenTheFirstEditSendsFirst() async throws {
-        let (db, store, files) = try await world(properties: one, keys: ["visits[~bbb].photo"], op: "update")
-        try await addRow(db, id: "q2", op: "update", properties: two, at: "2026-12-19T11:00:00.000Z")
+        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await addRow(db, id: "q2", op: "update", properties: record([entry("one"), entry("two", [ph(files[0].id)])]), at: "2026-12-19T11:00:00.000Z")
         let api = EntryAPI()
         let r = try await drain(db, store, api)
         XCTAssertEqual(r.synced, 2)
@@ -263,18 +218,19 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertNil(left)
     }
 
-    func testAnEditThatAddsAnEntryWithAPhotoToAnUnsentNewRecordKeepsItsPhoto() async throws {
-        let (db, store, files) = try await world(properties: one, keys: ["visits[~bbb].photo"], op: "insert")
-        try await addRow(db, id: "q2", op: "update", properties: two, at: "2026-12-19T11:00:00.000Z")
+    func testAnEditThatAddsAnEntryWithAPhotoToAnUnsentNewRecordKeepsItsPhotoForTheEdit() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "insert") { _ in self.record([self.entry("one")]) }
+        try await addRow(db, id: "q2", op: "update", properties: record([entry("one"), entry("two", [ph(files[0].id)])]), at: "2026-12-19T11:00:00.000Z")
         let api = EntryAPI()
         _ = try await drain(db, store, api)
-        let b = try await db.blob(id: files[0].id)
-        XCTAssertFalse(b.map { OutboxViewModel.isStranded($0) } ?? false, "never flagged while the edit holds its entry")
         XCTAssertFalse(api.sentProperties.last?.jsonString.contains("storage.test") ?? false, "the insert does not take the edit's photo")
+        XCTAssertTrue(api.patched.last?.jsonString.contains("storage.test") ?? false, "the edit's photo went with the edit")
+        let left = try await db.blob(id: files[0].id)
+        XCTAssertNil(left)
     }
 
     func testAFileHeldForAnEditStillOpenOnScreenIsLeftAloneWhenTheEarlierEditSends() async throws {
-        let (db, store, files) = try await world(properties: one, keys: ["visits[~bbb].photo"], op: "update")
+        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await db.setBlobState(id: files[0].id, state: BlobStates.held)
         let api = EntryAPI()
         let r = try await drain(db, store, api)
@@ -283,31 +239,103 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertEqual(held?.state, BlobStates.held)
     }
 
-    func testAConflictOnTheFirstEditKeepsAFileThatAWaitingEditStillHoldsWhicheverSideIsKept() async throws {
-        for keepMine in [true, false] {
-            let (db, store, files) = try await world(properties: two, keys: ["visits[~bbb].photo"], op: "update")
-            try await addRow(db, id: "q2", op: "update", properties: two, at: "2026-12-19T11:00:00.000Z")
-            let first = try await db.queuedRows(scope: scope).first { $0.id == "q1" }!
-            let api = EntryAPI()
-            let props = keepMine ? JSONValue.parse(two)! : JSONValue.parse(#"{"note":"theirs"}"#)!
-            let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: props, geometry: nil, baseObservationId: "obs")
-            _ = try await reapplier(db, store, api).reapply(first, plan: plan, scope: scope)
-            let kept = try await db.blob(id: files[0].id)
-            XCTAssertNotNil(kept, "kept for the waiting edit (keepMine=\(keepMine))")
-            XCTAssertFalse(kept.map { OutboxViewModel.isStranded($0) } ?? true)
-            XCTAssertFalse(api.patched.last?.jsonString.contains("_eid") ?? false)
+    func testKeepingMineOnAConflictedFirstEditPutsTheFileInItAndTheWaitingEditGetsTheDescriptor() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { ids in
+            self.record([self.entry("one"), self.entry("two", [self.ph(ids[0])])])
         }
-    }
-
-    func testAnEntryTheSecondEditRemovesTakesItsPhotoBeforeEitherEditSends() async throws {
-        let (db, store, files) = try await world(properties: two, keys: ["visits[~bbb].photo"], op: "update")
-        let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", featureId: "f1")
-        await support.deleteEntryFiles(ids: ["bbb"])
-        let gone = try await db.blob(id: files[0].id)
-        XCTAssertNil(gone)
+        let mine = record([entry("one"), entry("two", [ph(files[0].id)])])
+        try await addRow(db, id: "q2", op: "update", properties: mine, at: "2026-12-19T11:00:00.000Z")
+        let first = try await db.queuedRows(scope: scope).first { $0.id == "q1" }!
         let api = EntryAPI()
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: JSONValue.parse(mine)!, geometry: nil, baseObservationId: "obs")
+        _ = try await queueDrain(db, store, api).reapply(first, plan: plan, scope: scope)
+        XCTAssertTrue(api.patched.last?.jsonString.contains("storage.test") ?? false, "the first edit carries the file")
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone, "it is on the server now")
+        let waiting = try await db.queuedRows(scope: scope).first { $0.id == "q2" }!
+        XCTAssertFalse(waiting.propertiesJson?.contains("pendingFile") ?? true, "the waiting edit no longer names a file")
+        XCTAssertTrue(waiting.propertiesJson?.contains("storage.test") ?? false, "it holds the descriptor instead")
+        let uploads = api.presigns
         let r = try await drain(db, store, api)
         XCTAssertEqual(r.synced, 1)
-        XCTAssertFalse(api.patched.last?.jsonString.contains("storage.test") ?? false)
+        XCTAssertEqual(api.presigns, uploads, "no second upload")
+    }
+
+    func testKeepingTheServersVersionLeavesTheFileForTheWaitingEditAndNeverLosesIt() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { ids in
+            self.record([self.entry("one"), self.entry("two", [self.ph(ids[0])])])
+        }
+        let mine = record([entry("one"), entry("two", [ph(files[0].id)])])
+        try await addRow(db, id: "q2", op: "update", properties: mine, at: "2026-12-19T11:00:00.000Z")
+        let first = try await db.queuedRows(scope: scope).first { $0.id == "q1" }!
+        let api = EntryAPI()
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["note": .string("theirs")]), geometry: nil, baseObservationId: "obs")
+        _ = try await queueDrain(db, store, api).reapply(first, plan: plan, scope: scope)
+        XCTAssertFalse(api.patched.last?.jsonString.contains("pendingFile") ?? true)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept, "kept for the edit that still names it")
+        XCTAssertFalse(OutboxViewModel.isStranded(kept!))
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertTrue(api.patched.last?.jsonString.contains("storage.test") ?? false)
+        XCTAssertEqual(api.presigns, 1, "one upload in all")
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone)
+    }
+
+    func testKeepingTheServersVersionWithNoOtherWriteSetsTheFileAsideForThePerson() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { ids in self.record([self.entry("mine", [self.ph(ids[0])])]) }
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["note": .string("theirs")]), geometry: nil, baseObservationId: "obs")
+        _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+        _ = try await drain(db, store, api)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept, "kept on the phone")
+        XCTAssertTrue(OutboxViewModel.isStranded(kept!), "the Outbox lists it under what needs the person")
+    }
+
+    func testAFileRemovedWhileADrainWasSendingItIsMarkedAndTheSweepDeletesIt() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.setBlobState(id: files[0].id, state: BlobStates.uploading)
+        let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", featureId: "f1")
+        await support.removeFiles([files[0].id])
+        let marked = try await db.blob(id: files[0].id)
+        XCTAssertEqual(marked?.state, BlobStates.removed, "not deleted under the upload")
+        _ = try await drain(db, store, EntryAPI())
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone)
+    }
+
+    func testAFileThePersonRemovedBeforeAnyUploadIsDeletedAtOnce() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", featureId: "f1")
+        await support.removeFiles([files[0].id])
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone)
+    }
+
+    func testAnUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo", "visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/landed.jpg", url: "https://storage.test/landed.jpg", at: "2026-12-19T10:00:00.000Z")
+        try await db.setBlobStorage(id: files[1].id, key: "feature-attachment/missing.jpg", url: "https://storage.test/missing.jpg", at: "2026-12-19T10:00:00.000Z")
+        let api = EntryAPI()
+        api.live = #"{"features":[{"properties":{"visits":[{"photo":[{"key":"feature-attachment/landed.jpg"}]}]}}]}"#
+        _ = try await drain(db, store, api)
+        let landed = try await db.blob(id: files[0].id)
+        XCTAssertNil(landed, "the write landed: its file goes")
+        let missing = try await db.blob(id: files[1].id)
+        XCTAssertTrue(OutboxViewModel.isStranded(missing!), "no write names it and the portal lacks it: kept for the person")
+    }
+
+    func testTheSweepLeavesAnUploadedFileAloneWhenThePortalCannotBeAsked() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/wait.jpg", url: "https://storage.test/wait.jpg", at: "2026-12-19T10:00:00.000Z")
+        let api = EntryAPI()
+        api.lookupFails = true
+        _ = try await drain(db, store, api)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept)
+        XCTAssertFalse(OutboxViewModel.isStranded(kept!))
     }
 }

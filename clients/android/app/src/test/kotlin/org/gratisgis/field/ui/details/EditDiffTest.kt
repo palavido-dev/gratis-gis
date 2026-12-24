@@ -66,29 +66,28 @@ class EditDiffTest {
   }
 
   @Test
-  fun anEntryIdAloneIsNeverAChange() {
-    val d = EditDiff.changedWithEntryIds(
-      obj("""{"visits":[{"note":"a"}]}"""), obj("""{"visits":[{"_eid":"x1","note":"a"}]}"""),
-      groupsWithNewFiles = emptySet(), isAnswer = { it == "visits" },
+  fun aWaitingFileKeptAsItWasIsNoChange() {
+    val d = EditDiff.changed(
+      obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}"""), obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}"""),
+      isAnswer = { it == "visits" },
     )
     assertTrue(d.isEmpty())
   }
 
   @Test
-  fun aRealChangeInAnEntryKeepsTheIdsOnTheGroupItSends() {
-    val d = EditDiff.changedWithEntryIds(
-      obj("""{"visits":[{"_eid":"x1","note":"a"}]}"""), obj("""{"visits":[{"_eid":"x1","note":"b"}]}"""),
-      groupsWithNewFiles = emptySet(), isAnswer = { it == "visits" },
+  fun aFileAddedToAnEntryChangesItsGroupWhenNoOtherAnswerDid() {
+    val d = EditDiff.changed(
+      obj("""{"visits":[{"note":"a"}]}"""), obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f2"}]}]}"""),
+      isAnswer = { it == "visits" },
     )
     assertEquals(setOf("visits"), d.keys)
-    assertTrue(d["visits"].toString().contains("x1"))
   }
 
   @Test
-  fun aFileAddedToAnEntrySendsItsGroupEvenWhenNoAnswerChanged() {
-    val d = EditDiff.changedWithEntryIds(
-      obj("""{"visits":[{"_eid":"x1","note":"a"}]}"""), obj("""{"visits":[{"_eid":"x1","note":"a"}]}"""),
-      groupsWithNewFiles = setOf("visits"), isAnswer = { it == "visits" },
+  fun aFileTakenOffAnEntryChangesItsGroup() {
+    val d = EditDiff.changed(
+      obj("""{"visits":[{"note":"a","photo":[{"pendingFile":"f1"}]}]}"""), obj("""{"visits":[{"note":"a"}]}"""),
+      isAnswer = { it == "visits" },
     )
     assertEquals(setOf("visits"), d.keys)
   }

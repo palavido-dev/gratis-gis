@@ -199,6 +199,9 @@ enum BlobStates {
     static let rejected = "rejected"
     static let insertSent = "insert-sent"
 
+    /// A file the person took out of a form while a drain was sending it: never sent again, and the sweep deletes it.
+    static let removed = "removed"
+
     /// The reason code of a file taken for an entry the record no longer holds. Only the two paths that really strand a file set
     /// it; a file that merely failed to upload (poor signal) carries another reason and is retried as usual. No schema change.
     static let entryGone = "sync.entryGone"

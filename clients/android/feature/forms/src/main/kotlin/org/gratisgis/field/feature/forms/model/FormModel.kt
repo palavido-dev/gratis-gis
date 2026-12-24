@@ -286,7 +286,7 @@ object FormModelParser {
       "divider" -> QuestionKind.DIVIDER
       "calculated" -> QuestionKind.CALCULATED
       // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is
-      // keyed to the entry's own id (see EntryIds) and put into that entry when the record is sent.
+      // named in the entry's answer by a placeholder and put in place when the record is sent.
       "photo" -> QuestionKind.PHOTO
       "signature" -> QuestionKind.SIGNATURE
       "audio" -> QuestionKind.AUDIO

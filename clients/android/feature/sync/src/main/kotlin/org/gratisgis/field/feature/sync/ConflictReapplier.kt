@@ -12,6 +12,7 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.engine.FieldEngine
+import org.gratisgis.field.core.engine.PendingFiles
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.network.FeatureInsert
 import org.gratisgis.field.core.network.InsertFeaturesRequest
@@ -65,28 +66,25 @@ class ConflictReapplier(
           if (row.op == "update" && drain != null && scope != null) {
             val uploaded = drain.uploadFormPhotosTracked(row, scope)
             photoIds = uploaded.blobIds
-            if (uploaded.answers.isNotEmpty()) {
+            if (uploaded.answers.isNotEmpty() || uploaded.ofEntries.isNotEmpty()) {
               val live = liveProperties(row)
-              // A file added to an entry goes into the entry its id names; the other questions join what the record has.
-              val plain = uploaded.answers.filterKeys { !EntryFiles.isEntryKey(it) }
-              // Keeping the person's version holds the entry; keeping the server's does not, and those files stay on the phone.
-              val here = EntryFiles.all(properties)
-              val entryAnswers = uploaded.answers.filterKeys(EntryFiles::isEntryKey)
-              val placeable = entryAnswers.filterKeys { k -> EntryFiles.idsInKey(k).all { it in here } }
-              val left = entryAnswers.keys - placeable.keys
-              if (left.isNotEmpty()) photoIds = photoIds - drain.flagUnplacedEntryFiles(row, scope, left)
-              properties = EntryFiles.place(properties, JsonObject(placeable))
-              val base = properties
+              // A file an entry's answer names by a placeholder takes its descriptor's place. Keeping the server's version
+              // names none, so those files stay on the phone for the sweep (they are not in the record).
+              val placed = PendingFiles.resolveAll(properties, uploaded.ofEntries)
+              val notPlaced = uploaded.ofEntries.filterValues { d -> !placed.toString().contains(d["key"].toString()) }.keys
+              photoIds = photoIds - notPlaced
+              val plain = uploaded.answers
               properties = JsonObject(
-                base + plain.mapValues { (question, added) ->
-                  PhotoDescriptors.merge(base[question] ?: live?.get(question), added)
+                placed + plain.mapValues { (question, added) ->
+                  PhotoDescriptors.merge(placed[question] ?: live?.get(question), added)
                 },
               )
             }
           }
-          // No entry id leaves the phone, whichever way the plan got here.
+          // A placeholder still in the write means a file for it is missing: it is not sent without the photo.
+          if (PendingFiles.hasAny(properties)) error("A file for this record is missing on this phone.")
           portal.patchFeature(
-            row.dataLayerId, row.layerKey, plan.featureId, EntryFiles.strip(properties), plan.geometry,
+            row.dataLayerId, row.layerKey, plan.featureId, properties, plan.geometry,
             baseObservationId = plan.baseObservationId,
             dataCollectionId = row.collectionId,
           )
@@ -96,7 +94,7 @@ class ConflictReapplier(
         is ConflictReapplyPlan.Post ->
           portal.insertFeatures(
             row.dataLayerId, row.layerKey,
-            InsertFeaturesRequest(listOf(FeatureInsert(plan.globalId, plan.geometry ?: JsonNull, EntryFiles.strip(plan.properties)))),
+            InsertFeaturesRequest(listOf(FeatureInsert(plan.globalId, plan.geometry ?: JsonNull, plan.properties))),
             dataCollectionId = row.collectionId,
           )
       }
@@ -119,7 +117,9 @@ class ConflictReapplier(
       return ReapplyOutcome.StillInConflict
     }
     db.queue().delete(row.collectionId, row.id)
-    if (photoIds.isNotEmpty()) runCatching { blobDrain?.deleteBlobsOf(row, photoIds) }
+    if (photoIds.isNotEmpty()) runCatching { blobDrain?.landed(row, photoIds) }
+    // Files no unsent write names any more (the version the person kept left one out) are dealt with now.
+    if (scope != null) runCatching { blobDrain?.sweepEntryFiles(row.collectionId, scope) }
     return ReapplyOutcome.Cleared
   }
 

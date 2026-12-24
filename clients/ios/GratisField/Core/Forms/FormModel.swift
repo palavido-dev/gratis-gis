@@ -218,8 +218,8 @@ enum FormModelParser {
         case "note": return .note
         case "divider": return .divider
         case "calculated": return .calculated
-        // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is keyed to
-        // the entry's own id (see EntryIds) and put into that entry when the record is sent.
+        // Files are kept on the device and uploaded with the record. A file in an entry of a repeating group is named in
+        // the entry's answer by a placeholder and put in place when the record is sent.
         case "photo": return .photo
         case "signature": return .signature
         case "audio": return .audio

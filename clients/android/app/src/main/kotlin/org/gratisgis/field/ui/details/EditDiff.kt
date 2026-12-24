@@ -3,7 +3,6 @@ package org.gratisgis.field.ui.details
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
-import org.gratisgis.field.feature.forms.model.EntryIds
 import kotlinx.serialization.json.JsonObject
 import org.gratisgis.field.feature.forms.QuestionState
 
@@ -41,26 +40,6 @@ object EditDiff {
       if (old is JsonNull) continue
       out[k] = JsonNull
     }
-    return JsonObject(out)
-  }
-
-  /**
-   * [changed] for a form whose repeating groups' entries carry the phone's own ids (`_eid`): an id alone is never a
-   * change, so both sides are compared without them. What comes back keeps the ids (a file held for an entry is placed
-   * by its id when the update is sent). A group that got a new file is in it whole, since the file changes no answer
-   * the comparison can see.
-   */
-  fun changedWithEntryIds(
-    original: JsonObject,
-    submitted: JsonObject,
-    groupsWithNewFiles: Set<String>,
-    isAnswer: (String) -> Boolean,
-    isFiles: (String) -> Boolean = { false },
-  ): JsonObject {
-    val diff = changed(EntryIds.strip(original), EntryIds.strip(submitted), isAnswer, isFiles)
-    val out = LinkedHashMap<String, JsonElement>()
-    for ((k, v) in diff) out[k] = if (v is JsonNull) v else submitted[k] ?: v
-    for (g in groupsWithNewFiles) submitted[g]?.let { out[g] = it }
     return JsonObject(out)
   }
 

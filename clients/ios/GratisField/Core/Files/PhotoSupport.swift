@@ -120,7 +120,7 @@ final class PhotoSupport {
     }
 
     /// Not while the drain is sending it: a file mid-upload is left to the send.
-    func remove(_ id: String) async { _ = await store.deleteUnlessSending(id) }
+    func remove(_ id: String) async { await removeFiles([id]) }
 
     /// What the device knows about these files, for the engine's size and type checks.
     func facts(_ ids: [String]) async -> [String: BlobFacts] {
@@ -162,14 +162,14 @@ final class PhotoSupport {
         }
     }
 
-    /// The files taken for entries of a repeating group that the person removed (an edit of a record not yet sent). A
-    /// file is keyed to its entry by id (`visits[~3f9a].photo`), so `entryIds` names the entries that went.
-    func deleteEntryFiles(ids entryIds: Set<String>) async {
-        if entryIds.isEmpty { return }
-        for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
-        where scope.ownsBlob(b) && (b.fieldKey.map { key in entryIds.contains { key.contains("[~\($0)]") } } ?? false) {
-            // Not while the drain is sending it.
-            _ = await store.deleteUnlessSending(b.id)
+    /// Take these files off the phone: the person removed them from the form, or removed the entry that held them. One a
+    /// drain is sending right now cannot be deleted under it: it is marked removed instead, which no drain sends again and
+    /// the sweep deletes.
+    func removeFiles(_ ids: [String]) async {
+        for id in ids {
+            guard let row = try? await db.blob(id: id), scope.ownsBlob(row) else { continue }
+            if await store.deleteUnlessSending(id) { continue }
+            if (row.fieldKey ?? "").contains("[") { try? await db.setBlobState(id: id, state: BlobStates.removed) }
         }
     }
 

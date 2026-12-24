@@ -32,16 +32,13 @@ struct HeldFiles: Equatable {
     }
 
     /// The answers with these files added to each question's list. The descriptors a question already holds stay first.
-    /// A file of an entry of a repeating group is put into that entry (its key names the entry by id); one whose entry
-    /// the answers no longer hold is left out.
+    /// A file of an entry of a repeating group is not added here: the entry's own answer names it (a placeholder, which
+    /// opens as the file's id), so it is where the person left it.
     func merged(into answers: JSONObject) -> JSONObject {
         var out = answers
         for (key, ids) in ids {
-            var path = key
-            if EntryFiles.isEntryKey(key) {
-                guard let at = EntryIds.pathFor(out, key) else { continue }
-                path = at
-            }
+            if key.contains("[") { continue }
+            let path = key
             var items: [JSONValue] = []
             if case .array(let all)? = ResponsePath.get(out, path) { items = all.filter { if case .object = $0 { return true } else { return false } } }
             items.append(contentsOf: ids.map { .string($0) })

@@ -68,15 +68,14 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
-   * Remove the files taken for entries of a repeating group that the person removed (an edit of a record not yet
-   * sent). A file is keyed to its entry by id (`visits[~3f9a].photo`), so [entryIds] names the entries that went.
+   * Remove files of an entry the person took out of a repeating group (or a file they took off). One a drain is sending
+   * right now cannot be deleted under it: it is marked removed instead, which no drain sends again and the sweep deletes.
    */
-  suspend fun deleteEntryFiles(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String, entryIds: Set<String>) {
-    if (entryIds.isEmpty()) return
-    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
-      val key = row.fieldKey ?: continue
-      // Not while the drain is sending it: that one is left to the send (its entry is gone, so it is flagged there).
-      if (entryIds.any { key.contains("[~$it]") } && scope.ownsBlob(row)) deleteUnlessSending(row.id)
+  suspend fun removeEntryFiles(scope: AccountScope, ids: Collection<String>) {
+    for (id in ids) {
+      val row = db.blobs().get(id) ?: continue
+      if (!scope.ownsBlob(row)) continue
+      if (!deleteUnlessSending(id)) db.blobs().settle(id, BlobStates.REMOVED, row.retryCount, null)
     }
   }
 

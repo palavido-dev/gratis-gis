@@ -146,7 +146,7 @@ class FormModelParserTest {
     assertEquals(1, r.minEntries)
     assertEquals(3, r.maxEntries)
     assertEquals("Add a visit", r.addLabel)
-    // A photo in an entry is answered: its files are keyed to the entry's own id.
+    // A photo in an entry is answered: its files are named in the entry's answer until they have gone up.
     assertEquals(QuestionKind.TEXT, r.children[0].kind)
     assertEquals(QuestionKind.PHOTO, r.children[1].kind)
     assertEquals(QuestionKind.GEOPOINT, r.children[2].kind)
