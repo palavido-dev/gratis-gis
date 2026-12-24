@@ -46,7 +46,7 @@ import {
   matchesIfNoneMatch,
   tileOverloadRetryAfterSeconds,
 } from '../engine/tile-cache.service.js';
-import { parsePhotoAppend } from './form-photo-append.js';
+import { formPhotoQuestionNames, formsForPhotoAppend, parsePhotoAppend } from './form-photo-append.js';
 import { assertKeysAttachable } from '../storage/key-ownership.js';
 import { requestAbortSignal } from '../common/request-signal.js';
 import { parseIntEnv } from '../common/env.js';
@@ -2458,7 +2458,19 @@ export class DataLayerFeaturesController {
       collection: { id: dataCollectionId, op: 'attach' },
       addOnly: true,
     });
-    const added = parsePhotoAppend(body, new Set((layer.fields ?? []).map((f) => f.name)));
+    // A file question need not be bound to a column, so the form that writes to this layer names its own too.
+    const forms = await formsForPhotoAppend(
+      this.prisma,
+      this.items,
+      user,
+      dataCollectionId,
+      (item as { orgId: string }).orgId,
+      itemId,
+      layerId,
+    );
+    const questionNames = new Set((layer.fields ?? []).map((f) => f.name));
+    for (const name of formPhotoQuestionNames(forms)) questionNames.add(name);
+    const added = parsePhotoAppend(body, questionNames);
     // Only uploads issued to this caller, as every other route that takes a storage key.
     await assertKeysAttachable(
       this.prisma,
