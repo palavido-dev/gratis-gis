@@ -384,6 +384,7 @@ export class FeatureServerController {
         : storedBbox(stored) ?? (await this.query.layerExtent(query.scope));
     return layerDoc({
       index,
+      layerId: stored.id,
       name: layerName(stored),
       description: svc.description,
       geometryType: query.geometryType,
