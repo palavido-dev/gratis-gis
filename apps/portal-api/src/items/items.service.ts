@@ -84,6 +84,7 @@ import {
 import { ItemBboxRefreshService } from './item-bbox-refresh.service.js';
 import {
   carryLayerSyncVersionsFrom,
+  dropServerOwnedLayerKeys,
   carryMapDrawingsFrom,
   lockItemRow,
   withLockedItem,
@@ -2066,6 +2067,10 @@ export class ItemsService {
     );
     if (checkedData !== input.data) {
       input = { ...input, data: checkedData as Prisma.InputJsonValue };
+    }
+    // A new data layer starts without the fields only the server may set.
+    if (input.type === 'data_layer') {
+      input = { ...input, data: dropServerOwnedLayerKeys(input.data) as Prisma.InputJsonValue };
     }
 
     // For map items, resolve the empty-string basemap sentinel from

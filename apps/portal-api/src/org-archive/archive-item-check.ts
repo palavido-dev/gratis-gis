@@ -133,6 +133,8 @@ function dropCopyPoints(rec: Record<string, unknown>): Record<string, unknown> {
     if (!layer) return l;
     const out = { ...layer };
     delete out.copyPoint;
+    // A move's state belongs to the install that ran it; an imported layer starts with none.
+    delete out.moveState;
     const source = asRecord(out.source);
     if (source) {
       const src = { ...source };

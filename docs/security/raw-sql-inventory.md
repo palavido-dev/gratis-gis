@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**439 sites** in 86 files. The guard counts the same 439.
+**440 sites** in 87 files. The guard counts the same 440.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 362 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 363 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 218 |
+| item-scoped | 219 |
 | system | 134 |
 | external | 9 |
 | org-scoped | 27 |
@@ -684,6 +684,7 @@ the statement they set up.
 | 368 | `data-layer/restore/restore-search.service.ts:612` | prisma | `sweep` | restore_search | none (no input) | **system** | Restore to a time, frozen search. Cron, leader only: deletes searches past expires_at. |
 | 369 | `data-layer/restore/restore-search.service.ts:616` | prisma | `sweep` | restore_search, item | none (no input) | **system** | Restore to a time, frozen search. Cron, leader only: finds searches whose layer is no longer in its item. |
 | 370 | `data-layer/restore/restore-search.service.ts:628` | prisma | `sweep` | restore_search | ids read by the previous statement, bound | **system** | Restore to a time, frozen search. Cron, leader only: deletes those searches. |
+| 371 | `data-layer/move-state.controller.ts:97` | prisma | `liveRows` | observation | item and layer of a move the caller may change in full (replace-import right), scope from `dataLayerScope` | **item-scoped** | Read only, inside the item row lock: counts the live features of the layer so a verified step must have compared exactly that many. All values bound. |
 
 ## Keeping this up to date
 
