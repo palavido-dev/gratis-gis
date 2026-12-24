@@ -325,6 +325,7 @@ internal sealed class PublishMapButton : ProButton
                     return (centre?.X ?? 0, latitude, MapBuilder.ZoomForScale(cam.Scale, latitude));
                 });
                 var mapLayers = new List<MapBuilder.MapLayer>();
+                var reused = new List<string>(); // layers the map points at that were already on the portal
                 var styled = new List<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)>();
                 var done = 0;
                 var notes = new List<string>();
@@ -343,6 +344,7 @@ internal sealed class PublishMapButton : ProButton
                         layerKey = LayerNumbering.Resolve(numbering, k.LayerIndex, detail)
                             ?? throw new PortalException(LayerNumbering.NotFoundMessage(layer.Name, numbering));
                         itemId = k.ItemId;
+                        reused.Add(layer.Name);
                     }
                     else if (found.Count > 0 && choice.Reuse[offerIndex++] is { } existing)
                     {
@@ -353,6 +355,7 @@ internal sealed class PublishMapButton : ProButton
                             ?? throw new PortalException(LayerNumbering.NotFoundMessage(existing.Title, numbering));
                         itemId = existing.Id;
                         notes.Add($"{layer.Name}: used the layer already on the portal ({existing.Describe()}). Edits in the database since then are not in it.");
+                        reused.Add(layer.Name);
                     }
                     else
                     {
@@ -379,9 +382,7 @@ internal sealed class PublishMapButton : ProButton
                 progress.Report((90, "Creating the map"));
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
                 progress.Report((100, "Published."));
-                var message = $"\"{item.Title}\" is on the portal." + (notes.Count > 0 ? "\n\n" + string.Join("\n", notes) : "");
-                message += "\n\nSymbols, labels and pop-ups:\n" + GratisGIS.Client.Style.StyleReport.Describe(styled);
-                ProMessageBox.Show(message, "GratisGIS");
+                PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes);
             }
             catch
             {
@@ -390,5 +391,60 @@ internal sealed class PublishMapButton : ProButton
                 throw;
             }
         }, null, offers);
+    }
+}
+
+/// <summary>
+/// What a map publish tells the person: a short summary on top, the details in a scrolling area (a big map can have
+/// many lines), and a button that saves the whole report as a text file.
+/// </summary>
+internal static class PublishReportWindow
+{
+    public static void Show(string headline, string mapTitle, IReadOnlyCollection<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)> layers,
+        IReadOnlyCollection<string> reused, IReadOnlyCollection<string> notes)
+    {
+        var win = new ProWindow { Title = "GratisGIS", Width = 560, Height = 440, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
+        win.Resources.MergedDictionaries.Add(Theme.Palette());
+        win.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
+        win.Background = (Brush)win.FindResource("Gg.Bg");
+
+        var summary = GratisGIS.Client.Style.StyleReport.Summarize(layers);
+        var full = GratisGIS.Client.Style.StyleReport.FullReport(mapTitle, layers, reused, notes);
+        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        top.Children.Add(new TextBlock { Text = headline, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        top.Children.Add(new TextBlock { Text = "Symbols, labels and pop-ups: " + summary.Headline, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+        var reusedText = GratisGIS.Client.Style.StyleReport.ReusedNote(reused);
+        if (reusedText.Length > 0)
+            top.Children.Add(new TextBlock { Text = reusedText, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+
+        var details = new TextBox
+        {
+            Text = full, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        var save = new WpfButton { Content = "Save report", Margin = new Thickness(0, 0, 8, 0) };
+        save.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "GratisGIS publish report.txt", Filter = "Text file (*.txt)|*.txt" };
+            if (dlg.ShowDialog(win) == true)
+            {
+                try { File.WriteAllText(dlg.FileName, full); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ProMessageBox.Show("Could not save the report: " + ex.Message, "GratisGIS"); }
+            }
+        };
+        var ok = new WpfButton { Content = "OK", IsDefault = true, IsCancel = true, Style = (Style)win.FindResource("Gg.PrimaryButton") };
+        ok.Click += (_, _) => win.Close();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        buttons.Children.Add(save);
+        buttons.Children.Add(ok);
+
+        var root = new DockPanel { Margin = new Thickness(16) };
+        DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        root.Children.Add(top);
+        root.Children.Add(buttons);
+        root.Children.Add(details);
+        win.Content = root;
+        win.Show();
     }
 }

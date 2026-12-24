@@ -47,4 +47,54 @@ public static class StyleReport
         }
         return sb.ToString().TrimEnd();
     }
+
+    /// <summary>How many layers came across the same, adjusted, or need a look. A layer needs a look when anything was left out.</summary>
+    public sealed record Summary(int Total, int Same, int Adjusted, int NeedsLook)
+    {
+        public string Headline
+        {
+            get
+            {
+                var parts = new List<string>();
+                if (Same > 0) parts.Add($"{Same} came across the same");
+                if (Adjusted > 0) parts.Add($"{Adjusted} adjusted");
+                if (NeedsLook > 0) parts.Add($"{NeedsLook} {(NeedsLook == 1 ? "needs" : "need")} a look");
+                var layers = $"{Total} layer{(Total == 1 ? "" : "s")}";
+                return Total == 0 ? "No layers." : $"{layers}: {string.Join(", ", parts)}.";
+            }
+        }
+    }
+
+    public static Summary Summarize(IEnumerable<(string Layer, StyleTranslation Style)> layers)
+    {
+        int total = 0, same = 0, adjusted = 0, look = 0;
+        foreach (var (_, t) in layers)
+        {
+            total++;
+            if (t.Report.Any(r => r.Fit == Fit.NotCarried)) look++;
+            else if (t.Report.Any(r => r.Fit == Fit.Approximated)) adjusted++;
+            else same++;
+        }
+        return new Summary(total, same, adjusted, look);
+    }
+
+    /// <summary>Said after a publish when a layer was already on the portal and the map points at it.</summary>
+    public static string ReusedNote(IReadOnlyCollection<string> names) => names.Count == 0 ? "" :
+        $"Already on the portal and reused: {string.Join(", ", names)}. Nothing saved on {(names.Count == 1 ? "that layer" : "those layers")} was changed. " +
+        "The look described here is saved in the new map only.";
+
+    /// <summary>The whole report as one text, for the Save button.</summary>
+    public static string FullReport(string mapTitle, IReadOnlyCollection<(string Layer, StyleTranslation Style)> layers, IReadOnlyCollection<string> reused, IEnumerable<string> notes)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"GratisGIS publish report: {mapTitle}");
+        sb.AppendLine(Summarize(layers).Headline);
+        var reusedText = ReusedNote(reused);
+        if (reusedText.Length > 0) { sb.AppendLine(); sb.AppendLine(reusedText); }
+        var noteList = notes.ToList();
+        if (noteList.Count > 0) { sb.AppendLine(); foreach (var n in noteList) sb.AppendLine(n); }
+        sb.AppendLine();
+        sb.AppendLine(Describe(layers));
+        return sb.ToString().TrimEnd();
+    }
 }

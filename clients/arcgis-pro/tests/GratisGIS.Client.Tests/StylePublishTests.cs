@@ -77,4 +77,50 @@ public class StylePublishTests
         t.Report.Add(new ReportLine("Symbols", Fit.Carried, "x"));
         Assert.Equal("Lakes: everything came across.", StyleReport.Describe(new[] { ("Lakes", t) }));
     }
+
+    private static StyleTranslation With(params Fit[] fits)
+    {
+        var t = new StyleTranslation();
+        foreach (var f in fits) t.Report.Add(new ReportLine("Symbols", f, "x"));
+        return t;
+    }
+
+    [Fact]
+    public void TheSummaryCountsLayersByTheWorstThingThatHappenedToThem()
+    {
+        var layers = new[] { ("A", With(Fit.Carried)), ("B", With(Fit.Carried, Fit.Approximated)), ("C", With(Fit.Approximated, Fit.NotCarried)), ("D", With()) };
+        var s = StyleReport.Summarize(layers);
+        Assert.Equal((4, 2, 1, 1), (s.Total, s.Same, s.Adjusted, s.NeedsLook));
+        Assert.Equal("4 layers: 2 came across the same, 1 adjusted, 1 needs a look.", s.Headline);
+    }
+
+    [Fact]
+    public void TheHeadlineHandlesOneLayerAndNoLayers()
+    {
+        Assert.Equal("1 layer: 1 came across the same.", StyleReport.Summarize(new[] { ("A", With(Fit.Carried)) }).Headline);
+        Assert.Equal("No layers.", StyleReport.Summarize(Array.Empty<(string, StyleTranslation)>()).Headline);
+        Assert.Contains("2 need a look", StyleReport.Summarize(new[] { ("A", With(Fit.NotCarried)), ("B", With(Fit.NotCarried)) }).Headline);
+    }
+
+    [Fact]
+    public void ReusedLayersAreNamedAndTheirSavedStyleIsSaidToBeUntouched()
+    {
+        Assert.Equal("", StyleReport.ReusedNote(Array.Empty<string>()));
+        var one = StyleReport.ReusedNote(new[] { "Parcels" });
+        Assert.Contains("Parcels", one);
+        Assert.Contains("Nothing saved on that layer was changed", one);
+        Assert.Contains("those layers", StyleReport.ReusedNote(new[] { "A", "B" }));
+    }
+
+    [Fact]
+    public void TheSavedReportHoldsTheHeadlineTheReusedNoteTheNotesAndEveryLayer()
+    {
+        var layers = new[] { ("Parcels", With(Fit.Approximated)) };
+        var text = StyleReport.FullReport("My map", layers, new[] { "Parcels" }, new[] { "Wells: used the layer already on the portal." });
+        Assert.StartsWith("GratisGIS publish report: My map", text);
+        Assert.Contains("1 layer: 1 adjusted.", text);
+        Assert.Contains("Already on the portal and reused: Parcels", text);
+        Assert.Contains("Wells: used the layer already on the portal.", text);
+        Assert.Contains("Parcels: ", text);
+    }
 }
