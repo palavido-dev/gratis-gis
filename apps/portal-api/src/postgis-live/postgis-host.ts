@@ -21,6 +21,7 @@
  * not drop a database that was already working.
  */
 import { lookup as dnsLookup } from 'node:dns/promises';
+import net from 'node:net';
 import { networkInterfaces } from 'node:os';
 
 import { BadRequestException } from '@nestjs/common';
@@ -185,16 +186,123 @@ export async function assertPostgisHost(
   if (answers.length === 0) {
     throw new BadRequestException('That host could not be resolved.');
   }
+  if (!answersAllowed(trimmed, answers, denials, 'new')) {
+    throw new BadRequestException(REFUSAL);
+  }
+}
+
+/**
+ * `new`: a connection being created or tested; every rule applies.
+ * `saved`: an existing connection opened again. It keeps the promise
+ * above: a host name that is blocked as written (localhost, a stack
+ * service name) is left alone, and the own-address rule is not
+ * applied to what a name resolves to. The loopback, link-local,
+ * multicast and operator deny rules still are.
+ */
+export type HostCheckMode = 'new' | 'saved';
+
+function answersAllowed(
+  host: string,
+  answers: ReadonlyArray<{ address: string }>,
+  denials: HostDenials,
+  mode: HostCheckMode,
+): boolean {
+  const allowedName = mode === 'saved' || denials.allowNames.has(host.toLowerCase());
   for (const answer of answers) {
     const address = answer.address.toLowerCase();
     const ip = unwrapIp(address) ?? address;
-    if (
-      isBlockedAddress(ip) ||
-      isDeniedAddress(ip, denials, denials.allowNames.has(trimmed.toLowerCase()))
-    ) {
-      throw new BadRequestException(REFUSAL);
+    if (isBlockedAddress(ip) || isDeniedAddress(ip, denials, allowedName)) {
+      return false;
     }
   }
+  return true;
+}
+
+export type GuardedLookup = (
+  hostname: string,
+  options: unknown,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | Array<{ address: string; family: number }>,
+    family?: number,
+  ) => void,
+) => void;
+
+/**
+ * A DNS lookup for the socket itself. The addresses it checks are
+ * the ones the socket then dials, so a name cannot answer one way for
+ * the check and another way for the connection. When any answer is
+ * refused the whole name is refused.
+ */
+export function guardedPostgisLookup(
+  mode: HostCheckMode,
+  lookup: HostLookup = defaultLookup,
+  getDenials: () => HostDenials = currentHostDenials,
+): GuardedLookup {
+  return (hostname, options, callback) => {
+    const fail = (code: string, message: string) => {
+      const err = new Error(message) as NodeJS.ErrnoException;
+      err.code = code;
+      callback(err, '');
+    };
+    void (async () => {
+      let answers: ReadonlyArray<{ address: string; family?: number }>;
+      try {
+        answers = await lookup(hostname);
+      } catch {
+        return fail('ENOTFOUND', 'That host could not be resolved.');
+      }
+      if (answers.length === 0) {
+        return fail('ENOTFOUND', 'That host could not be resolved.');
+      }
+      if (!answersAllowed(hostname, answers, getDenials(), mode)) {
+        return fail('EHOSTREFUSED', REFUSAL);
+      }
+      const list = answers.map((a) => ({
+        address: a.address,
+        family: a.family ?? (a.address.includes(':') ? 6 : 4),
+      }));
+      const all =
+        typeof options === 'object' &&
+        options !== null &&
+        (options as { all?: boolean }).all === true;
+      if (all) callback(null, list);
+      else callback(null, list[0]!.address, list[0]!.family);
+    })();
+  };
+}
+
+/**
+ * The `stream` option for node-postgres. It returns a socket that
+ * looks the host name up through `guardedPostgisLookup`. The host
+ * option stays the name the user gave, so TLS still sends it as the
+ * server name and `verify-full` still checks the certificate against
+ * it. A host written as an address is dialed as is; a `new` address
+ * was already classified, and a saved one is left alone.
+ */
+export function postgisGuardedStream(
+  mode: HostCheckMode,
+  host: string,
+  lookup?: HostLookup,
+  getDenials?: () => HostDenials,
+): () => net.Socket {
+  return () => {
+    const socket = new net.Socket();
+    const isName = unwrapIp(host.trim().toLowerCase()) === null && !host.startsWith('/');
+    // A saved host that is blocked as written was working before the
+    // check existed and is not resolved by anything an attacker owns.
+    const skip = mode === 'saved' && postgisHostBlockReason(host) !== null;
+    if (!isName || skip) return socket;
+    const guarded = guardedPostgisLookup(mode, lookup, getDenials);
+    const connect = socket.connect.bind(socket) as (...args: unknown[]) => net.Socket;
+    socket.connect = ((...args: unknown[]) => {
+      if (args.length >= 2 && typeof args[0] === 'number' && typeof args[1] === 'string') {
+        return connect({ port: args[0], host: args[1], lookup: guarded });
+      }
+      return connect(...args);
+    }) as typeof socket.connect;
+    return socket;
+  };
 }
 
 const REFUSAL =

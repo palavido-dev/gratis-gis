@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
+
 import { BadRequestException } from '@nestjs/common';
 
 import {
   assertPostgisHost,
   assertPostgisHostOnSave,
   currentHostDenials,
+  guardedPostgisLookup,
+  postgisGuardedStream,
   postgisHostBlockReason,
 } from './postgis-host.js';
 
@@ -152,5 +157,157 @@ describe('POSTGIS_LIVE_ALLOW_HOSTS (host-network installs)', () => {
     );
     expect(postgisHostBlockReason('127.0.0.1', denials)).toBe('blocked-address');
     expect(postgisHostBlockReason('10.0.0.5', denials)).toBe('denied');
+  });
+});
+
+describe('guardedPostgisLookup', () => {
+  const ask = (
+    guard: ReturnType<typeof guardedPostgisLookup>,
+    host: string,
+    options: unknown = {},
+  ) =>
+    new Promise<{ err: NodeJS.ErrnoException | null; address: unknown; family: number | undefined }>(
+      (resolve) => guard(host, options, (err, address, family) => resolve({ err, address, family })),
+    );
+  const denials = currentHostDenials({}, {});
+
+  it('hands the socket the address it checked', async () => {
+    const guard = guardedPostgisLookup('new', async () => [{ address: '10.1.2.3' }], () => denials);
+    const out = await ask(guard, 'db.lan');
+    expect(out.err).toBeNull();
+    expect(out.address).toBe('10.1.2.3');
+    expect(out.family).toBe(4);
+  });
+
+  it('answers with every address when asked for all of them', async () => {
+    const guard = guardedPostgisLookup(
+      'new',
+      async () => [{ address: '10.1.2.3' }, { address: 'fd00::5' }],
+      () => denials,
+    );
+    const out = await ask(guard, 'db.lan', { all: true });
+    expect(out.address).toEqual([
+      { address: '10.1.2.3', family: 4 },
+      { address: 'fd00::5', family: 6 },
+    ]);
+  });
+
+  it('checks again on every connection, so a changed answer is refused', async () => {
+    const answers = [[{ address: '10.1.2.3' }], [{ address: '169.254.169.254' }]];
+    let calls = 0;
+    const guard = guardedPostgisLookup('new', async () => answers[calls++]!, () => denials);
+    expect((await ask(guard, 'rebind.example')).err).toBeNull();
+    const second = await ask(guard, 'rebind.example');
+    expect(second.err?.code).toBe('EHOSTREFUSED');
+  });
+
+  it('refuses a name when any one answer is blocked', async () => {
+    const guard = guardedPostgisLookup(
+      'new',
+      async () => [{ address: '10.1.2.3' }, { address: '127.0.0.1' }],
+      () => denials,
+    );
+    expect((await ask(guard, 'mixed.example', { all: true })).err?.code).toBe('EHOSTREFUSED');
+  });
+
+  it.each(['::1', 'fe80::1', '::ffff:127.0.0.1', '::ffff:a9fe:a9fe', 'ff02::1'])(
+    'refuses an IPv6 answer of %s',
+    async (address) => {
+      const guard = guardedPostgisLookup('new', async () => [{ address }], () => denials);
+      expect((await ask(guard, 'v6.example')).err?.code).toBe('EHOSTREFUSED');
+    },
+  );
+
+  it('refuses an address on the operator deny list', async () => {
+    const deny = currentHostDenials({ POSTGIS_LIVE_DENY_HOSTS: '10.9.0.0/16' }, {});
+    const guard = guardedPostgisLookup('saved', async () => [{ address: '10.9.1.1' }], () => deny);
+    expect((await ask(guard, 'db.lan')).err?.code).toBe('EHOSTREFUSED');
+  });
+
+  it('applies the own-address rule to a new connection only', async () => {
+    const own = currentHostDenials(
+      {},
+      { eth0: [{ address: '10.0.0.5', family: 'IPv4' } as never] },
+    );
+    const lookup = async () => [{ address: '10.0.0.5' }];
+    const fresh = guardedPostgisLookup('new', lookup, () => own);
+    expect((await ask(fresh, 'db.lan')).err?.code).toBe('EHOSTREFUSED');
+    const saved = guardedPostgisLookup('saved', lookup, () => own);
+    expect((await ask(saved, 'db.lan')).err).toBeNull();
+  });
+
+  it('reports a failed lookup as not found', async () => {
+    const guard = guardedPostgisLookup(
+      'new',
+      async () => {
+        throw new Error('boom');
+      },
+      () => denials,
+    );
+    expect((await ask(guard, 'gone.example')).err?.code).toBe('ENOTFOUND');
+  });
+});
+
+describe('postgisGuardedStream', () => {
+  const denials = currentHostDenials({}, {});
+
+  async function dial(
+    mode: 'new' | 'saved',
+    host: string,
+    address: string,
+    port: number,
+  ): Promise<{ lookedUp: string[]; code: string | undefined }> {
+    const lookedUp: string[] = [];
+    const socket = postgisGuardedStream(
+      mode,
+      host,
+      async (name) => {
+        lookedUp.push(name);
+        return [{ address }];
+      },
+      () => denials,
+    )();
+    const code = await new Promise<string | undefined>((resolve) => {
+      socket.once('error', (err: NodeJS.ErrnoException) => resolve(err.code));
+      socket.once('connect', () => {
+        socket.destroy();
+        resolve(undefined);
+      });
+      socket.connect(port, host);
+    });
+    socket.destroy();
+    return { lookedUp, code };
+  }
+
+  it('looks the name up itself and refuses a blocked answer', async () => {
+    const server = createServer((s) => s.destroy());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    let connections = 0;
+    server.on('connection', () => (connections += 1));
+    try {
+      const out = await dial('new', 'rebind.example', '127.0.0.1', port);
+      expect(out.lookedUp).toEqual(['rebind.example']);
+      expect(out.code).toBe('EHOSTREFUSED');
+      expect(connections).toBe(0);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('refuses a saved name that now answers with a loopback address', async () => {
+    const out = await dial('saved', 'was-fine.example', '127.0.0.1', 5432);
+    expect(out.code).toBe('EHOSTREFUSED');
+  });
+
+  it('leaves a saved host that is blocked as written alone', async () => {
+    const out = await dial('saved', 'localhost', '10.0.0.1', 1);
+    // Not resolved by the guard: Node's own lookup of localhost is used.
+    expect(out.lookedUp).toEqual([]);
+  });
+
+  it('does not look up a literal address', async () => {
+    const out = await dial('new', '192.0.2.1', '10.0.0.1', 1);
+    expect(out.lookedUp).toEqual([]);
   });
 });

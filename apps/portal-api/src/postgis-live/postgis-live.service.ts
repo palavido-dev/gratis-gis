@@ -24,7 +24,7 @@ import {
   MAX_TEST_CONNECTION_TABLES,
   type PostgisTablePreview,
 } from './postgis-table-preview.js';
-import { assertPostgisHost, isValidSrid } from './postgis-host.js';
+import { assertPostgisHost, isValidSrid, postgisGuardedStream } from './postgis-host.js';
 import { compileSafeWhere } from './postgis-where.js';
 
 export {
@@ -434,6 +434,8 @@ export class PostgisLiveService_ {
       user: args.role,
       password: args.password,
       ssl: pgSslOption(sslMode),
+      // The socket dials only an address that passed the host check.
+      stream: postgisGuardedStream('new', args.host),
       max: 1,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 100,
@@ -530,6 +532,7 @@ export class PostgisLiveService_ {
       // Connections saved before the SSL setting existed connected in
       // the clear and keep doing so.
       ssl: pgSslOption(data.sslMode),
+      stream: postgisGuardedStream('saved', data.host),
       // Day comparisons read dates as text, so pin the text form (ISO) and
       // the zone (UTC) whatever the external database defaults to.
       options: '-c DateStyle=ISO -c TimeZone=UTC',
@@ -680,6 +683,8 @@ export function safeConnectionError(err: unknown): string {
       return 'That database does not exist.';
     case '42883':
       return 'That database does not have PostGIS available.';
+    case 'EHOSTREFUSED':
+      return 'That host is not allowed.';
     case 'ENOTFOUND':
     case 'EAI_AGAIN':
       return 'That host could not be resolved.';
