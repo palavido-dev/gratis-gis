@@ -314,9 +314,9 @@ final class QueueDrain {
             var uploaded: (answers: JSONObject, ids: [String]) = ([:], [])
             if await !recordFirst(r) { uploaded = try await uploadFormFiles(r, scope: scope) }
             var sent = properties
-            if case .object(var o) = properties {
-                for (k, v) in uploaded.answers { o[k] = v }
-                sent = .object(o)
+            if case .object(let o) = properties {
+                // A file taken for an entry of a repeating group goes into the entry its id names; then no id leaves the phone.
+                sent = .object(EntryFiles.strip(EntryFiles.place(o, uploaded.answers)))
             }
             try await api.insertFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId,
                                         globalId: r.globalId, geometry: geometry, properties: sent)
@@ -625,6 +625,9 @@ extension QueueDrain {
     /// refuses the edit of the person's own record). Either way, no photo answer may be a required field of the layer (the
     /// portal refuses a record without it). A layer whose access this phone never learned keeps the old order.
     func recordFirst(_ r: QueueRecord) async -> Bool {
+        // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
+        let held = (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? []
+        if held.contains(where: { $0.fieldKey.map(EntryFiles.isEntryKey) == true }) { return false }
         guard let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(r.collectionId))) else { return false }
         if !access.photosAfterRecord {
             if access.hasOwnEditWindow { return false }
@@ -655,7 +658,9 @@ extension QueueDrain {
     /// take, or a record it cannot find, is kept and parked for a person, never deleted. Mirrors Android's `FormPhotoFollowUp`.
     func drainFormPhotos(collectionId: String, scope: AccountScope, waiting: [QueueRecord], manual: Bool) async throws -> AttachmentPass {
         var pass = AttachmentPass()
-        let mine = try await db.blobs(collectionId: collectionId).filter { $0.fieldKey != nil && scope.ownsBlob($0) && $0.state != BlobStates.held }
+        let mine = try await db.blobs(collectionId: collectionId).filter {
+            $0.fieldKey != nil && !EntryFiles.isEntryKey($0.fieldKey ?? "") && scope.ownsBlob($0) && $0.state != BlobStates.held
+        }
         if mine.isEmpty { return pass }
         let queued = Set(waiting.map { "\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)" })
         let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))
@@ -1023,7 +1028,7 @@ extension QueueDrain {
                                             baseObservationId: base, checkOnly: false, deleteRelated: cascade)
             case .post(let globalId, let properties, let geometry):
                 try await api.insertFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: globalId,
-                                            geometry: geometry, properties: properties)
+                                            geometry: geometry, properties: properties.objectValue.map { .object(EntryFiles.strip($0)) } ?? properties)
             }
         } catch let e as PortalError {
             guard case .conflict(_, let code) = e, code == "feature-conflict" else { throw e }
