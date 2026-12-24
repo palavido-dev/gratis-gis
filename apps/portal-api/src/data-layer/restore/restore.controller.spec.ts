@@ -27,10 +27,16 @@ function make(item: Record<string, unknown>, canAdmin: boolean) {
     sharing as unknown as SharingService,
     diff as unknown as RestoreDiffService,
     {} as unknown as RestoreSearchService,
-    { listRuns: jest.fn().mockResolvedValue({ items: [] }) } as unknown as RestoreApplyService,
+    {
+      listRuns: jest.fn().mockResolvedValue({ items: [] }),
+      getRun: jest.fn().mockResolvedValue({ id: 'r' }),
+      runRows: jest.fn().mockResolvedValue({ items: [], nextAfter: null }),
+      undo: jest.fn().mockResolvedValue({ run: { id: 'r' } }),
+    } as unknown as RestoreApplyService,
   );
   return { c, diff, sharing };
 }
+const RUN = '29100000-0000-4000-8000-0000000000a1';
 const layerItem = (orgId: string) => ({
   id: ITEM,
   orgId,
@@ -59,6 +65,9 @@ describe('RestoreController access', () => {
     ['sessions', (c, u) => c.sessions(u, ITEM, 'obs', body)],
     ['available', (c, u) => c.available(u, ITEM, 'obs')],
     ['runs', (c, u) => c.runs(u, ITEM, 'obs')],
+    ['run', (c, u) => c.run(u, ITEM, 'obs', RUN)],
+    ['runRows', (c, u) => c.runRows(u, ITEM, 'obs', RUN, {})],
+    ['undo', (c, u) => c.undo(u, ITEM, 'obs', RUN)],
   ];
 
   it.each(calls)(

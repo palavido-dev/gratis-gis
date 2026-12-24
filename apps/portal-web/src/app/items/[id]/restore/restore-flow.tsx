@@ -60,6 +60,22 @@ interface Props {
 /** A restore of this layer, as the list of earlier restores shows it. */
 type EarlierRun = RunView & { by: { id: string; name: string }; mine: boolean };
 
+/** An answer from the server that said no, with its status. A lost connection is a plain Error. */
+class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** True only when the server itself refused the request, so it certainly did nothing. */
+const serverRefused = (e: unknown) =>
+  e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 /** One call to the restore API: JSON in, JSON out, and the server's own plain message on failure. */
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -79,7 +95,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   if (!res.ok) {
     const m = (parsed as { message?: unknown } | null)?.message;
     const msg = Array.isArray(m) ? m.join(' ') : typeof m === 'string' ? m : null;
-    throw new Error(msg ?? `Something went wrong (${res.status}).`);
+    throw new ApiError(msg ?? `Something went wrong (${res.status}).`, res.status);
   }
   return parsed as T;
 }
@@ -455,24 +471,33 @@ export function RestoreFlow({
       });
       await showRun(r.run);
     } catch (e) {
-      // A lost answer is not a restore that did not run: ask the server.
+      if (serverRefused(e)) {
+        setApplyErr(`${(e as Error).message} Nothing was changed.`);
+        return;
+      }
+      // A lost answer is not a restore that did not run: the server may be
+      // working still. Look again for about 30 seconds.
       setChecking(true);
       try {
-        const found = await call<{ items: RunView[] }>(
-          'GET',
-          `${api}/runs?searchId=${search.id}&limit=1`,
-        );
-        const r = found.items[0];
-        if (r) {
-          await showRun(r);
+        let found: RunView | undefined;
+        for (let i = 0; i < 10 && !(found && found.status !== 'applying'); i += 1) {
+          if (i > 0) await sleep(3000);
+          try {
+            const r = await call<{ items: RunView[] }>(
+              'GET',
+              `${api}/runs?searchId=${search.id}&limit=1`,
+            );
+            found = r.items[0] ?? found;
+          } catch {
+            // try again
+          }
+        }
+        if (found) {
+          await showRun(found);
           return;
         }
         setApplyErr(
-          `${e instanceof Error ? e.message : 'The restore did not run.'} We checked and found no restore for this search, so nothing was changed.`,
-        );
-      } catch {
-        setApplyErr(
-          'The answer was lost and we could not check whether the restore ran. See "Earlier restores" on the first screen before trying again.',
+          'The answer was lost and we could not confirm whether the restore ran. Do not assume it did not. Look under "Earlier restores" on the first screen before trying again.',
         );
       } finally {
         setChecking(false);
@@ -493,18 +518,40 @@ export function RestoreFlow({
       setRun(r.run);
       setConfirmUndo(false);
     } catch (e) {
-      // The answer may have been lost after the undo ran.
-      try {
-        const r = await call<{ run: RunView }>('GET', `${api}/runs/${run.id}`);
-        if (r.run.status === 'undone') {
+      if (serverRefused(e)) {
+        // Another undo may be running (409) or the run is gone; show what is true now.
+        try {
+          const r = await call<{ run: RunView }>('GET', `${api}/runs/${run.id}`);
           setRun(r.run);
-          setConfirmUndo(false);
-          return;
+        } catch {
+          // keep what is shown
         }
-      } catch {
-        // fall through to the error
+        setUndoErr((e as Error).message);
+        return;
       }
-      setUndoErr(e instanceof Error ? e.message : 'The undo did not run.');
+      // The answer was lost; the undo may have run or be running. Look again for about 30 seconds.
+      setChecking(true);
+      try {
+        for (let i = 0; i < 10; i += 1) {
+          if (i > 0) await sleep(3000);
+          try {
+            const r = await call<{ run: RunView }>('GET', `${api}/runs/${run.id}`);
+            if (r.run.status !== 'undoing') {
+              setRun(r.run);
+              setConfirmUndo(false);
+              if (r.run.status === 'undone') return;
+              break;
+            }
+          } catch {
+            // try again
+          }
+        }
+        setUndoErr(
+          'The answer was lost and we could not confirm that the undo finished. Reload this page in a minute to see where it stands.',
+        );
+      } finally {
+        setChecking(false);
+      }
     } finally {
       undoingRef.current = false;
       setUndoing(false);
@@ -725,29 +772,35 @@ export function RestoreFlow({
             <div>
               <h2 className="mb-1 text-sm font-medium text-ink-0">Earlier restores</h2>
               <p className="mb-2 text-xs text-muted">
-                Restores already run on this layer. Open yours to see what it did, or to undo it.
+                Restores already run on this layer. Open one to see what it did, or to undo it.
               </p>
               <ul className="divide-y divide-border rounded-md border border-border bg-surface-0 text-sm">
                 {earlier.map((r) => {
                   const done = (r.counts.restored ?? 0) + (r.counts.partly ?? 0);
                   const canUndo =
-                    r.mine && r.status !== 'undone' && r.status !== 'applying' && done > 0;
+                    r.status !== 'undone' &&
+                    r.status !== 'undoing' &&
+                    r.status !== 'applying' &&
+                    done > 0;
                   return (
                     <li
                       key={r.id}
                       className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
                     >
                       <span className="min-w-0 flex-1">
-                        <strong>{r.by.name}</strong> restored {done.toLocaleString()}{' '}
-                        {done === 1 ? 'record' : 'records'} on{' '}
+                        <strong>{r.mine ? 'You' : r.by.name}</strong> restored{' '}
+                        {done.toLocaleString()} {done === 1 ? 'record' : 'records'} on{' '}
                         {new Date(r.createdAt).toLocaleString(fmt.locale, {
                           dateStyle: 'medium',
                           timeStyle: 'short',
                         })}
-                        {r.status === 'undone' ? ' (undone)' : ''}
+                        {r.status === 'undone'
+                          ? ` (undone${r.undoneBy ? ` by ${r.undoneBy.name}` : ''})`
+                          : ''}
+                        {r.status === 'undoing' ? ' (being undone)' : ''}
                         {r.status === 'partial' ? ' (stopped part of the way)' : ''}
                       </span>
-                      {r.mine ? (
+                      {
                         <span className="flex gap-2">
                           <button
                             type="button"
@@ -772,9 +825,7 @@ export function RestoreFlow({
                             </button>
                           ) : null}
                         </span>
-                      ) : (
-                        <span className="text-xs text-muted">Only {r.by.name} can undo it</span>
-                      )}
+                      }
                     </li>
                   );
                 })}
@@ -1377,7 +1428,8 @@ function DoneStep(props: {
       </ul>
       {undone && run.undoCounts ? (
         <p className="text-sm">
-          Undo put back <strong>{(run.undoCounts.undone ?? 0).toLocaleString()}</strong> records
+          {run.undoneBy ? <>Undone by {run.undoneBy.name}. </> : null}Undo put back{' '}
+          <strong>{(run.undoCounts.undone ?? 0).toLocaleString()}</strong> records
           {(run.undoCounts.skipped ?? 0) > 0
             ? ` and left ${(run.undoCounts.skipped ?? 0).toLocaleString()} alone because they were edited since`
             : ''}

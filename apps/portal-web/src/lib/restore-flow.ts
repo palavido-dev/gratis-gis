@@ -97,6 +97,8 @@ export type RunView = {
   createdAt: string;
   finishedAt: string | null;
   undoneAt: string | null;
+  by?: { id: string; name: string };
+  undoneBy?: { id: string; name: string } | null;
 };
 
 export type RunRow = {

@@ -74,12 +74,13 @@ export type RestoreRunView = {
   createdAt: Date;
   finishedAt: Date | null;
   undoneAt: Date | null;
+  /** Who ran it, and who undid it. */
+  by: { id: string; name: string };
+  undoneBy: { id: string; name: string } | null;
 };
 
 export type RestoreRunListItem = RestoreRunView & {
-  /** Who ran it. */
-  by: { id: string; name: string };
-  /** True when the caller ran it, so the caller may undo it. */
+  /** True when the caller ran it (shown as "you"). Anyone who may restore the layer may undo. */
   mine: boolean;
   searchId: string | null;
 };
@@ -771,6 +772,15 @@ export class RestoreApplyService {
       take,
       include: { user: { select: { id: true, fullName: true, username: true } } },
     });
+    const undoers = rows.flatMap((r) => (r.undoneBy ? [r.undoneBy] : []));
+    const undoerNames = new Map<string, string>();
+    if (undoers.length > 0) {
+      for (const u of await this.prisma.user.findMany({
+        where: { orgId: user.orgId, id: { in: undoers } },
+        select: { id: true, fullName: true, username: true },
+      }))
+        undoerNames.set(u.id, u.fullName || u.username);
+    }
     return {
       items: rows.map((r) => ({
         id: r.id,
@@ -789,15 +799,23 @@ export class RestoreApplyService {
         finishedAt: r.finishedAt,
         undoneAt: r.undoneAt,
         by: { id: r.user.id, name: r.user.fullName || r.user.username },
+        undoneBy: r.undoneBy
+          ? { id: r.undoneBy, name: undoerNames.get(r.undoneBy) ?? 'Someone' }
+          : null,
         mine: r.userId === user.id,
         searchId: r.searchId,
       })),
     };
   }
 
-  /** A run, if it is this person's and belongs to this layer. */
+  /**
+   * A run of this layer. The caller has already passed authorizeRestore for
+   * the layer, so anyone who may restore it may read and undo its runs; the
+   * item and layer in the query keep a run id from another layer or
+   * organization a 404.
+   */
   async getRun(
-    userId: string,
+    _userId: string,
     runId: string,
     itemId: string,
     layerKey: string,
@@ -817,12 +835,20 @@ export class RestoreApplyService {
         created_at: Date;
         finished_at: Date | null;
         undone_at: Date | null;
+        user_id: string;
+        by_name: string | null;
+        undone_by: string | null;
+        undone_by_name: string | null;
       }>
     >(Prisma.sql`
-      SELECT id::text AS id, status, from_time, to_time, mode, remove_added, include_edited_after, counts,
-             undo_counts, created_at, finished_at, undone_at
-      FROM restore_run
-      WHERE id = ${runId}::uuid AND user_id = ${userId}::uuid AND item_id = ${itemId}::uuid AND layer_key = ${layerKey}`);
+      SELECT ru.id::text AS id, ru.status, ru.from_time, ru.to_time, ru.mode, ru.remove_added, ru.include_edited_after,
+             ru.counts, ru.undo_counts, ru.created_at, ru.finished_at, ru.undone_at,
+             ru.user_id::text AS user_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS by_name,
+             ru.undone_by::text AS undone_by, COALESCE(NULLIF(ub.full_name, ''), ub.username) AS undone_by_name
+      FROM restore_run ru
+      LEFT JOIN "user" u ON u.id = ru.user_id
+      LEFT JOIN "user" ub ON ub.id = ru.undone_by
+      WHERE ru.id = ${runId}::uuid AND ru.item_id = ${itemId}::uuid AND ru.layer_key = ${layerKey}`);
     const r = rows[0];
     if (!r) throw notFound('Restore not found.');
     return {
@@ -843,6 +869,8 @@ export class RestoreApplyService {
       createdAt: r.created_at,
       finishedAt: r.finished_at,
       undoneAt: r.undone_at,
+      by: { id: r.user_id, name: r.by_name ?? 'Someone' },
+      undoneBy: r.undone_by ? { id: r.undone_by, name: r.undone_by_name ?? 'Someone' } : null,
     };
   }
 
@@ -912,8 +940,23 @@ export class RestoreApplyService {
     if (run.status === 'applying') {
       throw new HttpException({ message: 'This restore is still running.' }, HttpStatus.CONFLICT);
     }
-    await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE restore_run SET status = 'undoing' WHERE id = ${runId}::uuid AND status <> 'undone'`);
+    // One undo at a time: take the claim or refuse. An undo that began long ago and
+    // never finished (the server stopped) can be taken over and resumed.
+    const claimed = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      UPDATE restore_run SET status = 'undoing', undo_started_at = now(), undone_by = ${user.id}::uuid
+      WHERE id = ${runId}::uuid AND item_id = ${itemId}::uuid AND layer_key = ${layerKey}
+        AND (status IN ('applied', 'partial')
+             OR (status = 'applying'
+                 AND created_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))
+             OR (status = 'undoing' AND (undo_started_at IS NULL
+                 OR undo_started_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))))
+      RETURNING id::text AS id`);
+    if (claimed.length === 0) {
+      throw new HttpException(
+        { message: 'This restore is already being undone.' },
+        HttpStatus.CONFLICT,
+      );
+    }
 
     const scope = dataLayerScope(itemId, layerKey);
     const schema = await this.features.loadLayerSchema(itemId, layerKey);
@@ -1100,7 +1143,7 @@ export class RestoreApplyService {
     for (const t of tally) if (t.st === 'undone' || t.st === 'skipped') counts[t.st] = t.n;
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE restore_run SET status = 'undone', undo_counts = ${JSON.stringify(counts)}::jsonb, undone_at = now()
-      WHERE id = ${runId}::uuid`);
+      WHERE id = ${runId}::uuid AND status = 'undoing' AND undone_by = ${user.id}::uuid`);
     return { run: await this.getRun(user.id, runId, itemId, layerKey) };
   }
 }

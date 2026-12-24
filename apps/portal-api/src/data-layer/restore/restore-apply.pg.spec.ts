@@ -421,13 +421,37 @@ d('restore apply and undo', () => {
     const other = await make({ condition: 'x' }, 50);
     await expect(apply(sam, s, { entities: [id, other] })).rejects.toMatchObject({ status: 400 });
     const { run } = await apply(sam, s, { entities: [id] });
-    await expect(applier.getRun(ANA, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 404 });
-    await expect(applier.undo(ana, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 404 });
-    await expect(
-      applier.runRows(OUTSIDER, run.id, ITEM, SITES, { limit: 10 }),
-    ).rejects.toMatchObject({ status: 404 });
+    // The controller checks that the caller may restore the layer (same organization,
+    // owner or admin); past that check any such person may read and undo a run, so
+    // the service itself only binds the run to the item and layer.
+    expect((await applier.getRun(ANA, run.id, ITEM, SITES)).by.id).toBe(SAM);
     // Another layer's URL does not reach it either.
     await expect(applier.getRun(SAM, run.id, ITEM, VISITS)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('another person who may restore the layer can undo it, once, and the run says who', async () => {
+    const id = await make({ condition: 'good' }, 61);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id] });
+    // Two undos at the same moment: one runs, the other is refused.
+    const results = await Promise.allSettled([
+      applier.undo(ana, run.id, ITEM, SITES),
+      applier.undo(sam, run.id, ITEM, SITES),
+    ]);
+    const ok = results.filter((r) => r.status === 'fulfilled');
+    const refused = results.filter((r) => r.status === 'rejected');
+    expect(ok).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    expect((refused[0] as PromiseRejectedResult).reason).toMatchObject({ status: 409 });
+    const after = await applier.getRun(SAM, run.id, ITEM, SITES);
+    expect(after.status).toBe('undone');
+    expect(after.undoCounts).toEqual({ undone: 1, skipped: 0 });
+    expect([ANA, SAM]).toContain(after.undoneBy?.id);
+    // A run of another layer is not reachable by its id.
+    await expect(applier.undo(ana, run.id, ITEM, VISITS)).rejects.toMatchObject({ status: 404 });
   });
 
   it("lists a layer's restores, newest first, by search, with who ran them and who may undo", async () => {

@@ -3319,6 +3319,9 @@ model RestoreRun {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   finishedAt         DateTime? @map("finished_at") @db.Timestamptz(6)
   undoneAt           DateTime? @map("undone_at") @db.Timestamptz(6)
+  /// Who undid it (not a foreign key: shown only), and when the undo began.
+  undoneBy           String?   @map("undone_by") @db.Uuid
+  undoStartedAt      DateTime? @map("undo_started_at") @db.Timestamptz(6)
 
   org  Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_run_org_id_fkey")
   item Item            @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_run_item_id_fkey")
