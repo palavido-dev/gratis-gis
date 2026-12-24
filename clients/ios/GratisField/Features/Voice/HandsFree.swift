@@ -96,8 +96,6 @@ final class HandsFreeState: ObservableObject {
     /// A held message needs a timed re-check only while the map's own alert is what holds it. Under a form or the scanner
     /// it waits as long as that takes: the cover's own dismissal releases it, and no timer runs meanwhile.
     var needsRecheck: Bool { problem != nil && !covered && otherAlertUp }
-    /// How many 2 s checks a location alert that never presented (asked for under a cover) is waited for.
-    static let staleAlertChecks = 15
     /// The session stopped by itself and a form may be open: the form shows it (see `MapScreen`, which hands the session's
     /// microphone to a form while this is set, whichever came first, the stop or the form's screen).
     @Published private(set) var stoppedNotice: VoiceProblem?
@@ -121,7 +119,10 @@ final class HandsFreeState: ObservableObject {
 
     /// A cover (the form or the scanner) has finished leaving the map. Only this turns `covered` off: while the cover
     /// is sliding away the map still cannot show an alert, so a stop that arrives then waits for this call.
-    func coverDismissed(stillCovered: Bool = false) {
+    func coverDismissed(stillCovered: Bool = false, sheetUp now: Bool? = nil) {
+        // A sheet opened as the cover left (a related record's form reopens the parent's details) must be known before
+        // the release is attempted: the map's own report of it comes one update later, too late.
+        if let now { sheetUp = now }
         covered = stillCovered
         if !stillCovered {
             // The form is gone, and the map says it (an alert) from here: its own line has done its job.
@@ -473,8 +474,6 @@ struct HandsFreeHooks: ViewModifier {
     var otherAlertUp = false
     /// Any sheet of the map is up (see `HandsFreeState.sheetUp`).
     var sheetUp = false
-    /// The location alert was asked for but never presented: the map forgets it.
-    var forgetAlert: () -> Void = {}
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown: VoiceProblem?
     @State private var shownIsStop = false
@@ -482,7 +481,7 @@ struct HandsFreeHooks: ViewModifier {
     /// `p` is the problem just published: a published property sends its new value before it stores it, so reading
     /// `state.problem` in that callback would still give the old one. It is cleared on the next turn, once stored.
     /// While the form or the scanner covers the map the message waits: an alert cannot show from under a cover.
-    private func takeProblem(_ p: VoiceProblem?, tries: Int = 0) {
+    private func takeProblem(_ p: VoiceProblem?) {
         guard let p else { return }
         if !state.canShowProblem {
             MapOpenLog.note("voice: stop message held until the form, scanner or other alert has left")
@@ -490,14 +489,7 @@ struct HandsFreeHooks: ViewModifier {
             // Never given up on by time: a person can stay in a form for minutes and must still be told. It ends when the
             // message is shown or cleared (the map closing clears it), and does not run at all under a cover.
             if state.needsRecheck {
-                // An alert that has not shown after this long never presented (it was asked for under a form): forget it.
-                if tries >= HandsFreeState.staleAlertChecks {
-                    state.otherAlertUp = false
-                    forgetAlert()
-                    takeProblem(p)
-                    return
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if state.problem == p { takeProblem(p, tries: tries + 1) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if state.problem == p { takeProblem(p) } }
             }
             return
         }
@@ -534,7 +526,10 @@ struct HandsFreeHooks: ViewModifier {
                 if !up { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { takeProblem(state.problem) } }
             }
             // The cover has finished leaving (the map screen says so from the cover's own onDismiss).
-            .onReceive(state.$coverTick.dropFirst()) { _ in takeProblem(state.problem) }
+            // Given the same half second as a closing sheet, so the sheet that opened as the cover left has settled.
+            .onReceive(state.$coverTick.dropFirst()) { _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { takeProblem(state.problem) }
+            }
             .alert(String(localized: shownIsStop ? "voice_problem_stopped_title" : "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
                 if shown?.opensSettings == true {
                     Button(String(localized: "capture_settings_open")) {

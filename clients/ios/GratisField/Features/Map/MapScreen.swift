@@ -216,6 +216,8 @@ struct MapScreen: View {
     @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
     @State private var locateDialog: LocateDialog?
+    /// A location alert asked for while a form or the scanner covered the map: shown once it has gone.
+    @State private var pendingLocateDialog: LocateDialog?
     /// What waits to send and what was refused, for the header chips.
     @State private var unsentCounts = UnsentCounts()
     @StateObject private var battery = BatteryMonitor()
@@ -447,7 +449,7 @@ struct MapScreen: View {
             }
             .presentationDetents([.height(400 + (collectionNetworkId != nil ? 56 : 0) + (canStartVoicePoints ? 56 : 0))])
         }
-        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) {
+        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); coverLeft() }) {
             if case .ready(let content) = model.state {
                 ScanToFindView(
                     lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
@@ -494,7 +496,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); coverLeft() }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
                                   voiceSession: handsFree.on ? handsFree.mic : nil,
@@ -557,7 +559,7 @@ struct MapScreen: View {
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
             .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil,
-                                       sheetUp: anySheetUp, forgetAlert: { locateDialog = nil }))
+                                       sheetUp: anySheetUp))
     }
 
     /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
@@ -568,6 +570,18 @@ struct MapScreen: View {
                 .frame(minHeight: Spacing.touchTarget)
         }
         .accessibilityLabel(Text("collection_drafts_title"))
+    }
+
+    /// A form or the scanner has finished leaving. The sheet state is passed along, because what the cover's closing opened
+    /// (the parent's details) is not yet in what the hands-free session knows. A location alert asked for while the cover
+    /// was up is presented now, on the next turn, so it is never lost under it.
+    private func coverLeft() {
+        let still = formModel != nil || showScan
+        handsFree.coverDismissed(stillCovered: still, sheetUp: anySheetUp)
+        if !still, let pending = pendingLocateDialog {
+            pendingLocateDialog = nil
+            DispatchQueue.main.async { locateDialog = pending }
+        }
     }
 
     /// Any sheet of the map is on screen. A stop message waits for them all: an alert from under a sheet is dropped.
@@ -1173,6 +1187,10 @@ struct MapScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
+    private func askLocateDialog(_ d: LocateDialog) {
+        if formModel != nil || showScan { pendingLocateDialog = d } else { locateDialog = d }
+    }
+
     /// Centre the map on the phone. With no fresh fix yet it waits for the next one (a tap right after the map opens
     /// still works). A permission to ask for is asked for; a refused or coarse one is explained before Settings.
     private func locate() {
@@ -1181,8 +1199,8 @@ struct MapScreen: View {
         case .notDetermined:
             support.location.requestPermission()
             pendingLocate = true
-        case .denied, .approximateOnly: locateDialog = .settings
-        case .restricted: locateDialog = .restricted
+        case .denied, .approximateOnly: askLocateDialog(.settings)
+        case .restricted: askLocateDialog(.restricted)
         case .granted:
             if let fix = PhotoSupport.usableFix(support.location.fix, permission: .granted) {
                 model.send(.center(LatLon(lat: fix.lat, lon: fix.lon)))

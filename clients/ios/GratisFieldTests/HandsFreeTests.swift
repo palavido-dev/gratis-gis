@@ -178,6 +178,18 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertEqual(hands.problem, .unavailable)
     }
 
+    func testASheetOpenedAsAFormClosesIsKnownBeforeTheMessageIsReleased() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.covered = true
+        hands.micStopped(.unavailable)
+        // A related record's form closes and the parent's details sheet opens in the same update.
+        hands.coverDismissed(stillCovered: false, sheetUp: true)
+        XCTAssertFalse(hands.canShowProblem, "the alert would be asked for in the update that presents the sheet")
+        XCTAssertEqual(hands.problem, .unavailable)
+        hands.sheetUp = false
+        XCTAssertTrue(hands.canShowProblem, "said once the details sheet is closed")
+    }
+
     func testAStopStaysForAFormOpenForAsLongAsItTakes() async {
         let (hands, _, _, _) = await makeSession()
         hands.covered = true
