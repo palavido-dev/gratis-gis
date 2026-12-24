@@ -28,7 +28,110 @@ final class PortalClientTests: XCTestCase {
         XCTAssertEqual(comps.path, "/api/items")
         XCTAssertEqual(Set(comps.queryItems ?? []), [URLQueryItem(name: "type", value: "data_collection"),
                                                       URLQueryItem(name: "full", value: "1"),
-                                                      URLQueryItem(name: "limit", value: "200")])
+                                                      URLQueryItem(name: "limit", value: "100"),
+                                                      URLQueryItem(name: "offset", value: "0")])
+    }
+
+    /// A portal with `total` collections that answers `limit` and `offset` and sends `X-Total-Count`, as the real one does.
+    private func pagedPortal(total: Int, countHeader: Bool = true, honourOffset: Bool = true, seen: @escaping (URLRequest) -> Void = { _ in }) -> PortalClient {
+        let session = StubURLProtocol.makeSession { req in
+            seen(req)
+            let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let limit = Int(q.first { $0.name == "limit" }?.value ?? "") ?? 0
+            let offset = honourOffset ? Int(q.first { $0.name == "offset" }?.value ?? "") ?? 0 : 0
+            let n = max(0, min(limit, total - offset))
+            let rows = (0..<n).map { #"{"id":"c\#(offset + $0)","title":"C","type":"data_collection","data":{"mapId":"m"}}"# }
+            return StubURLProtocol.Reply(status: 200, body: Data(("[" + rows.joined(separator: ",") + "]").utf8),
+                                         headers: countHeader ? ["X-Total-Count": String(total)] : [:])
+        }
+        return PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session)
+    }
+
+    func testAListOfThreeHundredFiftyCollectionsIsReadToTheEnd() async throws {
+        var asked: [URLRequest] = []
+        let answer = try await pagedPortal(total: 350) { asked.append($0) }.listCollectionsPaged()
+        XCTAssertEqual(answer.items.count, 350)
+        XCTAssertEqual(Set(answer.items.map(\.id)).count, 350)
+        XCTAssertTrue(answer.complete)
+        XCTAssertEqual(asked.count, 4)
+        XCTAssertTrue(asked[1].url!.absoluteString.hasSuffix("limit=100&offset=100"), "\(asked[1].url!)")
+    }
+
+    func testAListThatEndsOnAFullPageIsStillReadToTheEnd() async throws {
+        let answer = try await pagedPortal(total: 200).listCollectionsPaged()
+        XCTAssertEqual(answer.items.count, 200)
+        XCTAssertTrue(answer.complete)
+    }
+
+    func testAnOlderPortalWithNoCountStillEndsOnTheShortPage() async throws {
+        let answer = try await pagedPortal(total: 250, countHeader: false).listCollectionsPaged()
+        XCTAssertEqual(answer.items.count, 250)
+        XCTAssertTrue(answer.complete)
+    }
+
+    func testAPortalThatIgnoresOffsetIsNeverTakenForWhole() async throws {
+        let answer = try await pagedPortal(total: 350, honourOffset: false).listCollectionsPaged()
+        XCTAssertEqual(answer.items.count, 100)
+        XCTAssertFalse(answer.complete)
+    }
+
+    func testAListThatCameUpShortOfTheCountIsNotWhole() async throws {
+        // The portal says 120 but only ever sends 100 (rows moved while the pages were read, twice).
+        let session = StubURLProtocol.makeSession { req in
+            let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let offset = Int(q.first { $0.name == "offset" }?.value ?? "") ?? 0
+            let rows = offset == 0 ? (0..<100).map { #"{"id":"c\#($0)","title":"C","type":"data_collection","data":{"mapId":"m"}}"# } : []
+            return StubURLProtocol.Reply(status: 200, body: Data(("[" + rows.joined(separator: ",") + "]").utf8), headers: ["X-Total-Count": "120"])
+        }
+        let client = PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session)
+        let answer = try await client.listCollectionsPaged()
+        XCTAssertFalse(answer.complete)
+    }
+
+    func testACollectionUnsharedBetweenPageOneAndPageTwoIsNeverTakenForWhole() async throws {
+        // 300 collections; one is unshared after page 1, so the count drops to 299 and every later row moves up one.
+        // Page 2 then skips an old row and the read still ends on 299 rows, which only the changed count gives away.
+        var asked = 0
+        let session = StubURLProtocol.makeSession { req in
+            asked += 1
+            let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let offset = Int(q.first { $0.name == "offset" }?.value ?? "") ?? 0
+            let total = offset == 0 ? 300 : 299
+            let n = max(0, min(100, total - offset))
+            let rows = (0..<n).map { #"{"id":"c\#(offset + $0)","title":"C","type":"data_collection","data":{"mapId":"m"}}"# }
+            return StubURLProtocol.Reply(status: 200, body: Data(("[" + rows.joined(separator: ",") + "]").utf8), headers: ["X-Total-Count": String(total)])
+        }
+        let client = PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session)
+        let answer = try await client.listCollectionsPaged()
+        XCTAssertFalse(answer.complete)
+        XCTAssertTrue((4...12).contains(asked), "it should read again a limited number of times, not \(asked)")
+    }
+
+    func testAnItemIsGoneOnlyOnA404Or403() async throws {
+        func gone(_ status: Int) async -> Bool {
+            let session = StubURLProtocol.makeSession { _ in StubURLProtocol.Reply(status: status, body: Data(#"{"message":"x"}"#.utf8)) }
+            return await PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session).itemIsGone(id: "n1")
+        }
+        let notFound = await gone(404), forbidden = await gone(403), unauthorized = await gone(401), failed = await gone(500), busy = await gone(503)
+        XCTAssertTrue(notFound)
+        XCTAssertTrue(forbidden)
+        XCTAssertFalse(unauthorized)
+        XCTAssertFalse(failed)
+        XCTAssertFalse(busy)
+        let session = StubURLProtocol.makeSession { _ in StubURLProtocol.Reply(status: 200, body: Data(#"{"id":"n1","title":"N","type":"network"}"#.utf8)) }
+        let present = await PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session).itemIsGone(id: "n1")
+        XCTAssertFalse(present)
+    }
+
+    func testAPageThatFailsFailsTheWholeRead() async throws {
+        let session = StubURLProtocol.makeSession { req in
+            let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            guard q.first(where: { $0.name == "offset" })?.value == "0" else { return StubURLProtocol.Reply(status: 500, body: Data(#"{"message":"down"}"#.utf8)) }
+            let rows = (0..<100).map { #"{"id":"c\#($0)","title":"C","type":"data_collection","data":{"mapId":"m"}}"# }
+            return StubURLProtocol.Reply(status: 200, body: Data(("[" + rows.joined(separator: ",") + "]").utf8))
+        }
+        let client = PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session)
+        do { _ = try await client.listCollectionsPaged(); XCTFail("a failed page must not hand back the pages before it") } catch {}
     }
 
     func testLayerGeoJsonPageAsksWithKeysetParametersAndNamesTheCollection() async throws {
