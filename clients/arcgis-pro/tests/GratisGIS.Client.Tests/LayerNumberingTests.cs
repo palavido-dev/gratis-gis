@@ -59,15 +59,6 @@ public class LayerNumberingTests
         var layers = Parse("""{"layers":[{"id":0,"name":"Roads"},{"id":1,"name":"Signs"}],"tables":[]}""");
         Assert.Null(LayerNumbering.LayerIdFor(layers, 0));
         Assert.Null(LayerNumbering.LayerIdFor(layers, 1));
-        Assert.Null(LayerNumbering.OnlyLayerId(layers));
-    }
-
-    [Fact]
-    public void TheOnlyLayerIsFoundOnlyWhenThereIsExactlyOne()
-    {
-        Assert.Equal("signs", LayerNumbering.OnlyLayerId(Parse("""{"layers":[{"id":3,"name":"Signs","gratisLayerId":"signs"}]}""")));
-        Assert.Null(LayerNumbering.OnlyLayerId(Parse(AfterARemoval)));
-        Assert.Null(LayerNumbering.OnlyLayerId(Parse("""{"layers":[]}""")));
     }
 
     [Fact]
@@ -108,6 +99,20 @@ public class LayerNumberingTests
         Assert.Equal("signs", LayerNumbering.Resolve(layers, 2, Item(TwoLayerItem)));
         Assert.Null(LayerNumbering.Resolve(layers, 1, Item(TwoLayerItem)));
         Assert.Null(LayerNumbering.Resolve(layers, null, Item(TwoLayerItem)));
+    }
+
+    [Fact]
+    public void WithNoNumberAHiddenLayerDoesNotMakeATwoLayerItemLookLikeOne()
+    {
+        // The person may see only "signs": the portal's list has one layer, the item's own data has two.
+        var visible = Parse("""{"layers":[{"id":1,"name":"Signs","gratisLayerId":"signs"}],"tables":[]}""");
+        Assert.Null(LayerNumbering.Resolve(visible, null, Item(TwoLayerItem)));
+        // The same on an older portal that names no layer.
+        var old = Parse("""{"layers":[{"id":1,"name":"Signs"}],"tables":[]}""");
+        Assert.Null(LayerNumbering.Resolve(old, null, Item(TwoLayerItem)));
+        // Both agree on one layer: fine. Disagree on which: refuse.
+        Assert.Equal("signs", LayerNumbering.Resolve(visible, null, Item(OneLayerItem)));
+        Assert.Null(LayerNumbering.Resolve(visible, null, Item("""{"data":{"layers":[{"id":"roads"}]}}""")));
     }
 
     [Fact]

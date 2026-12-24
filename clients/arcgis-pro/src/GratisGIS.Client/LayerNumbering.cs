@@ -43,10 +43,6 @@ public static class LayerNumbering
     public static int? NumberFor(IReadOnlyList<ServiceLayer> layers, string layerId) =>
         layers.FirstOrDefault(l => string.Equals(l.LayerId, layerId, StringComparison.Ordinal))?.Number;
 
-    /// <summary>The id of the item's only layer, or null when it has none or more than one. For an item known to hold a single layer.</summary>
-    public static string? OnlyLayerId(IReadOnlyList<ServiceLayer> layers) =>
-        layers.Count == 1 ? layers[0].LayerId : null;
-
     /// <summary>Asks the portal for the numbering of one data layer item.</summary>
     public static async Task<IReadOnlyList<ServiceLayer>> FetchAsync(PortalClient client, string itemId, string title, CancellationToken ct = default)
     {
@@ -79,15 +75,19 @@ public static class LayerNumbering
     /// </summary>
     public static string? Resolve(IReadOnlyList<ServiceLayer> layers, int? number, JsonElement item)
     {
+        var only = OnlyItemLayerId(item);
         if (number is { } n)
         {
             var hit = layers.FirstOrDefault(l => l.Number == n);
             if (hit is null) return null;
             if (hit.LayerId is not null) return hit.LayerId;
+            // An older portal: safe only when the list and the item both hold just this layer.
+            return layers.Count == 1 ? only : null;
         }
-        else if (OnlyLayerId(layers) is { } only) return only;
-        // An older portal: the one-layer case is safe because the list and the item both have only that layer.
-        return layers.Count == 1 && (number is null || layers[0].Number == number) ? OnlyItemLayerId(item) : null;
+        // No number. The portal's list can leave out a layer the person may not see, so one visible layer proves
+        // nothing: the item's own data must hold exactly one layer too, and the two must agree.
+        if (only is null || layers.Count != 1) return null;
+        return layers[0].LayerId is null || layers[0].LayerId == only ? only : null;
     }
 
     /// <summary>What to tell the person when a layer cannot be named. Used by every caller so the wording is the same.</summary>
