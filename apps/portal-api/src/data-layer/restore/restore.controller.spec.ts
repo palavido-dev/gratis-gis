@@ -7,6 +7,7 @@ import type { SharingService } from '../../items/sharing.service.js';
 import { RestoreController } from './restore.controller.js';
 import type { RestoreDiffService } from './restore-diff.service.js';
 import type { RestoreSearchService } from './restore-search.service.js';
+import type { RestoreApplyService } from './restore-apply.service.js';
 
 const ORG_A = 'a0000000-0000-4000-8000-00000000000a';
 const ORG_B = 'b0000000-0000-4000-8000-00000000000b';
@@ -26,9 +27,16 @@ function make(item: Record<string, unknown>, canAdmin: boolean) {
     sharing as unknown as SharingService,
     diff as unknown as RestoreDiffService,
     {} as unknown as RestoreSearchService,
+    {
+      listRuns: jest.fn().mockResolvedValue({ items: [] }),
+      getRun: jest.fn().mockResolvedValue({ id: 'r' }),
+      runRows: jest.fn().mockResolvedValue({ items: [], nextAfter: null }),
+      undo: jest.fn().mockResolvedValue({ run: { id: 'r' } }),
+    } as unknown as RestoreApplyService,
   );
   return { c, diff, sharing };
 }
+const RUN = '29100000-0000-4000-8000-0000000000a1';
 const layerItem = (orgId: string) => ({
   id: ITEM,
   orgId,
@@ -42,10 +50,24 @@ const layerItem = (orgId: string) => ({
 const userIn = (orgId: string) => ({ id: 'u-admin', orgId, orgRole: 'admin' }) as AuthUser;
 
 describe('RestoreController access', () => {
+  const was = process.env.PORTAL_RESTORE_TO_A_TIME;
+  beforeEach(() => {
+    process.env.PORTAL_RESTORE_TO_A_TIME = '1';
+  });
+  afterAll(() => {
+    if (was === undefined) delete process.env.PORTAL_RESTORE_TO_A_TIME;
+    else process.env.PORTAL_RESTORE_TO_A_TIME = was;
+  });
+
   const calls: Array<[string, (c: RestoreController, u: AuthUser) => Promise<unknown>]> = [
     ['summary', (c, u) => c.summary(u, ITEM, 'obs', body)],
     ['changes', (c, u) => c.changes(u, ITEM, 'obs', body)],
     ['sessions', (c, u) => c.sessions(u, ITEM, 'obs', body)],
+    ['available', (c, u) => c.available(u, ITEM, 'obs')],
+    ['runs', (c, u) => c.runs(u, ITEM, 'obs')],
+    ['run', (c, u) => c.run(u, ITEM, 'obs', RUN)],
+    ['runRows', (c, u) => c.runRows(u, ITEM, 'obs', RUN, {})],
+    ['undo', (c, u) => c.undo(u, ITEM, 'obs', RUN)],
   ];
 
   it.each(calls)(
@@ -72,6 +94,25 @@ describe('RestoreController access', () => {
       const { c, sharing } = make(layerItem(ORG_A), true);
       await expect(call(c, userIn(ORG_A))).resolves.toBeDefined();
       expect(sharing.canAdmin).toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, '', '0', 'no'])(
+    'with the switch off (%p) every route answers 404 and reads nothing',
+    async (v) => {
+      if (v === undefined) delete process.env.PORTAL_RESTORE_TO_A_TIME;
+      else process.env.PORTAL_RESTORE_TO_A_TIME = v;
+      const { c, diff, sharing } = make(layerItem(ORG_A), true);
+      for (const [, call] of calls)
+        await expect(call(c, userIn(ORG_A))).rejects.toBeInstanceOf(NotFoundException);
+      await expect(c.apply(userIn(ORG_A), ITEM, 'obs', 'sid', {})).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(c.undo(userIn(ORG_A), ITEM, 'obs', 'rid')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(diff.summary).not.toHaveBeenCalled();
+      expect(sharing.canAdmin).not.toHaveBeenCalled();
     },
   );
 

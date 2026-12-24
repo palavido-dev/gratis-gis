@@ -269,6 +269,8 @@ struct LastCapture: Equatable {
     var layerKey: String
     var globalId: String
     var at: Date
+    /// The names of questions the phone could not ask, so the record has no answer for them. Empty for most forms.
+    var leftBlank: [String] = []
 
     /// How long Undo stays on offer after a save.
     static let window: TimeInterval = 10

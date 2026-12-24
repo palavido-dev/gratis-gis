@@ -67,7 +67,12 @@ reads both even when you do not print maps and do not enable user
 scripts. `GRATIS_SIGNING_SECRET` signs ArcGIS Pro and QGIS sign-ins.
 `deploy.sh` adds it to an older `infra/.env.prod` that has none, so
 an upgrade needs no manual step. Changing it signs those apps out once;
-they ask to sign in again. It prints the initial credentials once: the portal sign-in
+they ask to sign in again. It also keys the fingerprints that let the
+ArcGIS Pro add-in recognise a layer it published before, so after a
+change those layers no longer match and the add-in offers to publish
+them again as new copies (never matches the wrong layer). The admin
+diagnostics bundle shows how many saved sources were made under an
+earlier secret (`sourceMatching.madeUnderEarlierKey`). It prints the initial credentials once: the portal sign-in
 (`admin` plus a generated password that Keycloak forces you to change
 on first login) and the Keycloak admin console password. Save them.
 
@@ -257,6 +262,18 @@ an existing Keycloak user and prints it once. It does not delete
 volumes. On a host with more than one Keycloak container, set
 `GG_KEYCLOAK_CONTAINER` to the GratisGIS one. The home NAS steps are
 in [truenas.md](./truenas.md).
+
+## Password rules
+
+Portal passwords must be 12 to 128 characters and must not be the user
+name or the email address. New installs have this from the start. An
+install that is upgraded gets it the first time the portal starts,
+unless the realm already has password rules of its own (Keycloak admin
+console, Authentication, Policies, Password policy), which are never
+changed. Passwords people already have keep working; the rules apply
+when someone sets or changes one. To drop or change the rules, edit that
+policy in Keycloak: the portal does not put them back. Installs where
+everyone signs in through an outside provider are not affected.
 
 ## A second organization
 

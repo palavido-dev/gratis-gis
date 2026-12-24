@@ -58,6 +58,75 @@ function layerItem(id: string, layerId: string, title: string): ExportItem {
   };
 }
 
+describe('export builder: answers with no declared field, and long text in a shapefile', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'export-builder-extras-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('adds the extra columns to every format and writes cut shapefile text in full beside it', async () => {
+    const item = layerItem('33333333-3333-4333-8333-333333333333', 'l', 'Sites');
+    (item.data as { layers: Array<{ fields: unknown[] }> }).layers[0]!.fields.push({
+      name: 'note',
+      label: 'Note',
+      type: 'string',
+      nullable: true,
+    });
+    const long = 'x'.repeat(300);
+    const feature = {
+      ...point(1),
+      properties: { n: 1, note: long, who: { first: 'Jane', last: 'Smith' } },
+    } as unknown as FeatureRecord;
+    const source: ExportSource = {
+      items: [item],
+      users: [],
+      groups: [],
+      members: [],
+      attachmentCount: 0,
+      layerExtras: async () => [
+        {
+          questionId: 'who',
+          header: 'Name',
+          type: 'string',
+          get: (props) => {
+            const w = props['who'] as { first?: string; last?: string } | undefined;
+            return w ? `${w.last}, ${w.first}` : null;
+          },
+        },
+      ],
+      layerFeatures: () =>
+        (async function* () {
+          yield [feature];
+        })(),
+      attachments: () => (async function* () {})(),
+      openObject: async () => {
+        throw new Error('no objects here');
+      },
+    };
+    const zipPath = join(dir, 'out.zip');
+    await buildExport({
+      workDir: join(dir, 'layers'),
+      zipPath,
+      org: { id: 'o1', name: 'Org', slug: 'org' },
+      scope: 'user',
+      formats: ['geojson', 'csv', 'shapefile'],
+      requestedBy: { id: 'u1', username: 'owner' },
+      source,
+      progress: () => undefined,
+    });
+    const names = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' }).split('\n').filter(Boolean);
+    const read = (n: string) => execFileSync('unzip', ['-p', zipPath, n], { encoding: 'utf8' });
+    const geo = names.find((n) => n.endsWith('.geojson'))!;
+    expect(JSON.parse(read(geo)).features[0].properties['Name']).toBe('Smith, Jane');
+    const csv = names.find((n) => n.endsWith('.csv') && !n.includes('field-'))!;
+    expect(read(csv)).toContain('Smith, Jane');
+    const cut = names.find((n) => n.endsWith('field-values-cut.csv'))!;
+    expect(read(cut)).toContain(long);
+    expect(read('README.txt')).toContain('[cut]');
+  });
+});
+
 describe('export builder: a layer that fails partway', () => {
   let dir: string;
   beforeEach(() => {

@@ -36,6 +36,7 @@
     <string name="form_draft_saved">Entwurf gespeichert</string>
     <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
     <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
+    <string name="form_web_blocked">Dieses Formular kann noch nicht vom Telefon gesendet werden. Es verlangt eine Antwort, die das Telefon nicht aufnehmen kann: %1$s. Sie können einen Entwurf speichern.</string>
     <string name="form_discard">Verwerfen</string>
     <string name="form_save_changes">Änderungen speichern</string>
     <string name="form_add_entry">Eintrag hinzufügen</string>

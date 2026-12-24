@@ -1201,9 +1201,9 @@ final class AppModel: ObservableObject {
             },
             copyToGallery: { [settings] in settings.saveToGallery })
         model.photos?.environment = environment
-        model.onInserted = { [weak self] row in
+        model.onInserted = { [weak self] row, leftBlank in
             self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
-                                            globalId: row.globalId, at: Date())
+                                            globalId: row.globalId, at: Date(), leftBlank: leftBlank)
         }
         model.onInsertFailed = { [weak self] row in
             if self?.lastCapture?.globalId == row.globalId { self?.lastCapture = nil }

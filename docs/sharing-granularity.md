@@ -1,5 +1,23 @@
 # Granular Sharing
 
+> **Status: partly built, and the design below is not what shipped.**
+> This page is the original design. What exists today is described in
+> [item-permissions.md](item-permissions.md). In short:
+>
+> | Idea in this design | Today |
+> | --- | --- |
+> | Share to a user or a group | Built. |
+> | Row limits per recipient | Built in a simpler form: a share carries a rows limit (all, or only the records the person created), an optional separate limit for editing, and an optional area polygon, enforced on reads, tiles and writes. Owners and org admins are exempt. |
+> | Expiry on a share | Built (not in this design). |
+> | `RowPolicy` and `FieldPolicy` tables with filter expressions per audience | **Not built.** There are no such tables and no per-audience filter expression. |
+> | Hiding or masking individual columns from a reader | **Not built.** A person who can read a layer reads every column. A form-based collection controls which fields a collector fills in, which is not the same thing. |
+> | Deny by default: a share is not enough without a policy | **Not what happens.** A view share lets the person read the rows their limits allow. |
+> | "Preview as" a user, nightly drift check between API and tiles | **Not built.** |
+>
+> If a column must be kept from some readers today, put it in a separate
+> layer and share that layer. The sections below stay as the design for
+> the unbuilt parts; read them as a proposal, not as behavior.
+
 A common and legitimate frustration with cloud-GIS platforms is that sharing
 is coarse: you share the whole layer, to a whole group, and everyone sees
 every column and every row. The usual workaround is to create a parallel
@@ -263,15 +281,12 @@ policies.
 
 ## Scope
 
-**Phase 1 (now):** per-principal sharing (user + group) with UI. No
-row/field policies yet.
+**Built:** per-principal sharing (user and group) with UI, plus the
+simpler row and area limits on a share described in
+[item-permissions.md](item-permissions.md).
 
-**Phase 2 (web maps):** `FieldPolicy` and `RowPolicy` tables, the
-policy-evaluation logic in the API query path, the Permissions tab UI
-(including Preview-as-user). This lands alongside the first feature-
-service rendering work so policies are a first-class concept from day
-one: never bolted on later.
-
-**Phase 2+ (hardening):** the pg\_tileserv function wrapper that enforces
-policies at the tile path, and the nightly drift check. Required before
-shipping to environments handling sensitive data.
+**Not built:** everything in the "Schema additions" through "Enforcement
+layers" sections above (policy tables, column hiding and masking, the
+Permissions tab with Preview as, the tile function wrapper and the nightly
+drift check). Build them before shipping to an environment that must hide
+columns from people who can read a layer.

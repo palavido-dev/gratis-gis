@@ -225,3 +225,49 @@ describe('export format writers', () => {
 function areaOf(gdal: Awaited<ReturnType<typeof loadGdalHardened>>, g: unknown): number {
   return (gdal.Geometry.fromGeoJson(g as object) as unknown as { getArea(): number }).getArea();
 }
+
+describe('shapefile text limit', () => {
+  it('cuts text to the byte limit without splitting a character', async () => {
+    const { cutText } = await import('./layer-sinks.js');
+    expect(cutText('abcdef', 4)).toBe('abcd');
+    // Each of these is 3 bytes in UTF-8, so only two fit in 7.
+    expect(cutText('\u6f22\u5b57\u6f22', 7)).toBe('\u6f22\u5b57');
+    expect(cutText('short', 100)).toBe('short');
+  });
+});
+
+describe('shapefile text encoding', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'shapefile-utf8-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('keeps text outside Latin-1 (Chinese, Cyrillic, Greek, emoji, euro) and writes a .cpg', async () => {
+    const gdal = await loadGdalHardened();
+    const sink = createSinks(['shapefile'], dir)[0]!;
+    const layer: SinkLayer = {
+      name: 'notes',
+      geometryType: 'point',
+      fields: [{ name: 'note', label: 'Note', type: 'string', nullable: true }] as FeatureField[],
+    };
+    const text = '\u6f22\u5b57 \u041f\u0440\u0438\u0432\u0435\u0442 \u03b1\u03b2\u03b3 \u20ac5 \u{1F600}';
+    const w = await sink.open(layer);
+    await w.write([
+      {
+        type: 'Feature',
+        id: '00000000-0000-4000-8000-000000000001',
+        geometry: { type: 'Point', coordinates: [1, 2] },
+        properties: { note: text },
+      } as unknown as FeatureRecord,
+    ]);
+    await w.end();
+    await sink.finish();
+    const files = readdirSync(join(dir, FORMAT_FOLDER.shapefile));
+    expect(files).toContain('notes.cpg');
+    const ds = gdal.open(join(dir, FORMAT_FOLDER.shapefile, 'notes.shp'));
+    const back = ds.layers.get(0).features.first()!.fields.get('note');
+    ds.close();
+    expect(back).toBe(text);
+  });
+});

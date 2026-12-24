@@ -167,6 +167,7 @@ import type { FormSchema } from '@gratis-gis/form-schema';
 import { DataLayerProvenance } from './data-layer/provenance-panel';
 import { DataLayerSchema } from './data-layer/schema-panel';
 import { VersionHistoryPanel } from './data-layer/version-history-panel';
+import { RestoreEntry } from './data-layer/restore-entry';
 import { ComingSoon } from './coming-soon';
 import { ReportTemplateEditor } from './report/report-editor';
 import { BasemapEditor } from './basemap/editor';
@@ -576,6 +577,10 @@ export default async function ItemDetailPage(props: Props) {
           userNames={userNamesForProvenance}
         />
         <VersionHistoryPanel itemId={item.id} canEdit={itemCanEdit} />
+        {/* Shows only for the owner or an admin, and only once the server switch is on. */}
+        {itemCanEdit && v3Layers && v3Layers[0] ? (
+          <RestoreEntry itemId={item.id} layerId={v3Layers[0].id} />
+        ) : null}
       </>
     ) : null;
   const dataLayerDataPanels =

@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import {
+  centerPoint,
+  filterBody,
+  filterQuery,
+  formatDistance,
+  fromLocalInput,
+  leftAloneLines,
+  periodZoneLabel,
+  planLines,
+  periodAround,
+  quickPeriods,
+  representativePoint,
+  reviewSelection,
+  spanKm,
+  timeZoneLabel,
+  utcOffset,
+  toLocalInput,
+  editedAfterChip,
+  type Change,
+} from './restore-flow';
+
+const ana = { id: 'a', name: 'Ana K.' };
+const sam = { id: 's', name: 'Sam R.' };
+const jo = { id: 'j', name: 'Jo T.' };
+
+const change = (o: Partial<Change> = {}): Change => ({
+  id: 'x',
+  kind: 'changed',
+  changedFields: ['condition'],
+  geometryChanged: false,
+  firstEditAt: '2026-12-16T10:00:00Z',
+  lastEditAt: '2026-12-16T10:05:00Z',
+  editCount: 1,
+  editors: [sam],
+  alsoEditedBy: [],
+  editedAfter: false,
+  editedAfterBy: null,
+  editedAfterVia: null,
+  location: { type: 'Point', coordinates: [-117.1, 32.7] },
+  previousLocation: null,
+  ...o,
+});
+
+describe('periods', () => {
+  it('round-trips a local date-time input', () => {
+    const d = new Date(2026, 11, 16, 10, 30);
+    expect(toLocalInput(d)).toBe('2026-12-16T10:30');
+    expect(fromLocalInput('2026-12-16T10:30')!.getTime()).toBe(d.getTime());
+    expect(fromLocalInput('')).toBeNull();
+    expect(fromLocalInput('soon')).toBeNull();
+  });
+
+  it('offers quick periods that end now or at midnight, in order', () => {
+    const now = new Date(2026, 11, 16, 15, 20);
+    const q = Object.fromEntries(quickPeriods(now).map((p) => [p.key, p]));
+    expect(q.hour!.to.getTime()).toBe(now.getTime());
+    expect(now.getTime() - q.hour!.from.getTime()).toBe(3_600_000);
+    expect(q.today!.from.getHours()).toBe(0);
+    expect(q.yesterday!.to.getTime()).toBe(q.today!.from.getTime());
+    expect(q.yesterday!.from.getDate()).toBe(15);
+    expect(q.week!.from.getDate()).toBe(9);
+  });
+
+  it('pads a busy stretch by a minute each side', () => {
+    const p = periodAround({ from: '2026-12-16T10:42:00Z', to: '2026-12-16T10:44:00Z' });
+    expect(p.from.toISOString()).toBe('2026-12-16T10:41:00.000Z');
+    expect(p.to.toISOString()).toBe('2026-12-16T10:45:00.000Z');
+  });
+});
+
+describe('geometry helpers', () => {
+  it('finds a point in any geometry', () => {
+    expect(representativePoint({ type: 'Point', coordinates: [1, 2] })).toEqual([1, 2]);
+    expect(
+      representativePoint({
+        type: 'Polygon',
+        coordinates: [
+          [
+            [3, 4],
+            [5, 6],
+            [3, 4],
+          ],
+        ],
+      }),
+    ).toEqual([3, 4]);
+    expect(
+      representativePoint({
+        type: 'GeometryCollection',
+        geometries: [{ type: 'Point', coordinates: [7, 8] }],
+      }),
+    ).toEqual([7, 8]);
+    expect(representativePoint(null)).toBeNull();
+    expect(representativePoint({ type: 'Point' })).toBeNull();
+  });
+
+  it('measures how far apart points are', () => {
+    expect(spanKm([])).toBe(0);
+    expect(spanKm([[0, 0]])).toBe(0);
+    // About 111 km per degree of latitude.
+    const d = spanKm([
+      [0, 0],
+      [0, 1],
+    ]);
+    expect(d).toBeGreaterThan(110);
+    expect(d).toBeLessThan(112);
+  });
+});
+
+describe('reviewSelection', () => {
+  const opts = { removeAdded: false, includeEditedAfter: false };
+
+  it('is clean for one person in one place', () => {
+    const r = reviewSelection([change({ id: '1' }), change({ id: '2' })], opts);
+    expect(r.count).toBe(2);
+    expect(r.warnings).toEqual([]);
+    expect(r.needsTypedCount).toBe(false);
+    expect(r.people).toEqual([{ name: 'Sam R.', records: 2 }]);
+  });
+
+  it('warns about several people and asks for the count only when it is also large', () => {
+    const few = reviewSelection([change({ editors: [sam] }), change({ editors: [jo] })], opts);
+    expect(few.warnings.join(' ')).toMatch(/2 people/);
+    expect(few.needsTypedCount).toBe(false);
+    const many = reviewSelection(
+      Array.from({ length: 101 }, (_, i) => change({ id: String(i), editors: [i % 2 ? sam : jo] })),
+      opts,
+    );
+    expect(many.needsTypedCount).toBe(true);
+    const one = reviewSelection(
+      Array.from({ length: 300 }, (_, i) => change({ id: String(i) })),
+      opts,
+    );
+    expect(one.needsTypedCount).toBe(false);
+  });
+
+  it('warns when the records are more than 25 km apart', () => {
+    const r = reviewSelection(
+      [
+        change({ location: { type: 'Point', coordinates: [-117.1, 32.7] } }),
+        change({ location: { type: 'Point', coordinates: [-117.1, 33.2] } }),
+      ],
+      opts,
+    );
+    expect(r.spanKm).toBeGreaterThan(50);
+    expect(r.warnings.join(' ')).toMatch(/spread over about \d+ km/);
+    const near = reviewSelection(
+      [
+        change({ location: { type: 'Point', coordinates: [-117.1, 32.7] } }),
+        change({ location: { type: 'Point', coordinates: [-117.11, 32.71] } }),
+      ],
+      opts,
+    );
+    expect(near.warnings).toEqual([]);
+  });
+
+  it('counts only the records acted on and lists the rest as left alone', () => {
+    const rows = [
+      change({ id: 'a', kind: 'changed' }),
+      change({ id: 'b', editedAfter: true, editedAfterBy: ana, editedAfterVia: 'person' }),
+      change({ id: 'c', kind: 'added' }),
+      change({ id: 'd', kind: 'unknown_before' }),
+    ];
+    const r = reviewSelection(rows, opts);
+    expect(r.chosen).toBe(4);
+    expect(r.count).toBe(1);
+    expect(r.acted.map((c) => c.id)).toEqual(['a']);
+    expect(r.leftAlone.map((l) => [l.change.id, l.why])).toEqual([
+      ['b', 'edited_after'],
+      ['c', 'added'],
+      ['d', 'unknown_before'],
+    ]);
+    expect(planLines(r)).toEqual(['Put the old values back on 1 changed record.']);
+    expect(leftAloneLines(r)).toHaveLength(3);
+    const ticked = reviewSelection(rows, { removeAdded: true, includeEditedAfter: true });
+    expect(ticked.count).toBe(3);
+    expect(ticked.leftAlone.map((l) => l.why)).toEqual(['unknown_before']);
+    expect(ticked.warnings.join('\n')).toMatch(
+      /Only the fields that still hold the mistaken value/,
+    );
+    expect(planLines(ticked).join(' ')).toMatch(/Remove 1 added record/);
+  });
+
+  it('counts records with no location and refuses more than one request restores', () => {
+    const r = reviewSelection([change({ location: null })], opts);
+    expect(r.withoutLocation).toBe(1);
+    expect(
+      reviewSelection(
+        Array.from({ length: 501 }, (_, i) => change({ id: String(i) })),
+        opts,
+      ).tooMany,
+    ).toBe(true);
+    expect(
+      reviewSelection(
+        Array.from({ length: 500 }, (_, i) => change({ id: String(i) })),
+        opts,
+      ).tooMany,
+    ).toBe(false);
+  });
+});
+
+describe('chips and filters', () => {
+  it('names a newer version by who or what wrote it', () => {
+    expect(editedAfterChip(change())).toBeNull();
+    expect(
+      editedAfterChip(change({ editedAfter: true, editedAfterBy: ana, editedAfterVia: 'person' })),
+    ).toBe('Ana K. edited it after');
+    expect(
+      editedAfterChip(change({ editedAfter: true, editedAfterBy: sam, editedAfterVia: 'undo' })),
+    ).toBe('Changed by an undo after');
+    expect(
+      editedAfterChip(change({ editedAfter: true, editedAfterBy: sam, editedAfterVia: 'restore' })),
+    ).toBe('Restored after');
+  });
+
+  it('writes only the filters that are set', () => {
+    expect(filterBody({})).toEqual({});
+    expect(filterQuery({})).toBe('');
+    const f = {
+      kinds: ['deleted', 'moved'] as never,
+      editor: 'e1',
+      field: 'condition',
+      includeNoLocation: true,
+      bbox: [1, 2, 3, 4] as [number, number, number, number],
+    };
+    expect(filterBody(f)).toEqual({
+      kinds: ['deleted', 'moved'],
+      editor: 'e1',
+      field: 'condition',
+      includeNoLocation: true,
+      bbox: [1, 2, 3, 4],
+    });
+    expect(filterQuery(f)).toBe(
+      'kinds=deleted%2Cmoved&editor=e1&field=condition&includeNoLocation=true&bbox=1%2C2%2C3%2C4',
+    );
+  });
+});
+
+describe('units, time zone and geometry helpers', () => {
+  it("shows distance in the person's units", () => {
+    expect(formatDistance(50, 'metric')).toMatch(/50 km/);
+    expect(formatDistance(50, 'imperial')).toMatch(/31 mi/);
+  });
+
+  it('finds the middle of a line or polygon', () => {
+    expect(centerPoint({ type: 'Point', coordinates: [1, 2] })).toEqual([1, 2]);
+    const mid = centerPoint({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [4, 2],
+      ],
+    });
+    expect(mid).toEqual([2, 1]);
+    expect(centerPoint(null)).toBeNull();
+  });
+
+  it('names a time zone', () => {
+    expect(timeZoneLabel(new Date('2026-12-24T12:00:00Z'), 'en-US')).toMatch(/\S/);
+  });
+});
+
+describe('limits, others and zones', () => {
+  const opts = { removeAdded: false, includeEditedAfter: false };
+  it('counts the 500 limit on the records acted on, not on those left alone', () => {
+    const acted = Array.from({ length: 490 }, (_, i) => change({ id: `a${i}` }));
+    const alone = Array.from({ length: 30 }, (_, i) =>
+      change({ id: `b${i}`, kind: 'unknown_before' }),
+    );
+    const r = reviewSelection([...acted, ...alone], opts);
+    expect(r.count).toBe(490);
+    expect(r.tooMany).toBe(false);
+  });
+
+  it('leaves alone records others also edited, only when restoring whole records', () => {
+    const rows = [change({ id: 'a', alsoEditedBy: [sam] }), change({ id: 'b' })];
+    expect(reviewSelection(rows, { ...opts, mode: 'fields' }).count).toBe(2);
+    const whole = reviewSelection(rows, { ...opts, mode: 'whole' });
+    expect(whole.count).toBe(1);
+    expect(whole.leftAlone[0]?.why).toBe('others_edited');
+  });
+
+  it('names the offset and the zone of the period itself', () => {
+    expect(utcOffset(new Date('2026-12-24T12:00:00Z'))).toMatch(/^UTC[+-]\d\d:\d\d$/);
+    expect(
+      periodZoneLabel(new Date('2026-07-01T12:00:00Z'), new Date('2026-07-02T12:00:00Z')),
+    ).toMatch(/\S/);
+  });
+});

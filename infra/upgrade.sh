@@ -491,13 +491,14 @@ gg_rollback_db_choice() {
   GG_KEEP_CURRENT_DB=0
   GG_USE_SAVED_DB=0
   [[ "${GG_DB_EXTERNAL:-0}" == "1" ]] || return 0
-  local saved cur
+  local saved cur vault=""
+  [[ -f "${GG_AZURE_CONF:-/etc/gratisgis/azure.env}" ]] && vault=1
   saved="$(gg_env_file_value "$1/env.prod" POSTGRES_HOST)"
   cur="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
   [[ -n "$saved" && -n "$cur" && "$saved" != "$cur" ]] || return 0
   case "${GG_ROLLBACK_DATABASE:-}" in
-    current) GG_KEEP_CURRENT_DB=1; say "Keeping the database settings now in infra/.env.prod ($cur), not the copy's ($saved)."; return 0 ;;
-    saved) GG_USE_SAVED_DB=1; say "Using the database settings from the safety copy ($saved), not the current ones ($cur). Migrations are counted on that database."; return 0 ;;
+    current) GG_KEEP_CURRENT_DB=1; say "Keeping the database settings now in infra/.env.prod ($cur), not the copy's ($saved)."; gg_vault_reminder "$vault"; return 0 ;;
+    saved) GG_USE_SAVED_DB=1; say "Using the database settings from the safety copy ($saved), not the current ones ($cur). Migrations are counted on that database."; gg_vault_reminder "$vault"; return 0 ;;
   esac
   say ""
   say "The database address differs, so the site was NOT started and nothing was changed."
@@ -508,7 +509,18 @@ gg_rollback_db_choice() {
   say "start on the old database. Choose, then run the same command again with one of:"
   say "  GG_ROLLBACK_DATABASE=current   keep $cur (the database you use now)"
   say "  GG_ROLLBACK_DATABASE=saved     go back to $saved"
+  gg_vault_reminder "$vault"
   return 5
+}
+
+# On a Key Vault install the vault, not the file, decides the database at the
+# next boot. Say so when a rollback changes which database the file names.
+gg_vault_reminder() {
+  [[ -n "${1:-}" ]] || return 0
+  say "This install keeps its settings in Key Vault, which replaces infra/.env.prod at every boot."
+  say "After this, make the vault agree with the file for every database setting that changed (host,"
+  say "logins, passwords, URLs). infra/azure/scripts/gg-secrets-check.sh lists the differences by name;"
+  say "infra/azure/scripts/gg-vault-update.sh NAME,NAME stores them. Otherwise a reboot mixes or reverts them."
 }
 
 # Build, in $3, the safety copy's env file $1 with the database settings of

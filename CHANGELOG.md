@@ -59,6 +59,7 @@ Phones
 - Fixed, Android and iOS: a mistyped or unknown portal address now gets a plain sentence ("That doesn't look like a portal address", "We couldn't find that portal", "We couldn't reach the portal") instead of the system's own error text.
 - Fixed, Android and iOS: the Collections list and the utility network list are read to the end, a page at a time. Before, a person who could open more than 200 collections silently lost the rest. The portal now sorts the list by when each item changed and then by id, so a page edge never repeats or skips a row. Saved utility networks are tidied up only after a list that is known to be whole; a load that fails or stops short removes nothing downloaded.
 - Fixed: the web field app's collection list read only the first 500 collections the portal sent by default. It now reads them all.
+- Added, Android and iOS: a form with a required question the phone cannot answer now says so as soon as it opens, naming the question, instead of failing at Submit. When a question the phone cannot answer is optional, the confirmation after Submit names it as left blank. Submit is still refused for a required one.
 - Fixed, Android: the form for a collection without a map showed two Back controls, one above the other. It has one.
 
 ## [2.6.0] - 2026-12-22

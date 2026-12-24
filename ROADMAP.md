@@ -201,15 +201,13 @@ alongside the 0.9.x line into v1.0.0.
 - [x] Cedar policy engine wired (`@cedar-policy/cedar-wasm`); SharingService
       delegates canRead / canEdit / canDownload / canAdmin to PolicyService
       (Cedar Phase A + B)
-- [x] Cedar Phase C: lens-level custom policies (`LensPolicyService`).
-      Geometry predicates work via a pre-resolved `Set<string>` on the
-      Feature entity since Cedar's WASM ships no geometry extension;
-      callers compute spatial containment in PostGIS upstream and hand
-      the engine a string-keyed set the policy checks via `.contains(...)`.
-- [x] Cedar Phase D: row-level filter wired into
-      `DataLayerEngine.listFeatures`. Lens with policy text
-      filters its read output; lens without is a passthrough
-      (no Cedar invocation, Phase B speed).
+- [ ] Cedar Phase C: lens-level custom policies (`LensPolicyService`).
+      Built in #53, then removed in #736 (2026-12). Lens-level policies are
+      not part of the product: nothing reads a lens's policy text.
+- [ ] Cedar Phase D: row-level filter wired into
+      `DataLayerEngine.listFeatures`. Built in #56, removed together with
+      Phase C in #736. Row limits today come from the share's own-records
+      and area limits (see `docs/item-permissions.md`).
 - [x] WebMap JSON import (reverse direction):
       `POST /items/web-map-json:import` walks an Esri WebMap,
       classifies each operationalLayer URL, builds a portal `map`
@@ -293,12 +291,10 @@ maintain.
       so page checksums are now load-bearing for catastrophic-
       corruption detection. Adding to an existing cluster requires a
       `pg_checksums --enable` pass, which is offline.
-- [x] AuthZ policy tests. ~55 tests across `policy.service.spec.ts`,
-      `lens-policy.service.spec.ts`, and `sharing.service.spec.ts`
-      cover every default-policy branch + lens-level forbids
-      (attribute, spatial-set, multi-clause stack, parse error,
-      forbid-trumps-permit). Phase B pinned the 50 minimum;
-      we're past it.
+- [x] AuthZ policy tests. `policy.service.spec.ts` and
+      `sharing.service.spec.ts` cover the default-policy branches, and
+      `permission-matrix.spec.ts` covers every item type against every way
+      of holding the item. The lens-policy tests went with Phase C (#736).
 - [x] Backup / restore tooling: `apps/portal-api/src/backup/`
       ships scheduled runs (daily / weekly / monthly / custom
       cron), retention policy, archive manifests, a maintenance-
