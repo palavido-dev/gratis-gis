@@ -191,11 +191,39 @@ enum PickListRefs {
         }
     }
 
+    /// Whether the move from the shared keys has succeeded. A read waits for it, but not for ever: after `seconds` it
+    /// counts as not done, and the read falls back to the shared list (for an owner only). Android `PickListSchemas.moved`.
+    static func moveDone(_ db: FieldDatabase, seconds: Double = 5) async -> Bool {
+        guard let move = db.pickListsMigrated else { return true }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let once = Once(continuation)
+            Task { once.resume(await move.value) }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                once.resume(false)
+            }
+        }
+    }
+
+    /// Resumes a continuation the first time it is asked to, and never again.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Bool, Never>?
+        init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+        func resume(_ value: Bool) {
+            lock.lock()
+            let c = continuation
+            continuation = nil
+            lock.unlock()
+            c?.resume(returning: value)
+        }
+    }
+
     /// The pick list `id` as `scope` holds it. It waits for the move from the shared keys; when that has not succeeded the
     /// shared copy is used, but only for a person who owns a downloaded collection that names the list, so nobody reads a
     /// list another person's collection brought. Android `PickListRefs.read`.
     static func read(db: FieldDatabase, scope: AccountScope, id: String) async -> FormRecord? {
-        let migrated = await db.pickListsMigrated?.value ?? true
+        let migrated = await moveDone(db)
         if let row = try? await db.form(id: key(scope, id)) { return row }
         if migrated { return nil }
         guard let shared = try? await db.form(id: keyPrefix + id) else { return nil }
@@ -204,6 +232,59 @@ enum PickListRefs {
             if let ids = try? await idsOf(collection.id, db: db, forms: &parsed), ids.contains(id) { return shared }
         }
         return nil
+    }
+
+    /// Pick lists named by the layer's fields (the cached `fieldsJson` array).
+    static func fromFields(_ fieldsJson: String) -> [String] {
+        guard let fields = JSONValue.parse(fieldsJson)?.arrayValue else { return [] }
+        return fields.compactMap { f in
+            guard let domain = f["domain"], domain["type"]?.stringValue == "coded-value-ref" else { return nil }
+            return domain["pickListItemId"]?.stringValue
+        }
+    }
+
+    /// What the portal answered for a pick list item: its type and its data.
+    struct Fetched {
+        let type: String
+        let data: JSONValue?
+        init(type: String, data: JSONValue?) { self.type = type; self.data = data }
+    }
+
+    /// True only for a pick list item with at least one choice. An emptied list, or an id that now names another kind
+    /// of item, must not be kept as a good list: it would never be asked for again and the question would stay empty.
+    /// Android `PickListRefs.usable`.
+    static func usable(_ fetched: Fetched?) -> Bool {
+        guard let fetched, fetched.type == "pick_list", case .array(let entries)? = fetched.data?["entries"] else { return false }
+        return entries.contains { $0["code"]?.stringValue != nil }
+    }
+
+    /// Fetch the lists a form needs that the phone does not hold, all at once and under one cap of `timeout` seconds for
+    /// the lot, so a weak signal holds the form up for four seconds and not four per list. Skipped when `online` says
+    /// the phone is offline. A list that cannot be had now (no signal, no access, deleted, empty, not a pick list) is
+    /// left missing: the form opens without it and says so. Returns how many were fetched and kept. Android
+    /// `PickListRefs.healMissing`.
+    @discardableResult
+    static func healMissing(ids: Set<String>, have: (String) async -> Bool, fetch: @escaping (String) async -> Fetched?,
+                            store: (String, JSONValue) async -> Void, timeout: TimeInterval = 4,
+                            online: () async -> Bool = { true }) async -> Int {
+        if !(await online()) { return 0 }
+        var wanted: [String] = []
+        for id in ids.sorted() where !(await have(id)) { wanted.append(id) }
+        if wanted.isEmpty { return 0 }
+        var healed = 0
+        await withTaskGroup(of: (String, Fetched?)?.self) { group in
+            for id in wanted { group.addTask { (id, await fetch(id)) } }
+            // The one cap: when this child finishes first, what has not answered is cancelled and left missing.
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)); return nil }
+            while let next = await group.next() {
+                guard let (id, fetched) = next else { group.cancelAll(); break }
+                if usable(fetched), let data = fetched?.data {
+                    await store(id, data)
+                    healed += 1
+                }
+            }
+        }
+        return healed
     }
 
     /// Pick lists named by a form's questions, groups included.

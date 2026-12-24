@@ -100,4 +100,14 @@ class PickListMigrationTest {
       assertEquals(listOf("a"), org.gratisgis.field.ui.formcapture.PickListSchemas.choicesOf(app, setOf("pl1"))["pl1"]!!.map { it.value })
     }
   }
+
+  @Test
+  fun aMoveThatTakesTooLongCountsAsNotDoneAfterTheCap() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    app.pickListsMigrated = kotlinx.coroutines.CompletableDeferred<Boolean>()
+    runBlocking(Dispatchers.IO) {
+      assertEquals(false, org.gratisgis.field.ui.formcapture.PickListSchemas.moved(app, waitMs = 300))
+    }
+  }
 }

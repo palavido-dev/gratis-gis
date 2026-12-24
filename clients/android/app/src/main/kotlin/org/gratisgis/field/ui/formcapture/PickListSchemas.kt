@@ -17,9 +17,13 @@ import java.time.Instant
 object PickListSchemas {
   private val json = Json { ignoreUnknownKeys = true }
 
+  /** Whether the move from the shared keys has succeeded; a read waits for it for at most [waitMs], then counts it as not done. */
+  suspend fun moved(app: FieldApplication, waitMs: Long = 5_000): Boolean =
+    kotlinx.coroutines.withTimeoutOrNull(waitMs) { app.pickListsMigrated.await() } ?: false
+
   suspend fun heal(app: FieldApplication, ids: Set<String>): Int {
     val scope = app.accountScope() ?: return 0
-    val migrated = app.pickListsMigrated.await()
+    val migrated = moved(app)
     return PickListRefs.healMissing(
       ids,
       have = { PickListRefs.read(app.db, scope, it, migrated) != null },
@@ -34,14 +38,14 @@ object PickListSchemas {
   /** True when the phone now holds every one of [ids]. */
   suspend fun allHeld(app: FieldApplication, ids: Set<String>): Boolean {
     val scope = app.accountScope() ?: return false
-    val migrated = app.pickListsMigrated.await()
+    val migrated = moved(app)
     return ids.all { PickListRefs.read(app.db, scope, it, migrated) != null }
   }
 
   /** The choices of each of [ids] the phone holds. */
   suspend fun choicesOf(app: FieldApplication, ids: Set<String>): Map<String, List<org.gratisgis.field.feature.forms.model.FormChoice>> {
     val scope = app.accountScope() ?: return emptyMap()
-    val migrated = app.pickListsMigrated.await()
+    val migrated = moved(app)
     return ids.mapNotNull { id ->
       val row = PickListRefs.read(app.db, scope, id, migrated) ?: return@mapNotNull null
       val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null

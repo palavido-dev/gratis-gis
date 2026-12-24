@@ -180,4 +180,13 @@ final class PickListHealTests: XCTestCase {
         let after = await PickListRefs.read(db: db, scope: scope, id: "pl1")
         XCTAssertNil(after, "once the move has succeeded the shared copy is never read")
     }
+
+    func testAMoveThatTakesTooLongCountsAsNotDoneAfterTheCap() async throws {
+        let db = try await oldListDatabase()
+        db.pickListsMigrated = Task { try? await Task.sleep(nanoseconds: 30_000_000_000); return true }
+        let start = Date()
+        let done = await PickListRefs.moveDone(db, seconds: 0.3)
+        XCTAssertFalse(done)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3.0)
+    }
 }
