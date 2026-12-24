@@ -482,7 +482,7 @@ export class FeatureServerController {
       // The geometry key is left out when it is not asked for or the record has none. Never send
       // "geometry": null (Pro's table reads no rows) or "geometry": {} (Pro stops silently at the
       // first such record). Tested in ArcGIS Pro 3.8 on a line layer.
-      features: page.rows.map((r) => (isTable ? { attributes: r.attributes } : { attributes: r.attributes, ...(r.geometry ? { geometry: r.geometry } : {}) })),
+      features: page.rows.map((r) => (isTable ? { attributes: r.attributes } : { attributes: r.attributes, ...(r.geometry && Object.keys(r.geometry).length > 0 ? { geometry: r.geometry } : {}) })),
       ...(page.exceeded ? { exceededTransferLimit: true } : {}),
     };
   }

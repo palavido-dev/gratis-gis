@@ -93,7 +93,8 @@ describe('the query answer ArcGIS Pro reads for its attribute table', () => {
     for (const f of out.features) expect(Object.keys(f)).toEqual(['attributes']);
     // A record with no location is the same: no key, never null and never {}.
     rows.push({ oid: 3, attributes: { OBJECTID: 3, note: 'c' }, geometry: null } as never);
+    rows.push({ oid: 4, attributes: { OBJECTID: 4, note: 'd' }, geometry: {} } as never);
     const again = (await c.queryGet(req, 'svc', '0', { outFields: 'OBJECTID,note', returnGeometry: 'true' })) as { features: Array<Record<string, unknown>> };
-    expect(again.features.map((f) => 'geometry' in f)).toEqual([false, false, false]);
+    expect(again.features.map((f) => 'geometry' in f)).toEqual([false, false, false, false]);
   });
 });
