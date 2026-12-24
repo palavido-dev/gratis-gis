@@ -11,6 +11,8 @@ public enum Severity
     Warning,
     /// <summary>Nothing to decide. Said so the person sees what comes across.</summary>
     Info,
+    /// <summary>The check could not look at this, so it says nothing about it. A layer with any of these is not ready.</summary>
+    NotChecked,
 }
 
 /// <param name="Code">Stable id, so the screen, the saved report and the tests refer to the same thing.</param>
@@ -18,8 +20,9 @@ public enum Severity
 public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null);
 
 /// <summary>
-/// What a read-only check of a feature class says about a move. A layer that cannot be carried whole is refused
-/// before anything is copied, with the reason: never a partial move that loses something.
+/// What a read-only check of a feature class says about a move. Every check ends as passed (no finding, or an
+/// Info), a warning, a stop, or not checked. Only a layer where every check passed or was warned about is
+/// <see cref="Ready"/>: a layer with a stop or with anything unchecked never looks ready.
 /// </summary>
 public sealed class CheckResult
 {
@@ -28,11 +31,27 @@ public sealed class CheckResult
     public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity == Severity.Stop);
     public IEnumerable<Finding> Warnings => Findings.Where(f => f.Severity == Severity.Warning);
     public IEnumerable<Finding> Infos => Findings.Where(f => f.Severity == Severity.Info);
-    /// <summary>True when nothing stops the copy. Warnings still have to be accepted one by one.</summary>
-    public bool CanCopy => !Stops.Any();
+    public IEnumerable<Finding> NotChecked => Findings.Where(f => f.Severity == Severity.NotChecked);
+    /// <summary>True only when nothing stops the copy and nothing was left unchecked. Warnings still have to be accepted one by one.</summary>
+    public bool Ready => !Stops.Any() && !NotChecked.Any();
     /// <summary>The title of the screen: "Check Parcels before moving".</summary>
     public string Heading => $"Check {Layer} before moving";
-    public string ButtonText => CanCopy ? "Copy to GratisGIS" : "Cannot copy yet";
+    /// <summary>One line for the top of the screen.</summary>
+    public string Headline
+    {
+        get
+        {
+            var stops = Stops.Count();
+            var open = NotChecked.Count();
+            var openText = open == 1 ? "1 thing was not checked" : $"{open} things were not checked";
+            if (stops > 0)
+                return $"{(stops == 1 ? "1 stop" : $"{stops} stops")} must be dealt with first" + (open > 0 ? $", and {openText}." : ".");
+            if (open > 0)
+                return $"Not fully checked yet: {openText} in this version, so this layer is not ready to move.";
+            var warnings = Warnings.Count();
+            return warnings == 0 ? "Nothing stops this move." : $"{(warnings == 1 ? "1 warning" : $"{warnings} warnings")} to accept before the copy.";
+        }
+    }
 }
 
 public static class MoveCheck
@@ -65,8 +84,16 @@ public static class MoveCheck
         void Warn(string code, string title, string detail, string fix) => o.Add(new Finding(code, Severity.Warning, title, detail, fix));
         void Info(string code, string title, string detail) => o.Add(new Finding(code, Severity.Info, title, detail));
 
+        void NotChecked(string code, string title, string detail) => o.Add(new Finding(code, Severity.NotChecked, title, detail));
+
+        // Things the reader tried to read and could not: never "none".
+        foreach (var fail in f.Failures)
+            Stop("read-failed", $"{fail.What} could not be read", fail.Message, "Fix the connection or the permission and run the check again.");
+
         // A copy that is already there comes first: it is what stops a second map from starting a second move.
-        foreach (var c in f.ExistingCopies)
+        if (f.ExistingCopies is null)
+            NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up", "Whether this layer was moved before is not known, so a second move could start.");
+        foreach (var c in f.ExistingCopies ?? Array.Empty<ExistingCopy>())
         {
             var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d", CultureInfo.InvariantCulture)}";
             switch (c.State)
@@ -89,13 +116,18 @@ public static class MoveCheck
         // What cannot be carried at all.
         if (f.HasZ || f.HasM)
             Stop("z-or-m", "The layer has Z or M values", "GratisGIS stores flat shapes. Z (height) and M (measure) values would be lost.", "Move a copy without Z and M, or wait until they are supported.");
-        if (f.InTopology)
+        if (f.InTopology is null) NotChecked("topology-not-read", "Topology was not read", "Whether the layer is part of a topology is not known.");
+        if (f.InNetwork is null) NotChecked("network-not-read", "Network membership was not read", "Whether the layer is part of a utility or geometric network is not known.");
+        if (f.IsArchiveClass is null) NotChecked("archive-not-read", "Archiving was not read", "Whether the layer keeps its history as an archive class is not known.");
+        if (f.InTopology == true)
             Stop("topology", "The layer is part of a topology", "Topology rules and the shared edges they keep do not exist in GratisGIS.", "Remove it from the topology in a copy, or leave the layer where it is.");
-        if (f.InNetwork)
+        if (f.InNetwork == true)
             Stop("network", "The layer is part of a network", "Network membership (a utility or geometric network) does not come across.", "Move a copy that is not in the network, or leave the layer where it is.");
-        if (f.IsArchiveClass)
+        if (f.IsArchiveClass == true)
             Stop("archive", "The layer is an archive class", "Its history is kept in a form the add-in cannot read as one layer.", "Move the current data from a copy that is not archived.");
-        foreach (var r in f.Relationships)
+        if (f.Relationships is null && f.Failures.Count == 0)
+            NotChecked("relationships-not-read", "Relationships were not read", "Whether the layer is related to other tables is not known.");
+        foreach (var r in f.Relationships ?? Array.Empty<RelationshipFacts>())
         {
             var other = $"\"{r.OtherTable}\" through \"{r.Name}\"";
             if (r.Cardinality == Cardinality.ManyToMany)
@@ -109,7 +141,9 @@ public static class MoveCheck
                     $"It is related to {other}. Related tables have to move together with their parent, and that is not built yet.",
                     "Leave it until the move can carry a group of related tables.");
         }
-        if (f.Versioning.Kind != VersioningKind.None && !f.Versioning.DefaultReadable)
+        if (f.Versioning is null)
+            NotChecked("versioning-not-read", "Versioning was not read", "Whether the layer is versioned is not known, so edits kept in other versions could be missed.");
+        if (f.Versioning is { Kind: not VersioningKind.None, DefaultReadable: false })
             Stop("version-unreadable", "The Default version cannot be read", "The layer is versioned, and the add-in cannot open the Default version with this connection.", "Ask for a connection that can open the Default version.");
 
         // A layer with no way to name its own coordinate system cannot be moved safely.
@@ -142,7 +176,7 @@ public static class MoveCheck
                 Warn("time-only", $"The field {fld.Name} holds a time of day", "It comes across as text in the form HH:MM:SS, not as a time.", "Accept that, or leave the field out.");
             if (fld.Kind is FieldKind.Date or FieldKind.TimestampOffset or FieldKind.DateOnly)
             {
-                if (fld.Kind == FieldKind.Date && !fld.TimeZoneKnown)
+                if (fld.Kind == FieldKind.Date && fld.TimeZoneKnown != true)
                     Stop("date-zone", $"No time zone is set for {fld.Name}", "The portal stores dates as moments in time. Without a zone, every value could be off by hours.", "Tell the add-in which time zone these values are in. It is written into the report.");
                 else if (fld.Kind == FieldKind.Date)
                     Info("date-ok", $"{fld.Name}: dates carry as moments, to the millisecond", "SQL Server datetime values are cut to whole milliseconds, not rounded.");
@@ -151,8 +185,8 @@ public static class MoveCheck
                 Stop("big-numbers", $"{Plural(fld.BigNumbers, "value", "values")} in {fld.Name} are too large to keep exact", "JSON numbers lose digits above 9,007,199,254,740,991.", "Carry the field as text, or leave the field out.");
             if (fld.Kind is FieldKind.Double or FieldKind.Single && fld.NotANumber > 0)
                 Stop("not-a-number", $"{Plural(fld.NotANumber, "value", "values")} in {fld.Name} are not numbers (NaN or infinity)", "They cannot be stored or compared.", "Clear them in a copy, then run the check again.");
-            if (fld.Kind == FieldKind.Text && fld.OverLongText > 0)
-                Stop("text-too-long", $"{Plural(fld.OverLongText, "value", "values")} in {fld.Name} are longer than the portal field allows", "They would be cut, and a move never cuts.", "Shorten them in a copy, or raise the field's length on the portal first.");
+            if (fld.Kind == FieldKind.Text && fld.OverLongText is > 0)
+                Stop("text-too-long", $"{Plural(fld.OverLongText.Value, "value", "values")} in {fld.Name} are longer than the portal field allows", "They would be cut, and a move never cuts.", "Shorten them in a copy, or raise the field's length on the portal first.");
             if (fld.Kind == FieldKind.Decimal && fld.Scale is { } sc && fld.Precision is { } pr && pr - sc > 15)
                 Stop("decimal-precision", $"{fld.Name} has more digits than the portal keeps exactly", "More than 15 digits before the point lose exactness.", "Carry the field as text.");
             if (fld.FixedWidth)
@@ -176,38 +210,50 @@ public static class MoveCheck
                 Info("pick-list-same", $"{d.Name}: the portal already has this list", $"\"{same.Title}\" is used for {Plural(d.UsedByFields, "field", "fields")}.");
             else if (f.MayCreatePickLists == false)
                 Stop("pick-list-permission", $"{d.Name} needs a pick list and you may not create one", "Pick lists are shared across the organization.", "Ask someone who may create pick lists to create it, then run the check again.");
-            else
+            else if (f.PortalListsCompared)
                 Warn("pick-list-new", $"A new pick list called {d.Name} will be created", $"It is shared by the whole organization and used by {Plural(d.UsedByFields, "field", "fields")}.", "Confirm that the organization may get this list.");
         }
+        if (f.Domains.Count > 0 && !f.PortalListsCompared)
+            NotChecked("pick-lists-not-compared", "Pick lists were not compared with the portal's", "Whether the portal already holds each list, or would get a new one, is not known.");
+        if (f.Fields.Any(x => x.Kind == FieldKind.Text && x.OverLongText is null))
+            NotChecked("text-length-not-read", "Text length was not checked", "Text longer than the portal field allows was not looked for, and a move never cuts text.");
         if (f.SubtypeFields.Count > 0)
             Warn("subtypes", "The layer has subtypes", $"The code field ({string.Join(", ", f.SubtypeFields)}) and a list of code to name come across. Defaults and domains per subtype do not.", "Accept that, or rebuild the per subtype rules on the portal.");
 
         // Attachments.
+        if (!f.AttachmentsRead && f.Failures.Count == 0)
+            NotChecked("attachments-not-read", "Attachments were not looked for", "Whether the layer has attachments is not known.");
         if (f.Attachments is { Count: > 0 } a)
         {
-            if (a.Oversize.Count > 0)
+            if (a.Oversize is null || a.ZeroByte is null || a.SameNameOnOneFeature is null)
+                NotChecked("attachment-sizes-not-read", "Attachment sizes were not read", "Files over the portal's 25 MB limit, empty files and repeated names were not looked for.");
+            if (a.Oversize is { Count: > 0 })
                 Stop("attachment-oversize", $"{Plural(a.Oversize.Count, "attachment is", "attachments are")} over 25 MB",
                     $"The portal takes files up to 25 MB. Largest: {string.Join(", ", a.Oversize.OrderByDescending(x => x.Bytes).Take(3).Select(x => $"{x.Name} ({Size(x.Bytes)})"))}.",
                     "Shrink those files, or decide to leave them in the retired archive.");
-            if (a.ZeroByte > 0)
-                Warn("attachment-empty", $"{Plural(a.ZeroByte, "attachment is", "attachments are")} empty (zero bytes)", "They are copied as empty files.", "Accept that, or remove them first.");
-            if (a.SameNameOnOneFeature > 0)
-                Warn("attachment-same-name", $"{Plural(a.SameNameOnOneFeature, "feature holds", "features hold")} two files with one name", "Both are kept. They are told apart by their contents.", "Accept that.");
-            Info("attachments", $"{N(a.Count)} attachments, {Size(a.TotalBytes)}", "Each goes to the feature with the same id, and is checked by its contents. The original author and date are not kept: the portal records the move.");
+            if (a.ZeroByte is > 0)
+                Warn("attachment-empty", $"{Plural(a.ZeroByte.Value, "attachment is", "attachments are")} empty (zero bytes)", "They are copied as empty files.", "Accept that, or remove them first.");
+            if (a.SameNameOnOneFeature is > 0)
+                Warn("attachment-same-name", $"{Plural(a.SameNameOnOneFeature.Value, "feature holds", "features hold")} two files with one name", "Both are kept. They are told apart by their contents.", "Accept that.");
+            Info("attachments", $"{N(a.Count)} attachments, " + (a.TotalBytes is { } tb ? Size(tb) : "size not read yet"), "Each goes to the feature with the same id, and is checked by its contents. The original author and date are not kept: the portal records the move.");
         }
 
         // Versioning.
-        if (f.Versioning.Kind != VersioningKind.None && f.Versioning.DefaultReadable)
+        if (f.Versioning is { Kind: not VersioningKind.None, DefaultReadable: true } v)
         {
-            var others = f.Versioning.Others.Count == 0 ? "There are no other versions."
-                : $"There {(f.Versioning.Others.Count == 1 ? "is 1 other version" : $"are {f.Versioning.Others.Count} other versions")} ({string.Join(", ", f.Versioning.Others.Take(5).Select(v => v.Name))}). Edits in those that have not been posted to Default will not come across.";
-            Warn("versioned", "The layer is versioned: the Default version is copied as it is now", others + (f.Versioning.Kind == VersioningKind.Branch ? " Branch versioning has not been tested for this kind of copy yet." : ""),
+            var others = v.Others.Count == 0 ? "There are no other versions."
+                : $"There {(v.Others.Count == 1 ? "is 1 other version" : $"are {v.Others.Count} other versions")} ({string.Join(", ", v.Others.Take(5).Select(x => x.Name))}). Edits in those that have not been posted to Default will not come across.";
+            Warn("versioned", "The layer is versioned: the Default version is copied as it is now", others + (v.Kind == VersioningKind.Branch ? " Branch versioning has not been tested for this kind of copy yet." : ""),
                 "Post or reconcile the versions you need first, then accept.");
         }
-        if (f.HasCurves)
+        if (f.HasCurves is null)
+            NotChecked("curves-not-read", "Curved segments were not looked for", "A curve left in the export would be refused, and this has not been checked.");
+        else if (f.HasCurves == true)
             Info("curves", "The layer has curved segments", "They are cut into short straight segments at a fixed tolerance. The report names it.");
 
         // Room for the copy: checked before anything is written, so a run does not fail hours in.
+        if (f.Environment is null)
+            NotChecked("room-not-read", "Room for the copy was not checked", "Free disk space, the organization's storage and the upload limit were not read.");
         if (f.Environment is { } e)
         {
             if (e.FreeDiskBytes < e.EstimatedExportBytes)

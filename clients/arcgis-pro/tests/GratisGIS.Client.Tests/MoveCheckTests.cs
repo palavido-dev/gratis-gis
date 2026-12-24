@@ -6,21 +6,34 @@ namespace GratisGIS.Client.Tests;
 
 public class MoveCheckTests
 {
+    /// <summary>A layer where every fact was read and nothing is wrong. Each test changes one thing.</summary>
     private static LayerFacts Clean() => new()
     {
         Name = "Parcels", FeatureCount = 48213, SourceWkid = 4326,
         Fields = new[] { new FieldFacts("NAME", FieldKind.Text, 40), new FieldFacts("VALUE", FieldKind.Double) },
+        HasCurves = false, InTopology = false, InNetwork = false, IsArchiveClass = false,
+        Versioning = new VersionFacts(VersioningKind.None, true, Array.Empty<VersionInfo>()),
+        Relationships = Array.Empty<RelationshipFacts>(), ExistingCopies = Array.Empty<ExistingCopy>(),
+        AttachmentsRead = true, PortalListsCompared = true,
+        Environment = new EnvironmentFacts(100L << 30, 1L << 20, null, null),
     };
+
+    /// <summary>The facts a test builds count as read, except for what the test says it did not read.</summary>
+    private static CheckResult Ev(LayerFacts f) => MoveCheck.Evaluate(f with
+    {
+        Fields = f.Fields.Select(x => x.Kind == FieldKind.Text && x.OverLongText is null ? x with { OverLongText = 0 } : x).ToArray(),
+        Attachments = f.Attachments is { Oversize: not null } a ? a with { ZeroByte = a.ZeroByte ?? 0, SameNameOnOneFeature = a.SameNameOnOneFeature ?? 0 } : f.Attachments,
+    });
 
     private static string[] Codes(CheckResult r, Severity s) => r.Findings.Where(f => f.Severity == s).Select(f => f.Code).ToArray();
 
     [Fact]
     public void ACleanLayerCanBeCopiedAndSaysWhatComesAcross()
     {
-        var r = MoveCheck.Evaluate(Clean());
-        Assert.True(r.CanCopy);
+        var r = Ev(Clean());
+        Assert.True(r.Ready);
         Assert.Equal("Check Parcels before moving", r.Heading);
-        Assert.Equal("Copy to GratisGIS", r.ButtonText);
+        Assert.Equal("Nothing stops this move.", r.Headline);
         Assert.Contains(r.Infos, i => i.Title == "48,213 features, 2 fields, 0 domains");
     }
 
@@ -35,16 +48,15 @@ public class MoveCheckTests
             "network" => Clean() with { InNetwork = true },
             _ => Clean() with { IsArchiveClass = true },
         };
-        var r = MoveCheck.Evaluate(f);
-        Assert.False(r.CanCopy);
-        Assert.Equal("Cannot copy yet", r.ButtonText);
+        var r = Ev(f);
+        Assert.False(r.Ready);
         Assert.All(r.Stops, s => Assert.False(string.IsNullOrWhiteSpace(s.Fix)));
     }
 
     [Fact]
     public void RelationshipsStopTheMoveAndNameTheRelatedTables()
     {
-        var r = MoveCheck.Evaluate(Clean() with { Relationships = new[]
+        var r = Ev(Clean() with { Relationships = new[]
         {
             new RelationshipFacts("Parcel_Inspections", "Inspections", true, Cardinality.OneToMany),
             new RelationshipFacts("Parcel_Owners", "Owners", true, Cardinality.ManyToMany),
@@ -57,41 +69,41 @@ public class MoveCheckTests
     [Fact]
     public void AVersionedLayerIsAWarningUnlessDefaultCannotBeRead()
     {
-        var ok = MoveCheck.Evaluate(Clean() with { Versioning = new(VersioningKind.Traditional, true, new[] { new VersionInfo("Dana_edits", "dana", null), new VersionInfo("Q4", "sam", null) }) });
-        Assert.True(ok.CanCopy);
+        var ok = Ev(Clean() with { Versioning = new(VersioningKind.Traditional, true, new[] { new VersionInfo("Dana_edits", "dana", null), new VersionInfo("Q4", "sam", null) }) });
+        Assert.True(ok.Ready);
         var w = ok.Warnings.Single(x => x.Code == "versioned");
         Assert.Contains("2 other versions", w.Detail);
         Assert.Contains("Dana_edits", w.Detail);
         Assert.DoesNotContain("Branch versioning", w.Detail);
 
-        var branch = MoveCheck.Evaluate(Clean() with { Versioning = new(VersioningKind.Branch, true, Array.Empty<VersionInfo>()) });
+        var branch = Ev(Clean() with { Versioning = new(VersioningKind.Branch, true, Array.Empty<VersionInfo>()) });
         Assert.Contains("not been tested", branch.Warnings.Single(x => x.Code == "versioned").Detail);
 
-        var bad = MoveCheck.Evaluate(Clean() with { Versioning = new(VersioningKind.Traditional, false, Array.Empty<VersionInfo>()) });
+        var bad = Ev(Clean() with { Versioning = new(VersioningKind.Traditional, false, Array.Empty<VersionInfo>()) });
         Assert.Contains("version-unreadable", Codes(bad, Severity.Stop));
     }
 
     [Fact]
     public void ACoordinateSystemOtherThanWgs84NeedsANamedTransformation()
     {
-        var none = MoveCheck.Evaluate(Clean() with { SourceWkid = 2231 });
+        var none = Ev(Clean() with { SourceWkid = 2231 });
         Assert.Contains("transformation", Codes(none, Severity.Stop));
         Assert.Contains("does not choose one itself", none.Stops.First().Detail);
 
-        var named = MoveCheck.Evaluate(Clean() with { SourceWkid = 2231, Transformation = "NAD_1983_To_WGS_1984_1" });
-        Assert.True(named.CanCopy);
+        var named = Ev(Clean() with { SourceWkid = 2231, Transformation = "NAD_1983_To_WGS_1984_1" });
+        Assert.True(named.Ready);
         var w = named.Warnings.Single(x => x.Code == "reproject");
         Assert.Contains("NAD_1983_To_WGS_1984_1", w.Detail);
         Assert.Contains("one way", w.Title);
 
-        Assert.Contains("no-coordinate-system", Codes(MoveCheck.Evaluate(Clean() with { SourceWkid = null }), Severity.Stop));
-        Assert.DoesNotContain("reproject", Codes(MoveCheck.Evaluate(Clean()), Severity.Warning));
+        Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = null }), Severity.Stop));
+        Assert.DoesNotContain("reproject", Codes(Ev(Clean()), Severity.Warning));
     }
 
     [Fact]
     public void ValuesThatWouldBeCutOrLostStopTheMoveWithTheCount()
     {
-        var r = MoveCheck.Evaluate(Clean() with { Fields = new[]
+        var r = Ev(Clean() with { Fields = new[]
         {
             new FieldFacts("NOTE", FieldKind.Text, 40, OverLongText: 14),
             new FieldFacts("BIG", FieldKind.BigInteger, BigNumbers: 1),
@@ -106,17 +118,17 @@ public class MoveCheckTests
     [Fact]
     public void ADateFieldWithNoTimeZoneStopsUntilTheZoneIsKnown()
     {
-        var r = MoveCheck.Evaluate(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date, TimeZoneKnown: false) } });
+        var r = Ev(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date, TimeZoneKnown: false) } });
         Assert.Contains("date-zone", Codes(r, Severity.Stop));
-        var ok = MoveCheck.Evaluate(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date) } });
-        Assert.True(ok.CanCopy);
+        var ok = Ev(Clean() with { Fields = new[] { new FieldFacts("SURVEYED", FieldKind.Date, TimeZoneKnown: true) } });
+        Assert.True(ok.Ready);
         Assert.Contains(ok.Infos, i => i.Code == "date-ok");
     }
 
     [Fact]
     public void TimeOfDayFixedWidthAndEmptyTextAreSaidNotHidden()
     {
-        var r = MoveCheck.Evaluate(Clean() with { Fields = new[]
+        var r = Ev(Clean() with { Fields = new[]
         {
             new FieldFacts("OPENS", FieldKind.TimeOnly),
             new FieldFacts("CODE", FieldKind.Text, 8, FixedWidth: true),
@@ -133,7 +145,7 @@ public class MoveCheckTests
     [Fact]
     public void FieldNamesTheRulesCannotKeepAreListed()
     {
-        var r = MoveCheck.Evaluate(Clean() with { Fields = new[]
+        var r = Ev(Clean() with { Fields = new[]
         {
             new FieldFacts("Name", FieldKind.Text, 5), new FieldFacts("NAME", FieldKind.Text, 5),
             new FieldFacts("submitted_by", FieldKind.Text, 5), new FieldFacts("Photo", FieldKind.Blob), new FieldFacts("Dem", FieldKind.Raster),
@@ -151,7 +163,7 @@ public class MoveCheckTests
             new DomainFacts("Fresh", DomainKind.Coded, 5, 3),
             new DomainFacts("Rng", DomainKind.Range, 0, 1),
         };
-        var r = MoveCheck.Evaluate(Clean() with { Domains = domains, MayCreatePickLists = true });
+        var r = Ev(Clean() with { Domains = domains, MayCreatePickLists = true });
         Assert.Contains("pick-list-same", Codes(r, Severity.Info));
         Assert.Equal(new[] { "pick-list-differs", "pick-list-new", "range-domain" }.OrderBy(x => x), Codes(r, Severity.Warning).OrderBy(x => x));
         var diff = r.Warnings.Single(w => w.Code == "pick-list-differs");
@@ -159,7 +171,7 @@ public class MoveCheckTests
         Assert.Contains("old1", diff.Detail);
         Assert.Contains("None is removed or renamed", diff.Detail);
 
-        var denied = MoveCheck.Evaluate(Clean() with { Domains = new[] { new DomainFacts("Fresh", DomainKind.Coded, 5, 3) }, MayCreatePickLists = false });
+        var denied = Ev(Clean() with { Domains = new[] { new DomainFacts("Fresh", DomainKind.Coded, 5, 3) }, MayCreatePickLists = false });
         Assert.Contains("pick-list-permission", Codes(denied, Severity.Stop));
         Assert.Contains("Fresh", denied.Stops.Single().Title);
     }
@@ -167,7 +179,7 @@ public class MoveCheckTests
     [Fact]
     public void AttachmentsStopOnOversizeFilesAndListThem()
     {
-        var r = MoveCheck.Evaluate(Clean() with { Attachments = new AttachmentFacts(2106, 1_500_000_000L,
+        var r = Ev(Clean() with { Attachments = new AttachmentFacts(2106, 1_500_000_000L,
             new[] { ("scan1.tif", 40_000_000L), ("scan2.tif", 30_000_000L) }, ZeroByte: 2, SameNameOnOneFeature: 1) });
         var stop = r.Stops.Single();
         Assert.Equal("attachment-oversize", stop.Code);
@@ -176,15 +188,15 @@ public class MoveCheckTests
         Assert.Contains("attachment-same-name", Codes(r, Severity.Warning));
         Assert.Contains(r.Infos, i => i.Title == "2,106 attachments, 1.4 GB");
 
-        var fine = MoveCheck.Evaluate(Clean() with { Attachments = new AttachmentFacts(5, 5000, Array.Empty<(string, long)>()) });
-        Assert.True(fine.CanCopy);
+        var fine = Ev(Clean() with { Attachments = new AttachmentFacts(5, 5000, Array.Empty<(string, long)>(), 0, 0) });
+        Assert.True(fine.Ready);
     }
 
     [Fact]
     public void RoomForTheCopyIsCheckedBeforeAnythingIsWritten()
     {
         var gb = 1024L * 1024 * 1024;
-        var tight = MoveCheck.Evaluate(Clean() with
+        var tight = Ev(Clean() with
         {
             Attachments = new AttachmentFacts(10, 2 * gb, Array.Empty<(string, long)>()),
             Environment = new EnvironmentFacts(FreeDiskBytes: gb, EstimatedExportBytes: 3 * gb, QuotaRemainingBytes: 4 * gb, UploadLimitBytes: gb),
@@ -192,31 +204,31 @@ public class MoveCheckTests
         Assert.Equal(new[] { "disk-space", "quota" }, Codes(tight, Severity.Stop));
         Assert.Contains("chunked-upload", Codes(tight, Severity.Info));
 
-        var roomy = MoveCheck.Evaluate(Clean() with { Environment = new EnvironmentFacts(10 * gb, gb, null, null) });
-        Assert.True(roomy.CanCopy);
+        var roomy = Ev(Clean() with { Environment = new EnvironmentFacts(10 * gb, gb, null, null) });
+        Assert.True(roomy.Ready);
     }
 
     [Fact]
     public void ACopyThatIsAlreadyThereComesFirstAndAnUnfinishedOneStops()
     {
-        var done = MoveCheck.Evaluate(Clean() with { ExistingCopies = new[] { new ExistingCopy("i1", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.Verified) } });
+        var done = Ev(Clean() with { ExistingCopies = new[] { new ExistingCopy("i1", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.Verified) } });
         var w = done.Warnings.Single(x => x.Code == "already-moved");
         Assert.Contains("moved by Dana on Dec 28", w.Detail);
         Assert.Equal("already-moved", done.Findings.First().Code);
 
-        var partial = MoveCheck.Evaluate(Clean() with { ExistingCopies = new[] { new ExistingCopy("i2", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.Copying) } });
+        var partial = Ev(Clean() with { ExistingCopies = new[] { new ExistingCopy("i2", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.Copying) } });
         Assert.Contains("copy-in-progress", Codes(partial, Severity.Stop));
         Assert.Contains("incomplete", partial.Stops.Single().Detail);
 
-        var back = MoveCheck.Evaluate(Clean() with { ExistingCopies = new[] { new ExistingCopy("i3", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.SwitchedBack) } });
-        Assert.True(back.CanCopy);
+        var back = Ev(Clean() with { ExistingCopies = new[] { new ExistingCopy("i3", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.SwitchedBack) } });
+        Assert.True(back.Ready);
         Assert.Contains("moved-before", Codes(back, Severity.Info));
     }
 
     [Fact]
     public void SubtypesAndCurvesAreSaid()
     {
-        var r = MoveCheck.Evaluate(Clean() with { SubtypeFields = new[] { "KIND" }, HasCurves = true });
+        var r = Ev(Clean() with { SubtypeFields = new[] { "KIND" }, HasCurves = true });
         Assert.Contains("subtypes", Codes(r, Severity.Warning));
         Assert.Contains("curves", Codes(r, Severity.Info));
     }
@@ -225,7 +237,7 @@ public class MoveCheckTests
     public void EveryStopAndWarningSaysWhatToDo()
     {
         var gb = 1024L * 1024 * 1024;
-        var r = MoveCheck.Evaluate(Clean() with
+        var r = Ev(Clean() with
         {
             HasZ = true, InTopology = true, SourceWkid = 2231, SubtypeFields = new[] { "K" }, HasCurves = true,
             Versioning = new(VersioningKind.Branch, true, Array.Empty<VersionInfo>()),
@@ -242,5 +254,63 @@ public class MoveCheckTests
             Assert.DoesNotContain("--", f.Title + f.Detail + f.Fix);
         }
         _ = gb;
+    }
+    [Fact]
+    public void FactsTheReaderDidNotSetNeverLookLikePasses()
+    {
+        // What a reader that sets almost nothing produces.
+        var r = MoveCheck.Evaluate(new LayerFacts
+        {
+            Name = "Parcels", FeatureCount = 10, SourceWkid = 4326,
+            Fields = new[] { new FieldFacts("NAME", FieldKind.Text, 40), new FieldFacts("SURVEYED", FieldKind.Date) },
+            Domains = new[] { new DomainFacts("Kinds", DomainKind.Coded, 3, 1) },
+            Attachments = new AttachmentFacts(4, null, null),
+        });
+        Assert.False(r.Ready);
+        Assert.Contains("date-zone", Codes(r, Severity.Stop));
+        var open = Codes(r, Severity.NotChecked);
+        foreach (var code in new[] { "copies-not-looked-up", "topology-not-read", "network-not-read", "archive-not-read", "relationships-not-read",
+                     "versioning-not-read", "pick-lists-not-compared", "text-length-not-read", "attachments-not-read", "attachment-sizes-not-read",
+                     "curves-not-read", "room-not-read" })
+            Assert.Contains(code, open);
+        // No "ok" information about things that were never read, and no invented new pick list.
+        Assert.DoesNotContain(r.Infos, i => i.Code is "date-ok" or "curves");
+        Assert.DoesNotContain("pick-list-new", Codes(r, Severity.Warning));
+        Assert.Contains(r.Infos, i => i.Title == "4 attachments, size not read yet");
+        Assert.Contains("not checked", r.Headline);
+    }
+
+    [Fact]
+    public void ALayerWithAnythingUncheckedIsNeverReadyEvenWithoutStops()
+    {
+        var r = Ev(Clean() with { HasCurves = null });
+        Assert.Empty(r.Stops);
+        Assert.False(r.Ready);
+        Assert.Equal("Not fully checked yet: 1 thing was not checked in this version, so this layer is not ready to move.", r.Headline);
+    }
+
+    [Fact]
+    public void AReadThatFailedIsAStopNotAnEmptyAnswer()
+    {
+        var r = Ev(Clean() with
+        {
+            Relationships = null, AttachmentsRead = false,
+            Failures = new[] { new ReadFailure("Relationships", "The geodatabase refused the request."), new ReadFailure("Attachments", "Table not found.") },
+        });
+        Assert.Equal(new[] { "read-failed", "read-failed" }, Codes(r, Severity.Stop));
+        Assert.Contains("Relationships could not be read", r.Stops.First().Title);
+        Assert.Contains("refused", r.Stops.First().Detail);
+        // A failed read is not also reported as merely "not read".
+        Assert.DoesNotContain("relationships-not-read", Codes(r, Severity.NotChecked));
+        Assert.DoesNotContain("attachments-not-read", Codes(r, Severity.NotChecked));
+        Assert.StartsWith("2 stops must be dealt with first", r.Headline);
+    }
+
+    [Fact]
+    public void WarningsAloneStillLeaveTheLayerReady()
+    {
+        var r = Ev(Clean() with { SubtypeFields = new[] { "KIND" } });
+        Assert.True(r.Ready);
+        Assert.Equal("1 warning to accept before the copy.", r.Headline);
     }
 }
