@@ -10,7 +10,9 @@ What it does today:
 - **Publish map**: create a portal map from the active map. Local layers are published first.
 - **Restore to a time**: opens the portal's restore page for the selected portal layer, in the browser.  It first asks the portal whether you may restore the layer and whether the feature is on, and says why in Pro if not. The screens live in the portal, so Pro and the web share one code base. The page is for the layer's owner and admins, and only when the portal has the feature switched on.
 
-What it does not do yet: carry Pro symbology and labels across (portal defaults for now), update or overwrite something already published, make a data collection. See `plan/arcgis-pro-addin-plan.md` in the project files for the phases.
+What it does not do yet: update or overwrite something already published, make a data collection. See `plan/arcgis-pro-addin-plan.md` in the project files for the phases.
+
+Publish map carries each layer's symbols, labels, pop-up and scale range, and lists what came across the same, close, or was left out. Some things have no portal equivalent (hatch fills, picture markers, charts, Arcade). They are named in that list.
 
 ## Layout
 
