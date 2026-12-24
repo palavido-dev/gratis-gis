@@ -317,8 +317,10 @@ unless you restore with `--no-privileges`.
    `docker run --rm -v <project>_pgdata:/from:ro -v $PWD:/to alpine tar czf /to/pgdata-before-move.tgz -C /from .`,
    where `docker volume ls` shows the `<project>_pgdata` name), then remove
    the volume so that the next start creates an empty one
-   (`docker volume rm <project>_pgdata`, with the stack stopped), or point the
-   `pgdata` volume at a new name instead. Delete the copy only after the
+   (run `docker compose -f infra/docker-compose.prod.yml rm -f postgres`
+   first, because a stopped container still holds the volume, then
+   `docker volume rm <project>_pgdata`), or point the `pgdata` volume at a new
+   name instead. Delete the copy only after the
    restored database has run for a while.
 4. Stop pointing at the server. On Azure installs the Key Vault values replace
    `infra/.env.prod` at every boot, so editing the file alone is undone by the
@@ -327,9 +329,16 @@ unless you restore with `--no-privileges`.
    stopped server after 7 days). Set `POSTGRES_HOST`, `POSTGRES_PORT`,
    `POSTGRES_URL_PARAMS`, `POSTGRES_MIGRATE_URL_PARAMS` and `POSTGRES_CA_FILE`
    to empty values (`NAME=` lines, which `deploy.sh` reads as the bundled
-   database), first in the vault and then in the file:
+   database). On an install with the multi-organization logins,
+   `APP_DATABASE_URL`, `SYSTEM_DATABASE_URL` and `MIGRATE_DATABASE_URL` are
+   full addresses that name the managed server, so blanking the five values
+   does not change them: rewrite each to host `postgres` (port 5432) with its
+   own login and password and without the TLS parameters
+   (`?sslmode=...`, `sslrootcert`, `sslaccept`), and add the three names to
+   the command below. Do both first in the vault and then in the file:
    write the lines to a new file with mode 600 and run
    `sudo infra/azure/scripts/gg-vault-update.sh --from NEWFILE POSTGRES_HOST,POSTGRES_PORT,POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS,POSTGRES_CA_FILE`
+   (plus `,APP_DATABASE_URL,SYSTEM_DATABASE_URL,MIGRATE_DATABASE_URL` on multi-organization installs)
    (an empty value is stored as a blank one; a name missing from the file is
    refused, so the lines must be there). Then make the same change in
    `infra/.env.prod`. Reboot once at the end of these steps and check that
