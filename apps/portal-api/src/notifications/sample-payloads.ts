@@ -124,4 +124,10 @@ export const SAMPLE_PAYLOADS: { [K in NotificationType]?: unknown } = {
     connectedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     scopes: 'read',
   },
+  sign_in_address: {
+    kind: 'sign_in_address',
+    alias: 'company-sso',
+    host: 'login.example.com',
+    turnedOff: false,
+  },
 };

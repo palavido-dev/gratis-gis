@@ -33,26 +33,42 @@ export async function labelForStoredFile(
   warn?: (message: string) => void,
 ): Promise<string> {
   if (!/^image\//i.test(mime)) return mime;
+  // Held so a read that runs past the limit can be cancelled: the open
+  // connection to storage must not stay behind in the background.
+  const held: { stream?: Readable; cancelled?: boolean } = {};
   try {
-    const head = await withLimit(readHead(storage, key, owner), READ_LIMIT_MS);
+    const head = await withLimit(readHead(storage, key, owner, held), READ_LIMIT_MS);
     if (head.length > 0 && !imageBytesMatch(mime, head)) {
       warn?.(`Attachment ${key} says ${mime} but does not start like a picture; recorded as a plain file.`);
       return PLAIN_FILE_MIME;
     }
   } catch {
     // keep the label as sent
+  } finally {
+    held.cancelled = true;
+    held.stream?.destroy();
   }
   return mime;
 }
 
-async function readHead(storage: HeadReader, key: string, owner: { orgId: string }): Promise<Buffer> {
+async function readHead(
+  storage: HeadReader,
+  key: string,
+  owner: { orgId: string },
+  held: { stream?: Readable; cancelled?: boolean },
+): Promise<Buffer> {
   const got = await storage.streamObject(key, owner, 'bytes=0-63');
+  held.stream = got.body;
+  // The read was given up on before storage answered: close this stream now.
+  if (held.cancelled) {
+    got.body.destroy();
+    throw new Error('cancelled');
+  }
   const chunks: Buffer[] = [];
   for await (const chunk of got.body) {
     chunks.push(Buffer.from(chunk as Buffer));
     if (chunks.reduce((n, c) => n + c.length, 0) >= 64) break;
   }
-  got.body.destroy?.();
   return Buffer.concat(chunks);
 }
 

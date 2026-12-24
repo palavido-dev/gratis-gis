@@ -53,3 +53,43 @@ describe('attachments that say they are pictures', () => {
     expect((await svc.register('i', 'l', FEATURE, input as never, 'u1')).mime).toBe('image/jpeg');
   });
 });
+
+describe('a first-bytes read that runs past its limit', () => {
+  it('is cancelled, and the photo keeps its label', async () => {
+    jest.useFakeTimers();
+    try {
+      const { Readable: R } = await import('node:stream');
+      const never = new R({ read() {} });
+      const { labelForStoredFile } = await import('./image-label.js');
+      const done = labelForStoredFile({ streamObject: async () => ({ body: never }) }, KEY, { orgId: 'o' }, 'image/jpeg');
+      await jest.advanceTimersByTimeAsync(2500);
+      expect(await done).toBe('image/jpeg');
+      expect(never.destroyed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('a stream that arrives after the read was given up on', () => {
+  it('is closed at once', async () => {
+    jest.useFakeTimers();
+    try {
+      const { Readable: R } = await import('node:stream');
+      const late = new R({ read() {} });
+      const { labelForStoredFile } = await import('./image-label.js');
+      const done = labelForStoredFile(
+        { streamObject: () => new Promise((resolve) => setTimeout(() => resolve({ body: late }), 3000)) },
+        KEY,
+        { orgId: 'o' },
+        'image/jpeg',
+      );
+      await jest.advanceTimersByTimeAsync(2500);
+      expect(await done).toBe('image/jpeg');
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(late.destroyed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
