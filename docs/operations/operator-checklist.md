@@ -15,9 +15,12 @@ so on) is not enough on its own. It stops new sign-ins only. Do both:
 
 - [ ] Disable the person at the sign-in provider.
 - [ ] In **Admin > Users**, turn the member off. This takes effect on their
-      next request (the API caches users for about 10 seconds), revokes
-      their API keys, and turns off the matching Keycloak account so token
-      refreshes fail.
+      next request (the API caches users for about 10 seconds, and other
+      server copies notice within that time), revokes their API keys, and
+      turns off the matching Keycloak account so token refreshes fail. On an
+      organization that has its own address, only that organization's
+      membership is turned off. The login stays enabled for the person's
+      other organizations.
 - [ ] If they own items or collections other people depend on, reassign
       them first (only the owner or an org admin can).
 - [ ] Remove them from groups that grant access to sensitive layers.
@@ -29,8 +32,9 @@ How to confirm:
       ([request-log.md](request-log.md#3-admin-audit-download)) if you need
       a record for a leaver file.
 - [ ] If you know of an API key they made, it no longer works.
-- [ ] In the Keycloak admin console the user is disabled and has no active
-      sessions.
+- [ ] A token refresh for that person fails. In the Keycloak admin console
+      you can also sign out all of the user's sessions. The portal does not
+      end Keycloak sessions itself, so they may still be listed.
 
 What still exists after this: unsent work on their phone or browser, and a
 copy of whatever they downloaded for offline use. See sections 3 and 4, and
@@ -71,11 +75,14 @@ after sign-out, on purpose, so nobody loses a day of work
 
 Handing a tablet to someone else:
 
-- [ ] The first person sends their work, then signs out. The sign-out screen
-      says how many records, drafts and photos are still unsent. Do not
-      sign out with a count above zero unless you mean to leave it there.
-- [ ] If sending is impossible (no signal), use **Save a rescue file**, and
-      keep the file somewhere your organization controls.
+- [ ] The first person sends their work and finishes or discards any
+      drafts, then signs out. The phone's sign-out notice says how many edits
+      are not sent yet and that they stay on the phone. It does not count
+      drafts and photos separately, so check those in the unsent list. Do not
+      sign out with work left unless you mean to leave it there.
+- [ ] If sending is impossible (no signal), use **Save unsent records to a
+      file** in the unsent list, and keep the file somewhere your
+      organization controls.
 - [ ] The next person signs in with their own account. Work from the first
       person stays under the first person's account, and sends when they
       sign back in.
@@ -88,9 +95,12 @@ Reassigning a tablet permanently, or a tablet that is lost:
 - [ ] Disable the person (section 1). The apps then see the account is off.
 - [ ] On company-managed phones, turn on `clear_on_revoke` so the app clears
       that account's downloaded data once the portal confirms the account is
-      off. Add `clear_unsent_on_revoke` only if your policy says unsent work
-      must be destroyed too. Unsent work is otherwise held until the person
-      saves it to a file or taps Done, and for at most 14 days. Details,
+      off. Unsent work is held, not cleared: it stays on the phone, is not
+      sent, and sends if the account is turned back on. The person can save
+      it to a file (the held-work screen calls this **Save a rescue file**).
+      Add `clear_unsent_on_revoke` only if your policy says unsent work must
+      be destroyed too. Then it is removed when the person taps Done, or
+      after 14 days at the latest. Details,
       including what never triggers a clear (offline, expired sign-in,
       server error): [mobile-device-management.md](../mobile-device-management.md#when-access-is-removed).
 - [ ] For a lost device, also use your device management's remote wipe. The
@@ -114,10 +124,13 @@ For surveys with sensitive answers:
       and `clear_on_revoke` ([mobile-device-management.md](../mobile-device-management.md)).
 - [ ] Decide whether the collection should be taken offline at all. A
       collection that works only online leaves less on the device.
-- [ ] Limit what the person can see with sharing: use a rows limit of
-      "own records" and an area limit
+- [ ] Limit what the person can see with sharing: a rows limit of "own
+      records" and an area limit
       ([item-permissions.md](../item-permissions.md#limits-on-a-share)).
-      Hiding single columns from a reader is not built.
+      These only work when the layer is private and shared by name. If it is
+      also shared with the whole organization or public, everyone gets every
+      row and a share's own-records limit does nothing. Hiding single
+      columns from a reader is not built.
 - [ ] Set the voice and track log switches your policy needs
       ([field-app-switches.md](../field-app-switches.md)). Audio questions
       in forms are separate from voice capture and are not affected by the
