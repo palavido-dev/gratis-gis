@@ -447,7 +447,7 @@ struct MapScreen: View {
             }
             .presentationDetents([.height(400 + (collectionNetworkId != nil ? 56 : 0) + (canStartVoicePoints ? 56 : 0))])
         }
-        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed() }) {
+        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) {
             if case .ready(let content) = model.state {
                 ScanToFindView(
                     lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
@@ -494,7 +494,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed() }) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
                                   voiceSession: handsFree.on ? handsFree.mic : nil,
@@ -824,7 +824,7 @@ struct MapScreen: View {
                 Task {
                     captureError = nil
                     do {
-                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title, add.details.geometry)
+                        formModel = try await building { try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title, add.details.geometry) }
                         relatedReturn = (layerId, add.details.globalId)
                     } catch { captureError = error.localizedDescription }
                 }
@@ -834,7 +834,7 @@ struct MapScreen: View {
             editRequest = nil
             Task {
                 captureError = nil
-                do { formModel = try await support.makeEdit(content.collectionId, layerId, details.globalId) } catch { captureError = error.localizedDescription }
+                do { formModel = try await building { try await support.makeEdit(content.collectionId, layerId, details.globalId) } } catch { captureError = error.localizedDescription }
             }
     }
 
@@ -1059,7 +1059,7 @@ struct MapScreen: View {
         guard let id = reopen.sheetDismissed(), let support else { return }
         Task {
             captureError = nil
-            do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
+            do { formModel = try await building { try await support.resumeDraft(id) } } catch { captureError = error.localizedDescription }
             await loadDrafts()
         }
     }
@@ -1252,7 +1252,7 @@ struct MapScreen: View {
             scanForNew = nil
             Task {
                 captureError = nil
-                do { formModel = try await support.makeForm(placed, collectionId, scanned) } catch { captureError = error.localizedDescription }
+                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch { captureError = error.localizedDescription }
                 await loadDrafts()
             }
         }
@@ -1288,6 +1288,16 @@ struct MapScreen: View {
         guard picker == nil, !handsFree.on, let capture else { return false }
         // The UI tests have no on-device recognizer: the session runs without a microphone there.
         return (VoiceSupport.available || UITestSeam.isActive) && capture.templates.contains { $0.kind == .point }
+    }
+
+    /// A form is being built: the map counts as covered from now, so a voice stop that arrives meanwhile waits for the
+    /// form to leave instead of colliding with its cover. It stays on once the cover is up (its dismissal turns it off).
+    private func building<T>(_ make: () async throws -> T) async throws -> T {
+        handsFree.covered = true
+        do { return try await make() } catch {
+            handsFree.coverDismissed(stillCovered: showScan)
+            throw error
+        }
     }
 
     private func startVoicePoints() {

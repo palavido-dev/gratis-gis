@@ -50,6 +50,8 @@ final class VoiceInput: ObservableObject {
         }
         controller.paused = mic.paused
         supported = !vocab.fields.isEmpty && VoiceSupport.available
+        // UI tests: a form the recognizer cannot serve (no voiceable questions, or speech recognition gone unavailable).
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form_unsupported" { supported = false }
         mic.setHints(vocab.hints)
         mic.setHandler(self) { [weak self] heard in self?.process(heard) }
         // Words said right after "point" were carried from the last record: they are for this one.
@@ -117,6 +119,21 @@ final class VoiceInput: ObservableObject {
     }
 }
 
+/// Says that a hands-free session stopped listening. Shown on any open form, voiceable or not: the person is talking
+/// to the form and must know at once that it is no longer listening.
+struct VoiceStoppedLine: View {
+    @ObservedObject var mic: VoiceMic
+
+    var body: some View {
+        if let stopped = mic.stopped {
+            Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
+                .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("voice.stopped")
+        }
+    }
+}
+
 /// The strip under the form's title: the mic button and what was just heard.
 struct VoiceBar: View {
     @ObservedObject var mic: VoiceMic
@@ -134,10 +151,7 @@ struct VoiceBar: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
             }
             .accessibilityIdentifier("form.voice.toggle")
-            if let stopped = mic.stopped {
-                Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
-                    .accessibilityIdentifier("voice.stopped")
-            }
+            VoiceStoppedLine(mic: mic)
             if let status = mic.status {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")

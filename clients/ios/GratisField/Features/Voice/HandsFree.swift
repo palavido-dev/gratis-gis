@@ -88,8 +88,12 @@ final class HandsFreeState: ObservableObject {
     /// Counts the covers that have finished leaving the map, so a message that waited for one is shown then.
     @Published private(set) var coverTick = 0
 
-    /// A cover (the form or the scanner) has finished leaving the map.
-    func coverDismissed() { coverTick += 1 }
+    /// A cover (the form or the scanner) has finished leaving the map. Only this turns `covered` off: while the cover
+    /// is sliding away the map still cannot show an alert, so a stop that arrives then waits for this call.
+    func coverDismissed(stillCovered: Bool = false) {
+        covered = stillCovered
+        if !stillCovered { coverTick += 1 }
+    }
 
     /// Set by a form that was told "point": the next point is dropped once that form has closed.
     private var wantPoint = false
@@ -110,7 +114,7 @@ final class HandsFreeState: ObservableObject {
         didSet {
             if formOpen {
                 // UI tests: the microphone gives out while the point's form is open.
-                if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form" {
+                if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"]?.hasPrefix("stop_in_form") == true {
                     DispatchQueue.main.async { [weak self] in self?.micStopped(.unavailable) }
                 }
                 dropping = false
@@ -191,6 +195,9 @@ final class HandsFreeState: ObservableObject {
     /// The session was asked for: one point layer starts it, several ask which first.
     func request(points: [CaptureTemplate], capture: CaptureModel) {
         problem = nil
+        // Asked for from the map's menu, so nothing covers the map now: a cover whose dismissal never arrived cannot
+        // leave this stuck on.
+        covered = false
         // With nothing to drop points on, say that first: no language pack would not help.
         if points.isEmpty {
             problemIsStop = false
@@ -437,8 +444,8 @@ struct HandsFreeHooks: ViewModifier {
             // Whatever stopped the session is said in words, with the way to Settings when that is the fix.
             // An alert cannot be shown from the map while the form covers it, so it waits there until the form is closed.
             .onReceive(state.$problem) { p in takeProblem(p) }
-            .onChange(of: covered) { state.covered = $0 }
-            .onAppear { state.covered = covered }
+            // Covered goes on here and off only when the cover has finished leaving (`coverDismissed`).
+            .onChange(of: covered) { if $0 { state.covered = true } }
             // The cover has finished leaving (the map screen says so from the cover's own onDismiss).
             .onReceive(state.$coverTick.dropFirst()) { _ in takeProblem(state.problem) }
             .alert(String(localized: shownIsStop ? "voice_problem_stopped_title" : "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
