@@ -144,6 +144,8 @@ const UNFIT_CELL: EncodedCell = { bytes: Buffer.from([TAG_UNFIT]), unfit: true }
  * null, so a hash must do the same on both sides; the set is spelled out because .NET's own idea of
  * white space differs (it lacks U+FEFF and has U+0085 and the controls U+001C to U+001F).
  */
+// The control characters are the point: they are white space to `trim`.
+// eslint-disable-next-line no-control-regex
 const BLANK_RE = /^[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$/;
 
 export function isBlankText(s: string): boolean {
