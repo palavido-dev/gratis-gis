@@ -19,6 +19,7 @@ import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.engine.FieldEngine
+import org.gratisgis.field.core.engine.PendingFiles
 import org.gratisgis.field.core.network.FeatureInsert
 import org.gratisgis.field.core.network.InsertFeaturesRequest
 import org.gratisgis.field.core.network.PortalClient
@@ -148,11 +149,11 @@ class QueueDrain(
             pruneUndownloaded(record.collectionId)
             // Only the files this insert sent. A photo released by a later edit of the feature (its
             // own update row) must survive, and an insert that had already landed sent none now.
-            runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
+            runCatching { blobDrain.landed(record, outcome.photoIds) }
           }
           // An update deletes only the files it sent: a photo released for a second edit that
           // was saved while this one was in flight belongs to that edit's own row.
-          if (record.op == "update") runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
+          if (record.op == "update") runCatching { blobDrain.landed(record, outcome.photoIds) }
           synced += 1
           if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent, scope)
           if (record.op == "delete" && !cacheIsAnothers(record.collectionId, scope)) runCatching {
@@ -204,6 +205,8 @@ class QueueDrain(
       }
     }
 
+    // Files of entries no unsent write names any more: deleted when they are done with, otherwise set aside for a person.
+    runCatching { blobDrain.sweepEntryFiles(collectionId, scope) }
     // Photos a form captured for records that are on the server now (the record went first).
     val queuedFeatures = db.queue().forCollection(collectionId).map { Triple(it.dataLayerId, it.layerKey, it.globalId) }.toSet()
     val followUp = formPhotoFollowUp.drain(collectionId, scope, manual, queuedFeatures)
@@ -296,6 +299,16 @@ class QueueDrain(
     }
   }
 
+  /**
+   * [properties] as they may leave the phone: no placeholder may remain. A write that still names a file nobody could
+   * upload (gone from the phone, or not this account's) is neither sent without the photo nor silently trimmed: it
+   * fails with a plain reason, where the person sees it.
+   */
+  private fun resolved(properties: JsonObject): JsonObject {
+    if (PendingFiles.hasAny(properties)) throw MissingFile.failure()
+    return properties
+  }
+
   private suspend fun replayOnce(r: QueueEntity, scope: AccountScope): Replay {
     val geometry = r.geometryJson?.let(json::parseToJsonElement)
     val properties = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
@@ -316,8 +329,9 @@ class QueueDrain(
           // answer, as the web runtime does.
           val uploaded = if (blobDrain.recordFirst(r)) UploadedPhotos(JsonObject(emptyMap()), emptyList()) else blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
-          // A file taken for an entry of a repeating group goes into the entry its id names; then no id leaves the phone.
-          val withPhotos = EntryFiles.strip(EntryFiles.place(properties, uploaded.answers))
+          // Each file named in an entry's answer by a placeholder becomes its descriptor; a file still missing stops the
+          // write, which fails where the person can see it, rather than going out without the photo.
+          val withPhotos = resolved(PendingFiles.resolveAll(JsonObject(properties + uploaded.answers), uploaded.ofEntries))
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),
@@ -331,9 +345,10 @@ class QueueDrain(
           // the new ones, as the web runtime sends it.
           val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
-          val withPhotos = uploaded.answers
-          // No entry id leaves the phone: an edit of a record not yet sent starts from entries that hold them.
-          val patch = EntryFiles.strip(if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos)))
+          // Each file an entry's answer names by a placeholder becomes its descriptor (a file the person took off stays
+          // off); the other questions' answers join what the record has.
+          val placed = PendingFiles.resolveAll(properties, uploaded.ofEntries)
+          val patch = resolved(if (uploaded.answers.isEmpty()) placed else JsonObject(placed + addPhotos(r, placed, uploaded.answers)))
           sent = patch
           // Dry-run first so a conflict / schema refusal parks the
           // row without applying (mirrors portal-web offline-sync).

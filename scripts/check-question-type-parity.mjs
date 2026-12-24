@@ -132,12 +132,10 @@ function classify(types, rowList, unsupportedWord, skippedWord) {
   for (const { names, rhs } of rowList) {
     for (const t of names) {
       named.add(t);
-      const onlyUnsupported = rhs.includes(unsupportedWord) && !/hasInlineChoices|insideRepeat|entryFilesOnWeb|isRepeat|repeat\)/.test(rhs);
+      const onlyUnsupported = rhs.includes(unsupportedWord) && !/hasInlineChoices|insideRepeat|isRepeat|repeat\)/.test(rhs);
       const onlySkipped = rhs.includes(skippedWord) && !/insideRepeat/.test(rhs);
       if (/insideRepeat/.test(rhs) && rhs.includes(unsupportedWord) && t !== 'page') gaps.add(`${t}@repeat`);
       if (/hasInlineChoices/.test(rhs) && rhs.includes(unsupportedWord)) gaps.add(`${t}@picklist-offline`);
-      // Editing a record that may already hold files in its entries leaves them to the web: a situation, not a type.
-      if (/entryFilesOnWeb/.test(rhs) && rhs.includes(unsupportedWord)) gaps.add(`${t}@entry-files-edit`);
       if (onlyUnsupported) gaps.add(t);
       if (onlySkipped && !NOT_AN_INPUT.has(t)) gaps.add(t);
     }
@@ -161,7 +159,7 @@ export function iosGaps(types, source) {
 const sorted = (a) => [...a].sort();
 
 /** A gap that depends on the situation, not on the type: the pick list never reached the phone. */
-const isSituation = (g) => g.endsWith('@picklist-offline') || g.endsWith('@entry-files-edit');
+const isSituation = (g) => g.endsWith('@picklist-offline');
 
 /**
  * The problems with the gaps found against the list. Empty when it all agrees.

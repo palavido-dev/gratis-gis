@@ -120,6 +120,33 @@ function clearUnresolvedKeys(
  * been rewritten to the new ones. `uploaded` is every key this import
  * stored.
  */
+/**
+ * A layer's copy point names a version counter and an attachment counter of the install it was written
+ * on. On another install those numbers mean nothing, and a stale one could make a guarded replace think
+ * the layer was or was not edited. Drop it, and the older source fields that played the same part, so an
+ * imported layer reads as "no copy recorded" and can only be replaced by a person who says so.
+ */
+function dropCopyPoints(rec: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(rec.layers)) return rec;
+  const layers = rec.layers.map((l) => {
+    const layer = asRecord(l);
+    if (!layer) return l;
+    const out = { ...layer };
+    delete out.copyPoint;
+    // A move's state belongs to the install that ran it; an imported layer starts with none.
+    delete out.moveState;
+    const source = asRecord(out.source);
+    if (source) {
+      const src = { ...source };
+      delete src.copySyncVersion;
+      delete src.copiedAt;
+      out.source = src;
+    }
+    return out;
+  });
+  return { ...rec, layers };
+}
+
 export function cleanImportedItemData(
   item: { type: string; data: unknown },
   uploaded: ReadonlySet<string>,
@@ -131,7 +158,7 @@ export function cleanImportedItemData(
     // Names a user of the source install and is server state: drop it.
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[RULES_SET_BY];
-    data = rec;
+    data = dropCopyPoints(rec);
   }
   data = sanitizeAttributionInData(data);
   if (item.type === 'form') data = stampFormEngineVersion(data as Json);

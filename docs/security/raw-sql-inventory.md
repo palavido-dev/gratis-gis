@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**439 sites** in 86 files. The guard counts the same 439.
+**441 sites** in 87 files. The guard counts the same 441.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 362 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 364 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 218 |
+| item-scoped | 220 |
 | system | 134 |
 | external | 9 |
 | org-scoped | 27 |
@@ -349,6 +349,7 @@ the statement they set up.
 | 50f | `engine/data-layer.ts:1570` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
 | 50g | `engine/data-layer.ts:1580` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
 | 50h | `import-jobs/import-jobs.worker.ts:664` | pg | `assertUneditedSinceCopy` | feature_attachment | item and layer of the job being copied | **item-scoped** | Counts a layer's files when it was copied before attachment changes were counted, so the guard says it cannot tell. |
+| 50i | `engine/data-layer.ts:3837` | prisma | `readHashPage` | observation | scope `data_layer:<itemId>:<layerId>` from the route's item and layer, field names bound as an array | **item-scoped** | `GET items/:id/layers/:layerId/row-hashes`, after `assertV3Layer` read access, refused when the caller has an area or own-rows limit. Read only: latest live version per entity (a page stops after 32 MB of shapes), the named fields' jsonb type and text, and the shape as plain well known binary, for the row hash of a move to GratisGIS. All values bound. |
 | 51 | `engine/data-layer.ts:77` | raw | `expressionSqlFragment` | n/a (fragment) | n/a | **item-scoped** | `Prisma.raw` over SQL text from the expression compiler; values stay in params. Used by ExpressionsService.tileComputed for CH-V3R tiles. Compiler output is trusted, not re-audited here. |
 | 52 | `engine/data-layer.ts:679` | prisma | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |
 | 53 | `engine/data-layer.ts:715` | raw | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |
@@ -684,6 +685,7 @@ the statement they set up.
 | 368 | `data-layer/restore/restore-search.service.ts:612` | prisma | `sweep` | restore_search | none (no input) | **system** | Restore to a time, frozen search. Cron, leader only: deletes searches past expires_at. |
 | 369 | `data-layer/restore/restore-search.service.ts:616` | prisma | `sweep` | restore_search, item | none (no input) | **system** | Restore to a time, frozen search. Cron, leader only: finds searches whose layer is no longer in its item. |
 | 370 | `data-layer/restore/restore-search.service.ts:628` | prisma | `sweep` | restore_search | ids read by the previous statement, bound | **system** | Restore to a time, frozen search. Cron, leader only: deletes those searches. |
+| 371 | `data-layer/move-state.controller.ts:97` | prisma | `liveRows` | observation | item and layer of a move the caller may change in full (replace-import right), scope from `dataLayerScope` | **item-scoped** | Read only, inside the item row lock: counts the live features of the layer so a verified step must have compared exactly that many. All values bound. |
 
 ## Keeping this up to date
 

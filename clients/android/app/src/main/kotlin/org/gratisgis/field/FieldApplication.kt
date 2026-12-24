@@ -427,6 +427,8 @@ class FieldApplication : Application() {
     override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
     override suspend fun onDiscarded(row: QueueEntity) {
       for (hook in discardHooks) hook(row)
+      // A file only that write named has no place left: set it aside now, with no network.
+      accountScope()?.let { runCatching { org.gratisgis.field.feature.sync.EntryFileSweep.local(db, blobStore, row.collectionId, it) } }
     }
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
