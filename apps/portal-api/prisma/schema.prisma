@@ -125,6 +125,9 @@ enum NotificationType {
   feed_refresh_failing            @map("feed-refresh-failing")
   /// An AI assistant was connected to the recipient's account.
   assistant_connected             @map("assistant-connected")
+  /// A sign-in method's address now answers a private address, could not
+  /// be checked for days, or is back to normal. Sent to admins.
+  sign_in_address                 @map("sign-in-address")
 }
 
 /// Channel a notification is delivered through. Phase 1 ships email

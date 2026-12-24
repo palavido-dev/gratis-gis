@@ -11,7 +11,7 @@ import { operatorOrgId } from '../backup/operator-org.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
-import { KeycloakAdminService } from './keycloak-admin.service.js';
+import { KeycloakAdminService, type ProviderOwner } from './keycloak-admin.service.js';
 import { allowedOidcHosts } from './oidc-url.js';
 
 /** What a host name answers right now. */
@@ -55,8 +55,10 @@ export const PRIVATE_BEFORE_DISABLE = 2;
  *   network for good reasons.
  * - On a hosted install a method that belongs to an organization is also
  *   only reported, because the people of that organization may have no
- *   other way in. Only a method no organization is bound to is turned
- *   off, after two matching private answers in a row.
+ *   other way in. Only a method that Keycloak clearly says no organization
+ *   is bound to is turned off, after two matching private answers in a
+ *   row. If the owner could not be read (a failed or timed-out call, an
+ *   unexpected answer, an empty organization value), it is only reported.
  * - A name that does not answer at all (a DNS outage, a timeout) never
  *   changes anything. After three days of that, the admin is told once.
  *
@@ -121,9 +123,9 @@ export class ProviderAddressCheckService {
         this.unknownRuns.delete(provider.alias);
         const runs = (this.privateRuns.get(provider.alias) ?? 0) + 1;
         this.privateRuns.set(provider.alias, runs);
-        const owner = hosted ? await this.ownerOf(provider.orgSlug) : null;
+        const owner = hosted ? await this.ownerOf(provider.owner) : null;
         // Hosted: only a method nobody is bound to may be turned off.
-        const disable = hosted && runs >= PRIVATE_BEFORE_DISABLE && provider.orgSlug === null;
+        const disable = hosted && runs >= PRIVATE_BEFORE_DISABLE && provider.owner.state === 'none';
         // First sighting, then once a day while it lasts (hourly runs).
         if (runs === 1 || runs % 24 === 0 || disable) {
           this.log.error(
@@ -146,7 +148,7 @@ export class ProviderAddressCheckService {
         this.unknownRuns.set(provider.alias, runs);
         if (runs === UNKNOWN_NOTICE_AFTER) {
           this.log.warn(`Could not check the address of sign-in method '${provider.alias}' for ${runs} hours in a row.`);
-          const owner = hosted ? await this.ownerOf(provider.orgSlug) : null;
+          const owner = hosted ? await this.ownerOf(provider.owner) : null;
           await this.tell('sign_in_address_cannot_check', provider.alias, answers.find((a) => a.answer === 'unknown')!.host, owner, runs, false);
         }
         continue;
@@ -154,17 +156,17 @@ export class ProviderAddressCheckService {
       this.unknownRuns.delete(provider.alias);
       this.privateRuns.delete(provider.alias);
       if (this.alerted.delete(provider.alias)) {
-        const owner = hosted ? await this.ownerOf(provider.orgSlug) : null;
+        const owner = hosted ? await this.ownerOf(provider.owner) : null;
         await this.tell('sign_in_address_ok', provider.alias, hosts[0] ?? '', owner, 0, false);
       }
     }
     return turnedOff;
   }
 
-  /** The organization a method belongs to, or null when none does. */
-  private async ownerOf(slug: string | null): Promise<string | null> {
-    if (!slug) return null;
-    const row = await this.prisma.organization.findFirst({ where: { slug }, select: { id: true } });
+  /** The organization a method is bound to, or null when it is not bound or that is not known. */
+  private async ownerOf(owner: ProviderOwner): Promise<string | null> {
+    if (owner.state !== 'bound') return null;
+    const row = await this.prisma.organization.findFirst({ where: { slug: owner.slug }, select: { id: true } });
     return row?.id ?? null;
   }
 
@@ -205,7 +207,7 @@ export class ProviderAddressCheckService {
       });
       await this.notifications.notifyMany(
         admins.map((a) => a.id),
-        'backup_failed',
+        'sign_in_address',
         { kind, alias, host, turnedOff },
       );
     } catch (err) {

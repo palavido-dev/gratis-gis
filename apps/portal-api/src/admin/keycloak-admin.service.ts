@@ -1228,7 +1228,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * scheduled address re-check.
    */
   async listProviderAddresses(): Promise<
-    Array<{ alias: string; enabled: boolean; urls: string[]; orgSlug: string | null }>
+    Array<{ alias: string; enabled: boolean; urls: string[]; owner: ProviderOwner }>
   > {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
@@ -1243,29 +1243,38 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       config?: Record<string, string>;
     }>;
     const keys = ['authorizationUrl', 'tokenUrl', 'jwksUrl', 'userInfoUrl', 'logoutUrl'];
-    const out: Array<{ alias: string; enabled: boolean; urls: string[]; orgSlug: string | null }> = [];
+    const out: Array<{ alias: string; enabled: boolean; urls: string[]; owner: ProviderOwner }> = [];
     for (const row of rows) {
       if (typeof row.alias !== 'string' || row.alias.length === 0) continue;
-      // The organization a method belongs to is the one its "org" mapper assigns.
-      let orgSlug: string | null = null;
+      // The organization a method belongs to is the one its "org" mapper
+      // assigns. Anything but a clear answer is "unknown", never "none".
+      let owner: ProviderOwner = { state: 'unknown' };
       try {
         const m = await fetch(
           this.adminUrl(`/identity-provider/instances/${encodeURIComponent(row.alias)}/mappers`),
           { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
         );
         if (m.ok) {
-          const mappers = (await m.json()) as Array<{ config?: Record<string, string> }>;
-          const org = mappers.find((x) => x.config?.attribute === 'org');
-          orgSlug = org?.config?.['attribute.value']?.trim() || null;
+          const mappers: unknown = await m.json();
+          if (Array.isArray(mappers)) {
+            const org = (mappers as Array<{ config?: Record<string, string> } | null>).find(
+              (x) => x?.config?.attribute === 'org',
+            );
+            if (!org) owner = { state: 'none' };
+            else {
+              const slug = org.config?.['attribute.value'];
+              if (typeof slug === 'string' && slug.trim() !== '') owner = { state: 'bound', slug: slug.trim() };
+            }
+          }
         }
       } catch {
-        orgSlug = null;
+        owner = { state: 'unknown' };
       }
       out.push({
         alias: row.alias,
         enabled: row.enabled !== false,
         urls: keys.map((k) => row.config?.[k]?.trim() ?? '').filter(Boolean),
-        orgSlug,
+        owner,
       });
     }
     return out;
@@ -1938,6 +1947,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 }
 
 /** Rules for portal passwords: length, and not the username or email. */
+/** Which organization a sign-in method belongs to, as far as Keycloak could tell. */
+export type ProviderOwner = { state: 'bound'; slug: string } | { state: 'none' } | { state: 'unknown' };
+
 export const DEFAULT_PASSWORD_POLICY = 'length(12) and maxLength(128) and notUsername and notEmail';
 /** Realm attribute: present once the rules were set (or opted out), so a removal stays removed. */
 export const PASSWORD_POLICY_MARK = 'gratis.passwordPolicy';

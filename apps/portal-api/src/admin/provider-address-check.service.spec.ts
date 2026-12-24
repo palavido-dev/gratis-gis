@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ProviderOwner } from './keycloak-admin.service.js';
 import { answerFor, ProviderAddressCheckService, UNKNOWN_NOTICE_AFTER } from './provider-address-check.service.js';
 
 const pub = async () => ['203.0.113.10'];
@@ -12,11 +13,13 @@ const ACME = '00000000-0000-4000-8000-0000000000b2';
 const OTHER = '00000000-0000-4000-8000-0000000000c3';
 
 /** Two organizations on a hosted install: the operator and "acme". */
-function make(orgSlug: string | null = null) {
+function make(who: string | null | 'unknown' = null) {
+  const owner: ProviderOwner =
+    who === 'unknown' ? { state: 'unknown' } : who === null ? { state: 'none' } : { state: 'bound', slug: who };
   const keycloak = {
     isConfigured: () => true,
     listProviderAddresses: jest.fn(async () => [
-      { alias: 'corp', enabled: true, urls: ['https://login.example.org/auth', 'https://login.example.org/token'], orgSlug },
+      { alias: 'corp', enabled: true, urls: ['https://login.example.org/auth', 'https://login.example.org/token'], owner },
     ]),
     disableIdentityProvider: jest.fn(async () => undefined),
   };
@@ -90,6 +93,13 @@ describe('ProviderAddressCheckService', () => {
     for (let i = 0; i < 6; i++) await svc.check(priv, true);
     expect(keycloak.disableIdentityProvider).not.toHaveBeenCalled();
   });
+  it('hosted: a method whose owner could not be read is never turned off, only reported to the operator', async () => {
+    const { svc, keycloak, audit, notifications } = make('unknown');
+    for (let i = 0; i < 6; i++) await svc.check(priv, true);
+    expect(keycloak.disableIdentityProvider).not.toHaveBeenCalled();
+    expect((audit.record.mock.calls[0] as unknown[])[0]).toEqual(expect.objectContaining({ orgId: OP }));
+    expect(notifications.notifyMany).toHaveBeenCalledWith([`admin-of-${OP}`], 'sign_in_address', expect.anything());
+  });
   it('hosted: the audit entry goes to the owning organization only, never to another one', async () => {
     const { svc, audit } = make('acme');
     await svc.check(priv, true);
@@ -115,6 +125,7 @@ describe('ProviderAddressCheckService', () => {
     expect(notifications.notifyMany).toHaveBeenCalledTimes(2);
     const ids = (notifications.notifyMany.mock.calls[0] as unknown[])[0] as string[];
     expect(ids.sort()).toEqual([`admin-of-${ACME}`, `admin-of-${OP}`].sort());
+    expect((notifications.notifyMany.mock.calls[0] as unknown[])[1]).toBe('sign_in_address');
   });
   it('says when it is over', async () => {
     const { svc, notifications } = make(null);
