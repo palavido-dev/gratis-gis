@@ -27,3 +27,11 @@ describe('entry ids', () => {
     expect(() => cleanEntryProperties({ 'visits[~3f9a].photo': [] })).toThrow(/entry of a repeating group/);
   });
 });
+
+it('keeps a key named __proto__ as plain data and never changes the prototype', () => {
+  const input = JSON.parse('{"a":[{"_eid":"x","__proto__":{"polluted":true}}]}') as Record<string, unknown>;
+  const out = stripEntryIds(input) as { a: Array<Record<string, unknown>> };
+  expect(Object.getPrototypeOf(out.a[0])).toBe(Object.prototype);
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  expect(Object.keys(out.a[0]!)).toEqual(['__proto__']);
+});

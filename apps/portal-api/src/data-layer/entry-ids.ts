@@ -13,12 +13,12 @@ export const ENTRY_ID_KEY = '_eid';
 export function stripEntryIds<T>(value: T): T {
   if (Array.isArray(value)) return value.map((v) => stripEntryIds(v)) as unknown as T;
   if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k === ENTRY_ID_KEY) continue;
-      out[k] = stripEntryIds(v);
-    }
-    return out as T;
+    // fromEntries defines each key as an own property, so a key such as __proto__ stays plain data.
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([k]) => k !== ENTRY_ID)
+        .map(([k, v]) => [k, stripEntryIds(v)]),
+    ) as T;
   }
   return value;
 }
