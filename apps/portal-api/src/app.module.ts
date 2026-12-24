@@ -68,6 +68,7 @@ import { GuestGuard } from './auth/guest.guard.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { OrgFinderModule } from './org-finder/org-finder.module.js';
 import { OrgInviteModule } from './org-invite/org-invite.module.js';
+import { SourceFingerprintModule } from './source-fingerprint/source-fingerprint.module.js';
 import { CustomDomainModule } from './custom-domain/custom-domain.module.js';
 import { CustomSigninModule } from './custom-signin/custom-signin.module.js';
 import { OauthModule } from './oauth/oauth.module.js';
@@ -161,6 +162,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     // "Find my organization" on the shared address (multi mode only).
     OrgFinderModule,
     OrgInviteModule,
+    SourceFingerprintModule,
     CustomDomainModule,
     CustomSigninModule,
     OauthModule,

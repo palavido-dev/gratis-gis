@@ -1,0 +1,37 @@
+name: Question type parity
+
+# Every form question type must be answerable on the web, on Android and on
+# iPhone. This fails a pull request that adds a type to the form schema
+# without both phones naming it, or that leaves a listed gap in
+# docs/question-type-exceptions.json after it was fixed. It needs only Node,
+# so it never starts a macOS or emulator job. The per-surface tests read the
+# same list (fixtures/every-question-type.json).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  question-types:
+    name: Question type parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Self-test
+        run: node scripts/check-question-type-parity.mjs --self-test
+
+      - name: Every question type is answerable everywhere, or listed
+        run: node scripts/check-question-type-parity.mjs
+
+      - name: The shared test form is current
+        run: node scripts/gen-question-type-fixture.mjs --check

@@ -45,6 +45,12 @@ enum MapDescriptors {
         return "\(apiBase.trimmingCharacters(in: .whitespaces).trimmingTrailingSlashes())/basemaps/\(itemId)/native-style"
     }
 
+    /// A zoom level the portal sent, or nil when it is missing, not a whole number, or not a sane level.
+    static func zoomLevel(_ v: JSONValue?) -> Int? {
+        guard case .number(let d)? = v, d == d.rounded(), d >= 0, d <= 24 else { return nil }
+        return Int(d)
+    }
+
     /// The basemap item's `data` as a raster template or a style URL. A keyed basemap draws only from the copy
     /// the server filled the key into. WMS is not drawn yet: that returns nil, and the map falls back to
     /// "no basemap here" rather than guessing.
@@ -57,7 +63,7 @@ enum MapDescriptors {
             guard let url = keyed ? data["resolvedTileUrl"]?.stringValue : data["tileUrl"]?.stringValue else { return nil }
             // Archive URLs the portal itself would read with its pmtiles protocol are not a tile template.
             if url.hasPrefix("pmtiles://") || url.hasPrefix("cog://") { return nil }
-            return OnlineBasemap(tileUrl: url, styleUrl: nil, attribution: attribution)
+            return OnlineBasemap(tileUrl: url, styleUrl: nil, attribution: attribution, maxZoom: zoomLevel(data["imageryMaxZoom"]))
         case "style-url":
             guard let stored = keyed ? data["resolvedStyleUrl"]?.stringValue : data["styleUrl"]?.stringValue else { return nil }
             // A style kept with addresses relative to the portal is served again by the portal with them made
@@ -107,6 +113,7 @@ enum MapDescriptors {
             if let v = b.tileUrl { o["tileUrl"] = .string(v) }
             if let v = b.styleUrl { o["styleUrl"] = .string(v) }
             if let v = b.attribution { o["attribution"] = .string(v) }
+            if let v = b.maxZoom { o["maxZoom"] = .number(Double(v)) }
             return .object(o)
         }
         var root: [String: JSONValue] = [:]
@@ -125,7 +132,7 @@ enum MapDescriptors {
     static func decode(_ root: JSONValue) -> MapDescriptor {
         func basemap(_ o: JSONValue?) -> OnlineBasemap? {
             guard let o, o.objectValue != nil else { return nil }
-            return OnlineBasemap(tileUrl: o["tileUrl"]?.stringValue, styleUrl: o["styleUrl"]?.stringValue, attribution: o["attribution"]?.stringValue)
+            return OnlineBasemap(tileUrl: o["tileUrl"]?.stringValue, styleUrl: o["styleUrl"]?.stringValue, attribution: o["attribution"]?.stringValue, maxZoom: zoomLevel(o["maxZoom"]))
         }
         let layers: [MapLayerRef] = (root["layers"]?.arrayValue ?? []).compactMap { o in
             guard let id = o["dataLayerId"]?.stringValue, let key = o["layerKey"]?.stringValue else { return nil }
@@ -216,6 +223,8 @@ enum BasemapStyles {
     static func onlineRaster(_ b: OnlineBasemap, glyphs: String? = nil) -> String {
         var source: [String: JSONValue] = ["type": .string("raster"), "tiles": .array([.string(b.tileUrl ?? "")]), "tileSize": .number(256)]
         if let a = b.attribution, !a.trimmingCharacters(in: .whitespaces).isEmpty { source["attribution"] = .string(a) }
+        // Past this level the map stretches the last tile instead of asking for ones that do not exist.
+        if let z = b.maxZoom { source["maxzoom"] = .number(Double(z)) }
         return style(sources: [sourceId: .object(source)], layers: [
             backgroundLayer(),
             .object(["id": .string("gg-basemap-raster"), "type": .string("raster"), "source": .string(sourceId)]),
