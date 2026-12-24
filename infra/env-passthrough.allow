@@ -213,3 +213,7 @@ SCRIPT_NET_CIDR nas the NAS stack has no script network, so there is nothing to 
 OFFLINE_IMAGERY_CONCURRENCY both tuning knob for parallel imagery requests in an offline map build (default 8, 1 to 16); lower it only if a tile source objects; not an operator setting
 GRATIS_DUCKDB_CHECK both test only; turns on the /dev/duckdb-check page that CI uses, never set on an install
 ISOLATION_MANAGED_ADMIN both test only; builds the isolation test database with non-superuser owner and administrator logins, as a managed server does
+
+# Upload cap per person (#1896). The VPS stack passes it through; the NAS stack runs the
+# 100 GB default until the NAS compose revision changes (rides with #1710).
+GRATIS_MAX_OPEN_UPLOAD_GB nas default of 100 GB applies on NAS installs; passthrough follows with the NAS compose revision
