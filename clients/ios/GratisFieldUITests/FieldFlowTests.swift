@@ -342,7 +342,7 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(waitFor(save, 10, "the form has no Save draft"))
         save.tap()
         sleep(2)
-        let back = app.buttons["Back"]
+        let back = app.buttons["Back"].firstMatch
         XCTAssertTrue(waitFor(back, 10, "the form has no Back"))
         back.tap()
         let chip = app.buttons["Drafts"]
