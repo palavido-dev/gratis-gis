@@ -47,7 +47,27 @@ suspend fun MissingFile.lostQuestions(db: FieldDatabase, row: QueueEntity, scope
       if (entries.isNotEmpty() && entries.any { PendingFiles.idOf(it) == null }) entries.forEach { walk(it, out) } else out.add(key)
     }
   }
-  return buildList { walk(props, this) }.filter { !it.startsWith("_") }.distinct()
+  val labels = questionLabels(db, row)
+  return buildList { walk(props, this) }.filter { !it.startsWith("_") }.distinct().map { labels[it] ?: it }
+}
+
+/** The form's own words for each question, by the key its answer is stored under; empty when the layer has no saved form. */
+private suspend fun questionLabels(db: FieldDatabase, row: QueueEntity): Map<String, String> {
+  val formId = db.layers().get(row.collectionId, row.dataLayerId, row.layerKey)?.boundFormItemId ?: return emptyMap()
+  val schema = db.forms().get(formId)?.schemaJson?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: return emptyMap()
+  val out = HashMap<String, String>()
+  fun text(o: JsonObject, k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+  fun visit(el: kotlinx.serialization.json.JsonElement?) {
+    for (e in (el as? kotlinx.serialization.json.JsonArray).orEmpty()) {
+      val q = e as? JsonObject ?: continue
+      val key = text(q["bindTo"] as? JsonObject ?: JsonObject(emptyMap()), "column") ?: text(q, "id")
+      val label = text(q, "label")
+      if (key != null && !label.isNullOrBlank()) out.putIfAbsent(key, label)
+      visit(q["children"])
+    }
+  }
+  visit(schema["questions"])
+  return out
 }
 
 /** The part of the entry-file sweep that needs no network, for right after the person discards a write. */

@@ -50,6 +50,29 @@ extension MissingFile {
         }
         var out: [String] = []
         walk(props, &out)
+        let labels = await questionLabels(db: db, row: row)
+        return out.map { labels[$0] ?? $0 }
+    }
+
+    /// The form's own words for each question, by the key its answer is stored under; empty when the layer has no saved form.
+    private static func questionLabels(db: FieldDatabase, row: QueueRecord) async -> [String: String] {
+        guard let layer = ((try? await db.layers(collectionId: row.collectionId)) ?? []).first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey }),
+              let formId = layer.boundFormItemId,
+              let form = try? await db.form(id: formId),
+              case .object(let schema)? = JSONValue.parse(form.schemaJson) else { return [:] }
+        var out: [String: String] = [:]
+        func text(_ o: JSONObject, _ k: String) -> String? { if case .string(let s)? = o[k] { return s } else { return nil } }
+        func visit(_ el: JSONValue?) {
+            guard case .array(let items)? = el else { return }
+            for item in items {
+                guard case .object(let q) = item else { continue }
+                var key = text(q, "id")
+                if case .object(let bind)? = q["bindTo"], let column = text(bind, "column") { key = column }
+                if let key, let label = text(q, "label"), !label.isEmpty, out[key] == nil { out[key] = label }
+                visit(q["children"])
+            }
+        }
+        visit(schema["questions"])
         return out
     }
 }
