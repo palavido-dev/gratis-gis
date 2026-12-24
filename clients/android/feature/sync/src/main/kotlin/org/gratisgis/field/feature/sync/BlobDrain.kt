@@ -291,6 +291,19 @@ internal class BlobDrain(
     for (id in ids) blobs.delete(id)
   }
 
+  /**
+   * Remove the files a write that has landed sent, except a file of an entry another unsent write of the record still
+   * holds: that write places it too (the descriptor is kept by its storage key), and the last one to land removes it.
+   */
+  suspend fun deleteBlobsOf(row: QueueEntity, ids: List<String>) {
+    val elsewhere = entryIdsElsewhere(row)
+    for (id in ids) {
+      val key = db.blobs().get(id)?.fieldKey
+      if (key != null && EntryFiles.isEntryKey(key) && EntryFiles.idsInKey(key).all { it in elsewhere }) continue
+      blobs.delete(id)
+    }
+  }
+
   /** An update never takes a photo an insert already carried; an insert takes it again when it is retried. */
   private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> {
     val present = entryIdsOf(row)
@@ -298,11 +311,17 @@ internal class BlobDrain(
       it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD &&
         // A file with no place left in its record is never sent.
         !BlobStates.isStranded(it.state, it.failureJson) &&
-        (row.op == "insert" || it.state != BlobStates.INSERT_SENT) &&
+        // (A file of an entry is placed by every write that holds the entry, de-duplicated by its storage key.)
+        (row.op == "insert" || it.state != BlobStates.INSERT_SENT || EntryFiles.isEntryKey(it.fieldKey!!)) &&
         // A file of an entry goes with the write that holds the entry, and only while the entry is still there.
         (if (EntryFiles.isEntryKey(it.fieldKey!!)) EntryFiles.idsInKey(it.fieldKey!!).all { id -> id in present } else true)
     }
   }
+
+  /** The entry ids held by the other unsent writes of the same record: an edit made while an earlier one still waits carries them too. */
+  private suspend fun entryIdsElsewhere(row: QueueEntity): Set<String> =
+    db.queue().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)
+      .filter { it.id != row.id }.flatMap { entryIdsOf(it) }.toSet()
 
   private fun entryIdsOf(row: QueueEntity): Set<String> =
     row.propertiesJson?.let { runCatching { EntryFiles.all(Json.parseToJsonElement(it)) }.getOrNull() }.orEmpty()
@@ -314,7 +333,8 @@ internal class BlobDrain(
    */
   suspend fun flagOrphanEntryFiles(row: QueueEntity, scope: AccountScope): Int {
     if (row.op != "insert" && row.op != "update") return 0
-    val present = entryIdsOf(row)
+    // An entry another unsent write of the record holds still has a place: its files wait for that write.
+    val present = entryIdsOf(row) + entryIdsElsewhere(row)
     var n = 0
     for (b in db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)) {
       val key = b.fieldKey ?: continue
@@ -332,9 +352,15 @@ internal class BlobDrain(
    */
   suspend fun flagUnplacedEntryFiles(row: QueueEntity, scope: AccountScope, keys: Set<String>): Set<String> {
     val out = mutableSetOf<String>()
+    val elsewhere = entryIdsElsewhere(row)
     for (b in db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)) {
       val key = b.fieldKey ?: continue
       if (key !in keys || !scope.ownsBlob(b)) continue
+      // Another unsent write of the record still holds the entry: its file is left alone for that write, not flagged.
+      if (EntryFiles.idsInKey(key).all { it in elsewhere }) {
+        out += b.id
+        continue
+      }
       db.blobs().settle(b.id, BlobStates.FAILED, b.retryCount, message(BlobStates.ENTRY_GONE, "error" to JsonPrimitive("The entry this file was taken for is not in the version you kept.")).toString())
       out += b.id
     }

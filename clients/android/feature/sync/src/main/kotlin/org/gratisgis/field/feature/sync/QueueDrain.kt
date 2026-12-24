@@ -148,11 +148,11 @@ class QueueDrain(
             pruneUndownloaded(record.collectionId)
             // Only the files this insert sent. A photo released by a later edit of the feature (its
             // own update row) must survive, and an insert that had already landed sent none now.
-            runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
+            runCatching { blobDrain.deleteBlobsOf(record, outcome.photoIds) }
           }
           // An update deletes only the files it sent: a photo released for a second edit that
           // was saved while this one was in flight belongs to that edit's own row.
-          if (record.op == "update") runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
+          if (record.op == "update") runCatching { blobDrain.deleteBlobsOf(record, outcome.photoIds) }
           synced += 1
           if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent, scope)
           if (record.op == "delete" && !cacheIsAnothers(record.collectionId, scope)) runCatching {

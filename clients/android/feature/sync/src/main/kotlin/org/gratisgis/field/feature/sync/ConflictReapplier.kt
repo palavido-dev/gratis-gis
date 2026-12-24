@@ -119,7 +119,7 @@ class ConflictReapplier(
       return ReapplyOutcome.StillInConflict
     }
     db.queue().delete(row.collectionId, row.id)
-    if (photoIds.isNotEmpty()) runCatching { blobDrain?.deleteBlobs(photoIds) }
+    if (photoIds.isNotEmpty()) runCatching { blobDrain?.deleteBlobsOf(row, photoIds) }
     return ReapplyOutcome.Cleared
   }
 

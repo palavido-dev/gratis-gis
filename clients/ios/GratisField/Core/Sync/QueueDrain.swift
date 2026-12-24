@@ -235,7 +235,7 @@ final class QueueDrain {
                 if record.op == "insert" { unsentInserts.remove(RelatedLinks.normalizeKey(record.globalId)) }
                 if record.op == "insert" {
                     // Only the files this insert sent: they are on the server with the feature now.
-                    for id in photoIds { await blobs?.delete(id) }
+                    await deleteSent(photoIds, of: record, scope: scope)
                 } else if record.op == "delete" {
                     // Gone on the portal: gone from the map and the details sheet now, not at the next pull.
                     if await ownsCache(record, scope) {
@@ -244,7 +244,7 @@ final class QueueDrain {
                     }
                 } else {
                     // The photos this update sent are on the server with the feature now.
-                    for id in photoIds { await blobs?.delete(id) }
+                    await deleteSent(photoIds, of: record, scope: scope)
                     // Later edits of the feature were read against the old version: move them onto the one this wrote, so
                     // they do not conflict with this device's own write.
                     let ownsIt = await ownsCache(record, scope)
@@ -491,6 +491,23 @@ final class QueueDrain {
             }
     }
 
+    /// Remove the files a write that has landed sent, except a file of an entry another unsent write of the record still holds: that
+    /// write places it too (the descriptor is kept by its storage key), and the last one to land removes it.
+    private func deleteSent(_ ids: [String], of r: QueueRecord, scope: AccountScope) async {
+        let elsewhere = await entryIdsElsewhere(r, scope: scope)
+        for id in ids {
+            if let key = (try? await db.blob(id: id))?.fieldKey, EntryFiles.isEntryKey(key), EntryFiles.idsInKey(key).allSatisfy({ elsewhere.contains($0) }) { continue }
+            await blobs?.delete(id)
+        }
+    }
+
+    /// The entry ids held by the other unsent writes of the same record: an edit made while an earlier one still waits carries them too.
+    private func entryIdsElsewhere(_ r: QueueRecord, scope: AccountScope) async -> Set<String> {
+        let rows = (try? await db.queuedRows(scope: scope)) ?? []
+        return rows.filter { $0.id != r.id && $0.collectionId == r.collectionId && $0.dataLayerId == r.dataLayerId && $0.layerKey == r.layerKey && $0.globalId == r.globalId }
+            .reduce(into: Set<String>()) { $0.formUnion(entryIds($1)) }
+    }
+
     private func entryIds(_ r: QueueRecord) -> Set<String> {
         r.propertiesJson.flatMap { JSONValue.parse($0) }.map { EntryFiles.all($0) } ?? []
     }
@@ -500,7 +517,8 @@ final class QueueDrain {
     /// as needing attention and stays on the phone.
     private func flagOrphanEntryFiles(_ r: QueueRecord, scope: AccountScope) async {
         guard r.op == "insert" || r.op == "update" else { return }
-        let present = entryIds(r)
+        // An entry another unsent write of the record holds still has a place: its files wait for that write.
+        let present = entryIds(r).union(await entryIdsElsewhere(r, scope: scope))
         for b in (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [] {
             guard let key = b.fieldKey, EntryFiles.isEntryKey(key), scope.ownsBlob(b), b.state != BlobStates.held, !BlobStates.isStranded(state: b.state, failureJson: b.failureJson) else { continue }
             if EntryFiles.idsInKey(key).allSatisfy({ present.contains($0) }) { continue }
@@ -1057,10 +1075,17 @@ extension QueueDrain {
                         }
                         properties = .object(o)
                         let left = Set(entryAnswers.keys).subtracting(placeable.keys)
-                        if !left.isEmpty {
+                        let elsewhere = await entryIdsElsewhere(row, scope: scope)
+                        // An entry another unsent write still holds keeps its file for that write: not flagged, not deleted.
+                        for key in left where EntryFiles.idsInKey(key).allSatisfy({ elsewhere.contains($0) }) {
+                            for b in (try? await db.blobs(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)) ?? []
+                            where b.fieldKey == key { photoIds.removeAll { $0 == b.id } }
+                        }
+                        let stranded = left.filter { key in !EntryFiles.idsInKey(key).allSatisfy { elsewhere.contains($0) } }
+                        if !stranded.isEmpty {
                             let reason = Self.message(BlobStates.entryGone, ["error": "The entry this file was taken for is not in the version you kept."]).jsonString
                             for b in (try? await db.blobs(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)) ?? []
-                            where b.fieldKey.map({ left.contains($0) }) == true && scope.ownsBlob(b) {
+                            where b.fieldKey.map({ stranded.contains($0) }) == true && scope.ownsBlob(b) {
                                 try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))
                                 photoIds.removeAll { $0 == b.id }
                             }
@@ -1098,7 +1123,7 @@ extension QueueDrain {
             return .stillInConflict
         }
         try await db.deleteQueueRow(collectionId: row.collectionId, id: row.id)
-        for id in photoIds { await blobs?.delete(id) }
+        await deleteSent(photoIds, of: row, scope: scope)
         // The copy on the phone follows what the portal holds now, so the map shows it before the next pull.
         if await ownsCache(row, scope) {
             switch plan {

@@ -236,4 +236,78 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertEqual(kept?.state, BlobStates.failed)
         XCTAssertTrue(OutboxViewModel.isStranded(kept!), "the Outbox lists it under what needs the person")
     }
+
+    // MARK: offline orders with more than one unsent write of the same record
+
+    private let one = #"{"visits":[{"_eid":"aaa","note":"one"}]}"#
+    private let two = #"{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"}]}"#
+
+    /// A second unsent write of the same record, queued after the first.
+    private func addRow(_ db: FieldDatabase, id: String, op: String, properties: String, at: String) async throws {
+        try await db.saveQueueRow(QueueRecord(
+            id: id, collectionId: "c1", op: op, dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+            geometryJson: #"{"type":"Point","coordinates":[1,2]}"#, propertiesJson: properties, queuedAt: at,
+            schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
+            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
+    }
+
+    func testASecondOfflineEditThatAddsAnEntryWithAPhotoKeepsItsPhotoWhenTheFirstEditSendsFirst() async throws {
+        let (db, store, files) = try await world(properties: one, keys: ["visits[~bbb].photo"], op: "update")
+        try await addRow(db, id: "q2", op: "update", properties: two, at: "2026-12-19T11:00:00.000Z")
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 2)
+        XCTAssertFalse(api.patched.first?.jsonString.contains("storage.test") ?? true, "the first edit does not carry the second edit's photo")
+        XCTAssertTrue(api.patched.last?.jsonString.contains("storage.test") ?? false, "the second edit carries it")
+        let left = try await db.blob(id: files[0].id)
+        XCTAssertNil(left)
+    }
+
+    func testAnEditThatAddsAnEntryWithAPhotoToAnUnsentNewRecordKeepsItsPhoto() async throws {
+        let (db, store, files) = try await world(properties: one, keys: ["visits[~bbb].photo"], op: "insert")
+        try await addRow(db, id: "q2", op: "update", properties: two, at: "2026-12-19T11:00:00.000Z")
+        let api = EntryAPI()
+        _ = try await drain(db, store, api)
+        let b = try await db.blob(id: files[0].id)
+        XCTAssertFalse(b.map { OutboxViewModel.isStranded($0) } ?? false, "never flagged while the edit holds its entry")
+        XCTAssertFalse(api.sentProperties.last?.jsonString.contains("storage.test") ?? false, "the insert does not take the edit's photo")
+    }
+
+    func testAFileHeldForAnEditStillOpenOnScreenIsLeftAloneWhenTheEarlierEditSends() async throws {
+        let (db, store, files) = try await world(properties: one, keys: ["visits[~bbb].photo"], op: "update")
+        try await db.setBlobState(id: files[0].id, state: BlobStates.held)
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        let held = try await db.blob(id: files[0].id)
+        XCTAssertEqual(held?.state, BlobStates.held)
+    }
+
+    func testAConflictOnTheFirstEditKeepsAFileThatAWaitingEditStillHoldsWhicheverSideIsKept() async throws {
+        for keepMine in [true, false] {
+            let (db, store, files) = try await world(properties: two, keys: ["visits[~bbb].photo"], op: "update")
+            try await addRow(db, id: "q2", op: "update", properties: two, at: "2026-12-19T11:00:00.000Z")
+            let first = try await db.queuedRows(scope: scope).first { $0.id == "q1" }!
+            let api = EntryAPI()
+            let props = keepMine ? JSONValue.parse(two)! : JSONValue.parse(#"{"note":"theirs"}"#)!
+            let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: props, geometry: nil, baseObservationId: "obs")
+            _ = try await reapplier(db, store, api).reapply(first, plan: plan, scope: scope)
+            let kept = try await db.blob(id: files[0].id)
+            XCTAssertNotNil(kept, "kept for the waiting edit (keepMine=\(keepMine))")
+            XCTAssertFalse(kept.map { OutboxViewModel.isStranded($0) } ?? true)
+            XCTAssertFalse(api.patched.last?.jsonString.contains("_eid") ?? false)
+        }
+    }
+
+    func testAnEntryTheSecondEditRemovesTakesItsPhotoBeforeEitherEditSends() async throws {
+        let (db, store, files) = try await world(properties: two, keys: ["visits[~bbb].photo"], op: "update")
+        let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", featureId: "f1")
+        await support.deleteEntryFiles(ids: ["bbb"])
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone)
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertFalse(api.patched.last?.jsonString.contains("storage.test") ?? false)
+    }
 }

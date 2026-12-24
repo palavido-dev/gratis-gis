@@ -813,6 +813,103 @@ class PhotoCaptureTest {
     assertTrue(BlobStates.isStranded(kept.state, kept.failureJson))
   }
 
+  private val oneEntry = """{"visits":[{"_eid":"aaa","note":"one"}]}"""
+  private val twoEntries = """{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"}]}"""
+
+  private fun blobsLeft() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+
+  private fun patchBodies(globalId: String) =
+    portal.requests.filter { it.method == "PATCH" && it.path.endsWith("/features/$globalId") && it.body != null }.map { it.body!! }
+
+  @Test
+  fun aSecondOfflineEditThatAddsAnEntryWithAPhotoKeepsItsPhotoWhenTheFirstEditSendsFirst() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = oneEntry)
+    seedInsert(globalId, op = "update", properties = twoEntries)
+    seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
+
+    assertEquals(2, drain().synced)
+
+    val bodies = patchBodies(globalId)
+    assertFalse("the first edit does not carry the second edit's photo", bodies.first().contains("fixture/"))
+    assertTrue("the second edit carries it", bodies.last().contains("fixture/"))
+    assertTrue(blobsLeft().isEmpty())
+  }
+
+  @Test
+  fun anEditThatAddsAnEntryWithAPhotoToAnUnsentNewRecordKeepsItsPhoto() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, properties = oneEntry)
+    seedInsert(globalId, op = "update", properties = twoEntries)
+    seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
+
+    drain()
+
+    assertTrue("the insert did not take or flag the edit's photo", blobsLeft().none { it.state == BlobStates.FAILED })
+    assertTrue(portal.requests.none { it.method == "POST" && it.path.endsWith("/features") && it.body!!.contains("fixture/") })
+    assertTrue("the edit's photo went with the edit", patchBodies(globalId).any { it.contains("fixture/") } || blobsLeft().isNotEmpty())
+  }
+
+  @Test
+  fun aFileHeldForAnEditStillOpenOnScreenIsLeftAloneWhenTheEarlierEditSends() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = oneEntry)
+    val held = seedBlob(globalId, "open", state = BlobStates.HELD, fieldKey = "visits[~bbb].photo")
+
+    assertEquals(1, drain().synced)
+
+    assertTrue(held.isFile)
+    assertEquals(BlobStates.HELD, blobsLeft().single().state)
+  }
+
+  private fun parkedPlan(globalId: String, props: String) = org.gratisgis.field.feature.sync.ConflictReapplyPlan.Patch(
+    globalId, Json.parseToJsonElement(props).jsonObject, null, "obs-theirs",
+  )
+
+  private fun reapply(globalId: String, plan: org.gratisgis.field.feature.sync.ConflictReapplyPlan) {
+    val row = queuedRow(globalId)
+    runBlocking(Dispatchers.IO) {
+      PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
+        org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope) { true }.apply(row, plan)
+      }
+    }
+  }
+
+  @Test
+  fun aConflictOnTheFirstEditKeepsAFileThatAWaitingEditStillHolds() {
+    for (keepMine in listOf(true, false)) {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).forEach { app.db.queue().delete(it.collectionId, it.id) } }
+      runBlocking(Dispatchers.IO) { app.db.blobs().all().forEach { app.db.blobs().delete(it.id) } }
+      FixtureSession.install(signedIn = true)
+      val globalId = UUID.randomUUID().toString()
+      seedInsert(globalId, op = "update", properties = twoEntries)
+      seedInsert(globalId, op = "update", properties = twoEntries)
+      seedBlob(globalId, "shared", fieldKey = "visits[~bbb].photo")
+      // Edit one is the parked one; keep mine holds the entry, keep theirs does not. Edit two still holds it either way.
+      reapply(globalId, parkedPlan(globalId, if (keepMine) twoEntries else """{"note":"theirs"}"""))
+      val left = blobsLeft()
+      assertEquals("the file is kept for the waiting edit (keepMine=$keepMine)", 1, left.size)
+      assertTrue("never flagged while another write holds the entry", left.none { BlobStates.isStranded(it.state, it.failureJson) })
+    }
+  }
+
+  @Test
+  fun anEntryTheSecondEditRemovesTakesItsPhotoBeforeEitherEditSends() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = twoEntries)
+    seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
+    runBlocking(Dispatchers.IO) {
+      app.blobStore.deleteEntryFiles(scope, FixturePortal.Ids.COLLECTION, FixturePortal.Ids.DATA_LAYER, "points", globalId, setOf("bbb"))
+    }
+    assertTrue(blobsLeft().isEmpty())
+    assertEquals(1, drain().synced)
+    assertFalse(patchBodies(globalId).last().contains("fixture/"))
+  }
+
   private fun queuedRow(globalId: String) = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).first { it.globalId == globalId } }
 
   @Test
