@@ -454,9 +454,16 @@ fi
 # restore that ran the role script first). Skipped when nothing is set up yet.
 GG_MULTI_ROLES="$(gg_multi_roles infra/.env.prod)"
 if [[ -n "$GG_MULTI_ROLES" && -f infra/postgres/multi-grants-check.sql ]]; then
-  if GG_GRANT_PROBLEMS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
-      "psql \"\${MIGRATE_DATABASE_URL:-\$DATABASE_URL}\" -At -v ON_ERROR_STOP=1 -v app=${GG_MULTI_ROLES% *} -v sys=${GG_MULTI_ROLES#* }" \
-      < infra/postgres/multi-grants-check.sql 2>/dev/null)" && [[ -n "$GG_GRANT_PROBLEMS" ]]; then
+  # The login names go in as arguments, not into the command text.
+  GG_GRANT_RC=0
+  GG_GRANT_PROBLEMS="$("${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh portal-api -c \
+      'psql "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" -At -v ON_ERROR_STOP=1 -v "app=$1" -v "sys=$2"' sh \
+      "${GG_MULTI_ROLES% *}" "${GG_MULTI_ROLES#* }" \
+      < infra/postgres/multi-grants-check.sql 2>/dev/null)" || GG_GRANT_RC=$?
+  if [[ "$GG_GRANT_RC" -ne 0 ]]; then
+    echo "WARNING: could not check the grants of the app and system logins (the database was not reachable" >&2
+    echo "  from here, or the query failed). The check runs in doctor.sh too; run it before real use." >&2
+  elif [[ -n "$GG_GRANT_PROBLEMS" ]]; then
     echo "FATAL: the app or system login can get around the row policy on feature_current:" >&2
     echo "$GG_GRANT_PROBLEMS" | sed 's/^/  /' >&2
     echo "  Run infra/postgres/create-db-roles.sh again (it repeats the revokes), then deploy." >&2

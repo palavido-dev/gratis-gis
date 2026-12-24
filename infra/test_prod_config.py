@@ -435,6 +435,12 @@ class MultiGrantsCheckTests(unittest.TestCase):
             self.assertIn("gg_multi_roles", text, name)
         self.assertTrue((INFRA / "postgres" / "multi-grants-check.sql").is_file())
 
+    def test_deploy_warns_when_the_grants_check_cannot_run_and_passes_names_as_arguments(self):
+        text = (INFRA / "deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("could not check the grants", text)
+        self.assertIn('-v "app=$1" -v "sys=$2"', text)
+        self.assertNotIn("app=${GG_MULTI_ROLES", text)
+
 
 if __name__ == "__main__":
     unittest.main()
