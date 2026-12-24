@@ -156,7 +156,7 @@ Same layer item and map, sent from the demo portal after the fixes were merged. 
 | --- | --- |
 | Web map | Fixed. It opens in Map Viewer with the Topographic basemap, the trees drawn in colour by condition, and the start view on the town. |
 | Pick lists | Fixed. Species (a shared pick list item, 14 entries), condition, planting site, action needed and the yes/no field arrive as lists. A number range (trunk diameter) arrives as a range. Fields that had no pick list stay plain text. |
-| Multiple choice field | Sent as one text of 4000 characters, with no list. Its choices in a plain text field description did **not** show in the Data tab, which reads "A brief description of the item is not available". The description is now written in the JSON text format Map Viewer keeps; not yet confirmed live. |
+| Multiple choice field | Sent as one text of 4000 characters, with no list. Its choices in a plain text field description did **not** show in the Data tab, which reads "A brief description of the item is not available". The description is now written in the JSON text format Map Viewer keeps; confirmed in the fourth run. |
 
 ### Fourth run, with the final fixes
 
@@ -167,7 +167,7 @@ A made-up test layer with four points, a pick list item of 5,001 entries used by
 | Pick list of 5,001 entries | Accepted. The field shows as "List (5001)" and the table shows the labels. The dry run says that ArcGIS may refuse or slow down with a list that long. |
 | Value that is not in its list | Sent as it is and kept. The table shows the raw value, and ArcGIS raised no error. The dry run counts such values and says so. |
 | Multiple choice field | Arrives as one text with no list. Its choices show in the field description in the Data tab, with the value type "Type or Category", once the description is written as JSON (a value and a value type). |
-| Angle brackets in a description | Replaced by look-alike single quotation marks, so "<5 cm" keeps its meaning. The signs for less or equal and greater or equal pass through. |
+| Angle brackets in a description | Replaced by single angle quotation marks (‹ ›), so "<5 cm" keeps its meaning. The signs for less or equal and greater or equal pass through. |
 | Long choice list | The description is cut at the end of an entry and ends with "and more", within the length limit. |
 
 Anyone who can see the ArcGIS layer can see every label in its pick lists. Still to check live: the popup fields, a long text value over 4000 characters, and a layer with a very large number of features.
