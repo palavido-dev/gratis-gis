@@ -23,7 +23,8 @@ internal object EntryFiles {
   /**
    * [props] with each answer put at its key. A plain question key replaces that property, as before; an entry key
    * puts the descriptors into the entry its id names. A key whose entry is no longer there (it was removed after
-   * the file was taken) is left out, and so are its files' descriptors.
+   * the file was taken) is left out, and so are its files' descriptors. An entry that already holds files keeps
+   * them, then the new ones.
    */
   fun place(props: JsonObject, answers: JsonObject): JsonObject {
     var out = props
@@ -38,7 +39,8 @@ internal object EntryFiles {
     val id = m.groupValues[1]
     val eid = m.groupValues[2]
     if (eid.isEmpty()) {
-      return if (parts.size == 1) JsonObject(node + (id to value)) else node
+      // The files an entry already holds (a record being edited) come first and stay as they are.
+      return if (parts.size == 1) JsonObject(node + (id to PhotoDescriptors.merge(node[id], value))) else node
     }
     if (parts.size == 1) return node
     val list = node[id] as? JsonArray ?: return node

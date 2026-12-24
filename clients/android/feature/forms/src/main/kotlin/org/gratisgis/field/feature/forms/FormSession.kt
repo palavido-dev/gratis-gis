@@ -56,9 +56,8 @@ class FormSession(
   private val engine: FormEngine,
   keepGeometryQuestion: Boolean = false,
   /**
-   * Whether a photo, signature, audio or file question inside a repeating group is answered here. Only a session
-   * that makes a new record does: every entry then carries an id (see [EntryIds]) its files are keyed to. Editing a
-   * record that may already hold files in its entries leaves those questions to the web, so nothing stored is lost.
+   * Whether the entries of a repeating group carry an id (see [EntryIds]) their files are keyed to: a session that
+   * makes or edits a record. A session that only reads (the details sheet) needs no ids.
    */
   private val entryFiles: Boolean = false,
 ) {
@@ -70,8 +69,8 @@ class FormSession(
   val engineSchema: JsonObject =
     if (keepGeometryQuestion) schema else FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
   val model: FormModel =
-    if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null, filesInRepeats = entryFiles)
-    else FormModelParser.parse(schema, filesInRepeats = entryFiles)
+    if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null)
+    else FormModelParser.parse(schema)
 
   /**
    * The ids of the questions whose answer is files kept on the device
@@ -193,7 +192,12 @@ class FormSession(
     }.toMap()
     // The files travel as attachments, not as an answer: out of the record, in an entry as at the top.
     var properties = JsonObject(pruned.filterKeys { it !in blobIds })
-    for (slot in slots) if (slot.path.contains('[')) properties = ResponsePath.set(properties, slot.path, null)
+    // In an entry the files the record already holds stay as they are (an edit); only the new files, still on the
+    // phone, leave the answer and travel apart.
+    for (slot in slots) if (slot.path.contains('[')) {
+      val stored = (ResponsePath.get(pruned, slot.path) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+      properties = ResponsePath.set(properties, slot.path, if (stored.isEmpty()) null else JsonArray(stored))
+    }
     return SubmitOutcome.Valid(settled.copy(submitAttempted = true, errors = emptyMap()), properties, blobs)
   }
 
@@ -218,6 +222,8 @@ class FormSession(
         out, slot.path,
         JsonArray(
           answerItems(v).map { id ->
+            // A file the record already holds is its own descriptor.
+            if (id is JsonObject) return@map id
             val text = (id as? JsonPrimitive)?.contentOrNull.orEmpty()
             val facts = blobFacts[text]
             buildJsonObject {

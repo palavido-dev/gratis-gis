@@ -33,11 +33,11 @@ struct QuestionBody: View {
         let q = question
         let value = scope[q.id]
         let enabled = state?.readOnly != true
-        if [.photo, .signature, .audio, .file].contains(q.kind), controller.session.blobIds.contains(q.id),
+        if [.photo, .signature, .audio, .file].contains(q.kind), fileQuestion,
            !(q.kind == .signature && !AnswerCodec.toBlobIds(value).isEmpty) {
             let names = FormReadout.fileNames(value, [:], String(localized: "form_stored_unnamed"))
             if !names.isEmpty {
-                StoredFilesView(path: q.id, names: names, enabled: enabled) { controller.removeStored(q.id, at: $0) }
+                StoredFilesView(path: path, names: names, enabled: enabled) { controller.removeStored(path, at: $0) }
             }
         }
     }

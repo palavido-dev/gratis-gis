@@ -43,20 +43,12 @@
   ],
   "situations": {
     "android": [
-      "audio@entry-files-edit",
-      "file@entry-files-edit",
-      "photo@entry-files-edit",
       "select-many@picklist-offline",
-      "select-one@picklist-offline",
-      "signature@entry-files-edit"
+      "select-one@picklist-offline"
     ],
     "ios": [
-      "audio@entry-files-edit",
-      "file@entry-files-edit",
-      "photo@entry-files-edit",
       "select-many@picklist-offline",
-      "select-one@picklist-offline",
-      "signature@entry-files-edit"
+      "select-one@picklist-offline"
     ]
   }
 }

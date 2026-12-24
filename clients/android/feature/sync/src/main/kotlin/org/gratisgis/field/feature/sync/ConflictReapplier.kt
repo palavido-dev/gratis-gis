@@ -67,12 +67,24 @@ class ConflictReapplier(
             photoIds = uploaded.blobIds
             if (uploaded.answers.isNotEmpty()) {
               val live = liveProperties(row)
+              // A file added to an entry goes into the entry its id names; the other questions join what the record has.
+              val plain = uploaded.answers.filterKeys { !EntryFiles.isEntryKey(it) }
+              // Keeping the person's version holds the entry; keeping the server's does not, and those files stay on the phone.
+              val here = EntryFiles.all(properties)
+              val entryAnswers = uploaded.answers.filterKeys(EntryFiles::isEntryKey)
+              val placeable = entryAnswers.filterKeys { k -> EntryFiles.idsInKey(k).all { it in here } }
+              val left = entryAnswers.keys - placeable.keys
+              if (left.isNotEmpty()) photoIds = photoIds - drain.flagUnplacedEntryFiles(row, scope, left)
+              properties = EntryFiles.place(properties, JsonObject(placeable))
+              val base = properties
               properties = JsonObject(
-                properties + uploaded.answers.mapValues { (question, added) ->
-                  PhotoDescriptors.merge(properties[question] ?: live?.get(question), added)
+                base + plain.mapValues { (question, added) ->
+                  PhotoDescriptors.merge(base[question] ?: live?.get(question), added)
                 },
               )
             }
+            // No entry id leaves the phone.
+            properties = EntryFiles.strip(properties)
           }
           portal.patchFeature(
             row.dataLayerId, row.layerKey, plan.featureId, properties, plan.geometry,

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -300,13 +301,23 @@ class FormSessionTest {
   }
 
   @Test
-  fun editingLeavesAnEntryFileAnswerAloneAndGivesNoEntryIds() = runTest {
-    val s = FormSession(entryFilesSchema, FakeEngine())
+  fun editingKeepsTheStoredFilesOfAnEntryAndGivesTheEntryAnId() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine(), entryFiles = true)
     val stored = Json.parseToJsonElement("""{"visits":[{"note":"a","photo":[{"name":"x.jpg","key":"k"}]}]}""").jsonObject
     val snap = s.open(stored)
     val out = s.submit(snap) as SubmitOutcome.Valid
-    assertEquals(stored["visits"], out.properties["visits"])
-    assertTrue(out.blobs.isEmpty())
+    val entry = (out.properties["visits"] as JsonArray)[0] as JsonObject
+    assertEquals(stored["visits"], EntryIds.strip(JsonObject(mapOf("visits" to out.properties["visits"]!!)))["visits"])
+    assertTrue("the entry got an id", entry["_eid"] is JsonPrimitive)
+    assertTrue("no new file", out.blobs.isEmpty())
+  }
+
+  @Test
+  fun anOpenAndSaveWithNoChangeIsNotAnEditJustBecauseEntriesGotIds() = runTest {
+    val s = FormSession(entryFilesSchema, FakeEngine(), entryFiles = true)
+    val stored = Json.parseToJsonElement("""{"visits":[{"note":"a"},{"note":"b"}]}""").jsonObject
+    val out = s.submit(s.open(stored)) as SubmitOutcome.Valid
+    assertEquals(stored, EntryIds.strip(out.properties))
   }
 
   @Test

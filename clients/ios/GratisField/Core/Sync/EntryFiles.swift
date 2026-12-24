@@ -47,7 +47,8 @@ enum EntryFiles {
         guard let first = parts.first, let s = step(first) else { return node }
         var out = node
         guard let eid = s.eid else {
-            if parts.count == 1 { out[s.id] = value }
+            // The files an entry already holds (a record being edited) come first and stay as they are.
+            if parts.count == 1 { out[s.id] = QueueDrain.mergeDescriptors(existing: node[s.id], added: value) }
             return out
         }
         guard parts.count > 1, case .array(var list)? = node[s.id],

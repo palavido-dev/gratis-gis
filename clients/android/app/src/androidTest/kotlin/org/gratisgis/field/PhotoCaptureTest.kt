@@ -725,6 +725,63 @@ class PhotoCaptureTest {
     assertEquals(BlobStates.FAILED, kept.state)
   }
 
+  private val storedPhoto = """{"name":"old.jpg","mimeType":"image/jpeg","sizeBytes":9,"url":"https://storage.test/old.jpg","key":"feature-attachment/old.jpg"}"""
+
+  private fun patchedVisits(globalId: String): kotlinx.serialization.json.JsonArray {
+    val patches = portal.requests.filter { it.method == "PATCH" && it.path.endsWith("/features/$globalId") && it.body != null }
+    val props = Json.parseToJsonElement(patches.last().body!!).jsonObject.let { it["properties"]?.jsonObject ?: it }
+    return props["visits"]!!.jsonArray
+  }
+
+  @Test
+  fun aFileAddedToAnEntryOfAnEditGoesAfterWhatTheEntryHoldsAndNoIdLeavesThePhone() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"one","photo":[$storedPhoto]},{"_eid":"bbb","note":"two"}]}""")
+    val added = seedBlob(globalId, "added", fieldKey = "visits[~aaa].photo")
+
+    assertEquals(1, drain().synced)
+
+    val body = portal.requests.last { it.method == "PATCH" && it.path.endsWith("/features/$globalId") }.body!!
+    assertFalse("no entry id leaves the phone", body.contains("_eid"))
+    assertFalse(body.contains("[~"))
+    val visits = patchedVisits(globalId)
+    val photos = visits[0].jsonObject["photo"]!!.jsonArray
+    assertEquals(2, photos.size)
+    assertEquals("feature-attachment/old.jpg", photos[0].jsonObject["key"]!!.jsonPrimitive.content)
+    assertNull(visits[1].jsonObject["photo"])
+    assertFalse(added.exists())
+  }
+
+  @Test
+  fun aStoredFileThePersonTookOffStaysOffWhenANewOneIsAdded() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    // The entry as the person saved it holds no stored file; the server's copy is not consulted for it.
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"one"}]}""")
+    seedBlob(globalId, "added", fieldKey = "visits[~aaa].photo")
+
+    assertEquals(1, drain().synced)
+
+    val photos = patchedVisits(globalId)[0].jsonObject["photo"]!!.jsonArray
+    assertEquals(1, photos.size)
+    assertTrue(photos[0].jsonObject["key"]!!.jsonPrimitive.content != "feature-attachment/old.jpg")
+  }
+
+  @Test
+  fun anEditsFileWhoseEntryIsGoneIsKeptAndFlagged() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = """{"visits":[{"_eid":"aaa","note":"one"}]}""")
+    val lost = seedBlob(globalId, "lost", fieldKey = "visits[~bbb].photo")
+
+    drain()
+
+    assertTrue(portal.requestsTo("presign-upload").isEmpty())
+    assertTrue("kept on the phone", lost.isFile)
+    assertEquals(BlobStates.FAILED, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+  }
+
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore, sessionMatches = { true })

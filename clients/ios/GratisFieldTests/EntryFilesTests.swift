@@ -114,13 +114,36 @@ final class EntryFilesTests: XCTestCase {
         XCTAssertEqual(snap.response["p"], .array([.string("t1")]))
     }
 
-    func testEditingLeavesAnEntryFileAnswerAloneAndGivesNoEntryIds() async throws {
-        let s = try session(entryFiles: false)
+    func testEditingKeepsTheStoredFilesOfAnEntryAndGivesTheEntryAnId() async throws {
+        let s = try session(entryFiles: true)
         let stored = obj(#"{"visits":[{"note":"a","photo":[{"name":"x.jpg","key":"k"}]}]}"#)
         let snap = try await s.open(stored)
         guard case .valid(_, let properties, let blobs) = try await s.submit(snap) else { return XCTFail("expected valid") }
-        XCTAssertEqual(properties["visits"], stored["visits"])
+        XCTAssertEqual(EntryIds.strip(properties)["visits"], stored["visits"])
+        guard case .array(let list)? = properties["visits"], case .object(let e) = list[0] else { return XCTFail("expected an entry") }
+        XCTAssertNotNil(e["_eid"])
         XCTAssertTrue(blobs.isEmpty)
+    }
+
+    func testOpeningAndSavingWithNoChangeIsNotAnEditJustBecauseEntriesGotIds() async throws {
+        let s = try session(entryFiles: true)
+        let stored = obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#)
+        let snap = try await s.open(stored)
+        guard case .valid(_, let properties, _) = try await s.submit(snap) else { return XCTFail("expected valid") }
+        XCTAssertEqual(EntryIds.strip(properties), stored)
+        // Nothing but the ids differs, so the edit diff finds no change in the group.
+        let changed = EditDiff.changed(original: stored, submitted: EntryIds.strip(properties), isAnswer: { _ in true })
+        XCTAssertTrue(changed.isEmpty)
+    }
+
+    func testAFileHeldForAnEntryOfAWaitingUpdateIsFoldedIntoThatEntryWhenTheEditOpensAgain() {
+        let answers = obj(#"{"visits":[{"_eid":"aaa","note":"a","photo":[{"name":"x.jpg","key":"k"}]},{"_eid":"bbb","note":"b"}]}"#)
+        let held = HeldFiles(ids: ["visits[~bbb].photo": ["f1"], "visits[~gone].photo": ["f2"]], names: ["f1": "a.jpg", "f2": "b.jpg"])
+        let merged = held.merged(into: answers)
+        guard case .array(let list)? = merged["visits"], case .object(let second) = list[1], case .object(let first) = list[0] else { return XCTFail() }
+        XCTAssertEqual(second["photo"], .array([.string("f1")]))
+        XCTAssertEqual(second["_eid"], .string("bbb"), "the id stays, so the file keeps its entry")
+        if case .array(let kept)? = first["photo"] { XCTAssertEqual(kept.count, 1) } else { XCTFail("entry one keeps its stored file") }
     }
 
     func testAnEditOfARecordNotYetSentKeepsTheEntryIdsItsFilesAreKeyedTo() async throws {

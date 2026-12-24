@@ -45,9 +45,8 @@ final class FormSession {
     /// answers are blob ids. Only top-level and plain-group questions are listed here; those inside a repeating
     /// group's entries have a path of their own, see `blobSlots`.
     let blobIds: [String]
-    /// Whether a photo, signature, audio or file question inside a repeating group is answered here. Only a session that
-    /// makes a new record does: every entry then carries an id (see `EntryIds`) its files are keyed to. Editing a record
-    /// that may already hold files in its entries leaves those questions to the web, so nothing stored is lost.
+    /// Whether the entries of a repeating group get ids (see `EntryIds`) their new files are keyed to: a session that makes
+    /// a record or edits one does, the read-only readout of a record does not. What an entry already holds stays in its answer.
     let entryFiles: Bool
     /// The ids of the file questions inside repeating groups (answered in an entry, not at the top).
     let entryBlobQuestionIds: Set<String>
@@ -68,7 +67,7 @@ final class FormSession {
         fullSchema = schema
         let geometryId = schema["geometryQuestionId"]?.stringValue
         engineSchema = keepGeometryQuestion ? schema : FormModelParser.withoutQuestion(schema, id: geometryId)
-        model = FormModelParser.parse(schema, keepGeometryQuestion: keepGeometryQuestion, filesInRepeats: entryFiles)
+        model = FormModelParser.parse(schema, keepGeometryQuestion: keepGeometryQuestion)
         blobIds = Self.collect(model.questions) { Self.blobKinds.contains($0.kind) }
         entryBlobQuestionIds = Set(Self.collectInRepeats(model.questions, inside: false) { Self.blobKinds.contains($0.kind) })
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
@@ -202,7 +201,11 @@ final class FormSession {
         }
         // The files travel as attachments, not as an answer: out of the record, in an entry as at the top.
         var properties = pruned.filter { !blobIds.contains($0.key) }
-        for slot in slots where slot.path.contains("[") { properties = ResponsePath.set(properties, slot.path, nil) }
+        // What an entry already holds on the portal (descriptors) stays in its answer; only new files travel apart.
+        for slot in slots where slot.path.contains("[") {
+            let stored = AnswerCodec.storedDescriptors(ResponsePath.get(pruned, slot.path))
+            properties = ResponsePath.set(properties, slot.path, stored.isEmpty ? nil : .array(stored))
+        }
         var done = settled
         done.submitAttempted = true
         done.errors = [:]
@@ -223,6 +226,8 @@ final class FormSession {
             var items: [JSONValue] = []
             if case .array(let ids) = current {
                 for el in ids {
+                    // A file the portal already holds is shown to the engine as it is.
+                    if case .object = el { items.append(el); continue }
                     let text = el.stringValue ?? ""
                     let facts = blobFacts[text]
                     items.append(.object([

@@ -6,6 +6,7 @@ private final class EntryAPI: FeatureWriteAPI {
     var failInserts = 0
     private(set) var presigns = 0
     private(set) var sentProperties: [JSONValue] = []
+    private(set) var patched: [JSONValue] = []
 
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
                        geometry: JSONValue?, properties: JSONValue) async throws {
@@ -14,6 +15,11 @@ private final class EntryAPI: FeatureWriteAPI {
             throw URLError(.networkConnectionLost)
         }
         sentProperties.append(properties)
+    }
+    func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
+                      geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
+        if !checkOnly { patched.append(properties) }
+        return nil
     }
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
         throw PortalError.notFound(message: "none")
@@ -39,7 +45,7 @@ final class EntryFileDrainTests: XCTestCase {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
     }
 
-    private func world(properties: String, keys: [String]) async throws -> (FieldDatabase, BlobStore, [BlobRecord]) {
+    private func world(properties: String, keys: [String], op: String = "insert") async throws -> (FieldDatabase, BlobStore, [BlobRecord]) {
         let db = try FieldDatabase()
         try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
         try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
@@ -48,7 +54,7 @@ final class EntryFileDrainTests: XCTestCase {
                                            photosAfterRecord: true)
         try await db.upsert(FormRecord(id: CollectionFieldAccess.key("c1"), schemaJson: access.encoded, requiredEngineVersion: nil, cachedAt: "t"))
         try await db.saveQueueRow(QueueRecord(
-            id: "q1", collectionId: "c1", op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+            id: "q1", collectionId: "c1", op: op, dataLayerId: "dl", layerKey: "pts", globalId: "f1",
             geometryJson: #"{"type":"Point","coordinates":[1,2]}"#, propertiesJson: properties, queuedAt: "2026-12-19T10:00:00.000Z",
             schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
             baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
@@ -129,5 +135,52 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertEqual(orphan?.state, BlobStates.failed)
         let sent = try await db.blob(id: files[1].id)
         XCTAssertNil(sent)
+    }
+
+    private func patchedVisits(_ api: EntryAPI) -> [JSONValue] {
+        guard case .array(let list)? = api.patched.last?["visits"] else { return [] }
+        return list
+    }
+
+    private let stored = #"{"name":"old.jpg","mimeType":"image/jpeg","sizeBytes":9,"url":"https://storage.test/old.jpg","key":"feature-attachment/old.jpg"}"#
+
+    func testAFileAddedToAnEntryOfAnEditGoesAfterWhatTheEntryHolds() async throws {
+        let (db, store, files) = try await world(
+            properties: #"{"visits":[{"_eid":"aaa","note":"one","photo":[\#(stored)]},{"_eid":"bbb","note":"two"}]}"#,
+            keys: ["visits[~aaa].photo"], op: "update")
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        let text = api.patched.last?.jsonString ?? ""
+        XCTAssertFalse(text.contains("_eid"))
+        XCTAssertFalse(text.contains("[~"))
+        let v = patchedVisits(api)
+        guard case .array(let photos)? = v[0]["photo"] else { return XCTFail("entry one has files") }
+        XCTAssertEqual(photos.count, 2)
+        XCTAssertEqual(photos[0]["key"], .string("feature-attachment/old.jpg"), "what the entry held comes first")
+        XCTAssertNil(v[1]["photo"])
+        let left = try await db.blob(id: files[0].id)
+        XCTAssertNil(left)
+    }
+
+    func testAStoredFileThePersonTookOffStaysOffWhenANewOneIsAdded() async throws {
+        // The saved entry holds no stored file any more: the server's copy is not consulted.
+        let (db, store, _) = try await world(
+            properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~aaa].photo"], op: "update")
+        let api = EntryAPI()
+        _ = try await drain(db, store, api)
+        guard case .array(let photos)? = patchedVisits(api)[0]["photo"] else { return XCTFail("entry one has its file") }
+        XCTAssertEqual(photos.count, 1)
+        XCTAssertNotEqual(photos[0]["key"], .string("feature-attachment/old.jpg"))
+    }
+
+    func testAnEditsFileWhoseEntryIsGoneIsKeptAndFlagged() async throws {
+        let (db, store, files) = try await world(
+            properties: #"{"visits":[{"_eid":"aaa","note":"one"}]}"#, keys: ["visits[~bbb].photo"], op: "update")
+        let api = EntryAPI()
+        _ = try await drain(db, store, api)
+        XCTAssertEqual(api.presigns, 0)
+        let orphan = try await db.blob(id: files[0].id)
+        XCTAssertEqual(orphan?.state, BlobStates.failed)
     }
 }

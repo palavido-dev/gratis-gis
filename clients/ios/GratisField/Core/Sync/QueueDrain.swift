@@ -344,9 +344,13 @@ final class QueueDrain {
         var properties = sentByEdit
         let uploaded = try await uploadFormFiles(r, scope: scope)
         if !uploaded.answers.isEmpty {
-            var o = sentByEdit.objectValue ?? [:]
+            // A file added to an entry goes into the entry its id names, after what the entry holds as the person left it
+            // (a file they took off stays off); the other questions' answers join what the record already has.
+            var o = EntryFiles.place(sentByEdit.objectValue ?? [:], uploaded.answers.filter { EntryFiles.isEntryKey($0.key) })
             let cached = await cachedProperties(r)
-            for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? cached[question], added: added) }
+            for (question, added) in uploaded.answers where !EntryFiles.isEntryKey(question) {
+                o[question] = Self.mergeDescriptors(existing: o[question] ?? cached[question], added: added)
+            }
             properties = .object(o)
         }
         // No entry id leaves the phone: an edit of a record not yet sent starts from entries that hold them.
@@ -476,12 +480,12 @@ final class QueueDrain {
 
     /// The files held for this feature that this account may send: the form's questions' files, released by Submit.
     private func formFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
-        let present = r.op == "insert" ? entryIds(r) : []
+        let present = entryIds(r)
         return ((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
             .filter { f in
                 guard let key = f.fieldKey, f.ownerUserId == scope.userId, f.portal == scope.portal, f.state != BlobStates.held else { return false }
                 // A file of an entry goes with the record that holds the entry, and only while the entry is still there.
-                if EntryFiles.isEntryKey(key) { return r.op == "insert" && EntryFiles.idsInKey(key).allSatisfy { present.contains($0) } }
+                if EntryFiles.isEntryKey(key) { return EntryFiles.idsInKey(key).allSatisfy { present.contains($0) } }
                 return true
             }
     }
@@ -494,7 +498,7 @@ final class QueueDrain {
     /// it deletes its files). They are not uploaded and not deleted: each is marked failed, with a plain reason, so it shows
     /// as needing attention and stays on the phone.
     private func flagOrphanEntryFiles(_ r: QueueRecord, scope: AccountScope) async {
-        guard r.op == "insert" else { return }
+        guard r.op == "insert" || r.op == "update" else { return }
         let present = entryIds(r)
         for b in (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [] {
             guard let key = b.fieldKey, EntryFiles.isEntryKey(key), scope.ownsBlob(b), b.state != BlobStates.held, b.state != BlobStates.failed else { continue }
@@ -1040,11 +1044,29 @@ extension QueueDrain {
                     let uploaded = try await uploadFormFiles(row, scope: scope)
                     photoIds = uploaded.ids
                     if !uploaded.answers.isEmpty {
-                        var o = properties.objectValue ?? [:]
+                        // A file added to an entry goes into the entry its id names, when the plan still holds that entry (keeping
+                        // the person's version does; keeping the server's does not, and those files stay on the phone, flagged).
+                        let here = EntryFiles.all(properties)
+                        let entryAnswers = uploaded.answers.filter { EntryFiles.isEntryKey($0.key) }
+                        let placeable = entryAnswers.filter { EntryFiles.idsInKey($0.key).allSatisfy { here.contains($0) } }
+                        var o = EntryFiles.place(properties.objectValue ?? [:], placeable)
                         let live = await liveProperties(row)
-                        for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
+                        for (question, added) in uploaded.answers where !EntryFiles.isEntryKey(question) {
+                            o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added)
+                        }
                         properties = .object(o)
+                        let left = Set(entryAnswers.keys).subtracting(placeable.keys)
+                        if !left.isEmpty {
+                            let reason = Self.message("sync.unexpected", ["error": "The entry this file was taken for is not in the version you kept."]).jsonString
+                            for b in (try? await db.blobs(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)) ?? []
+                            where b.fieldKey.map({ left.contains($0) }) == true && scope.ownsBlob(b) {
+                                try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))
+                                photoIds.removeAll { $0 == b.id }
+                            }
+                        }
                     }
+                    // No entry id leaves the phone.
+                    if case .object(let o) = properties { properties = .object(EntryFiles.strip(o)) }
                 }
                 _ = try await api.patchFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: featureId,
                                                properties: properties, geometry: geometry, baseObservationId: base, checkOnly: false)

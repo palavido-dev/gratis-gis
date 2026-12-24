@@ -150,14 +150,6 @@ class FormModelParserTest {
     assertEquals(QuestionKind.TEXT, r.children[0].kind)
     assertEquals(QuestionKind.PHOTO, r.children[1].kind)
     assertEquals(QuestionKind.GEOPOINT, r.children[2].kind)
-    // Editing a record that may already hold files in its entries leaves them to the web.
-    val editing = FormModelParser.parse(
-      Json.parseToJsonElement(
-        "{\"title\":\"T\",\"questions\":[{\"id\":\"r\",\"type\":\"group\",\"label\":\"R\",\"repeat\":{},\"children\":[{\"id\":\"ph\",\"type\":\"photo\",\"label\":\"P\"}]}]}",
-      ).jsonObject,
-      filesInRepeats = false,
-    )
-    assertEquals(QuestionKind.UNSUPPORTED, editing.questions[0].children[0].kind)
   }
 
   @Test

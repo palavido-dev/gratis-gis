@@ -138,7 +138,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let placedByForm = setup.editing == nil && setup.geometry == nil && !isRelated && FormPlacement.isPointLayer(setup.layer.geometryType)
         if placedByForm { schema = FormPlacement.withLocationQuestion(schema, label: String(localized: "form_location_question")) }
         // A new record keeps the files of its repeating groups' entries (each entry has an id); an edit leaves them to the web.
-        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm, entryFiles: setup.editing == nil)
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm, entryFiles: true)
         let own = draft.flatMap { setup.scope.ownsDraft($0) ? $0 : nil }
         var saved: JSONObject = [:]
         if let own, case .object(let o)? = JSONValue.parse(own.responseJson) { saved = o }
@@ -171,7 +171,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
         // Files a queued record still holds on this phone (not in its answers until it is sent) show in its edit form.
         var openAnswers = setup.editing?.original
-        if blobs != nil, setup.editing != nil, !session.blobIds.isEmpty {
+        if blobs != nil, setup.editing != nil, !session.blobIds.isEmpty || !session.entryBlobQuestionIds.isEmpty {
             let held = await HeldFiles.load(db: db, scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                                             layerKey: setup.layer.layerKey, globalId: setup.featureId, includeHeld: false)
             if !held.isEmpty {
@@ -182,14 +182,17 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 }
             }
         }
-        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.blobIds.isEmpty {
+        let hasFileQuestions = !session.blobIds.isEmpty || !session.entryBlobQuestionIds.isEmpty
+        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || hasFileQuestions {
             // An edit may add photos to the record itself and to its photo questions. Any held from an edit that was
             // never saved are not this one's.
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
             await support.deleteHeld()
             model.attachmentSupport = support
-            if !session.blobIds.isEmpty { model.photos = support }
+            if hasFileQuestions { model.photos = support }
+            // An entry removed from the form takes the files held for it in this edit with it.
+            controller.onFilesDropped = { ids in Task { for id in ids { await support.remove(id) } } }
         }
         if let support = model.attachmentSupport, setup.editing != nil, setup.layer.attachmentsEnabled {
             // A form with its own photo question takes new photos there; this section then only lists and deletes.
@@ -602,7 +605,15 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let session = controller.session
         let isAnswer = EditDiff.nullable(isQuestion: { session.model.find($0) != nil }, statesAtOpen: controller.statesAtOpen)
         let ids = Set(session.blobIds)
-        var changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
+        // An entry's id is the phone's own, so it alone is never a change; what is sent keeps the ids (a file added to an
+        // entry is placed by its id when the update goes out). A group that got a new file is sent whole.
+        var changed = EditDiff.changed(original: EntryIds.strip(editing.original), submitted: EntryIds.strip(properties), isAnswer: isAnswer,
+                                       isFiles: { ids.contains($0) })
+        for (k, v) in changed where v != .null { changed[k] = properties[k] ?? v }
+        for (path, held) in newFiles where !held.isEmpty && path.contains("[") {
+            let group = String(path.prefix(while: { $0 != "[" }))
+            changed[group] = properties[group] ?? .null
+        }
         let addedPhotos = !(attachments?.ids.isEmpty ?? true)
         // Photos added to a photo question go up with the update, which carries them even when no answer changed.
         let addedAnswerPhotos = newFiles.values.contains { !$0.isEmpty }
@@ -619,7 +630,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             let now = drawnAgain ? [] : AnswerCodec.storedDescriptors(controller.snapshot.response[q])
             if now != AnswerCodec.storedDescriptors(editing.original[q]) { kept[q] = now }
         }
-        for (question, ids) in newFiles where !ids.isEmpty {
+        for (question, ids) in newFiles where !ids.isEmpty && !question.contains("[") {
             let stored = kept[question] ?? AnswerCodec.storedDescriptors(editing.original[question])
             // A question whose files were all taken off still says so ([]), or the drain would fall back to the cached copy.
             if kept[question] != nil || !stored.isEmpty { changed[question] = .array(stored) }
