@@ -8,6 +8,8 @@ import { CollectorAccessBackfillService } from './collector-access-backfill.serv
 import { FormPhotoBackfillService } from './form-photo-backfill.service.js';
 import { DataLayerRuleListsController } from './rule-lists.controller.js';
 import { CollectionFieldAccessController } from './collection-field-access.controller.js';
+import { RestoreController } from './restore/restore.controller.js';
+import { RestoreDiffService } from './restore/restore-diff.service.js';
 import { DataLayerAttachmentsController } from './attachments.controller.js';
 import {
   DataLayerAttachmentCountsController,
@@ -43,7 +45,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     AdminAuditModule,
     LeaderElectionModule,
   ],
-  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService],
+  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, RestoreDiffService],
   controllers: [
     DataLayerFeaturesController,
     DataLayerAttachmentsController,
@@ -51,6 +53,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     DataLayerAttachmentCountsController,
     DataLayerRuleListsController,
     CollectionFieldAccessController,
+    RestoreController,
   ],
   exports: [DataLayerFeaturesService, DataLayerAttachmentsService],
 })
