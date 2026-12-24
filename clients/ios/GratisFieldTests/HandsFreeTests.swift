@@ -154,6 +154,16 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.active, "and the session's microphone was never started")
     }
 
+    func testASecondPointWhileAFormIsOpeningIsRefusedAndSaid() async {
+        let (hands, _, _, box) = await makeSession()
+        hands.mic.appVisible = true
+        hands.formsBuilding = 1
+        hands.mapHeard(Heard(alternatives: ["point"], confidences: []))
+        XCTAssertEqual(hands.mic.lines.first, "Form still opening, say it again", "the person is told the second point was not taken")
+        XCTAssertFalse(hands.dropping, "and nothing was started that would replace the first form")
+        XCTAssertTrue(box.placed.isEmpty)
+    }
+
     func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
         let (hands, _, _, _) = await makeSession()
         XCTAssertFalse(hands.mic.sessionOver)
