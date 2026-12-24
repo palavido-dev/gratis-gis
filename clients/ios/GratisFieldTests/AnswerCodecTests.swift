@@ -88,4 +88,36 @@ final class AnswerCodecTests: XCTestCase {
         XCTAssertFalse(c.dragging)
         XCTAssertEqual(c.moved(to: 35), 35)
     }
+
+    func testConsentStoresWhenItWasTicked() {
+        let now = Date(timeIntervalSince1970: 1_766_512_800.123456)
+        let ticked = AnswerCodec.acknowledge(true, body: "I consent", agreeLabel: "I agree", now: now)
+        XCTAssertTrue(AnswerCodec.toAcknowledged(ticked))
+        if case .object(let o) = ticked {
+            XCTAssertEqual(o["body"], .string("I consent"))
+            XCTAssertEqual(o["agreeLabel"], .string("I agree"))
+        } else { XCTFail("not an object") }
+        XCTAssertEqual(AnswerCodec.acknowledgedAt(ticked)?.hasSuffix("Z"), true)
+        XCTAssertEqual(AnswerCodec.acknowledgedAt(ticked)?.count, 24, "ISO instant to the millisecond, like the web")
+        XCTAssertFalse(AnswerCodec.toAcknowledged(AnswerCodec.acknowledge(false)))
+        XCTAssertNil(AnswerCodec.acknowledgedAt(AnswerCodec.acknowledge(false)))
+        XCTAssertFalse(AnswerCodec.toAcknowledged(nil))
+    }
+
+    func testNameAndAddressPartsLeaveEmptyOnesOut() {
+        let answer = AnswerCodec.fromParts(["first": "Ana", "middle": "", "last": "Ruiz"])
+        XCTAssertEqual(AnswerCodec.toParts(answer), ["first": "Ana", "last": "Ruiz"])
+        XCTAssertNil(AnswerCodec.fromParts(["first": "", "last": ""]))
+        XCTAssertNil(AnswerCodec.fromParts([:]))
+        XCTAssertEqual(AnswerCodec.toParts(nil), [:])
+    }
+
+    func testATickedConsentShowsLocalTimeNotTheUtcDate() {
+        // 5 PM Pacific on Dec 23 is already Dec 24 in UTC.
+        let shown = AcknowledgeQuestionView.tickedAtText("2026-12-24T01:00:00.000Z",
+                                                         timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+                                                         locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(shown.contains("Dec 23, 2026"), shown)
+        XCTAssertEqual(AcknowledgeQuestionView.tickedAtText("not a date"), "not a date")
+    }
 }

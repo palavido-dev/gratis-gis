@@ -119,4 +119,41 @@ class AnswerCodecTest {
     assertNull(AnswerCodec.toNumber(null))
     assertNull(AnswerCodec.toNumber(JsonPrimitive("abc")))
   }
+
+  @Test
+  fun consentStoresWhenItWasTicked() {
+    val now = java.time.Instant.parse("2026-12-23T18:00:00.123456Z")
+    val ticked = AnswerCodec.acknowledge(true, "I consent", "I agree", now) as kotlinx.serialization.json.JsonObject
+    assertEquals(JsonPrimitive(true), ticked["acknowledged"])
+    assertEquals(JsonPrimitive("2026-12-23T18:00:00.123Z"), ticked["at"])
+    assertEquals(JsonPrimitive("I consent"), ticked["body"])
+    assertEquals(JsonPrimitive("I agree"), ticked["agreeLabel"])
+    assertEquals(true, AnswerCodec.toAcknowledged(ticked))
+    assertEquals("2026-12-23T18:00:00.123Z", AnswerCodec.acknowledgedAt(ticked))
+    val unticked = AnswerCodec.acknowledge(false)
+    assertEquals(false, AnswerCodec.toAcknowledged(unticked))
+    assertNull(AnswerCodec.acknowledgedAt(unticked))
+    assertEquals(false, AnswerCodec.toAcknowledged(null))
+  }
+
+  @Test
+  fun nameAndAddressPartsLeaveEmptyOnesOut() {
+    val answer = AnswerCodec.fromParts(mapOf("first" to "Ana", "middle" to "", "last" to "Ruiz"))
+    assertEquals(mapOf("first" to "Ana", "last" to "Ruiz"), AnswerCodec.toParts(answer))
+    assertNull(AnswerCodec.fromParts(mapOf("first" to "", "last" to "")))
+    assertNull(AnswerCodec.fromParts(emptyMap()))
+    assertEquals(emptyMap<String, String>(), AnswerCodec.toParts(null))
+  }
+
+  @Test
+  fun aTickedConsentShowsLocalTimeNotTheUtcDate() {
+    // 5 PM Pacific on Dec 23 is already Dec 24 in UTC.
+    val shown = org.gratisgis.field.feature.forms.ui.tickedAtText(
+      "2026-12-24T01:00:00.000Z",
+      java.time.ZoneId.of("America/Los_Angeles"),
+      java.util.Locale.US,
+    )
+    assertEquals(true, shown.contains("Dec 23, 2026"))
+    assertEquals("not a date", org.gratisgis.field.feature.forms.ui.tickedAtText("not a date"))
+  }
 }

@@ -45,6 +45,21 @@ class FormModelParserTest {
   }
 
   @Test
+  fun consentNameAndAddressKeepTheirWords() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"a","type":"acknowledge","label":"Consent","body":"Long text","agreeLabel":"I agree"},
+        {"id":"n","type":"name","label":"N","components":["first","middle","last"]},
+        {"id":"d","type":"address","label":"D"}]}""",
+    )
+    val (a, n, d) = m.questions
+    assertEquals("Long text", a.body)
+    assertEquals("I agree", a.agreeLabel)
+    assertEquals(listOf("first", "middle", "last"), n.components)
+    assertEquals(emptyList<String>(), d.components)
+  }
+
+  @Test
   fun everySupportedTypeGetsAKind() {
     val kinds = mapOf(
       "text" to QuestionKind.TEXT,
@@ -67,6 +82,9 @@ class FormModelParserTest {
       "barcode" to QuestionKind.BARCODE,
       "audio" to QuestionKind.AUDIO,
       "file" to QuestionKind.FILE,
+      "acknowledge" to QuestionKind.ACKNOWLEDGE,
+      "name" to QuestionKind.NAME,
+      "address" to QuestionKind.ADDRESS,
       "slider" to QuestionKind.SLIDER,
       "rating" to QuestionKind.RATING,
       "likert" to QuestionKind.LIKERT,

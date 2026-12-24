@@ -71,6 +71,22 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("m")?.kind, .unsupported)
     }
 
+    func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"a","type":"acknowledge","label":"Consent","body":"Long text","agreeLabel":"I agree"},
+          {"id":"n","type":"name","label":"N","components":["first","middle","last"]},
+          {"id":"d","type":"address","label":"D"}]}
+        """))
+        XCTAssertEqual(model.find("a")?.kind, .acknowledge)
+        XCTAssertEqual(model.find("a")?.body, "Long text")
+        XCTAssertEqual(model.find("a")?.agreeLabel, "I agree")
+        XCTAssertEqual(model.find("n")?.kind, .name)
+        XCTAssertEqual(PartsQuestionView.parts(for: model.find("n")!), ["first", "middle", "last"])
+        XCTAssertEqual(model.find("d")?.kind, .address)
+        XCTAssertEqual(PartsQuestionView.parts(for: model.find("d")!), ["street1", "street2", "city", "region", "postal", "country"])
+    }
+
     func testAFormWithoutBreaksIsOnePageEvenWhenEmpty() {
         XCTAssertEqual(FormModelParser.parse(obj(#"{"title":"E","questions":[]}"#)).pages, [FormPage(title: "E", questions: [])])
     }

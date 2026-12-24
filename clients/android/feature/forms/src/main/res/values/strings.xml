@@ -91,4 +91,16 @@
     <string name="voice_channel_name">Hands-free voice</string>
     <string name="voice_notification_title">Hands-free voice</string>
     <string name="voice_notification_text">Listening for “point”. Open the app to drop points or to stop.</string>
+    <string name="form_agree_default">I have read and agree.</string>
+    <string name="form_name_prefix">Prefix</string>
+    <string name="form_name_first">First name</string>
+    <string name="form_name_middle">Middle name</string>
+    <string name="form_name_last">Last name</string>
+    <string name="form_name_suffix">Suffix</string>
+    <string name="form_address_street1">Street address</string>
+    <string name="form_address_street2">Apt / suite</string>
+    <string name="form_address_city">City</string>
+    <string name="form_address_region">State / region</string>
+    <string name="form_address_postal">Postal code</string>
+    <string name="form_address_country">Country</string>
 </resources>

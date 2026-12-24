@@ -122,4 +122,21 @@ class FormReadoutTest {
     assertEquals(listOf("Fichier"), FormReadout.fileNames(answer, emptyMap(), "Fichier"))
     assertEquals("Fichier", FormReadout.files(answer, emptyMap(), "Fichier").single().name)
   }
+
+  @Test
+  fun readsConsentNameAndAddressAsText() {
+    val m = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[
+          {"id":"c","type":"acknowledge","label":"Consent","body":"b"},
+          {"id":"n","type":"name","label":"Name"},
+          {"id":"a","type":"address","label":"Address"}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement(
+      """{"c":{"acknowledged":true,"at":"2026-12-23T18:00:00.000Z"},"n":{"last":"Ruiz","first":"Ana"},"a":{"city":"Reston","street1":"1 Main St","postal":"20190"}}""",
+    ).jsonObject
+    val rows = FormReadout.rows(m.questions, response, emptyMap(), words)
+    assertEquals(listOf("Yes", "Ana Ruiz", "1 Main St, Reston, 20190"), rows.map { it.value })
+  }
 }

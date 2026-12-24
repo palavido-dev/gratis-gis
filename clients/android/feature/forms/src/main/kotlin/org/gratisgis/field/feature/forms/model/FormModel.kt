@@ -52,6 +52,15 @@ enum class QuestionKind {
   /** Net Promoter Score: 0 to 10. */
   NPS,
 
+  /** Long-form text and a required "I agree" box; the answer carries when it was ticked. */
+  ACKNOWLEDGE,
+
+  /** A person's name in parts (first, middle, last, prefix, suffix). */
+  NAME,
+
+  /** A postal address in parts (street, city, region, postal code, country). */
+  ADDRESS,
+
   /** A page break (form mode). Not drawn; it splits [FormModel.pages]. */
   PAGE,
 
@@ -114,6 +123,11 @@ data class FormQuestion(
   val rightLabel: String? = null,
   /** The line an NPS question shows above its scale. */
   val caption: String? = null,
+  /** The text an acknowledge question shows above its box, and the words beside the box (null reads as the default). */
+  val body: String? = null,
+  val agreeLabel: String? = null,
+  /** The parts a name or address question asks for, in the schema's names; empty reads as the web's default set. */
+  val components: List<String> = emptyList(),
 )
 
 /** One screen of a form in form mode: a title and the questions up to the next page break. */
@@ -237,6 +251,9 @@ object FormModelParser {
       centerLabel = q.str("centerLabel"),
       rightLabel = q.str("rightLabel"),
       caption = q.str("caption"),
+      body = q.str("body"),
+      agreeLabel = q.str("agreeLabel"),
+      components = (q["components"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
       formats = (q["formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
     )
   }
@@ -274,6 +291,9 @@ object FormModelParser {
       "file" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
       "barcode" -> QuestionKind.BARCODE
+      "acknowledge" -> QuestionKind.ACKNOWLEDGE
+      "name" -> QuestionKind.NAME
+      "address" -> QuestionKind.ADDRESS
       "slider" -> QuestionKind.SLIDER
       "rating" -> QuestionKind.RATING
       "likert" -> QuestionKind.LIKERT

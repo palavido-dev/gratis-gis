@@ -47,6 +47,55 @@ object AnswerCodec {
   /** A stored number answer, or null when there is none (or it is not a number). */
   fun toNumber(el: JsonElement?): Double? = (el as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull?.toDoubleOrNull()
 
+  /**
+   * A ticked consent box: `{ acknowledged: true, at }` with the moment it was ticked as an ISO instant, as
+   * the web stores it. Unticked is `{ acknowledged: false }`.
+   */
+  fun acknowledge(
+    checked: Boolean,
+    /** The words shown with the box, kept with the stamp so a later edit of the text cannot change what was agreed to. */
+    body: String? = null,
+    agreeLabel: String? = null,
+    now: java.time.Instant = java.time.Instant.now(),
+  ): JsonElement =
+    if (checked) {
+      kotlinx.serialization.json.JsonObject(
+        buildMap {
+          put("acknowledged", JsonPrimitive(true))
+          put("at", JsonPrimitive(now.truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString()))
+          if (body != null) put("body", JsonPrimitive(body))
+          if (agreeLabel != null) put("agreeLabel", JsonPrimitive(agreeLabel))
+        },
+      )
+    } else {
+      kotlinx.serialization.json.JsonObject(mapOf("acknowledged" to JsonPrimitive(false)))
+    }
+
+  /** Whether a stored consent answer is ticked. */
+  fun toAcknowledged(el: JsonElement?): Boolean =
+    ((el as? kotlinx.serialization.json.JsonObject)?.get("acknowledged") as? JsonPrimitive)?.booleanOrNull == true
+
+  /** When a stored consent answer was ticked (the stored text), or null. */
+  fun acknowledgedAt(el: JsonElement?): String? =
+    ((el as? kotlinx.serialization.json.JsonObject)?.get("at") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+  /**
+   * The parts of a name or an address as `{ part: text }`, the web's shape. A part left empty is left
+   * out, and no parts at all means no answer (null).
+   */
+  fun fromParts(parts: Map<String, String>): JsonElement? {
+    val kept = parts.filterValues { it.isNotEmpty() }
+    if (kept.isEmpty()) return null
+    return kotlinx.serialization.json.JsonObject(kept.mapValues { JsonPrimitive(it.value) })
+  }
+
+  /** A stored name or address as `{ part: text }`. */
+  fun toParts(el: JsonElement?): Map<String, String> =
+    (el as? kotlinx.serialization.json.JsonObject)
+      ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.let { k to it } }
+      ?.toMap()
+      .orEmpty()
+
   fun fromBoolean(value: Boolean?): JsonElement? = value?.let { JsonPrimitive(it) }
 
   fun fromChoice(value: String?): JsonElement? = value?.let { JsonPrimitive(it) }

@@ -15,6 +15,8 @@ enum QuestionKind: Hashable {
     case signature, geopoint, barcode, audio, file
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
+    /// A consent box with long text, a name in parts and an address in parts.
+    case acknowledge, name, address
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
@@ -77,6 +79,11 @@ struct FormQuestion: Equatable {
     var rightLabel: String?
     /// The line an NPS question shows above its scale.
     var caption: String?
+    /// The text an acknowledge question shows above its box, and the words beside the box (nil reads as the default).
+    var body: String?
+    var agreeLabel: String?
+    /// The parts a name or address question asks for, in the schema's names; empty reads as the web's default set.
+    var components: [String] = []
 }
 
 /// One screen of a form in form mode: a title and the questions up to the next page break.
@@ -185,6 +192,9 @@ enum FormModelParser {
         question.centerLabel = str(q["centerLabel"])
         question.rightLabel = str(q["rightLabel"])
         question.caption = str(q["caption"])
+        question.body = str(q["body"])
+        question.agreeLabel = str(q["agreeLabel"])
+        if case .array(let parts)? = q["components"] { question.components = parts.compactMap { str($0) } }
         question.pickListId = str(q["pickListId"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
@@ -216,6 +226,9 @@ enum FormModelParser {
         case "file": return insideRepeat ? .unsupported : .file
         case "geopoint": return .geopoint
         case "barcode": return .barcode
+        case "acknowledge": return .acknowledge
+        case "name": return .name
+        case "address": return .address
         case "slider": return .slider
         case "rating": return .rating
         case "likert": return .likert
