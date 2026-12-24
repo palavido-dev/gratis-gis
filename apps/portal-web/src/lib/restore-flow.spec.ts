@@ -3,6 +3,8 @@ import {
   MAX_AREA_CORNERS,
   areaFromCorners,
   centerPoint,
+  chooseRestoreLayer,
+  resolveRestoreEntry,
   cornersOf,
   filterBody,
   filterQuery,
@@ -407,5 +409,79 @@ describe('drawn areas and compare values', () => {
     expect(showValue(['a', 'b'])).toBe('["a","b"]');
     expect(showPlace(null)).toBe('no location');
     expect(showPlace({ type: 'Point', coordinates: [-117.1, 32.7] })).toBe('32.70000, -117.10000');
+  });
+});
+
+describe('chooseRestoreLayer', () => {
+  it('opens the only layer of a one-layer item, named or not', () => {
+    expect(chooseRestoreLayer(['a'], undefined)).toEqual({ kind: 'open', id: 'a' });
+    expect(chooseRestoreLayer(['a'], 'gone')).toEqual({ kind: 'open', id: 'a' });
+  });
+  it('opens the named layer of a several-layer item', () => {
+    expect(chooseRestoreLayer(['a', 'b'], 'b')).toEqual({ kind: 'open', id: 'b' });
+  });
+  it('asks the person to pick when a several-layer item has no layer, or an unknown one', () => {
+    expect(chooseRestoreLayer(['a', 'b'], undefined)).toEqual({ kind: 'pick' });
+    expect(chooseRestoreLayer(['a', 'b'], '')).toEqual({ kind: 'pick' });
+    expect(chooseRestoreLayer(['a', 'b'], 'gone')).toEqual({ kind: 'pick' });
+  });
+  it('has nothing to open for an item with no layers', () => {
+    expect(chooseRestoreLayer([], 'a')).toEqual({ kind: 'none' });
+  });
+});
+
+describe('resolveRestoreEntry', () => {
+  const yes = async () => ({ available: true, maxRecords: 20000, directRecords: 500 });
+  const no = async () => ({ available: false });
+  const denied = async () => null;
+  const never = async () => false;
+
+  it('shows no picker to someone who may not restore, or when the feature is off', async () => {
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, null, no, never)).toEqual({
+      kind: 'notfound',
+    });
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, null, denied, never)).toEqual({
+      kind: 'notfound',
+    });
+    expect(await resolveRestoreEntry(['a', 'b'], 'zzz', null, denied, never)).toEqual({
+      kind: 'notfound',
+    });
+  });
+  it('shows the picker only after the check passes', async () => {
+    const probed: string[] = [];
+    const probe = async (id: string) => {
+      probed.push(id);
+      return yes();
+    };
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, null, probe, never)).toEqual({
+      kind: 'pick',
+    });
+    expect(probed).toEqual(['a']);
+  });
+  it('opens the named layer with its limits', async () => {
+    expect(await resolveRestoreEntry(['a', 'b'], 'b', null, yes, never)).toEqual({
+      kind: 'open',
+      id: 'b',
+      maxRecords: 20000,
+      directRecords: 500,
+    });
+  });
+  it('opens the layer of a run when the link has a run and no layer', async () => {
+    const runLayer = async (id: string, rid: string) => id === 'b' && rid === 'r1';
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, 'r1', yes, runLayer)).toMatchObject({
+      kind: 'open',
+      id: 'b',
+    });
+    expect(await resolveRestoreEntry(['a', 'b'], undefined, 'other', yes, runLayer)).toEqual({
+      kind: 'pick',
+    });
+  });
+  it('does not look for a run once the access check fails', async () => {
+    let looked = false;
+    await resolveRestoreEntry(['a', 'b'], undefined, 'r1', no, async () => {
+      looked = true;
+      return true;
+    });
+    expect(looked).toBe(false);
   });
 });

@@ -674,3 +674,57 @@ export function moveSummary(from: unknown, to: unknown, system: MeasureSystem): 
   const bearing = (Math.atan2(y, x) / rad + 360) % 360;
   return `about ${formatShortDistance(km, system)} ${COMPASS[Math.round(bearing / 45) % 8]}`;
 }
+
+/**
+ * Which layer the restore page opens. An item with one layer opens that layer. An item with several opens a
+ * layer only when the address names one that exists; a missing or unknown name asks the person to pick, so an
+ * old or wrong link can never put them on a different layer's restore screen.
+ */
+export function chooseRestoreLayer(
+  layerIds: readonly string[],
+  wanted: string | undefined,
+): { kind: 'open'; id: string } | { kind: 'pick' } | { kind: 'none' } {
+  if (layerIds.length === 0) return { kind: 'none' };
+  if (wanted && layerIds.includes(wanted)) return { kind: 'open', id: wanted };
+  if (layerIds.length === 1) return { kind: 'open', id: layerIds[0]! };
+  return { kind: 'pick' };
+}
+
+export type RestoreEntry =
+  | { kind: 'notfound' }
+  | { kind: 'pick' }
+  | { kind: 'open'; id: string; maxRecords?: number; directRecords?: number };
+
+export interface RestoreProbe {
+  available: boolean;
+  maxRecords?: number;
+  directRecords?: number;
+}
+
+/**
+ * What the restore page shows. The access check runs first, with the chosen layer or, when none is chosen,
+ * any layer of the item (access is per item and the switch is global), so the picker is never shown to
+ * someone who would get "not found" on a layer. A link with a run but no layer opens the run's own layer.
+ */
+export async function resolveRestoreEntry(
+  layerIds: readonly string[],
+  wanted: string | undefined,
+  runId: string | null,
+  probe: (layerId: string) => Promise<RestoreProbe | null>,
+  runLayer: (layerId: string, runId: string) => Promise<boolean>,
+): Promise<RestoreEntry> {
+  const choice = chooseRestoreLayer(layerIds, wanted);
+  if (choice.kind === 'none') return { kind: 'notfound' };
+  const probed = await probe(choice.kind === 'open' ? choice.id : layerIds[0]!);
+  if (!probed || !probed.available) return { kind: 'notfound' };
+  const limits = {
+    ...(probed.maxRecords !== undefined ? { maxRecords: probed.maxRecords } : {}),
+    ...(probed.directRecords !== undefined ? { directRecords: probed.directRecords } : {}),
+  };
+  if (choice.kind === 'open') return { kind: 'open', id: choice.id, ...limits };
+  if (runId) {
+    for (const id of layerIds)
+      if (await runLayer(id, runId)) return { kind: 'open', id, ...limits };
+  }
+  return { kind: 'pick' };
+}
