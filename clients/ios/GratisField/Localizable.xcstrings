@@ -16359,6 +16359,41 @@
         }
       }
     },
+    "form_web_blocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This form can't be sent from the phone yet. It needs an answer the phone can't take: %1$@. You can save a draft."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce formulaire ne peut pas encore être envoyé depuis le téléphone. Il demande une réponse que le téléphone ne peut pas saisir : %1$@. Vous pouvez enregistrer un brouillon."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este formulario aún no se puede enviar desde el teléfono. Pide una respuesta que el teléfono no puede tomar: %1$@. Puedes guardar un borrador."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Formular kann noch nicht vom Telefon gesendet werden. Es verlangt eine Antwort, die das Telefon nicht aufnehmen kann: %1$@. Sie können einen Entwurf speichern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este formulário ainda não pode ser enviado pelo celular. Ele pede uma resposta que o celular não consegue receber: %1$@. Você pode salvar um rascunho."
+          }
+        }
+      }
+    },
     "form_web_only": {
       "extractionState": "manual",
       "localizations": {
@@ -33199,6 +33234,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Desfazer"
+          }
+        }
+      }
+    },
+    "undo_capture_left_blank": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left blank, because the phone can't answer them yet: %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laissé en blanc, car le téléphone ne peut pas encore y répondre : %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se dejó en blanco, porque el teléfono aún no puede responder: %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer gelassen, weil das Telefon sie noch nicht beantworten kann: %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixado em branco, porque o celular ainda não consegue responder: %1$@"
           }
         }
       }

@@ -320,6 +320,47 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(docs.contains { $0.map { $0["name"] as? String } == ["survey-2.pdf"] }, "the update did not carry exactly the file that stayed: \(sent)")
     }
 
+    /// A slider adjusted the way VoiceOver does it (no finger down, no lift) must still be an answer: it is kept in the
+    /// draft, and the draft opens again with the value in place instead of "not answered".
+    func testASliderAdjustedLikeVoiceOverIsKeptInTheDraft() {
+        FixtureHooks.call("set", query: "slider=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let slider = element("form.slider.ratio")
+        for _ in 0..<8 where !slider.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(slider, 10, "the form has no slider question"))
+        let value = element("form.slider.value.ratio")
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        let numeric = NSPredicate(format: "label MATCHES '[0-9.]+'")
+        wait(for: [XCTNSPredicateExpectation(predicate: numeric, object: value)], timeout: 10)
+        XCTAssertNotNil(Double(value.label), "the slider shows no value after an adjust: \(value.label)")
+        shot("slider-adjusted")
+        // Save the draft by hand, leave the form, and open the draft again from the map.
+        let save = element("form.save_draft")
+        for _ in 0..<8 where !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(save, 10, "the form has no Save draft"))
+        save.tap()
+        sleep(2)
+        let back = app.buttons["Back"]
+        XCTAssertTrue(waitFor(back, 10, "the form has no Back"))
+        back.tap()
+        let chip = app.buttons["Drafts"]
+        XCTAssertTrue(waitFor(chip, 20, "the map does not offer the saved draft"))
+        chip.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sample points'")).firstMatch
+        XCTAssertTrue(waitFor(row, 15, "the drafts list has no row for the draft"))
+        row.tap()
+        let carryOn = element("draft.continue")
+        if carryOn.waitForExistence(timeout: 5) { carryOn.tap() } else if app.buttons["Edit"].exists { app.buttons["Edit"].tap() }
+        let again = element("form.slider.ratio")
+        for _ in 0..<8 where !again.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(again, 30, "the draft did not open again with its slider"))
+        let kept = element("form.slider.value.ratio")
+        XCTAssertNotNil(Double(kept.label), "the draft lost the slider's answer: \(kept.label)")
+        shot("slider-kept-in-draft")
+    }
+
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
     func testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos() {
         launchAndSignIn()

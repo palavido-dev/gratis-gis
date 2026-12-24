@@ -353,6 +353,7 @@
     <string name="undo_capture_saved">Saved</string>
     <string name="undo_capture_action">Undo</string>
     <string name="undo_capture_too_late">Already sent. Open the record to change or delete it.</string>
+    <string name="undo_capture_left_blank">Left blank, because the phone can\'t answer them yet: %1$s</string>
     <string name="tap_waiting_for_fix">Waiting for a GPS fix…</string>
     <string name="tap_fix_accuracy">GPS fix, %1$d m</string>
     <string name="tap_fix_ready">GPS fix ready</string>

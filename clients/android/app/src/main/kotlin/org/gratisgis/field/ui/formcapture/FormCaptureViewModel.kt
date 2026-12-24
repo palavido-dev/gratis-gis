@@ -55,6 +55,7 @@ import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.SubmitOutcome
+import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.PickListResolver
@@ -926,7 +927,10 @@ class FormCaptureViewModel(
             // are skipped by the drain, so a failure below loses nothing.
             app.blobStore.release(owner, collectionId, layer.dataLayerId, layer.layerKey, featureId)
             // Before the insert is queued, so the drain that the queue change starts sees the Undo window and waits it out.
-            app.lastCapture.value = FieldApplication.LastCapture(collectionId, layer.dataLayerId, layer.layerKey, featureId)
+            app.lastCapture.value = FieldApplication.LastCapture(
+              collectionId, layer.dataLayerId, layer.layerKey, featureId,
+              leftBlank = WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(s.model, out.snapshot)),
+            )
             try {
             FeatureQueue(app.db, engine).enqueue(
               FeatureEdit(

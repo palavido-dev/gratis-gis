@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.R
+import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.FormPage
 import org.gratisgis.field.feature.forms.model.FormQuestion
@@ -128,6 +130,20 @@ fun FormScreenContent(
       if (drainOnly) {
         Text(message.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("form.drain_only"))
       } else if (model != null) {
+        // A required question the phone cannot answer is said up front, on the first page, before anything is filled in.
+        if (index == 0) {
+          val blocking = remember(model, snapshot.states, snapshot.response) {
+            WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snapshot))
+          }
+          if (blocking.isNotEmpty()) {
+            Text(
+              stringResource(R.string.form_web_blocked, blocking.joinToString(", ")),
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.fillMaxWidth().testTag("form.web_blocked"),
+            )
+          }
+        }
         if (paged) {
           Text(
             pages[index].page.title,

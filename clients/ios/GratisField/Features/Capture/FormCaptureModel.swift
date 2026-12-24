@@ -65,7 +65,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// True once the record is in the queue.
     @Published private(set) var submitted = false
     /// Told when a new record has been queued, so the app can offer Undo for a few seconds.
-    var onInserted: ((QueueRecord) -> Void)?
+    var onInserted: ((QueueRecord, [String]) -> Void)?
     /// The write that followed `onInserted` failed: the record is not queued.
     var onInsertFailed: ((QueueRecord) -> Void)?
 
@@ -535,7 +535,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             sub?.cancel()
             await persistTask?.value
             // Told before the write so a send started by anything else in between already waits out the Undo window.
-            onInserted?(row)
+            onInserted?(row, WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(controller.model, controller.snapshot)))
             do { try await db.enqueueInsert(row, deletingDraft: setup.featureId) } catch { onInsertFailed?(row); throw error }
             submitted = true
             return true

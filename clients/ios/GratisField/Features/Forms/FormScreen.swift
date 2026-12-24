@@ -119,6 +119,17 @@ struct FormScreen: View {
                         .font(FieldFont.title)
                         .foregroundStyle(Contour.ink)
                 }
+                // A required question the phone cannot answer is said up front, on the first page, before anything is filled in.
+                if pageIndex == 0 {
+                    let blocking = WebOnlyQuestions.blocking(WebOnlyQuestions.of(controller.model, controller.snapshot))
+                    if !blocking.isEmpty {
+                        Text(String(format: String(localized: "form_web_blocked"), blocking.joined(separator: ", ")))
+                            .font(FieldFont.secondary)
+                            .foregroundStyle(Contour.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("form.web_blocked")
+                    }
+                }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
                 if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
