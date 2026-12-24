@@ -39,6 +39,7 @@ function build(opts: {
   storageRefs?: string[];
   jsonKeys?: string[];
   offlinePackageKeys?: string[];
+  trashKeys?: string[];
   listThrows?: boolean;
   deleteFails?: Set<string>;
 }) {
@@ -47,6 +48,10 @@ function build(opts: {
       findMany: jest.fn(async () =>
         (opts.attachmentKeys ?? []).map((k) => ({ storageKey: k })),
       ),
+    },
+    // Files a move removed wait here for 7 days; their objects are not orphans.
+    featureAttachmentTrash: {
+      findMany: jest.fn(async () => (opts.trashKeys ?? []).map((k) => ({ storageKey: k }))),
     },
     mapIconUpload: {
       findMany: jest.fn(async () =>
@@ -184,6 +189,20 @@ describe('HousekeepingService orphaned uploads', () => {
     expect(result.deletedCount).toBe(1);
     expect(result.freedBytes).toBe(30);
     expect(result.failedCount).toBe(1);
+  });
+
+  it('never treats a file waiting in the move trash as an orphan', async () => {
+    const { svc } = build({
+      objectsByPrefix: {
+        'feature-attachment': [
+          { key: 'feature-attachment/o/waiting', sizeBytes: 10, lastModified: OLD },
+          { key: 'feature-attachment/o/orphan', sizeBytes: 20, lastModified: OLD },
+        ],
+      },
+      trashKeys: ['feature-attachment/o/waiting'],
+    });
+    const report = await svc.orphanedUploadsReport();
+    expect(report.sample.map((o) => o.key)).toEqual(['feature-attachment/o/orphan']);
   });
 
   it('never treats a live offline package as an orphan', async () => {

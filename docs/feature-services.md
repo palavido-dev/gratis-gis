@@ -183,3 +183,7 @@ Routes under `items/:id/layers/:layerId/move-attachments`, all needing the right
 The copy job must be the caller's own finished, guarded replace job that wrote the layer's current copy point. Clean-up removals are not counted as edits: a copy's replace is what made the files stale or orphaned, and a person's file on a feature that is gone leaves nothing a guard could protect.
 
 `register` accepts an optional `sha256` (64 hex characters). The server reads the stored object itself (files are at most 25 MB), computes the hash, and refuses and removes the upload on a mismatch, so the column means "checked by the portal". A row from before has no hash, which means unknown, never a match.
+
+#### Undo for a move's clean-up
+
+A file the clean-up removes is not deleted at once. Its row moves to `feature_attachment_trash` and the stored object stays for 7 days, so the removal can be undone with `POST move-attachments/restore {copyJobId, ids}` (a file whose feature is gone is skipped). After 7 days a nightly sweep (03:30 UTC) deletes the trash row and, when no other row names the key, the object. The orphan sweep and every other delete path count trash rows as still in use. The clean-up answers `removedIds`, every file it removed in that page. A file a form submission still names is not trashed: its row goes and the object stays, as before.

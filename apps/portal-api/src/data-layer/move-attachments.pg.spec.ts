@@ -14,6 +14,7 @@ import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { EngineService } from '../engine/engine.service.js';
 import { TileCacheService } from '../engine/tile-cache.service.js';
+import { AttachmentTrashService } from '../storage/attachment-trash.service.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { sortFiles, type LedgerFile } from './move-attachments.js';
 
@@ -66,6 +67,7 @@ d('move attachments clean-up', () => {
   let pool: Pool;
   let prismaClient: PrismaClient;
   let svc: DataLayerAttachmentsService;
+  const deletedObjects: string[] = [];
   const dbUrl = (() => {
     const url = new URL(TEST_URL!);
     url.pathname = '/gg_move_attach';
@@ -199,6 +201,18 @@ d('move attachments clean-up', () => {
     expect(res).toMatchObject({ removed: 1, staleLeft: 1, orphanPersonalLeft: 3 });
     // Only the copy's own orphan (4) went. The stale file on the live feature (2) is still there.
     expect(await remaining()).toEqual([file(1), file(2), file(3), file(5), file(6), file(7), file(8)]);
+    expect(res.removedIds).toEqual([file(4)]);
+  });
+
+  it('keeps the removed file for 7 days instead of deleting its object', async () => {
+    const t = (await pool.query<{ id: string; storage_key: string; deleted_by: string; sha256: string | null }>('SELECT * FROM feature_attachment_trash')).rows;
+    expect(t.map((r) => r.id)).toEqual([file(4)]);
+    expect(t[0]!.storage_key).toBe(`feature-attachment/${ORG}/k4`);
+    expect(t[0]!.deleted_by).toBe(ME);
+    expect(deletedObjects).toEqual([]);
+    // Another delete path still sees the object as in use.
+    const { isKeyReferencedElsewhere } = await import('../storage/key-ownership.js');
+    expect(await isKeyReferencedElsewhere(prismaClient as unknown as PrismaService, `feature-attachment/${ORG}/k4`)).toBe(true);
   });
 
   it('refuses an id that is not in the page for its kind, and removes nothing when it does', async () => {
@@ -214,10 +228,33 @@ d('move attachments clean-up', () => {
     expect(res).toMatchObject({ removed: 2, staleLeft: 0, orphanPersonalLeft: 2, skipped: [] });
     // Left: 1 (this copy's), 3 (a person's file on a live feature), 6 (another person's copy), 7 and 8 (not agreed).
     expect(await remaining()).toEqual([file(1), file(3), file(6), file(7), file(8)]);
+    expect(res.removedIds.sort()).toEqual([file(2), file(5)].sort());
+  });
+
+  it('puts removed files back within 7 days, skipping one whose feature is gone', async () => {
+    // File 2 hangs on a live feature, file 4 and 5 on a gone one.
+    const res = await svc.moveRestore(ITEM, LAYER, ME, JOB_NOW, [file(2), file(4), file(9)]);
+    expect(res.restored).toEqual([file(2)]);
+    expect(res.skipped.map((s) => s.id)).toEqual([file(4)]);
+    expect(res.notInTrash).toEqual([file(9)]);
+    expect(await remaining()).toContain(file(2));
+    expect((await pool.query('SELECT id FROM feature_attachment_trash WHERE id = $1', [file(2)])).rowCount).toBe(0);
+    // Take it away again for the sweep test.
+    await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [] });
+  });
+
+  it('sweeps trash older than 7 days: row and object go, younger ones stay', async () => {
+    const sweep = new AttachmentTrashService(prismaClient as unknown as PrismaService, { deleteObject: async (k: string) => { deletedObjects.push(k); return true; } } as never, { shouldRun: () => true } as never);
+    expect(await sweep.purgeExpired()).toEqual({ rows: 0, objects: 0 });
+    await pool.query("UPDATE feature_attachment_trash SET deleted_at = now() - interval '8 days' WHERE id = $1", [file(2)]);
+    expect(await sweep.purgeExpired()).toEqual({ rows: 1, objects: 1 });
+    expect(deletedObjects).toEqual([`feature-attachment/${ORG}/k2`]);
+    const left = (await pool.query<{ id: string }>('SELECT id FROM feature_attachment_trash ORDER BY id')).rows.map((r) => r.id);
+    expect(left).toEqual([file(4), file(5)].sort());
   });
 
   it('is safe to run again', async () => {
     const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
-    expect(res).toMatchObject({ removed: 0, staleLeft: 0, orphanPersonalLeft: 2 });
+    expect(res).toMatchObject({ removed: 0, removedIds: [], staleLeft: 0, orphanPersonalLeft: 2 });
   });
 });

@@ -26,6 +26,11 @@ class PageDto {
   @IsOptional() @IsInt() @Min(1) @Max(CLEAN_UP_PAGE_MAX) limit?: number;
 }
 
+class RestoreDto {
+  @IsUUID() copyJobId!: string;
+  @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids!: string[];
+}
+
 class CleanUpDto extends PageDto {
   /** Stale files (an earlier copy's file on a feature that still exists) the add-in decided to drop. */
   @IsOptional() @IsArray() @ArrayMaxSize(CLEAN_UP_PAGE_MAX) @IsUUID('all', { each: true }) staleIds?: string[];
@@ -112,5 +117,18 @@ export class MoveAttachmentsController {
       { ...(dto.after ? { after: dto.after } : {}), limit: dto.limit ?? 500 },
       { staleIds: dto.staleIds ?? [], agreeOwnFileIds: dto.agreeOwnFileIds ?? [] },
     );
+  }
+
+  /** Put files the clean-up removed back, within 7 days of the removal. */
+  @Post('restore')
+  @HttpCode(200)
+  async restore(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: RestoreDto,
+  ) {
+    await this.assertAccess(user, itemId, layerId);
+    return this.attachments.moveRestore(itemId, layerId, user.id, dto.copyJobId, dto.ids);
   }
 }

@@ -691,6 +691,8 @@ export class DataLayerAttachmentsService {
         createdBy: true,
         createdAt: true,
         storageKey: true,
+        mime: true,
+        storageUrl: true,
       },
     });
     const [gone, ownJobs] = await Promise.all([
@@ -756,6 +758,7 @@ export class DataLayerAttachmentsService {
       }
     }
     const keys = new Map(files.map((f) => [f.id, f.storageKey] as const));
+    const rowsById = new Map(files.map((f) => [f.id, f] as const));
     const doomed = [
       ...plan.orphanOwned,
       ...chosen.staleIds.map((id) => stale.get(id)!),
@@ -767,6 +770,7 @@ export class DataLayerAttachmentsService {
     const kept = await this.keptKeys(itemId, layerId, refs);
     const getOwner = this.ownerOnce(itemId);
     let removed = 0;
+    const removedIds: string[] = [];
     const skipped: Array<{ id: string; reason: string }> = [];
     for (const f of doomed) {
       const storageKey = keys.get(f.id)!;
@@ -776,8 +780,14 @@ export class DataLayerAttachmentsService {
           skipped.push({ id: f.id, reason: 'The photo is an answer on a form.' });
           continue;
         }
-        await this.deleteRowAndObject(getOwner, { id: f.id, storageKey }, kept.has(storageKey), undefined);
+        if (kept.has(storageKey)) {
+          // A form submission still names the object: the row goes, the object stays (nothing to undo).
+          await this.deleteRowAndObject(getOwner, { id: f.id, storageKey }, true, undefined);
+        } else {
+          await this.moveToTrash(await getOwner(), rowsById.get(f.id)!, userId, { itemId, layerId });
+        }
         removed += 1;
+        removedIds.push(f.id);
       } catch (err) {
         // Another run removed it first.
         if (!(err instanceof Error) || !/Record to delete does not exist|not found/i.test(err.message)) throw err;
@@ -785,11 +795,102 @@ export class DataLayerAttachmentsService {
     }
     return {
       removed,
+      /** Every file removed in this page: they wait 7 days and can be restored. */
+      removedIds,
       staleLeft: plan.stale.length - chosen.staleIds.length,
       orphanPersonalLeft: plan.orphanPersonal.length - chosen.agreeOwnFileIds.length,
       skipped,
       nextCursor,
     };
+  }
+
+  /**
+   * Remove a file's row and keep a copy of it for 7 days. The stored object stays until the sweep deletes the
+   * trash row, so the removal can be undone.
+   */
+  private async moveToTrash(
+    owner: { orgId: string },
+    row: {
+      id: string;
+      featureId: string;
+      fileName: string;
+      mime: string;
+      sizeBytes: number;
+      storageKey: string;
+      storageUrl: string;
+      createdAt: Date;
+      createdBy: string;
+      copyJobId: string | null;
+      sha256: string | null;
+    },
+    userId: string,
+    ctx: { itemId: string; layerId: string },
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.featureAttachment.delete({ where: { id: row.id } });
+      await tx.featureAttachmentTrash.create({
+        data: {
+          id: row.id,
+          orgId: owner.orgId,
+          itemId: ctx.itemId,
+          layerId: ctx.layerId,
+          featureId: row.featureId,
+          fileName: row.fileName,
+          mime: row.mime,
+          sizeBytes: row.sizeBytes,
+          storageKey: row.storageKey,
+          storageUrl: row.storageUrl,
+          createdAt: row.createdAt,
+          createdBy: row.createdBy,
+          copyJobId: row.copyJobId,
+          sha256: row.sha256,
+          deletedBy: userId,
+        },
+      });
+    });
+  }
+
+  /**
+   * Put files the clean-up removed back, within 7 days. A file whose feature is gone is skipped (a file
+   * cannot hang on a feature that does not exist), and one that was already put back or purged is simply
+   * not found. Counted as the person's own change? No: it undoes the move's own removal.
+   */
+  async moveRestore(itemId: string, layerId: string, userId: string, copyJobId: string, ids: string[]) {
+    await this.assertCopyJob(itemId, layerId, userId, copyJobId);
+    if (ids.length > 1000) throw new BadRequestException('At most 1000 files per request.');
+    const rows = await this.prisma.featureAttachmentTrash.findMany({ where: { id: { in: ids }, itemId, layerId } });
+    const gone = await this.featuresWithoutRow(itemId, layerId, [...new Set(rows.map((r) => r.featureId))]);
+    const restored: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const r of rows) {
+      if (gone.has(r.featureId)) {
+        skipped.push({ id: r.id, reason: 'The feature it belonged to is gone.' });
+        continue;
+      }
+      await this.prisma.$transaction(async (tx) => {
+        const took = await tx.featureAttachmentTrash.deleteMany({ where: { id: r.id } });
+        if (took.count === 0) return;
+        await tx.featureAttachment.create({
+          data: {
+            id: r.id,
+            itemId: r.itemId,
+            layerId: r.layerId,
+            featureId: r.featureId,
+            fileName: r.fileName,
+            mime: r.mime,
+            sizeBytes: r.sizeBytes,
+            storageKey: r.storageKey,
+            storageUrl: r.storageUrl,
+            createdAt: r.createdAt,
+            createdBy: r.createdBy,
+            ...(r.copyJobId ? { copyJobId: r.copyJobId } : {}),
+            ...(r.sha256 ? { sha256: r.sha256 } : {}),
+          },
+        });
+        restored.push(r.id);
+      });
+    }
+    return { restored, skipped, notInTrash: ids.filter((i) => !rows.some((r) => r.id === i)) };
   }
 
   /**
