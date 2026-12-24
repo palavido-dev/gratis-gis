@@ -42,58 +42,19 @@ private struct CollectionContent: View {
         let item = list.collection(id: collectionId)
         let formFirst = item?.entry == .form
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s16) {
+            VStack(alignment: .leading, spacing: Spacing.s12) {
+                // The name, once, as wide as it needs: it wraps, it is never cut. The bar above has only Back.
                 if let item {
                     Text(verbatim: item.title).font(FieldFont.headline).foregroundStyle(Contour.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, Spacing.s8)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("collection.title")
                 }
-                if formFirst { startSection(hasMap: item?.hasMap ?? false) }
-                Text("offline_data_title").font(FieldFont.title).foregroundStyle(Contour.ink)
-                Text(summary).font(FieldFont.body).foregroundStyle(Contour.muted)
-                if download.running {
-                    HStack(spacing: Spacing.s12) {
-                        ProgressView()
-                        Text(progressText).font(FieldFont.secondary).foregroundStyle(Contour.ink)
-                    }
-                    Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                } else {
-                    Button {
-                        // A collection with a map is saved through the "Download this area" sheet: the records and the
-                        // basemaps chosen there come down together. The sheet needs the map, so it opens there.
-                        if !isDownloaded, (item?.hasMap ?? false), connectivity.online {
-                            router.push(.map(collectionId: collectionId, openDownload: true))
-                            return
-                        }
-                        Task {
-                            await download.start()
-                            await list.refreshLocal()
-                        }
-                    } label: {
-                        Text(isDownloaded ? "offline_data_update" : "offline_data_download")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    if !isDownloaded {
-                        Text("offline_data_download_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                    } else {
-                        Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                    }
-                }
-                if item?.hasMap ?? true {
-                    Button { router.push(.offlineAreas(collectionId: collectionId)) } label: {
-                        Label { Text("offline_areas_title") } icon: { Image(systemName: "square.and.arrow.down") }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                if let item, item.downloaded, item.tapButtonCount > 0 {
-                    Button { router.push(.tap(collectionId: collectionId)) } label: {
-                        Label { Text("tap_open") } icon: { Image(systemName: "hand.tap") }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("collection.open_tap")
-                }
-                Button { router.push(.submissions(collectionId: collectionId)) } label: {
-                    Label { Text("submissions_title") } icon: { FieldIcon(FieldIcons.listChecks, size: 20) }
-                }
-                .buttonStyle(.bordered)
+                notices
+                primaryAction(item: item, formFirst: formFirst)
+                CollectionTileGrid(tiles: tiles(item: item, formFirst: formFirst))
+                phoneSection(item: item)
                 if let removeError { Banner(verbatim: removeError, tone: .danger, icon: FieldIcons.alertTriangle) }
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
@@ -122,16 +83,16 @@ private struct CollectionContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Contour.surface0)
-        .fieldScreen(title: item?.title ?? String(localized: "screen_collections"))
+        .fieldScreen(title: "")
         .task { await download.loadLocal() }
-        .task(id: formFirst) { if formFirst { await loadStart() } }
+        .task { await loadStart() }
         .task {
             guard opensDrafts else { return }
             await loadStart()
             if !drafts.isEmpty { showDrafts = true }
         }
         .onChange(of: download.running) { running in
-            if !running && formFirst { Task { await loadStart() } }
+            if !running { Task { await loadStart() } }
         }
         .alert(Text(removeFinal ? "collection_remove_final_title" : "collection_remove_title"), isPresented: removeShown, presenting: removeAsk) { p in
             Button(removeFinal ? "collection_remove_final_confirm" : (p.losesWork ? "collection_remove_next" : "collection_remove_confirm"),
@@ -163,25 +124,48 @@ private struct CollectionContent: View {
         }
     }
 
-    // MARK: Start screen (form-first collections)
+    // MARK: Page sections
 
-    /// New survey, then the records waiting to send and the drafts. The map is one tap away when the collection has one.
+    /// What the person must know before they act: offline, photos the portal refused, no right to add.
     @ViewBuilder
-    private func startSection(hasMap: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s12) {
+    private var notices: some View {
+        if !connectivity.online {
+            Banner("collection_notice_offline", tone: .warn, icon: FieldIcons.cloudOff)
+                .accessibilityIdentifier("collection.notice.offline")
+        }
+        if info.refusedPhotos > 0 {
+            Button { router.push(.outbox) } label: {
+                Banner(verbatim: String.localizedStringWithFormat(NSLocalizedString("collection_notice_refused", comment: ""), info.refusedPhotos),
+                       tone: .danger, icon: FieldIcons.alertTriangle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("collection_notice_open_outbox"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("collection.notice.refused")
+        }
+        if info.hasLayers && !info.canAdd {
+            Banner("collection_notice_no_add", tone: .info, icon: FieldIcons.alertTriangle)
+                .accessibilityIdentifier("collection.notice.no_add")
+        }
+        if let startError { Banner(verbatim: startError, tone: .danger, icon: FieldIcons.alertTriangle) }
+    }
+
+    /// The one filled button on the page.
+    @ViewBuilder
+    private func primaryAction(item: CollectionSummary?, formFirst: Bool) -> some View {
+        if formFirst {
             if !info.targets.isEmpty {
                 ForEach(info.targets, id: \.targetId) { layer in
                     Button { openNew(layer) } label: {
-                        Group {
+                        Label { Group {
                             if info.targets.count == 1 { Text("collection_new_survey") }
                             else { Text(verbatim: String(format: String(localized: "collection_new_named"), layer.label)) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 56)
+                        } } icon: { FieldIcon(FieldIcons.plus, size: 20) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("collection.new_record")
                 }
-            } else {
+            } else if !info.hasLayers {
                 // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
                 Button {
                     Task {
@@ -192,44 +176,110 @@ private struct CollectionContent: View {
                         await loadStart()
                         await list.refreshLocal()
                     }
-                } label: {
-                    Text("collection_start_online").frame(maxWidth: .infinity, minHeight: 56)
-                }
-                .buttonStyle(.borderedProminent)
+                } label: { Text("collection_start_online") }
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(preparing || !connectivity.online)
                 .accessibilityIdentifier("collection.start_online")
                 if !connectivity.online { Text("collection_open_online_needs_connection").font(FieldFont.caption).foregroundStyle(Contour.muted) }
                 if preparing { ProgressView() }
             }
-            if let startError { Banner(verbatim: startError, tone: .danger, icon: FieldIcons.alertTriangle) }
-            if !drafts.isEmpty {
-                Button { showDrafts = true } label: {
-                    Text(verbatim: String(format: String(localized: "collections_drafts_open"), String(drafts.count))).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("collection.drafts")
+        } else if item != nil {
+            // A collection with a map opens on it: from the phone's copy, or live from the portal when there is none.
+            Button { router.push(.map(collectionId: collectionId)) } label: {
+                Label { Text(isDownloaded ? "collection_open_map" : "collection_open_online") } icon: { FieldIcon(FieldIcons.map, size: 20) }
             }
-            if !info.waiting.isEmpty {
-                Text("collection_waiting_title").font(FieldFont.title).foregroundStyle(Contour.ink)
-                ForEach(info.waiting) { row in
-                    Button { router.push(.outbox) } label: {
-                        Text(verbatim: String(format: String(localized: "collection_queued_row"),
-                                              row.layerLabel ?? String(localized: "collection_draft_unknown_layer"),
-                                              Self.statusText(row.status), Self.display(row.queuedAt)))
-                            .font(FieldFont.secondary).foregroundStyle(Contour.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
-                            .background(Contour.surface1, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(download.running || (!isDownloaded && !connectivity.online))
+            .accessibilityIdentifier(isDownloaded ? "collection.open_map" : "collection.open_online")
+            if !isDownloaded {
+                if !connectivity.online { Text("collection_open_online_needs_connection").font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                Text("collection_open_map_needs_download").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
-            if hasMap {
-                Button { router.push(.map(collectionId: collectionId)) } label: {
-                    Text("collection_open_map").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(!(list.collection(id: collectionId)?.downloaded ?? false) && !connectivity.online)
+        }
+    }
+
+    /// The tiles: what is waiting, and where to go next. A tile that goes nowhere has no chevron.
+    private func tiles(item: CollectionSummary?, formFirst: Bool) -> [CollectionTileSpec] {
+        let toSend = info.waiting.count
+        let needYou = info.waiting.filter { $0.status == .failed || $0.status == .needsYou }.count
+        let toSendTitle = String(localized: "collection_tile_to_send")
+        let draftsTitle = String(localized: "collection_drafts_title")
+        let attention = String(localized: "collection_tile_attention")
+        func said(_ title: String, _ value: Int) -> String { String(format: String(localized: "collection_tile_a11y"), title, String(value)) }
+        var out: [CollectionTileSpec] = []
+        out.append(CollectionTileSpec(
+            id: "collection.tile.to_send", title: toSendTitle, icon: FieldIcons.cloudUpload, value: toSend,
+            attention: needYou > 0 ? attention : nil,
+            hint: toSend > 0 ? String(localized: "collection_hint_outbox") : nil,
+            action: toSend > 0 ? { router.push(.outbox) } : nil,
+            spoken: [said(toSendTitle, toSend), needYou > 0 ? attention : nil].compactMap { $0 }.joined(separator: ". ")))
+        out.append(CollectionTileSpec(
+            id: "collection.drafts", title: draftsTitle, icon: FieldIcons.pencil, value: drafts.count,
+            hint: drafts.isEmpty ? nil : String(localized: "collection_hint_drafts"),
+            action: drafts.isEmpty ? nil : { showDrafts = true },
+            spoken: said(draftsTitle, drafts.count)))
+        let submissions = String(localized: "submissions_title")
+        out.append(CollectionTileSpec(
+            id: "collection.submissions", title: submissions, icon: FieldIcons.listChecks,
+            hint: String(localized: "collection_hint_submissions"),
+            action: { router.push(.submissions(collectionId: collectionId)) }, spoken: submissions))
+        let hasMap = item?.hasMap ?? true
+        if formFirst && hasMap {
+            let title = String(localized: "collection_open_map")
+            let reachable = isDownloaded || connectivity.online
+            out.append(CollectionTileSpec(
+                id: "collection.open_map", title: title, icon: FieldIcons.map,
+                hint: reachable ? String(localized: "collection_hint_map") : nil,
+                action: reachable ? { router.push(.map(collectionId: collectionId)) } : nil, spoken: title))
+        }
+        if hasMap {
+            let title = String(localized: "offline_areas_title")
+            out.append(CollectionTileSpec(
+                id: "collection.offline_areas", title: title, icon: FieldIcons.cloudDownload,
+                hint: String(localized: "collection_hint_offline_areas"),
+                action: { router.push(.offlineAreas(collectionId: collectionId)) }, spoken: title))
+        }
+        if let item, item.downloaded, item.tapButtonCount > 0 {
+            let title = String(localized: "tap_open")
+            out.append(CollectionTileSpec(
+                id: "collection.open_tap", title: title, icon: FieldIcons.crosshair,
+                hint: String(localized: "collection_hint_tap"),
+                action: { router.push(.tap(collectionId: collectionId)) }, spoken: title))
+        }
+        return out
+    }
+
+    /// What is on the phone: information, then the one button that changes it.
+    @ViewBuilder
+    private func phoneSection(item: CollectionSummary?) -> some View {
+        let title = String(localized: download.running ? "collection_tile_downloading" : isDownloaded ? "collection_tile_on_phone" : "collection_tile_not_on_phone")
+        let detail = download.running ? progressText
+            : isDownloaded ? summary : String(localized: "collection_not_downloaded")
+        CollectionTile(spec: CollectionTileSpec(
+            id: "collection.status", title: title, icon: isDownloaded ? FieldIcons.check : FieldIcons.cloudOff,
+            detail: detail, spoken: "\(title). \(detail)"))
+        if download.running {
+            HStack(spacing: Spacing.s12) {
+                ProgressView()
+                Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
+        } else {
+            Button {
+                // A collection with a map is saved through the "Download this area" sheet: the records and the
+                // basemaps chosen there come down together. The sheet needs the map, so it opens there.
+                if !isDownloaded, (item?.hasMap ?? false), connectivity.online {
+                    router.push(.map(collectionId: collectionId, openDownload: true))
+                    return
+                }
+                Task {
+                    await download.start()
+                    await list.refreshLocal()
+                }
+            } label: {
+                Label { Text(isDownloaded ? "offline_data_update" : "offline_data_download") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("collection.download")
         }
     }
 

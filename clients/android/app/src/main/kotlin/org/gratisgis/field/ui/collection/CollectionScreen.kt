@@ -11,16 +11,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
+import org.gratisgis.field.core.design.Banner
+import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.FieldIcons
+import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.PrimaryButton
+import org.gratisgis.field.core.design.SecondaryButton
+import org.gratisgis.field.core.design.Spacing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +45,6 @@ import org.gratisgis.field.R
 import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.feature.outbox.OutboxStatus
-import org.gratisgis.field.feature.outbox.R as OutboxR
 import org.gratisgis.field.feature.sync.CollectionEntry
 import java.time.Instant
 
@@ -97,70 +107,211 @@ fun CollectionScreen(
     )
   }
 
+  val formFirst = s.opens == CollectionEntry.Form
+  val toSend = s.queued.size
+  val needYou = s.queued.count { it.status == OutboxStatus.Failed || it.status == OutboxStatus.Conflict }
+  // Known only once the layers are on the phone: nothing is said about access before then.
+  val noAdd = s.layers.isNotEmpty() && s.layers.none { it.addable }
+  val draftsCount = s.drafts.size
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
+  val showDrafts: () -> Unit = { scope.launch { draftsInView.bringIntoView() } }
+
   Column(
-    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s16),
+    verticalArrangement = Arrangement.spacedBy(Spacing.s12),
   ) {
-    s.collection.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    // The name, once, as wide as it needs: it wraps, it is never cut. The bar above carries only Back.
+    Text(
+      s.collection.title,
+      style = MaterialTheme.typography.headlineMedium,
+      modifier = Modifier.padding(top = Spacing.s8).semantics { heading() }.testTag("collection.title"),
+    )
+    s.collection.description?.takeIf { it.isNotBlank() }?.let {
+      Text(it, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+    }
     if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-    Text(
-      if (downloaded) {
-        stringResource(R.string.collection_downloaded, stamp(s.downloadedAt), s.layers.size, s.featureCount)
-      } else {
-        stringResource(R.string.collection_not_downloaded)
-      },
-      style = MaterialTheme.typography.bodyMedium,
-      modifier = Modifier.testTag("collection.status"),
-    )
-    s.progress?.takeIf { s.busy }?.let { p ->
-      Text(stringResource(R.string.collection_downloading, p.layers, p.features), style = MaterialTheme.typography.bodySmall)
-      p.shortfalls.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    // Notices first: what the person must know before they act.
+    if (!online) {
+      Banner(stringResource(R.string.collection_notice_offline), FieldTone.Warn, FieldIcons.cloudOff, Modifier.testTag("collection.notice.offline"))
+    }
+    if (s.refusedPhotos > 0) {
+      Banner(
+        pluralStringResource(R.plurals.collection_notice_refused, s.refusedPhotos, s.refusedPhotos),
+        FieldTone.Danger,
+        FieldIcons.alertTriangle,
+        Modifier.clickable(onClickLabel = stringResource(R.string.collection_notice_open_outbox), role = Role.Button, onClick = onOpenOutbox).testTag("collection.notice.refused"),
+      )
+    }
+    if (noAdd) {
+      Banner(stringResource(R.string.collection_notice_no_add), FieldTone.Info, FieldIcons.circleSlash, Modifier.testTag("collection.notice.no_add"))
     }
 
-    if (s.tapButtons > 0 && s.layers.isNotEmpty()) {
-      Button(onClick = onOpenTap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_tap")) {
-        Text(stringResource(R.string.tap_open))
-      }
-    }
-
-    if (s.opens == CollectionEntry.Form) {
-      FormStart(s, online, downloaded, onOpenMap, onNewRecord, onOpenSubmissions, viewModel)
-    } else {
-      if (downloaded) {
-        Button(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
-          Text(stringResource(R.string.collection_open_map))
-        }
-        OutlinedButton(onClick = { askNotifications { viewModel.download() } }, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
-          Text(stringResource(R.string.collection_update))
-        }
-      } else {
-        Button(
-          onClick = { if (online && s.hasMap) onOpenDownloadArea() else askNotifications { viewModel.download() } },
-          enabled = !s.busy,
-          modifier = Modifier.fillMaxWidth().testTag("collection.download"),
-        ) {
-          Text(stringResource(R.string.collection_download))
-        }
-        // Offline the map could only show a different collection, so say why it is grey instead.
-        OutlinedButton(onClick = onOpenMap, enabled = !s.busy && online, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
-          Text(stringResource(R.string.collection_open_online))
-        }
-        if (!online) {
-          Text(
-            stringResource(R.string.collection_open_online_needs_connection),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("collection.open_online.reason"),
+    // The one filled button on the page.
+    if (formFirst) {
+      val ready = s.formLayers.isNotEmpty()
+      if (ready) {
+        s.formLayers.forEach { layer ->
+          PrimaryButton(
+            text = if (s.formLayers.size == 1) stringResource(R.string.collection_new_survey) else stringResource(R.string.collection_new_named, layer.label),
+            onClick = { onNewRecord(layer) },
+            enabled = !s.busy,
+            icon = FieldIcons.plus,
+            modifier = Modifier.fillMaxWidth().testTag("collection.new_record"),
           )
         }
-        Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
+      } else if (s.layers.isEmpty()) {
+        // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
+        PrimaryButton(
+          text = stringResource(R.string.collection_start_online),
+          onClick = { viewModel.prepareOnline { } },
+          enabled = !s.busy && !s.preparing && online,
+          loading = s.preparing,
+          modifier = Modifier.fillMaxWidth().testTag("collection.start_online"),
+        )
+        if (!online) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall)
       }
-
-      OutlinedButton(onClick = onOpenOfflineAreas, modifier = Modifier.fillMaxWidth().testTag("collection.offline_areas")) {
-        Text(stringResource(R.string.collection_offline_areas))
+    } else if (downloaded) {
+      PrimaryButton(
+        text = stringResource(R.string.collection_open_map),
+        onClick = onOpenMap,
+        enabled = !s.busy,
+        icon = FieldIcons.map,
+        modifier = Modifier.fillMaxWidth().testTag("collection.open_map"),
+      )
+    } else {
+      // Offline the map could only show a different collection, so say why it is grey instead.
+      PrimaryButton(
+        text = stringResource(R.string.collection_open_online),
+        onClick = onOpenMap,
+        enabled = !s.busy && online,
+        icon = FieldIcons.map,
+        modifier = Modifier.fillMaxWidth().testTag("collection.open_online"),
+      )
+      if (!online) {
+        Text(
+          stringResource(R.string.collection_open_online_needs_connection),
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.testTag("collection.open_online.reason"),
+        )
       }
-
+      Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
     }
+
+    // The tiles: what is waiting, and where to go next. A tile that goes nowhere has no chevron.
+    val toSendLabel = stringResource(R.string.collection_tile_to_send)
+    val draftsLabel = stringResource(R.string.collection_drafts_title)
+    val attentionLabel = stringResource(R.string.collection_tile_attention)
+    val tiles = buildList {
+      add(
+        TileSpec(
+          title = toSendLabel,
+          icon = FieldIcons.cloudUpload,
+          tag = "collection.tile.to_send",
+          value = toSend.toString(),
+          attention = if (needYou > 0) attentionLabel else null,
+          hint = stringResource(R.string.collection_hint_outbox).takeIf { toSend > 0 },
+          onClick = onOpenOutbox.takeIf { toSend > 0 },
+          description = listOfNotNull(stringResource(R.string.collection_tile_a11y, toSendLabel, toSend.toString()), attentionLabel.takeIf { needYou > 0 }).joinToString(". "),
+        ),
+      )
+      add(
+        TileSpec(
+          title = draftsLabel,
+          icon = FieldIcons.pencil,
+          tag = "collection.tile.drafts",
+          value = draftsCount.toString(),
+          hint = stringResource(R.string.collection_hint_drafts).takeIf { draftsCount > 0 },
+          // The drafts are listed lower on this page, with Discard on each: this brings them into view.
+          onClick = showDrafts.takeIf { draftsCount > 0 },
+          description = stringResource(R.string.collection_tile_a11y, draftsLabel, draftsCount.toString()),
+        ),
+      )
+      add(
+        TileSpec(
+          title = stringResource(R.string.submissions_title),
+          icon = FieldIcons.listChecks,
+          tag = "collection.submissions",
+          hint = stringResource(R.string.collection_hint_submissions),
+          onClick = onOpenSubmissions,
+          description = stringResource(R.string.submissions_title),
+        ),
+      )
+      if (s.hasMap || !formFirst) {
+        if (formFirst) {
+          add(
+            TileSpec(
+              title = stringResource(R.string.collection_open_map),
+              icon = FieldIcons.map,
+              tag = "collection.open_map",
+              hint = stringResource(R.string.collection_hint_map),
+              onClick = onOpenMap.takeIf { downloaded || online },
+              description = stringResource(R.string.collection_open_map),
+            ),
+          )
+        }
+        add(
+          TileSpec(
+            title = stringResource(R.string.collection_offline_areas),
+            icon = FieldIcons.cloudDownload,
+            tag = "collection.offline_areas",
+            hint = stringResource(R.string.collection_hint_offline_areas),
+            onClick = onOpenOfflineAreas,
+            description = stringResource(R.string.collection_offline_areas),
+          ),
+        )
+      }
+      if (s.tapButtons > 0 && s.layers.isNotEmpty()) {
+        add(
+          TileSpec(
+            title = stringResource(R.string.tap_open),
+            icon = FieldIcons.crosshair,
+            tag = "collection.open_tap",
+            hint = stringResource(R.string.collection_hint_tap),
+            onClick = onOpenTap.takeIf { !s.busy },
+            description = stringResource(R.string.tap_open),
+          ),
+        )
+      }
+    }
+    TileGrid(tiles)
+
+    // What is on the phone: information, then the one button that changes it.
+    val phoneTitle = stringResource(
+      when {
+        s.busy -> R.string.collection_tile_downloading
+        downloaded -> R.string.collection_tile_on_phone
+        else -> R.string.collection_tile_not_on_phone
+      },
+    )
+    val phoneDetail = when {
+      s.busy -> s.progress?.let { stringResource(R.string.collection_downloading, it.layers, it.features) }
+      downloaded -> stringResource(R.string.collection_downloaded, stamp(s.downloadedAt), s.layers.size, s.featureCount)
+      else -> stringResource(R.string.collection_not_downloaded)
+    }
+    WideTile(
+      TileSpec(
+        title = phoneTitle,
+        icon = if (downloaded) FieldIcons.check else FieldIcons.cloudOff,
+        tag = "collection.status",
+        detail = phoneDetail,
+        description = listOfNotNull(phoneTitle, phoneDetail).joinToString(". "),
+      ),
+    )
+    s.progress?.takeIf { s.busy }?.shortfalls?.forEach {
+      Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+    SecondaryButton(
+      text = stringResource(if (downloaded) R.string.collection_update else R.string.collection_download),
+      onClick = {
+        // A collection with a map is saved through the "Download this area" sheet: the records and the basemaps
+        // chosen there come down together. The sheet needs the map, so it opens there.
+        if (!downloaded && online && s.hasMap) onOpenDownloadArea() else askNotifications { viewModel.download() }
+      },
+      enabled = !s.busy,
+      icon = FieldIcons.download,
+      modifier = Modifier.fillMaxWidth().testTag("collection.download"),
+    )
 
     if (s.drafts.isNotEmpty()) {
       Text(
@@ -193,27 +344,6 @@ fun CollectionScreen(
               Text(stringResource(R.string.collection_draft_discard))
             }
           }
-        }
-      }
-    }
-    if (s.opens == CollectionEntry.Form && s.queued.isNotEmpty()) {
-      Text(stringResource(R.string.collection_waiting_title), style = MaterialTheme.typography.titleMedium)
-      s.queued.forEach { q ->
-        val layerLabel = s.layers.firstOrNull { it.layerKey == q.layerKey }?.label ?: stringResource(R.string.collection_draft_unknown_layer)
-        val status = stringResource(
-          when (q.status) {
-            OutboxStatus.Waiting -> OutboxR.string.outbox_status_waiting
-            OutboxStatus.Sending -> OutboxR.string.outbox_status_sending
-            OutboxStatus.Failed -> OutboxR.string.outbox_status_failed
-            OutboxStatus.Conflict -> OutboxR.string.outbox_status_conflict
-          },
-        )
-        Card(onClick = onOpenOutbox, modifier = Modifier.fillMaxWidth().testTag("collection.queued")) {
-          Text(
-            stringResource(R.string.collection_queued_row, layerLabel, status, stamp(q.queuedAt)),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(12.dp),
-          )
         }
       }
     }
@@ -272,56 +402,4 @@ private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> 
     },
     modifier = Modifier.testTag("collection.remove.dialog"),
   )
-}
-
-/**
- * The start screen of a form-first collection: a New survey button for each table that takes records
- * (one form: one big button), getting the forms ready first when the collection is not on the device,
- * and the download that makes it work without a signal. The map is one tap away when the collection has one.
- */
-@Composable
-private fun FormStart(
-  s: CollectionState,
-  online: Boolean,
-  downloaded: Boolean,
-  onOpenMap: () -> Unit,
-  onNewRecord: (LayerEntity) -> Unit,
-  onOpenSubmissions: () -> Unit,
-  viewModel: CollectionViewModel,
-) {
-  val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
-  val ready = s.formLayers.isNotEmpty()
-  if (ready) {
-    s.formLayers.forEach { layer ->
-      Button(
-        onClick = { onNewRecord(layer) },
-        enabled = !s.busy,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("collection.new_record"),
-      ) {
-        Text(if (s.formLayers.size == 1) stringResource(R.string.collection_new_survey) else stringResource(R.string.collection_new_named, layer.label))
-      }
-    }
-  } else {
-    // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
-    Button(
-      onClick = { viewModel.prepareOnline { } },
-      enabled = !s.busy && !s.preparing && online,
-      modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("collection.start_online"),
-    ) {
-      Text(stringResource(R.string.collection_start_online))
-    }
-    if (!online) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall)
-    if (s.preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
-  }
-  OutlinedButton(onClick = onOpenSubmissions, modifier = Modifier.fillMaxWidth().testTag("collection.submissions")) {
-    Text(stringResource(R.string.submissions_title))
-  }
-  OutlinedButton(onClick = { askNotifications { viewModel.download() } }, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
-    Text(stringResource(if (downloaded) R.string.collection_update else R.string.collection_download))
-  }
-  if (s.hasMap) {
-    OutlinedButton(onClick = onOpenMap, enabled = !s.busy && (downloaded || online), modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
-      Text(stringResource(R.string.collection_open_map))
-    }
-  }
 }

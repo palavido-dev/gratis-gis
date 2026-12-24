@@ -263,7 +263,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           // a list that loads without this collection means it is gone.
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen(item.title, pop) {
+          // The page carries the name itself, once, as a large title that wraps; the bar above has only Back.
+          PushedScreen("", pop) {
             val collectionVm: CollectionViewModel = viewModel(
               key = item.id,
               factory = viewModelFactory {
