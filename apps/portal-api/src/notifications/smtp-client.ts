@@ -64,7 +64,7 @@ export function warnUnencryptedMail(host: string, now = Date.now()): boolean {
   lastPlaintextWarning = now;
   // eslint-disable-next-line no-console
   console.warn(
-    `[smtp] Mail to ${host.replace(/[^A-Za-z0-9.:\[\]-]/g, '').slice(0, 253)} is sent without encryption (the server offers no STARTTLS and TLS is off). ` +
+    `[smtp] Mail to ${host.replace(/[^A-Za-z0-9.:[\]-]/g, '').slice(0, 253)} is sent without encryption (the server offers no STARTTLS and TLS is off). ` +
       'Turn on TLS at the mail server, or set SMTP_REQUIRE_ENCRYPTION=true to refuse unencrypted mail.',
   );
   return true;
