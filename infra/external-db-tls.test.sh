@@ -39,9 +39,21 @@ run() {
   # expect NAME CMD...: first the right CA connects, then the three refusals.
   local jar="$d/pgjdbc.jar"
   if [[ ! -f "$jar" ]]; then
-    curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$jar" https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar
-    echo "157963d60ae66d607e09466e8c0cdf8087e9cb20d0159899ffca96bca2528460  $jar" | sha256sum -c - >/dev/null \
-      || fail "the downloaded JDBC driver does not match its pinned checksum"
+    # Maven Central answers 429 to busy CI runners. CI restores the jar from
+    # its cache; otherwise try the sources in turn (the same file, so the same
+    # pinned checksum applies to all of them).
+    local url got=0 sum="157963d60ae66d607e09466e8c0cdf8087e9cb20d0159899ffca96bca2528460"
+    for url in \
+      https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar \
+      https://maven-central.storage-download.googleapis.com/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar \
+      https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar; do
+      if curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$jar" "$url" \
+        && echo "$sum  $jar" | sha256sum -c - >/dev/null 2>&1; then
+        got=1; break
+      fi
+      rm -f "$jar"
+    done
+    [[ "$got" == 1 ]] || fail "could not download the JDBC driver with the pinned checksum from any source"
   fi
   cat > "$d/J.java" <<'JAVA'
 import java.sql.*;

@@ -497,7 +497,11 @@ gg_recover() {
   say "      stopping the site"
   gg_logged "$log" "${COMPOSE[@]}" --profile '*' stop || true
   # External database: say now whether the old version may start on it. The
-  # instructions must not wait behind the file restore, which can fail.
+  # instructions must not wait behind the file restore, which can fail. The
+  # count reads the database through infra/.env.prod as it is now (the failed
+  # upgrade's), not the saved one. They differ only if the upgrade changed the
+  # database address or login; if the read fails the answer is "unknown",
+  # which keeps the site stopped.
   local gate_rc=0
   gg_external_db_gate "$dir" || gate_rc=$?
   if [[ "$restore" == "1" ]]; then
