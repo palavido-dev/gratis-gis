@@ -122,7 +122,7 @@ import {
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { extractDependencies } from '../items/dependency-extractor.js';
-import { compositeExportColumns, linkedFormQuestions, orphanAnswerQuestions } from './composite-export.js';
+import { resolveExtraColumns } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
@@ -1606,27 +1606,22 @@ export class DataLayerFeaturesController {
 
     // Consent, name, address and grid answers have no declared field;
     // columns for them come from the form(s) that write to this layer, and
-    // from answers whose question is gone, so records already collected
-    // export too. A failure here is logged, never silent, and does not
-    // stop the export.
+    // from answers whose question is gone (every page is read for them
+    // before the header, with the export's own access limits), so records
+    // already collected export too. A failure here is logged, never
+    // silent, and does not stop the export.
     try {
-      const questions = await linkedFormQuestions(
-        this.prisma,
-        item.orgId,
+      const extra = await resolveExtraColumns({
+        prisma: this.prisma,
+        orgId: item.orgId,
         itemId,
-        layerId,
-        (data) => extractDependencies({ type: 'map', data }).itemIds,
-        (m) => csvExportLog.warn(`${itemId}/${layerId}: ${m}`),
-      );
-      const known = new Set<string>();
-      for (const q of questions) {
-        const id = (q as { id?: unknown } | null)?.id;
-        if (typeof id === 'string') known.add(id);
-      }
-      const firstPage = step.done ? [] : (step.value as Array<{ properties?: unknown }>);
-      const all = [...questions, ...orphanAnswerQuestions(firstPage, known, fields.map((f) => f.name))];
-      const reserved = [...fields.map((f) => f.label || f.name), 'geometry_lon', 'geometry_lat', 'geometry_wkt'];
-      const extra = compositeExportColumns(all, fields.map((f) => f.name), reserved);
+        layerKey: layerId,
+        declared: fields.map((f) => f.name),
+        reservedHeaders: [...fields.map((f) => f.label || f.name), 'geometry_lon', 'geometry_lat', 'geometry_wkt'],
+        mapItemIds: (data) => extractDependencies({ type: 'map', data }).itemIds,
+        batches: () => this.v3.iterateFeatures(itemId, layerId, iterOpts),
+        log: (m) => csvExportLog.warn(`${itemId}/${layerId}: ${m}`),
+      });
       if (extra.length > 0) csvOpts.extraColumns = extra;
     } catch (err) {
       csvExportLog.error(
