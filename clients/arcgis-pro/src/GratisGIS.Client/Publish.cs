@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Text.Json;
+using GratisGIS.Client.Style;
 using System.Text.RegularExpressions;
 
 namespace GratisGIS.Client.Publish;
@@ -180,12 +181,12 @@ public sealed class PublishPipeline
 /// <summary>
 /// A portal map document (MapData in packages/shared-types/src/map.ts). The portal
 /// does not fill in missing blocks, so every layer carries the same defaults the
-/// map editor gives a new layer. Pro symbology is not carried over yet.
+/// map editor gives a new layer. A layer's translated Pro style (see CimStyle) replaces them when given.
 /// </summary>
 public static class MapBuilder
 {
     /// <param name="LayerKey">The layer's id inside the data layer item (data.layers[n].id). Required.</param>
-    public sealed record MapLayer(string Title, string ItemId, string LayerKey, bool Visible = true, double Opacity = 1.0);
+    public sealed record MapLayer(string Title, string ItemId, string LayerKey, bool Visible = true, double Opacity = 1.0, StyleTranslation? Styling = null);
 
     /// <param name="layers">Top of the drawing order first, which is the order Pro's Contents pane shows.</param>
     public static Dictionary<string, object?> Build(IEnumerable<MapLayer> layers, double centerLng, double centerLat, double zoom)
@@ -204,7 +205,7 @@ public static class MapBuilder
         };
     }
 
-    private static Dictionary<string, object?> Layer(MapLayer l, int index) => new()
+    private static Dictionary<string, object?> Layer(MapLayer l, int index) => new Dictionary<string, object?>
     {
         // The index keeps two layers with the same title apart.
         ["id"] = $"pro-{index}-{DataLayerEnvelope.SanitizeLayerId(l.Title)}",
@@ -242,7 +243,22 @@ public static class MapBuilder
             ["minZoom"] = null, ["maxZoom"] = null, ["scaleWithZoom"] = true, ["labelsMinZoom"] = null, ["labelsMaxZoom"] = null,
         },
         ["access"] = new Dictionary<string, object?> { ["policy"] = "inherit", ["entries"] = Array.Empty<string>() },
-    };
+    }.WithStyling(l.Styling);
+
+    /// <summary>Puts a translated Pro style, labels, pop-up and scale range into a layer. A layer with no translation keeps the defaults.</summary>
+    private static Dictionary<string, object?> WithStyling(this Dictionary<string, object?> layer, StyleTranslation? t)
+    {
+        if (t is null) return layer;
+        layer["style"] = t.Style;
+        layer["renderer"] = t.Renderer;
+        layer["popup"] = t.Popup;
+        layer["labels"] = t.Labels;
+        layer["scale"] = new Dictionary<string, object?>
+        {
+            ["minZoom"] = t.MinZoom, ["maxZoom"] = t.MaxZoom, ["scaleWithZoom"] = true, ["labelsMinZoom"] = t.LabelsMinZoom, ["labelsMaxZoom"] = t.LabelsMaxZoom,
+        };
+        return layer;
+    }
 
     /// <summary>
     /// The portal's zoom for a map scale denominator at a latitude: MapLibre zoom on 512 pixel tiles, 96 dpi screen,
