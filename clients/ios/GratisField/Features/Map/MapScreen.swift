@@ -1331,9 +1331,12 @@ struct MapScreen: View {
             // A placed feature opens its form, with its draft already written. A code scanned for it goes in once.
             let scanned = scanForNew
             scanForNew = nil
+            // Hands-free: the point is on its way to a form from now until the form is up or has failed.
+            handsFree.formPending = true
             Task {
                 captureError = nil
                 do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch { captureError = error.localizedDescription }
+                handsFree.formPending = false
                 await loadDrafts()
             }
         }

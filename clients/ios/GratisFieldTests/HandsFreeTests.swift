@@ -154,6 +154,38 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.active, "and the session's microphone was never started")
     }
 
+    func testAPointThatNeverReachesAFormDoesNotRefuseTheNextOne() async {
+        // Averaging holds the point while fixes are collected; the person cancels it by hand before any form opens.
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point"))
+        await wait(0.2)
+        XCTAssertTrue(hands.dropping, "a point is being collected")
+        capture.cancel()
+        await wait(0.2)
+        XCTAssertFalse(hands.dropping, "a point cancelled before its form is over")
+        hands.mapHeard(heard("point"))
+        XCTAssertFalse(hands.mic.lines.contains("Last point not finished"), "the next point is taken, not refused")
+    }
+
+    func testAFormThatFailsToBuildDoesNotRefuseTheNextPoint() async {
+        let (hands, capture, _, _) = await makeSession()
+        hands.mic.appVisible = true
+        capture.averageEnabled = true
+        hands.mapHeard(heard("point"))
+        await wait(0.2)
+        // The point was handed to a form that is being built, then the capture is idle with nothing showing.
+        hands.formPending = true
+        capture.cancel()
+        await wait(0.2)
+        XCTAssertTrue(hands.dropping, "still a point on its way while its form is being built")
+        hands.formPending = false
+        XCTAssertFalse(hands.dropping, "the failed form frees the next point")
+        hands.mapHeard(heard("point"))
+        XCTAssertFalse(hands.mic.lines.contains("Last point not finished"))
+    }
+
     func testASecondPointWhileAFormIsOpeningIsRefusedAndSaid() async {
         let (hands, _, _, box) = await makeSession()
         hands.mic.appVisible = true

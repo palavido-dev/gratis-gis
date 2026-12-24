@@ -106,7 +106,20 @@ final class HandsFreeState: ObservableObject {
     func noticeShown() { stoppedNotice = nil }
     /// Forms being built right now (the map counts as covered while any is), so a new session does not turn `covered` off
     /// under one that is about to present.
-    var formsBuilding = 0
+    var formsBuilding = 0 { didSet { settleDropping() } }
+    /// A placed point's form is on its way: set when the capture hands the point over, cleared once the form is up or has
+    /// failed to build. With `formsBuilding` it covers the whole time between the point being placed and its form showing.
+    var formPending = false { didSet { settleDropping() } }
+
+    /// `dropping` is a point being turned into a form. It is over as soon as the capture is idle with nothing on its way to
+    /// a form, however it got there (a failed form, the person cancelling, a layer with nothing to open), so no path has to
+    /// remember to clear it and a later spoken "point" is never refused for a point that is gone.
+    private func settleDropping() {
+        guard dropping, let capture, capture.phase == .idle, !capture.busy, capture.averaging == nil,
+              formsBuilding == 0, !formPending, !formOpen else { return }
+        dropping = false
+        mic.carry = nil
+    }
     /// Counts the covers that have finished leaving the map, so a message that waited for one is shown then.
     @Published private(set) var coverTick = 0
 
@@ -354,7 +367,8 @@ final class HandsFreeState: ObservableObject {
             return
         }
         // A form for the last point is still opening: a second point would replace it. Say that it was not taken.
-        if formsBuilding > 0 || dropping {
+        settleDropping()
+        if formsBuilding > 0 || formPending || dropping {
             mic.carry = nil
             say(.rejected, "the last point is not finished, say it again", "Last point not finished")
             return
@@ -385,6 +399,7 @@ final class HandsFreeState: ObservableObject {
         // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
         if awaitingPick && capture.phase == .idle { awaitingPick = false }
 
+        settleDropping()
         let warning = capture.accuracyWarning != nil
         let confirming = capture.confirming
         let averaging = capture.averaging != nil

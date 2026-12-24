@@ -381,6 +381,15 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   }
   // Its form is up: the point has been handed on.
   LaunchedEffect(formOpen) { if (formOpen) state.dropping = false }
+  // The point never reached a form: the person cancelled it, or the layer had nothing to open. Judged from the capture's own
+  // state, so no path has to remember to clear it. A short wait lets a form that is just being handed the point appear first.
+  LaunchedEffect(ui.phase, ui.busy, ui.averaging != null, formOpen, state.dropping) {
+    if (!state.dropping) return@LaunchedEffect
+    if (!pointIsOver(ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle, ui.busy, ui.averaging != null, formOpen)) return@LaunchedEffect
+    kotlinx.coroutines.delay(600)
+    state.dropping = false
+    state.mic.carry = null
+  }
   // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
   LaunchedEffect(ui.phase) {
     if (state.awaitingPick && ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle) state.awaitingPick = false
@@ -473,3 +482,10 @@ internal fun pointRefusal(visible: Boolean, busy: Boolean, dropping: Boolean): P
   dropping -> "the last point is not finished, say it again" to "Last point not finished"
   else -> null
 }
+
+/**
+ * Whether a point that was started is over without a form: the capture is idle (nothing placing, averaging or being
+ * checked) and no form is up. A form that is on its way keeps the capture busy or already open, so it never counts.
+ */
+internal fun pointIsOver(captureIdle: Boolean, busy: Boolean, averaging: Boolean, formOpen: Boolean): Boolean =
+  captureIdle && !busy && !averaging && !formOpen
