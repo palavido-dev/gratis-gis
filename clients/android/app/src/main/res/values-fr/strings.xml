@@ -435,7 +435,7 @@
     <string name="related_show_fewer">Voir moins</string>
     <string name="signin_see_collections">Connectez-vous pour voir les collections de cet appareil</string>
     <string name="error_session_expired">Votre session a expiré. Connectez-vous de nouveau.</string>
-    <string name="error_provider_only">Votre organisation exige de se connecter avec son fournisseur d’identité, et non avec un mot de passe. Déconnectez-vous puis reconnectez-vous.</string>
+    <string name="error_provider_only">Votre organisation exige de se connecter avec son fournisseur d’identité, et non avec un mot de passe. Déconnectez-vous puis reconnectez-vous. Votre travail non envoyé reste sur ce téléphone.</string>
     <string name="error_not_allowed">Vous n\'y avez pas accès.</string>
     <string name="error_not_found">Le portail n\'a pas trouvé cet élément.</string>
     <string name="error_server_busy">Le portail est occupé ou indisponible. Réessayez dans un instant.</string>

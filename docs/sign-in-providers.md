@@ -442,5 +442,16 @@ field apps go straight to it and show no password form. A person who still
 ends up with a password account is told in plain words to sign out and sign
 in again. The one emergency local admin signs in from the phone with
 **Emergency admin sign-in** on the sign-in screen, which appears after the
-phone has first seen the portal. A portal that does not send the setting
+phone has first seen the portal, so on a brand-new phone the button shows up
+only after one normal sign-in attempt. A portal that does not send the setting
 (an older portal) signs in exactly as before.
+
+Nobody should fear signing out because of this. Unsent work stays on the
+phone through a sign-out, a sign-in and a refused sign-in, and the refusal
+message says so. Work is kept per account. If someone comes back signed in
+as a **second, empty account** (for example their provider sign-in name did
+not match their portal username), their earlier work is hidden, not lost. It
+shows again once the admin links the accounts: turn the requirement off,
+remove the empty duplicate in **Admin -> Users**, have the person sign in
+once through the provider and confirm their original portal password, then
+turn the requirement on again (the steps are under "Turning it on" below).

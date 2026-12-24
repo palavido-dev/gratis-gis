@@ -435,7 +435,7 @@
     <string name="related_show_fewer">Ver menos</string>
     <string name="signin_see_collections">Inicia sesión para ver las colecciones de este dispositivo</string>
     <string name="error_session_expired">Tu sesión ha caducado. Inicia sesión de nuevo.</string>
-    <string name="error_provider_only">Tu organización exige iniciar sesión con su proveedor de identidad, no con una contraseña. Cierra sesión e inicia sesión de nuevo.</string>
+    <string name="error_provider_only">Tu organización exige iniciar sesión con su proveedor de identidad, no con una contraseña. Cierra sesión e inicia sesión de nuevo. Tu trabajo sin enviar se queda en este teléfono.</string>
     <string name="error_not_allowed">No tienes acceso a eso.</string>
     <string name="error_not_found">El portal no encontró eso.</string>
     <string name="error_server_busy">El portal está ocupado o no disponible. Inténtalo de nuevo en un momento.</string>
