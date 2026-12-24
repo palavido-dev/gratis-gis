@@ -477,6 +477,78 @@ gg_external_db_gate() {
   return 4
 }
 
+# --rollback puts the saved infra/.env.prod back. After a point-in-time
+# restore to a NEW database server, the saved file still names the OLD one, so
+# rolling back would quietly point the site at the old database (and the next
+# upgrade would run there). When the saved and the current database address
+# differ, say so and make the person choose, with no prompt, by setting
+#   GG_ROLLBACK_DATABASE=current   keep the database settings now in .env.prod
+#   GG_ROLLBACK_DATABASE=saved     use the ones in the safety copy
+# Returns 0 when there is nothing to choose or a choice was made (and sets
+# GG_KEEP_CURRENT_DB=1 for "current"), 5 when the person has to choose first.
+#   $1 safety copy folder
+gg_rollback_db_choice() {
+  GG_KEEP_CURRENT_DB=0
+  GG_USE_SAVED_DB=0
+  [[ "${GG_DB_EXTERNAL:-0}" == "1" ]] || return 0
+  local saved cur
+  saved="$(gg_env_file_value "$1/env.prod" POSTGRES_HOST)"
+  cur="$(gg_env_file_value infra/.env.prod POSTGRES_HOST)"
+  [[ -n "$saved" && -n "$cur" && "$saved" != "$cur" ]] || return 0
+  case "${GG_ROLLBACK_DATABASE:-}" in
+    current) GG_KEEP_CURRENT_DB=1; say "Keeping the database settings now in infra/.env.prod ($cur), not the copy's ($saved)."; return 0 ;;
+    saved) GG_USE_SAVED_DB=1; say "Using the database settings from the safety copy ($saved), not the current ones ($cur). Migrations are counted on that database."; return 0 ;;
+  esac
+  say ""
+  say "The database address differs, so the site was NOT started and nothing was changed."
+  say "  now in infra/.env.prod:  POSTGRES_HOST=$cur"
+  say "  in the safety copy:      POSTGRES_HOST=$saved"
+  say "A rollback puts the copy's infra/.env.prod back. If the database was moved to a new server"
+  say "(for example by a point-in-time restore), the copy still names the old one, and the site would"
+  say "start on the old database. Choose, then run the same command again with one of:"
+  say "  GG_ROLLBACK_DATABASE=current   keep $cur (the database you use now)"
+  say "  GG_ROLLBACK_DATABASE=saved     go back to $saved"
+  return 5
+}
+
+# Build, in $3, the safety copy's env file $1 with the database settings of
+# the current env file $2 (where the database is and how to reach it: logins
+# and passwords included; nothing is printed). A listed setting the current
+# file does not have is removed from the result, so an old address cannot
+# survive in a setting the current file builds some other way. Returns
+# non-zero if any step fails.
+gg_merged_env() {
+  local k line keys=(POSTGRES_HOST POSTGRES_PORT POSTGRES_URL_PARAMS POSTGRES_MIGRATE_URL_PARAMS POSTGRES_CA_FILE POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD DATABASE_URL MIGRATE_DATABASE_URL APP_DATABASE_URL SYSTEM_DATABASE_URL)
+  # Files holding passwords are never readable by others, even for a moment.
+  local old_umask rc=0
+  old_umask="$(umask)"; umask 077
+  cp "$1" "$3" || rc=1
+  if [[ "$rc" == 0 ]]; then
+    for k in "${keys[@]}"; do
+      line="$(grep "^$k=" "$2" | tail -1 || true)"
+      { grep -v "^$k=" "$3" || true; } > "$3.next" || { rc=1; break; }
+      [[ -z "$line" ]] || printf '%s\n' "$line" >> "$3.next" || { rc=1; break; }
+      mv "$3.next" "$3" || { rc=1; break; }
+    done
+  fi
+  umask "$old_umask"
+  return "$rc"
+}
+
+# Put the safety copy's .env.prod back with the database settings now in use
+# (GG_ROLLBACK_DATABASE=current). The merged file is built next to the target
+# and moved over it in one step, so an error or an interrupt leaves either the
+# file as it was or the finished one, never a half-written file or the plain
+# copy (which would name the old database).
+gg_put_env_current() {
+  local tmp
+  tmp="$(mktemp infra/.env.prod.XXXXXX)" || return 1
+  GG_TMP+=("$tmp" "$tmp.next")
+  chmod 600 "$tmp" || return 1
+  gg_merged_env "$1/env.prod" infra/.env.prod "$tmp" || { unlink "$tmp" 2>/dev/null; unlink "$tmp.next" 2>/dev/null; return 1; }
+  mv "$tmp" infra/.env.prod
+}
+
 # Put the old version back. Used after a failed or interrupted upgrade
 # and by --rollback. The site is stopped by now.
 #   $1 safety copy folder
@@ -503,6 +575,14 @@ gg_recover() {
   # database address or login; if the read fails the answer is "unknown",
   # which keeps the site stopped.
   local gate_rc=0
+  if [[ "${GG_USE_SAVED_DB:-0}" == "1" ]]; then
+    # The site will start on the database named in the safety copy, so that
+    # is the one whose migrations are counted.
+    local COMPOSE=("${COMPOSE[@]}") i
+    for i in "${!COMPOSE[@]}"; do
+      if [[ "${COMPOSE[$i]}" == "infra/.env.prod" ]]; then COMPOSE[i]="$dir/env.prod"; fi
+    done
+  fi
   gg_external_db_gate "$dir" || gate_rc=$?
   if [[ "$restore" == "1" ]]; then
     say "      putting your data back from the safety copy, to be sure it is as it was"
@@ -513,8 +593,13 @@ gg_recover() {
   fi
   gg_logged "$log" git reset --hard --quiet "$prev_commit" \
     || { say "      could not put the old code back; see $log"; return 1; }
-  cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
-  chmod 600 infra/.env.prod
+  if [[ "${GG_KEEP_CURRENT_DB:-0}" == "1" ]]; then
+    gg_put_env_current "$dir" || { say "      could not put .env.prod back with the database settings you use now; it was left as it is"; return 1; }
+    say "      kept the database settings you use now"
+  else
+    cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
+    chmod 600 infra/.env.prod
+  fi
 
   [[ "$gate_rc" -eq 0 ]] || return 4
 
@@ -752,6 +837,9 @@ EOF
     else
       say "That copy was never finished, so your data is left as it is and the old site is started again."
     fi
+    local dbrc=0
+    gg_rollback_db_choice "$ROLLBACK_DIR" || dbrc=$?
+    [[ "$dbrc" -eq 0 ]] || exit "$dbrc"
     gg_confirm
     say ""
     say "Going back"
@@ -1062,7 +1150,8 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
     if [[ "$rrc" -eq 4 ]]; then
       GG_PHASE=""
       rm -f "$GG_MARKER"
-      say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      # Stopped on purpose for the database step above: nothing broke here, so
+      # there is no bug report to ask for.
       exit 4
     fi
     if [[ "$rrc" -eq 0 ]]; then

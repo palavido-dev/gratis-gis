@@ -10,8 +10,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 n="$(bash "$HERE/gg-pg-params.sh" --list | wc -l)"
 [ "$n" -ge 20 ] || fail "expected at least 20 parameters from main.bicep, got $n"
-bash "$HERE/gg-pg-params.sh" --list | grep -qx 'log_parameter_max_length=0' || fail "log_parameter_max_length is not in the list"
-bash "$HERE/gg-pg-params.sh" --list | grep -qx 'require_secure_transport=on' || fail "transport settings are not in the list"
+listed="$(bash "$HERE/gg-pg-params.sh" --list)"
+grep -qx 'log_parameter_max_length=0' <<<"$listed" || fail "log_parameter_max_length is not in the list"
+grep -qx 'require_secure_transport=on' <<<"$listed" || fail "transport settings are not in the list"
 
 # A fake az that keeps parameter values in a file; the server starts with defaults.
 mkdir -p "$T/bin"
@@ -39,3 +40,19 @@ grep -q 'differs: log_parameter_max_length is -1, the template sets 0' "$T/out" 
 bash "$HERE/gg-pg-params.sh" --apply rg srv >/dev/null
 bash "$HERE/gg-pg-params.sh" --check rg srv >/dev/null || fail "--check still differs after --apply"
 echo "ok: gg-pg-params lists the template's parameters, reports differences and applies them"
+
+# A template that cannot be read, or lists too few parameters, must stop every mode
+# instead of reporting "all parameters match" (az is not even reached).
+head -c 600 "$HERE/../main.bicep" >"$T/short.bicep"
+for mode in "--list" "--check rg srv" "--apply rg srv"; do
+  read -r -a margs <<< "$mode"
+  for b in "$T/short.bicep" "$T/missing.bicep"; do
+    rc=0; GG_BICEP="$b" bash "$HERE/gg-pg-params.sh" "${margs[@]}" >"$T/out" 2>&1 || rc=$?
+    [ "$rc" = 1 ] || fail "$mode with $(basename "$b") should exit 1 (got $rc)"
+    grep -q 'all parameters match' "$T/out" && fail "$mode said all match on a bad template"
+  done
+done
+awk '/^var pgTuning = \[/{on=1} on&&/name: /&&++c>3{next} {print}' "$HERE/../main.bicep" >"$T/three.bicep"
+rc=0; GG_BICEP="$T/three.bicep" bash "$HERE/gg-pg-params.sh" --check rg srv >"$T/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "a template with only 3 parameters should exit 1 (got $rc)"
+echo "gg-pg-params tests passed"

@@ -353,9 +353,21 @@ integration runs all migrations and partition maintenance this way
   at its default lets logged statements carry people's data), and its backup
   and alert settings need checking too. Before pointing the portal at it, run
   `infra/azure/scripts/gg-pg-params.sh --check <group> <server>` and then
-  `--apply` where the Azure CLI is signed in; the list is read from the
-  template, so the two cannot differ. `doctor.sh` warns on any difference
+  `--apply` where the Azure CLI is signed in. The script needs `az` and a
+  checkout of this repository, because it reads the list from
+  `infra/azure/main.bicep` (so the two cannot differ); it stops with an error
+  if it cannot read the template or finds fewer parameters than expected. `doctor.sh` warns on any difference
   and fails on `log_parameter_max_length`.
+  After a restore to a new server, the safety copy's `infra/.env.prod` still
+  names the old server. If you then run `upgrade.sh --rollback` and the copy's
+  `POSTGRES_HOST` differs from the one in use now, it stops before changing
+  anything, names both hosts, and waits for your choice: run it again with
+  `GG_ROLLBACK_DATABASE=current` (keep the database address, logins and passwords in use now) or
+  `GG_ROLLBACK_DATABASE=saved` (go back to the copy's). Without that, a
+  rollback would start the site on the old database, and the next upgrade
+  would run there. Exit code 5 means it is waiting for that choice.
+  `upgrade.sh` runs `deploy.sh`, which resets the install's checkout to the
+  version being installed, so a branch you had checked out is reset too.
   The check counts database migrations only. Data the new version writes
   when it starts (one-time backfills) is not counted; it is additive, and the
   old version ignores it.
