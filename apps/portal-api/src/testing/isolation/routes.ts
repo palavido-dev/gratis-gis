@@ -957,6 +957,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/features-page': read(),
   // Where a layer stands in a move to GratisGIS (the ArcGIS Pro add-in).
   'GET /api/items/:id/layers/:layerId/move-state': read(),
+  'POST /api/items/:id/layers/:layerId/move-state/release': write({ body: () => ({ confirm: true }) }),
   'POST /api/items/:id/layers/:layerId/move-state': write({ body: () => ({ state: 'copying', from: 'none' }) }),
   // Row hashes of a layer for the ArcGIS Pro add-in's move check. limit 0 asks for the field list alone.
   'GET /api/items/:id/layers/:layerId/row-hashes': read({ query: { limit: '=0' } }),
