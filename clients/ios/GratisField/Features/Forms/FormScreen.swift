@@ -34,7 +34,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
-                if voice.supported { VoiceBar(mic: voice.mic) { voice.toggle() } }
+                if voice.supported { VoiceBar(mic: voice.mic) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic) }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {

@@ -98,6 +98,15 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertNil(hands.mic.stopped)
     }
 
+    func testSpeechGoingUnavailableMidSessionEndsItWithTheScreenOffToo() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.mic.appVisible = false
+        hands.micStopped(.unavailable)
+        XCTAssertFalse(hands.on, "the session cannot go on without a recognizer")
+        XCTAssertEqual(hands.problem, .unavailable)
+        XCTAssertEqual(hands.mic.stopped, .unavailable, "any open form shows it, voiceable or not")
+    }
+
     func testARestrictedSpeechPermissionHasNoSettingsButton() async {
         XCTAssertFalse(VoiceProblem.restricted.opensSettings, "Screen Time or a device policy cannot be fixed in the app's Settings")
         XCTAssertTrue(VoiceProblem.noMicrophone.opensSettings)
