@@ -21,6 +21,7 @@ import org.gratisgis.field.feature.sync.ConflictReapplyPlan
 import org.gratisgis.field.feature.sync.DrainAll
 import org.gratisgis.field.feature.sync.DrainContext
 import org.gratisgis.field.feature.sync.ReapplyOutcome
+import org.gratisgis.field.feature.sync.lostQuestions
 
 /**
  * What the Outbox needs from the app. The application implements it
