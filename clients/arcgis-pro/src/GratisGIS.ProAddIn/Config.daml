@@ -35,6 +35,7 @@
           <group refID="GratisGIS_SignedOutGroup" />
           <group refID="GratisGIS_PortalGroup" />
           <group refID="GratisGIS_PublishGroup" />
+          <group refID="GratisGIS_RestoreGroup" />
         </tab>
       </tabs>
 
@@ -50,6 +51,9 @@
         <group id="GratisGIS_PublishGroup" caption="Publish" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
           <button refID="GratisGIS_PublishLayer" size="large" />
           <button refID="GratisGIS_PublishMap" size="large" />
+        </group>
+        <group id="GratisGIS_RestoreGroup" caption="Restore" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
+          <button refID="GratisGIS_RestoreToTime" size="large" />
         </group>
       </groups>
 
@@ -73,6 +77,10 @@
         <button id="GratisGIS_PublishMap" caption="Publish map" className="PublishMapButton" loadOnClick="true"
                 smallImage="Images\PublishMap16.png" largeImage="Images\PublishMap32.png">
           <tooltip heading="Publish map">Create a portal map from this map's GratisGIS layers.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
+        </button>
+        <button id="GratisGIS_RestoreToTime" caption="Restore to a time" className="RestoreToTimeButton" loadOnClick="true"
+                smallImage="Images\RestoreToTime16.png" largeImage="Images\RestoreToTime32.png">
+          <tooltip heading="Restore to a time">Open the portal page that puts a layer's records back to an earlier time, after a mistake. Only for the layer's owner and admins, and only when the portal has it switched on.<disabledText>Sign in to a GratisGIS portal first.</disabledText></tooltip>
         </button>
       </controls>
 

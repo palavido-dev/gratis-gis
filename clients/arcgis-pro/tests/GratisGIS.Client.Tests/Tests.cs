@@ -634,3 +634,23 @@ public class SourceKeyTests
         Assert.Contains("\"identity\":\"sde|x\"", h.Calls[0].Body);
     }
 }
+
+
+public class RestoreLinkTests
+{
+    [Theory]
+    [InlineData("https://p.org", "0193f2a4-1111-4222-8333-444455556666", "sites", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore?layer=sites")]
+    [InlineData("https://p.org/", "0193f2a4-1111-4222-8333-444455556666", "Pump stations", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore?layer=Pump%20stations")]
+    [InlineData("https://host.org/gis", "0193f2a4-1111-4222-8333-444455556666", null, "https://host.org/gis/items/0193f2a4-1111-4222-8333-444455556666/restore")]
+    [InlineData("https://p.org", "0193f2a4-1111-4222-8333-444455556666", "", "https://p.org/items/0193f2a4-1111-4222-8333-444455556666/restore")]
+    public void BuildsThePortalPage(string portal, string item, string? layer, string expected) =>
+        Assert.Equal(expected, RestoreLink.PageUrl(portal, item, layer));
+
+    [Fact]
+    public void NamesTheLayerByItsPortalIdFromItsNumberInTheService()
+    {
+        using var doc = JsonDocument.Parse("""{"id":"i","data":{"version":3,"layers":[{"id":"sites"},{"id":"visits"}]}}""");
+        Assert.Equal("visits", MapBuilder.LayerIdAt(doc.RootElement, 1));
+        Assert.Null(MapBuilder.LayerIdAt(doc.RootElement, 2));
+    }
+}
