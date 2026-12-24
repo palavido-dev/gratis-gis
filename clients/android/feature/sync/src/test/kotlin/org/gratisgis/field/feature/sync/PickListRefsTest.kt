@@ -108,7 +108,7 @@ class PickListRefsTest {
       timeoutMs = 4_000,
     )
     assertEquals(0, n)
-    assertEquals(4_000L, currentTime)
+    assertEquals(4_000L, testScheduler.currentTime)
   }
 
   @Test
