@@ -49,6 +49,10 @@ struct OutboxScreen: View {
             Button(String(localized: "outbox_rescue_save")) { Task { await model.saveRescue() } }
             Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
         } message: { Text("outbox_rescue_note") }
+        .alert(String(localized: "outbox_send_without"), isPresented: Binding(get: { model.askSendWithout != nil }, set: { if !$0 { model.askSendWithout = nil } }), presenting: model.askSendWithout) { ask in
+            Button(String(localized: "outbox_send_without_go")) { Task { await model.sendWithoutMissing(ask.row) } }
+            Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
+        } message: { ask in Text(String(format: String(localized: "outbox_send_without_note"), ask.questions.joined(separator: ", "))) }
         .sheet(item: Binding(get: { model.reapply }, set: { if $0 == nil { model.dismissReapply() } })) { prompt in
             ReapplySheet(prompt: prompt, message: reapplyMessage(prompt.plan), versions: versions(prompt.row),
                          confirm: { Task { await model.confirmReapply() } }, cancel: { model.dismissReapply() })
@@ -133,7 +137,7 @@ struct OutboxScreen: View {
                     }
                     if row.canRetry { Button(String(localized: "outbox_retry")) { Task { await model.retry(row) } }.buttonStyle(.bordered) }
                     if row.missingFile {
-                        Button(String(localized: "outbox_send_without")) { Task { await model.sendWithoutMissing(row) } }
+                        Button(String(localized: "outbox_send_without")) { Task { await model.askSendWithoutMissing(row) } }
                             .buttonStyle(.bordered).disabled(model.busy)
                             .accessibilityIdentifier("outbox.sendWithout.\(row.id)")
                     }

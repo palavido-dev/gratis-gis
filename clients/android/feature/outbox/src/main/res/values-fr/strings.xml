@@ -78,4 +78,6 @@
     <string name="outbox_photo_unplaced">Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$s dans %2$s %3$s. Gardez une copie hors du téléphone, puis supprimez-le.</string>
     <string name="outbox_keep_copy">Garder une copie</string>
     <string name="outbox_send_without">Envoyer sans le fichier manquant</string>
+    <string name="outbox_send_without_note">Ces questions perdent leur fichier : %1$s. Le reste de l\'enregistrement est envoyé.</string>
+    <string name="outbox_send_without_go">Envoyer</string>
 </resources>

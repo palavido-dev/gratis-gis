@@ -70,6 +70,12 @@ struct OutboxReason: Equatable {
     }
 }
 
+struct SendWithoutAsk: Identifiable, Equatable {
+    let row: OutboxRow
+    let questions: [String]
+    var id: String { row.id }
+}
+
 struct OutboxRow: Identifiable, Equatable {
     let id: String
     let collectionId: String
@@ -142,6 +148,8 @@ final class OutboxViewModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var notice: OutboxNotice?
     @Published private(set) var armedDiscard: String?
+    /// "Send without the missing file" was tapped: which questions lose their file, until the person confirms.
+    @Published var askSendWithout: SendWithoutAsk?
     /// True when something has waited a good while, so the screen offers to save it to a file.
     @Published private(set) var offerRescue = false
     /// The saved copies, ready for the share sheet. The screen clears it when the sheet closes.
@@ -344,7 +352,17 @@ final class OutboxViewModel: ObservableObject {
     }
 
     /// A write that names a file this phone no longer has: take that file out of it and send the rest.
+    func askSendWithoutMissing(_ row: OutboxRow) async {
+        armedDiscard = nil
+        notice = nil
+        guard let account = await scope(),
+              let record = ((try? await db.queuedRows(collectionId: row.collectionId)) ?? []).first(where: { $0.id == row.id && account.ownsQueueRow($0) }) else { return }
+        let lost = await MissingFile.lostQuestions(db: db, row: record, scope: account)
+        askSendWithout = SendWithoutAsk(row: row, questions: lost)
+    }
+
     func sendWithoutMissing(_ row: OutboxRow) async {
+        askSendWithout = nil
         armedDiscard = nil
         notice = nil
         guard let account = await scope(),
@@ -363,7 +381,7 @@ final class OutboxViewModel: ObservableObject {
         do {
             if let gone = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) {
                 // The files that were waiting to go with the record go too.
-                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId, keepingEntryFiles: true)
                 // A file only that write named has no place left: set it aside now, with no network.
                 if let account = await scope() { await EntryFileSweep.local(db: db, blobs: blobs, collectionId: gone.collectionId, scope: account) }
             }

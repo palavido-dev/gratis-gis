@@ -143,7 +143,11 @@ data class OutboxUiState(
   /** The row whose Discard was tapped once; the second tap throws it away. */
   val armedDiscard: String? = null,
   val reapply: ReapplyPrompt? = null,
+  /** "Send without the missing file" was tapped: the questions that lose their file, until the person confirms. */
+  val askSendWithout: SendWithoutAsk? = null,
 )
+
+data class SendWithoutAsk(val row: OutboxRow, val questions: List<String>)
 
 /** The Outbox's actions. UI state is a flow; each action is a suspend function the screen launches. */
 class OutboxController(private val env: OutboxEnvironment) {
@@ -220,9 +224,20 @@ class OutboxController(private val env: OutboxEnvironment) {
     }
   }
 
+  /** First tap: say which questions lose their file and wait for a yes. */
+  suspend fun askSendWithoutMissing(row: OutboxRow) {
+    _state.update { it.copy(armedDiscard = null, notice = null) }
+    val scope = env.accountScope() ?: return
+    if (!owned(row)) return
+    val lost = org.gratisgis.field.feature.sync.MissingFile.lostQuestions(env.db, row.entity, scope)
+    _state.update { it.copy(askSendWithout = SendWithoutAsk(row, lost)) }
+  }
+
+  fun dismissSendWithout() = _state.update { it.copy(askSendWithout = null) }
+
   /** A write that names a file this phone no longer has: take that file out of it and send the rest. */
   suspend fun sendWithoutMissing(row: OutboxRow) {
-    _state.update { it.copy(armedDiscard = null, notice = null) }
+    _state.update { it.copy(armedDiscard = null, notice = null, askSendWithout = null) }
     try {
       val scope = env.accountScope() ?: return
       if (!owned(row)) return

@@ -31,6 +31,29 @@ enum MissingFile {
     }
 }
 
+extension MissingFile {
+    /// The questions whose file [sendWithout] would leave out, by their names, for the question asked first.
+    static func lostQuestions(db: FieldDatabase, row: QueueRecord, scope: AccountScope) async -> [String] {
+        guard let text = row.propertiesJson, case .object(let props)? = JSONValue.parse(text) else { return [] }
+        var gone = Set<String>()
+        for id in PendingFiles.all(.object(props)) {
+            if let file = try? await db.blob(id: id), scope.ownsBlob(file) { continue }
+            gone.insert(id)
+        }
+        func walk(_ o: JSONObject, _ out: inout [String]) {
+            for key in o.keys.sorted() {
+                guard let v = o[key], !PendingFiles.all(v).isDisjoint(with: gone) else { continue }
+                if case .array(let items) = v, items.contains(where: { if case .object(let e) = $0 { return PendingFiles.idOf($0) == nil && !e.isEmpty } else { return false } }) {
+                    for item in items { if case .object(let e) = item { walk(e, &out) } }
+                } else if !key.hasPrefix("_"), !out.contains(key) { out.append(key) }
+            }
+        }
+        var out: [String] = []
+        walk(props, &out)
+        return out
+    }
+}
+
 /// The part of the entry-file sweep that needs no network, for right after the person discards a write.
 enum EntryFileSweep {
     static func local(db: FieldDatabase, blobs: BlobStore?, collectionId: String, scope: AccountScope) async {

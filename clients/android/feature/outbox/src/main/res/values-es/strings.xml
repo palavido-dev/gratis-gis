@@ -78,4 +78,6 @@
     <string name="outbox_photo_unplaced">Este archivo ya no tiene lugar en su registro, así que no se envió: %1$s en %2$s %3$s. Guarde una copia fuera del teléfono y luego descártelo.</string>
     <string name="outbox_keep_copy">Guardar copia</string>
     <string name="outbox_send_without">Enviar sin el archivo que falta</string>
+    <string name="outbox_send_without_note">Estas preguntas pierden su archivo: %1$s. El resto del registro se envía.</string>
+    <string name="outbox_send_without_go">Enviar</string>
 </resources>

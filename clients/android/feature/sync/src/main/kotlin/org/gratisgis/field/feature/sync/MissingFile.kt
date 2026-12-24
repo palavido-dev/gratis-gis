@@ -36,6 +36,20 @@ object MissingFile {
   }
 }
 
+/** The questions whose file would be left out by [MissingFile.sendWithout], by their names, for the question asked first. */
+suspend fun MissingFile.lostQuestions(db: FieldDatabase, row: QueueEntity, scope: AccountScope): List<String> {
+  val props = row.propertiesJson?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: return emptyList()
+  val gone = PendingFiles.all(props).filter { id -> db.blobs().get(id)?.let { scope.ownsBlob(it) } != true }.toSet()
+  fun walk(o: JsonObject, out: MutableList<String>) {
+    for ((key, v) in o) {
+      if (PendingFiles.all(v).none { it in gone }) continue
+      val entries = (v as? kotlinx.serialization.json.JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+      if (entries.isNotEmpty() && entries.any { PendingFiles.idOf(it) == null }) entries.forEach { walk(it, out) } else out.add(key)
+    }
+  }
+  return buildList { walk(props, this) }.filter { !it.startsWith("_") }.distinct()
+}
+
 /** The part of the entry-file sweep that needs no network, for right after the person discards a write. */
 object EntryFileSweep {
   suspend fun local(db: FieldDatabase, blobs: org.gratisgis.field.core.database.BlobStore, collectionId: String, scope: AccountScope) {

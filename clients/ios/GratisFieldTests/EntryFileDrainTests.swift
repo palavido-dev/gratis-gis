@@ -339,6 +339,18 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertEqual(count(v[1]["photo"]), 1)
     }
 
+    func testDiscardingOneWriteLeavesAnEntryFileAnotherWaitingWriteNames() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo", "shot"]) { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
+        await store.deleteAll(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1", keepingEntryFiles: true)
+        let entry = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(entry, "an entry file a waiting write names must survive a discard of another write")
+        let plain = try await db.blob(id: files[1].id)
+        XCTAssertNil(plain)
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+    }
+
     func testAnErrorAnswerFromThePortalIsNotReadAsTheRecordAndStrandsNothing() async throws {
         let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/wait.jpg", url: "https://storage.test/wait.jpg", at: "2026-12-19T10:00:00.000Z")

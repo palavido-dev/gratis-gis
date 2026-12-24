@@ -155,7 +155,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               onRetry = { scope.launch { controller.retry(row) } },
               onDiscard = { scope.launch { controller.discardTapped(row) } },
               onReapply = { scope.launch { controller.prepareReapply(row) } },
-              onSendWithout = { scope.launch { controller.sendWithoutMissing(row) } },
+              onSendWithout = { scope.launch { controller.askSendWithoutMissing(row) } },
             )
           }
         }
@@ -218,6 +218,21 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         ) { Text(stringResource(R.string.outbox_rescue_save)) }
       },
       dismissButton = { TextButton(onClick = { askRescue = false }) { Text(stringResource(R.string.outbox_rescue_cancel)) } },
+    )
+  }
+
+  ui.askSendWithout?.let { ask ->
+    AlertDialog(
+      onDismissRequest = controller::dismissSendWithout,
+      title = { Text(stringResource(R.string.outbox_send_without)) },
+      text = { Text(stringResource(R.string.outbox_send_without_note, ask.questions.joinToString(", ")), modifier = Modifier.testTag("outbox.sendWithout.note")) },
+      confirmButton = {
+        TextButton(
+          onClick = { scope.launch { controller.sendWithoutMissing(ask.row) } },
+          modifier = Modifier.testTag("outbox.sendWithout.confirm"),
+        ) { Text(stringResource(R.string.outbox_send_without_go)) }
+      },
+      dismissButton = { TextButton(onClick = controller::dismissSendWithout) { Text(stringResource(R.string.outbox_rescue_cancel)) } },
     )
   }
 
