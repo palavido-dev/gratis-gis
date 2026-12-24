@@ -420,6 +420,37 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertFalse(MissingFile.isMissing(row.failureJson), "the person sees the real error, not a missing file")
     }
 
+    func testKeepingMineReadsThePhotosTheRecordHasWhenNothingWasParked() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        api.live = #"{"features":[{"properties":{"pics":[{"name":"old.jpg","url":"https://storage.test/old.jpg","key":"old"}]}}]}"#
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["name": .string("B")]), geometry: nil, baseObservationId: "obs")
+        _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+        let sent = api.patched.last?.jsonString ?? ""
+        XCTAssertTrue(sent.contains("old.jpg"), "the photo the record already had stays")
+        XCTAssertTrue(sent.contains("storage.test/k1.jpg"), "the new photo joins it")
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone, "its file went with the write")
+    }
+
+    func testKeepingMineWithNothingParkedAndNoReadSendsNothingAndStaysQueued() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        api.lookupFails = true
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["name": .string("B")]), geometry: nil, baseObservationId: "obs")
+        do {
+            _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+            XCTFail("nothing may be sent on photos it could not read")
+        } catch {}
+        XCTAssertTrue(api.patched.isEmpty, "no write went out")
+        let queued = try await db.queuedRows(scope: scope)
+        XCTAssertEqual(queued.count, 1, "the row stays queued for the next send")
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept, "the file is still on the phone")
+    }
+
     func testAnEditNeverReplacesPhotosItCouldNotReadFromTheCachedCopy() async throws {
         let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
         _ = files

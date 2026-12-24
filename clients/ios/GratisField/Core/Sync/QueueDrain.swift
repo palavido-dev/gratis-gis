@@ -281,15 +281,25 @@ final class QueueDrain {
         let after = try await db.queuedRows(collectionId: collectionId).filter { $0.portal == scope.portal && $0.ownerUserId == scope.userId }
         // The layer's own photos go once their feature is on the server (never while its insert is still queued).
         // The photos a form captured, for records that are on the portal now (the record went first).
-        let formPhotos = try await drainFormPhotos(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
+        let formPhotos = try await Self.unreadable { try await self.drainFormPhotos(collectionId: collectionId, scope: scope, waiting: after, manual: manual) }
         result.failed += formPhotos.failed
-        let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
+        let attachments = try await Self.unreadable { try await self.drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual) }
         result.failed += attachments.failed
         let deletes = try await drainAttachmentDeletes(collectionId: collectionId, scope: scope, manual: manual)
         result.failed += deletes.failed
         result.remaining = after.filter { $0.syncStatus != "rejected" }.count + formPhotos.remaining + attachments.remaining + deletes.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count + formPhotos.rejected
         return result
+    }
+
+    /// A pass over the files that cannot read them counts as one failure and sends nothing: the rows already handled
+    /// stay as they were saved, and nothing is deleted. Only a cancellation goes on up.
+    private static func unreadable(_ pass: () async throws -> AttachmentPass) async throws -> AttachmentPass {
+        do { return try await pass() } catch is CancellationError { throw CancellationError() } catch {
+            var failed = AttachmentPass()
+            failed.failed = 1
+            return failed
+        }
     }
 
     private enum Replay {
@@ -1114,8 +1124,11 @@ extension QueueDrain {
                         var o = PendingFiles.resolveAll(properties.objectValue ?? [:], uploaded.ofEntries)
                         let notPlaced = uploaded.ofEntries.filter { _, d in !JSONValue.object(o).jsonString.contains(d["key"]?.stringValue ?? "\u{0}") }.keys
                         photoIds.removeAll { notPlaced.contains($0) }
-                        let live = try await liveProperties(row)
-                        for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
+                        // The photos the record already has are read only when a question's own photos are being added to them.
+                        if !uploaded.answers.isEmpty {
+                            let live = try await liveProperties(row)
+                            for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
+                        }
                         properties = .object(o)
                     }
                 }

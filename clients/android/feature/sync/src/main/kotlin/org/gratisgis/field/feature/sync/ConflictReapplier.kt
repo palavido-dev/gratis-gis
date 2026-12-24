@@ -67,13 +67,16 @@ class ConflictReapplier(
             val uploaded = drain.uploadFormPhotosTracked(row, scope)
             photoIds = uploaded.blobIds
             if (uploaded.answers.isNotEmpty() || uploaded.ofEntries.isNotEmpty()) {
-              val live = liveProperties(row)
               // A file an entry's answer names by a placeholder takes its descriptor's place. Keeping the server's version
               // names none, so those files stay on the phone for the sweep (they are not in the record).
               val placed = PendingFiles.resolveAll(properties, uploaded.ofEntries)
               val notPlaced = uploaded.ofEntries.filterValues { d -> !placed.toString().contains(d["key"].toString()) }.keys
               photoIds = photoIds - notPlaced
               val plain = uploaded.answers
+              // The photos the record already has are read only when a question's own photos join them. When neither the portal
+              // nor the parked version can say, nothing is sent: the row stays as it was and the next send tries again.
+              val live = if (plain.isEmpty()) null else liveProperties(row)
+                ?: error("The photos this record already has could not be read, so nothing was sent.")
               properties = JsonObject(
                 placed + plain.mapValues { (question, added) ->
                   PhotoDescriptors.merge(placed[question] ?: live?.get(question), added)
