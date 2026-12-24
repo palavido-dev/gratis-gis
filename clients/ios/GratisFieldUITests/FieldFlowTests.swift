@@ -181,6 +181,29 @@ final class FieldFlowTests: FieldUITestCase {
         }
     }
 
+    /// Listening stops while the map's own location alert is up: the stop is said right after that alert is closed.
+    func testHandsFreeStopBehindTheLocationAlertIsStillSaid() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_locate_dialog"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        let first = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(first, 10), "the location alert did not show")
+        // Give the stop time to arrive while that alert is still up.
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(first.staticTexts["Voice points stopped"].exists, "the stop replaced the location alert")
+        first.buttons.firstMatch.tap()
+        let stop = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(stop, 10), "the stop was lost behind the location alert")
+        XCTAssertTrue(stop.staticTexts["Voice points stopped"].exists, "the alert after the location one did not say the session stopped")
+        app.terminate()
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)

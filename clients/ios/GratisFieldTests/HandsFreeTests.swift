@@ -132,6 +132,22 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.covered)
     }
 
+    func testAFormNeverGetsTheMicrophoneOfASessionThatHasEnded() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.micStopped(.unavailable)
+        XCTAssertFalse(hands.on, "the map hands a form the session microphone only while the session is on")
+        XCTAssertEqual(hands.freshNotice(), .unavailable, "the stop goes to the form as a plain value")
+    }
+
+    func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.micStopped(.unavailable)
+        XCTAssertNil(hands.freshNotice(now: Date().addingTimeInterval(HandsFreeState.noticeLife + 5)), "a notice nobody opened a form for lapses")
+        XCTAssertEqual(hands.freshNotice(), .unavailable)
+        hands.noticeShown()
+        XCTAssertNil(hands.freshNotice(), "a notice already shown is not shown again on a later form")
+    }
+
     func testAStopDuringTheFormsSlideOutStaysUntilTheCoverHasGone() async {
         let (hands, _, _, _) = await makeSession()
         hands.covered = true

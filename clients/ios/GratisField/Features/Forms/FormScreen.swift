@@ -21,6 +21,10 @@ struct FormScreen: View {
     /// A hands-free session's microphone, and what to do after "point" has saved this record.
     var voiceSession: VoiceMic?
     var onNextPoint: (() -> Void)?
+    /// A hands-free session stopped before this form opened: said once on the form, then handed back as shown.
+    var voiceStopped: VoiceProblem?
+    var onStopShown: (() -> Void)?
+    @State private var stopShown: VoiceProblem?
 
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
@@ -34,7 +38,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
-                if voice.supported { VoiceBar(mic: voice.mic) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic) }
+                if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {
@@ -55,6 +59,9 @@ struct FormScreen: View {
         .onChange(of: scenePhase) { phase in
             voice.mic.appVisible = phase == .active
             if phase != .active { voice.stopOwn() }
+        }
+        .onAppear {
+            if let v = voiceStopped, stopShown == nil { stopShown = v; onStopShown?() }
         }
         .onDisappear { voice.detach() }
         .background(Contour.surface0.ignoresSafeArea())

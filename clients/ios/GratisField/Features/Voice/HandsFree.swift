@@ -88,6 +88,18 @@ final class HandsFreeState: ObservableObject {
     /// The session stopped by itself and a form may be open: the form shows it (see `MapScreen`, which hands the session's
     /// microphone to a form while this is set, whichever came first, the stop or the form's screen).
     @Published private(set) var stoppedNotice: VoiceProblem?
+    private var noticeAt = Date.distantPast
+    /// How long a stop notice waits for a form to open before it lapses.
+    static let noticeLife: TimeInterval = 60
+
+    /// The stop for a form that opens now, as a plain value: nil when none, already shown, or older than a minute.
+    func freshNotice(now: Date = Date()) -> VoiceProblem? {
+        guard let n = stoppedNotice, now.timeIntervalSince(noticeAt) <= Self.noticeLife else { return nil }
+        return n
+    }
+
+    /// A form has said the stop: it is not said again on a later form.
+    func noticeShown() { stoppedNotice = nil }
     /// Forms being built right now (the map counts as covered while any is), so a new session does not turn `covered` off
     /// under one that is about to present.
     var formsBuilding = 0
@@ -163,6 +175,7 @@ final class HandsFreeState: ObservableObject {
         // again once the form is closed. With the screen off nobody can read it, so it is said aloud if the phone can.
         mic.stopped = why
         stoppedNotice = why
+        noticeAt = Date()
         problem = why
         MapOpenLog.note("voice: stopped (\(why)), form open \(formOpen), covered \(covered), screen on \(seen)")
         if !seen {
@@ -434,6 +447,8 @@ struct HandsFreeHooks: ViewModifier {
     let formOpen: Bool
     /// The point form or the scanner is over the map: the map has not been left, so the session carries on.
     let covered: Bool
+    /// The map's own location alert is up: a second alert would be lost, so the stop message waits for it to close.
+    var otherAlertUp = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown: VoiceProblem?
     @State private var shownIsStop = false
@@ -443,11 +458,13 @@ struct HandsFreeHooks: ViewModifier {
     /// While the form or the scanner covers the map the message waits: an alert cannot show from under a cover.
     private func takeProblem(_ p: VoiceProblem?) {
         guard let p else { return }
-        if state.covered {
-            MapOpenLog.note("voice: stop message held until the form or scanner has left")
+        if state.covered || otherAlertUp {
+            MapOpenLog.note("voice: stop message held until the form, scanner or other alert has left")
             return
         }
         MapOpenLog.note("voice: stop message shown")
+        // The map says it now: a form that opens later must not say it again.
+        state.noticeShown()
         shown = p
         shownIsStop = state.problemIsStop
         DispatchQueue.main.async { if state.problem == p { state.problem = nil } }
@@ -465,6 +482,8 @@ struct HandsFreeHooks: ViewModifier {
             .onReceive(state.$problem) { p in takeProblem(p) }
             // Covered goes on here and off only when the cover has finished leaving (`coverDismissed`).
             .onChange(of: covered) { if $0 { state.covered = true } }
+            // The location alert closed: the stop message that waited behind it is said now.
+            .onChange(of: otherAlertUp) { up in if !up { takeProblem(state.problem) } }
             // The cover has finished leaving (the map screen says so from the cover's own onDismiss).
             .onReceive(state.$coverTick.dropFirst()) { _ in takeProblem(state.problem) }
             .alert(String(localized: shownIsStop ? "voice_problem_stopped_title" : "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {

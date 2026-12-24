@@ -123,9 +123,11 @@ final class VoiceInput: ObservableObject {
 /// to the form and must know at once that it is no longer listening.
 struct VoiceStoppedLine: View {
     @ObservedObject var mic: VoiceMic
+    /// A stop that happened before this form opened, handed over as a plain value (never the ended session's microphone).
+    var notice: VoiceProblem?
 
     var body: some View {
-        if let stopped = mic.stopped {
+        if let stopped = mic.stopped ?? notice {
             Text(stopped.message).font(FieldFont.body).foregroundStyle(Contour.danger)
                 .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,6 +139,7 @@ struct VoiceStoppedLine: View {
 /// The strip under the form's title: the mic button and what was just heard.
 struct VoiceBar: View {
     @ObservedObject var mic: VoiceMic
+    var notice: VoiceProblem?
     let toggle: () -> Void
 
     var body: some View {
@@ -151,7 +154,7 @@ struct VoiceBar: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
             }
             .accessibilityIdentifier("form.voice.toggle")
-            VoiceStoppedLine(mic: mic)
+            VoiceStoppedLine(mic: mic, notice: notice)
             if let status = mic.status {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")

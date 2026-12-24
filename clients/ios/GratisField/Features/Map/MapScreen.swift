@@ -497,8 +497,10 @@ struct MapScreen: View {
         .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
-                                  voiceSession: (handsFree.on || handsFree.stoppedNotice != nil) ? handsFree.mic : nil,
-                                  onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil) {
+                                  voiceSession: handsFree.on ? handsFree.mic : nil,
+                                  onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil,
+                                  voiceStopped: handsFree.on ? nil : handsFree.freshNotice(),
+                                  onStopShown: { handsFree.noticeShown() }) {
                     let queued = form.submitted
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
@@ -554,7 +556,7 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
-            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan))
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil))
     }
 
     /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
@@ -1306,6 +1308,11 @@ struct MapScreen: View {
     private func startVoicePoints() {
         guard let capture else { handsFree.problem = .noPointLayer; return }
         handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
+        // UI tests: the location alert is up when listening stops, to check the stop message waits behind it.
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_locate_dialog" {
+            locateDialog = .restricted
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handsFree.micStopped(.unavailable) }
+        }
     }
 
     /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
