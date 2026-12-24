@@ -95,15 +95,17 @@ describe('formsForPhotoAppend', () => {
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: 50 }));
   });
 
-  it('uses the collection\'s own form when the request names a collection that binds one', async () => {
-    const dc = { type: 'data_collection', data: { formBindings: { sightings: { formItemId: 'f1' } } } };
-    const { prisma, items, findMany } = make([form('sightings')], dc);
-    // linkedDataCollection needs the collection to show the layer; stand in for it.
+  it('adds the collection\'s bound form to the layer\'s own forms, so a question only in another form is still accepted', async () => {
+    const dc = { type: 'data_collection', data: { formBindings: { sightings: { formItemId: 'formA' } } } };
+    const formB = { data: { linkedLayerId: 'item', linkedLayerKey: 'sightings', questions: [{ id: 'only_in_b', type: 'photo' }] } };
+    const { prisma, items } = make([formB], dc);
     const mod = await import('./data-collection-link.js');
     const spy = jest.spyOn(mod, 'linkedDataCollection').mockResolvedValue({ item: dc } as never);
     const out = await formsForPhotoAppend(prisma, items, user, 'dc1', 'o1', 'item', 'sightings');
     spy.mockRestore();
-    expect(out).toEqual([{ questions: [{ id: 'bound', type: 'photo' }] }]);
-    expect(findMany).not.toHaveBeenCalled();
+    const names = formPhotoQuestionNames(out);
+    // Form A (the bound one) names "bound"; form B on the same layer names "only_in_b". Both are accepted.
+    expect(names.has('bound')).toBe(true);
+    expect(parsePhotoAppend({ answers: { only_in_b: [{ key: K1 }] } }, names).has('only_in_b')).toBe(true);
   });
 });

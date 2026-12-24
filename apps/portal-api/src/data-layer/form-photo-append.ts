@@ -48,10 +48,11 @@ export function formPhotoQuestionNames(schemas: readonly unknown[]): Set<string>
 const FORMS_READ_MAX = 50;
 
 /**
- * The forms whose file questions this layer may take after the record. When the request names a data collection
- * the caller can read that includes this layer, and the collection binds a form to the layer, that form alone.
- * Otherwise the forms linked to this data layer that target this sublayer (or name none), most recently changed
- * first, so a layer with many forms never depends on which ones come back.
+ * The forms whose file questions this layer may take after the record: the form a data collection binds to the
+ * layer (when the request names a collection the caller can read that includes this layer), plus the forms linked
+ * to this data layer that target this sublayer (or name none), most recently changed first, so a layer with many
+ * forms never depends on which ones come back. Both, because a record may have been filled in under another form
+ * on the layer than the one bound now (the owner switched forms while a phone still held photos).
  */
 export async function formsForPhotoAppend(
   prisma: Pick<PrismaService, 'item'>,
@@ -62,6 +63,7 @@ export async function formsForPhotoAppend(
   itemId: string,
   layerKey: string,
 ): Promise<unknown[]> {
+  const out: unknown[] = [];
   if (dataCollectionId) {
     try {
       const linked = await linkedDataCollection(prisma, items, user, dataCollectionId, itemId);
@@ -72,7 +74,7 @@ export async function formsForPhotoAppend(
         const formId = bindings?.formBindings?.[layerKey]?.formItemId;
         if (typeof formId === 'string') {
           const form = await prisma.item.findFirst({ where: { id: formId, orgId, type: 'form', deletedAt: null }, select: { data: true } });
-          if (form) return [form.data];
+          if (form) out.push(form.data);
         }
       }
     } catch {
@@ -85,9 +87,11 @@ export async function formsForPhotoAppend(
     orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
     take: FORMS_READ_MAX,
   });
-  return forms
-    .map((f) => f.data as { linkedLayerKey?: unknown } | null)
-    .filter((d) => d !== null && (typeof d.linkedLayerKey !== 'string' || d.linkedLayerKey === layerKey));
+  for (const f of forms) {
+    const d = f.data as { linkedLayerKey?: unknown } | null;
+    if (d !== null && (typeof d.linkedLayerKey !== 'string' || d.linkedLayerKey === layerKey)) out.push(d);
+  }
+  return out;
 }
 
 /**
