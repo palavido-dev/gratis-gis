@@ -105,7 +105,7 @@ lock_email_profile
 # so the rules are taken off this realm and marked as opted out (the portal
 # only adds them to a realm that has neither). Real installs keep the rules.
 echo "=== Opting this demo realm out of the password rules ==="
-KC update "realms/$REALM" -s 'passwordPolicy=' -s 'attributes."gratis.passwordPolicy"=off'
+KC update "realms/$REALM" -s 'passwordPolicy=""' -s 'attributes."gratis.passwordPolicy"=off'
 
 # Resolve a username to its Keycloak user id, or "" if absent.
 user_id() {

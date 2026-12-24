@@ -234,10 +234,16 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
     // Rules for portal passwords on realms made before the template had
     // them. Never overwrites a policy the operator set. Idempotent.
-    try {
-      await this.ensurePasswordPolicy();
-    } catch (err) {
-      failed(err, `Could not set the password rules on the realm: ${String(err)}. Retrying.`);
+    // Only the cron leader writes: a realm update replaces the whole attribute
+    // map, so two replicas could undo each other's settings.
+    if (this.leader.holdsLock()) {
+      try {
+        await this.ensurePasswordPolicy();
+      } catch (err) {
+        // Any failure is worth another try (Keycloak not up yet, a 5xx, a refusal).
+        refused = true;
+        failed(err, `Could not set the password rules on the realm: ${String(err)}. Retrying.`);
+      }
     }
     // An operator who forces provider-only sign-in with the environment gets
     // the same Keycloak side as an admin who turns it on in the app: no

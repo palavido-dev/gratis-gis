@@ -860,7 +860,16 @@ def set_admin_password(values: dict[str, str], password: str, wait_seconds: int 
                     user_url = f"{internal}/admin/realms/gratis-gis/users/{users[0]['id']}"
                     put = {**auth, "Content-Type": "application/json"}
                     body = json.dumps({"type": "password", "value": password, "temporary": False}).encode()
-                    status, _ = _request(f"{user_url}/reset-password", "PUT", body, put)
+                    status, answer = _request(f"{user_url}/reset-password", "PUT", body, put)
+                    if status == 400:
+                        # Keycloak refused the password itself (its rules). Waiting
+                        # would not change that, so say why and stop.
+                        try:
+                            reason = json.loads(answer).get("error_description") or ""
+                        except (ValueError, AttributeError):
+                            reason = ""
+                        print(f"The admin password was refused: {reason or 'it does not meet the password rules'}", flush=True)
+                        return False
                     if status in (200, 204):
                         # The first-start password was temporary, which left
                         # a forced password change on the account. Clear it.
