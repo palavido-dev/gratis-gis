@@ -230,7 +230,6 @@ async function createManagedDatabase(rootUrl: string, name: string): Promise<str
     // owner.
     await admin.query(`GRANT ${ownerRole} TO CURRENT_USER`);
     await admin.query(`CREATE DATABASE ${name} OWNER ${ownerRole}${template}`);
-    if (template) await admin.query(`GRANT ${groupRole} TO ${adminRole}`);
   } finally {
     await admin.end();
   }

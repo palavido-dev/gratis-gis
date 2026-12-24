@@ -549,11 +549,12 @@ async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
   try {
     const { rows } = await admin.query<{ datname: string }>(
       `SELECT d.datname FROM pg_database d
-       WHERE d.datname ~ '^gg_isolation_(single|multi)(_hosts)?_[0-9]+$'
+       WHERE d.datname ~ '^gg_isolation_(single|multi)(_hosts)?_[0-9]+(_tpl)?$'
          AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)`,
     );
     for (const { datname } of rows) {
-      const pid = Number(datname.slice(datname.lastIndexOf('_') + 1));
+      const base = datname.replace(/_tpl$/, ''); // the stand-in's template database
+      const pid = Number(base.slice(base.lastIndexOf('_') + 1));
       let alive = true;
       try {
         process.kill(pid, 0);
@@ -562,17 +563,18 @@ async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
       }
       if (alive) continue;
       try {
+        if (datname !== base) await admin.query(`ALTER DATABASE ${datname} WITH IS_TEMPLATE false`);
         await admin.query(`DROP DATABASE IF EXISTS ${datname}`);
       } catch {
         continue; // gained a session, or is being dropped: leave it
       }
       for (const role of [
-        `${datname}_app`.slice(0, 40),
-        `${datname}_sys`.slice(0, 40),
-        `${datname}_adm`.slice(0, 40),
-        `${datname}_own`.slice(0, 40),
-        `${datname}_az`.slice(0, 40),
-        `${datname}_grp`.slice(0, 40),
+        `${base}_app`.slice(0, 40),
+        `${base}_sys`.slice(0, 40),
+        `${base}_adm`.slice(0, 40),
+        `${base}_own`.slice(0, 40),
+        `${base}_az`.slice(0, 40),
+        `${base}_grp`.slice(0, 40),
       ]) {
         await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
       }
