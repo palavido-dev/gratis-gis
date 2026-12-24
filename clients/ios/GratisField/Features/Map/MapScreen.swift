@@ -447,7 +447,7 @@ struct MapScreen: View {
             }
             .presentationDetents([.height(400 + (collectionNetworkId != nil ? 56 : 0) + (canStartVoicePoints ? 56 : 0))])
         }
-        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed() }) {
+        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) {
             if case .ready(let content) = model.state {
                 ScanToFindView(
                     lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
@@ -494,11 +494,13 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed() }) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent(); handsFree.coverDismissed(stillCovered: formModel != nil || showScan) }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location,
                                   voiceSession: handsFree.on ? handsFree.mic : nil,
-                                  onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil) {
+                                  onNextPoint: handsFree.on ? { handsFree.requestNext() } : nil,
+                                  voiceStopped: handsFree.on ? nil : handsFree.freshNotice(),
+                                  onStopShown: { handsFree.noticeShown() }) {
                     let queued = form.submitted
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
@@ -554,7 +556,7 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
-            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan))
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan, otherAlertUp: locateDialog != nil))
     }
 
     /// The drafts chip in the header, kept out of the header's builder so the compiler checks it on its own.
@@ -824,7 +826,7 @@ struct MapScreen: View {
                 Task {
                     captureError = nil
                     do {
-                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title, add.details.geometry)
+                        formModel = try await building { try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title, add.details.geometry) }
                         relatedReturn = (layerId, add.details.globalId)
                     } catch { captureError = error.localizedDescription }
                 }
@@ -834,7 +836,7 @@ struct MapScreen: View {
             editRequest = nil
             Task {
                 captureError = nil
-                do { formModel = try await support.makeEdit(content.collectionId, layerId, details.globalId) } catch { captureError = error.localizedDescription }
+                do { formModel = try await building { try await support.makeEdit(content.collectionId, layerId, details.globalId) } } catch { captureError = error.localizedDescription }
             }
     }
 
@@ -1059,7 +1061,7 @@ struct MapScreen: View {
         guard let id = reopen.sheetDismissed(), let support else { return }
         Task {
             captureError = nil
-            do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
+            do { formModel = try await building { try await support.resumeDraft(id) } } catch { captureError = error.localizedDescription }
             await loadDrafts()
         }
     }
@@ -1252,7 +1254,7 @@ struct MapScreen: View {
             scanForNew = nil
             Task {
                 captureError = nil
-                do { formModel = try await support.makeForm(placed, collectionId, scanned) } catch { captureError = error.localizedDescription }
+                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch { captureError = error.localizedDescription }
                 await loadDrafts()
             }
         }
@@ -1290,9 +1292,27 @@ struct MapScreen: View {
         return (VoiceSupport.available || UITestSeam.isActive) && capture.templates.contains { $0.kind == .point }
     }
 
+    /// A form is being built: the map counts as covered from now, so a voice stop that arrives meanwhile waits for the
+    /// form to leave instead of colliding with its cover. It stays on once the cover is up (its dismissal turns it off).
+    private func building<T>(_ make: () async throws -> T) async throws -> T {
+        handsFree.covered = true
+        handsFree.formsBuilding += 1
+        defer { handsFree.formsBuilding -= 1 }
+        do { return try await make() } catch {
+            // Another form (or the scanner) may be up: only turn it off when nothing is.
+            handsFree.coverDismissed(stillCovered: formModel != nil || showScan)
+            throw error
+        }
+    }
+
     private func startVoicePoints() {
         guard let capture else { handsFree.problem = .noPointLayer; return }
         handsFree.request(points: capture.templates.filter { $0.kind == .point }, capture: capture)
+        // UI tests: the location alert is up when listening stops, to check the stop message waits behind it.
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_locate_dialog" {
+            locateDialog = .restricted
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handsFree.micStopped(.unavailable) }
+        }
     }
 
     /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
@@ -1856,6 +1876,8 @@ struct LayersSheet: View {
                         Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
                             Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                         }
+                        // An identifier for the UI tests. VoiceOver is unaffected: it still reads the layer's name and its on or off value.
+                        .accessibilityIdentifier("layers.switch.\(spec.title)")
                         Button {
                             model.zoom(to: spec, content: content)
                             dismiss()
