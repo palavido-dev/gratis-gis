@@ -58,7 +58,6 @@ import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
-import org.gratisgis.field.feature.forms.model.PickListResolver
 import org.gratisgis.field.feature.forms.model.ResponsePath
 import org.gratisgis.field.feature.forms.model.SchemaDrift
 import org.gratisgis.field.feature.forms.ui.BlobInfo

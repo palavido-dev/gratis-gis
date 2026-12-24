@@ -27,7 +27,7 @@ object PickListSchemas {
     return PickListRefs.healMissing(
       ids,
       have = { PickListRefs.read(app.db, scope, it, migrated) != null },
-      fetch = { id -> app.portal.getItem(id).let { PickListRefs.Fetched(it.type, it.data) } },
+      fetch = { id -> app.portal?.getItem(id)?.let { PickListRefs.Fetched(it.type, it.data) } },
       store = { id, data ->
         app.db.forms().upsert(FormEntity(id = PickListRefs.key(scope, id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
       },

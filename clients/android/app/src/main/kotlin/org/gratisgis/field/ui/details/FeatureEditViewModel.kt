@@ -325,6 +325,16 @@ class FeatureEditViewModel(
     persist(editText(s))
   }
 
+  /** The edit as it stands (answers, photos taken, record photos) as text, to keep it. */
+  private fun editText(s: FormSession): String {
+    val photos = app.photoResults.photos.value
+    return buildJsonObject {
+      put("answers", _state.value.snapshot.response)
+      put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
+      put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
+    }.toString()
+  }
+
   /**
    * The engine refused the edit and a required choice question waits only for a pick list the phone lacks. Ask for it:
    * if it arrived, its choices go into the open form where it stands (the record and the version the edit began on are
