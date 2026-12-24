@@ -38,10 +38,22 @@ internal sealed class RestoreToTimeButton : ProButton
                 ProMessageBox.Show($"\"{layer.Name}\" is not a layer from your GratisGIS portal. Restore works on a layer you added from the GratisGIS Catalog.", "GratisGIS");
                 return;
             }
-            // The page names a layer by its portal id; Pro only knows its number in the service.
-            string? layerId = null;
-            if (source.Value.LayerIndex is int index)
-                layerId = MapBuilder.LayerIdAt(await new ItemsApi(session.Client).GetAsync(source.Value.ItemId), index);
+            // Pro stores the portal's own layer number, which is not the layer's place in the item's list.
+            var item = await new ItemsApi(session.Client!).GetAsync(source.Value.ItemId);
+            var title = item.TryGetProperty("title", out var tt) && tt.GetString() is { } ts ? ts : "";
+            var numbering = await LayerNumbering.FetchAsync(session.Client!, source.Value.ItemId, title);
+            var layerId = LayerNumbering.Resolve(numbering, source.Value.LayerIndex, item);
+            if (layerId is null)
+            {
+                ProMessageBox.Show(LayerNumbering.NotFoundMessage(layer.Name, numbering), "GratisGIS");
+                return;
+            }
+            // Say why in Pro rather than opening a page that answers "not found".
+            if (await RestoreLink.CheckAsync(session.Client!, source.Value.ItemId, layerId, layer.Name) is { } why)
+            {
+                ProMessageBox.Show(why, "GratisGIS");
+                return;
+            }
             var url = RestoreLink.PageUrl(session.PortalUrl, source.Value.ItemId, layerId);
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
