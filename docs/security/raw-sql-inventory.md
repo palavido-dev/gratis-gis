@@ -26,7 +26,7 @@ builds on it.
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 221 |
+| item-scoped | 222 |
 | system | 135 |
 | external | 9 |
 | org-scoped | 27 |
@@ -273,7 +273,7 @@ the statement they set up.
 | 6 | `admin/housekeeping.service.ts:855` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
 | 7 | `admin/housekeeping.service.ts:968` | prisma | `queryDatabaseSize` | none (pg_database_size) | none | **system** | Storage metrics, `OperatorOrgGuard`. |
 | 8 | `admin/housekeeping.service.ts:1033` | prisma | `expiringShares` | item_share, item, user, group | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `expiring-shares`. |
-| 9 | `admin/housekeeping.service.ts:1394` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
+| 9 | `admin/housekeeping.service.ts:1399` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
 | 10 | `admin/readiness.service.ts:112` | prisma | `pingDatabase` | none (SELECT 1) | none | **system** | Readiness probe. |
 | 11 | `admin/resource-quota.service.ts:43` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
 | 12 | `admin/resource-quota.service.ts:47` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
@@ -345,6 +345,7 @@ the statement they set up.
 | 50c | `import-jobs/import-jobs.worker.ts:678` | pg | `assertUneditedSinceCopy` | observation | scope from the job | **item-scoped** | Counts, dates and authors of edits since the last copy, to put in the refusal message. |
 | 50d | `import-jobs/import-jobs.worker.ts:687` | pg | `assertUneditedSinceCopy` | user | author ids read from this layer's observations | **item-scoped** | Turns author ids into usernames for that message. |
 | 50e | `data-layer/attachments.service.ts:609` | prisma | `attachmentEditCount` | item (the layer's `attachmentEdits` in data_json) | item and layer of an attachment the caller was just allowed to add or remove | **item-scoped** | Adds one to the layer's count of attachment changes, in the same transaction as the file row added or removed (or alone, before a delete-all), so the edit guard of a replace import sees it. All values bound. |
+| 50j | `data-layer/attachments.service.ts:655` | prisma | `featuresWithoutRow` | feature_attachment, observation | item and layer of a move the caller was allowed to run (all rows of the layer), scope from `scope(itemId, layerId)` | **item-scoped** | Read only: feature ids that have files and no live feature row now (latest version of the feature is a delete or there is none). Feeds the move clean-up plan. All values bound. |
 | 50f | `engine/data-layer.ts:1570` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
 | 50g | `engine/data-layer.ts:1580` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
 | 50h | `import-jobs/import-jobs.worker.ts:664` | pg | `assertUneditedSinceCopy` | feature_attachment | item and layer of the job being copied | **item-scoped** | Counts a layer's files when it was copied before attachment changes were counted, so the guard says it cannot tell. |

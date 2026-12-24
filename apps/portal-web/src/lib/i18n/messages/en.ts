@@ -1511,7 +1511,7 @@ export const en = {
       legend: 'Legend',
       legendOther: 'Other',
       legendMore: '+ {n} more',
-      legendMoreLayers: '+ {n} more layers',
+      legendMoreLayers: '{n, plural, one {+ # more layer} other {+ # more layers}}',
       overview: 'Overview',
       overviewNote: 'Overview, not to scale',
       indexNote: 'Page numbers refer to the map pages.',

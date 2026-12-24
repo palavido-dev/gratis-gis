@@ -385,6 +385,10 @@ export async function isKeyReferencedElsewhere(
          WHERE storage_key = ${key}
            AND id <> ${attachmentId}::uuid
       )
+      OR EXISTS (
+        SELECT 1 FROM feature_attachment_trash
+         WHERE storage_key = ${key}
+      )
     ) AS found
   `),
   );
