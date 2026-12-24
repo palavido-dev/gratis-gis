@@ -5,15 +5,18 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ROLE_BASELINES } from '../auth/capabilities.js';
 
 import { ItemsService } from './items.service.js';
-import { hasOpenMove, MOVE_SHARE_MESSAGE } from './move-share-guard.js';
+import type { Item, ItemShare } from '@prisma/client';
+import { PolicyService } from '../policy/policy.service.js';
+import { SharingService } from './sharing.service.js';
+import { blocksForOpenMove, hasOpenMove, MOVE_SHARE_MESSAGE } from './move-share-guard.js';
 
 const LAYER = '11111111-1111-4111-8111-111111111111';
 const moving = (state: string) => ({ version: 3, layers: [{ id: 'a', moveState: { state, history: [] } }] });
 
 describe('which move states keep a layer private', () => {
-  it('counts copying, copied and verified, and nothing else', () => {
-    for (const s of ['copying', 'copied', 'verified']) expect(hasOpenMove(moving(s))).toBe(true);
-    for (const s of ['switched', 'switchedBack', 'abandoned']) expect(hasOpenMove(moving(s))).toBe(false);
+  it('counts copying, copied, verified and abandoned, and nothing else', () => {
+    for (const s of ['copying', 'copied', 'verified', 'abandoned']) expect(hasOpenMove(moving(s))).toBe(true);
+    for (const s of ["switched", "switchedBack"]) expect(hasOpenMove(moving(s))).toBe(false);
     expect(hasOpenMove({ version: 3, layers: [{ id: 'a' }] })).toBe(false);
     expect(hasOpenMove(null)).toBe(false);
   });
@@ -72,5 +75,72 @@ describe('share() and widening access on a layer being moved', () => {
     await expect(
       (svc as unknown as { create: (u: AuthUser, i: unknown) => Promise<unknown> }).create(admin, { type: 'map', title: 'm', access: 'public', data: mapOf.data }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('the one rule where access is decided', () => {
+  const layer = (data: unknown, ownerId = 'owner') => ({ type: 'data_layer', ownerId, orgId: 'org', data });
+  const user = (id: string, orgRole = 'contributor', orgId = 'org') => ({ id, orgId, orgRole });
+
+  it('lets only the owner and the org admins reach a layer in an open move', () => {
+    const item = layer(moving('verified'));
+    expect(blocksForOpenMove(user('someone'), item)).toBe(true);
+    expect(blocksForOpenMove(user('owner'), item)).toBe(false);
+    expect(blocksForOpenMove(user('boss', 'admin'), item)).toBe(false);
+    // An admin of another org is nobody here.
+    expect(blocksForOpenMove(user('boss', 'admin', 'other'), item)).toBe(true);
+  });
+
+  it('leaves ordinary layers, other item types and a settled move alone', () => {
+    expect(blocksForOpenMove(user('someone'), layer({ version: 3, layers: [{ id: 'a' }] }))).toBe(false);
+    expect(blocksForOpenMove(user('someone'), layer(moving('switched')))).toBe(false);
+    expect(blocksForOpenMove(user('someone'), { type: 'map', ownerId: 'owner', orgId: 'org', data: moving('copying') })).toBe(false);
+    expect(blocksForOpenMove(user('someone'), { type: 'data_layer', ownerId: 'owner', orgId: 'org' })).toBe(false);
+  });
+});
+
+describe('canRead on a layer in an open move reaches no further than its owner and admins', () => {
+  const sharing = new SharingService(undefined as never, new PolicyService());
+  const base = { id: 'l', orgId: 'org', ownerId: 'owner', type: 'data_layer', access: 'private' } as unknown as Item;
+  const reader = { id: 'reader', orgId: 'org', orgRole: 'viewer', groupIds: [], capabilities: new Set() } as unknown as AuthUser;
+  const share = { itemId: 'l', principalType: 'user', principalId: 'reader', permission: 'view', expiresAt: null } as unknown as ItemShare;
+
+  it('the two-step path, in both orders: a share or org access that exists before or after the move', () => {
+    // The layer was reachable first (shared, or in an org-wide item), then the move began.
+    const sharedFirst = { ...base, access: 'org', data: moving('copying') } as Item;
+    expect(sharing.canRead(reader, sharedFirst, [share])).toBe(false);
+    expect(sharing.canDownload(reader, sharedFirst, [share])).toBe(false);
+    expect(sharing.canEdit(reader, sharedFirst, [share])).toBe(false);
+    // The move began first, then a share or org access appeared by some path the share checks do not see.
+    const moveFirst = { ...base, data: moving('verified') } as Item;
+    expect(sharing.canRead(reader, moveFirst, [{ ...share, permission: 'edit' } as ItemShare])).toBe(false);
+    // Owner and admin still reach it.
+    expect(sharing.canRead({ ...reader, id: 'owner' } as AuthUser, moveFirst, [])).toBe(true);
+    expect(sharing.canRead({ ...reader, orgRole: 'admin' } as AuthUser, moveFirst, [])).toBe(true);
+  });
+
+  it('an ordinary layer is read as before, and the check touches nothing but the loaded item', () => {
+    const ordinary = { ...base, access: 'org', data: { version: 3, layers: [{ id: 'a' }] } } as Item;
+    expect(sharing.canRead(reader, ordinary, [])).toBe(true);
+    // Settled moves read as before.
+    expect(sharing.canRead(reader, { ...ordinary, data: moving('switched') } as Item, [])).toBe(true);
+  });
+});
+
+describe('changing the owner of a layer in an open move', () => {
+  it('is refused until the move is switched or released', async () => {
+    const make = (data: unknown) => {
+      const svc = Object.create(ItemsService.prototype) as ItemsService;
+      Object.assign(svc, {
+        get: jest.fn(async () => ({ id: 'i', orgId: 'org', ownerId: 'o', type: 'data_layer', data })),
+        sharing: { canAdmin: () => true },
+        prisma: { user: { findFirst: jest.fn(async () => null) } },
+      });
+      return svc as unknown as { prepareReassign: (u: unknown, id: string, to: string) => Promise<unknown> };
+    };
+    await expect(make(moving('abandoned')).prepareReassign({}, 'i', 'new')).rejects.toBeInstanceOf(ConflictException);
+    await expect(make(moving('copying')).prepareReassign({}, 'i', 'new')).rejects.toThrow(/before changing the owner/);
+    // A settled layer gets past this check (and then fails on the unknown user, which is the next check).
+    await expect(make(moving('switched')).prepareReassign({}, 'i', 'new')).rejects.toThrow(/Unknown user/);
   });
 });

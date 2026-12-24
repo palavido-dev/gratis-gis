@@ -174,4 +174,9 @@ normal portal proxy and nothing new is invented.
 
 ### Sharing while a layer is being moved
 
-A layer whose move state is `copying`, `copied` or `verified` is incomplete, so it stays private to the person moving it until the move is switched. The server refuses (409) every way of opening it to others: sharing the item with people or groups, making it visible to the organization or public (on create or update), and sharing, publishing or creating a map, app or collection that refers to it. Adding such a layer to a map, app or collection that others can already open is refused too. `switched`, `switched back` and `abandoned` lift the rule. The check reads the state written by the move state route and does not depend on it, so it also holds for a layer another install moved.
+A layer whose move state is `copying`, `copied`, `verified` or `abandoned` may be incomplete (an abandoned copy can be partial), so it stays private to the person moving it. Two layers of protection:
+
+- **Where access is decided.** The permission check every layer read, edit, download and collector path goes through refuses everyone but the layer's owner and the admins of its organization, however they would get there: a share, a group, a map, a collection, a link, or access that existed before the move began. It reads the state already loaded with the item, so an ordinary layer costs no extra query.
+- **Clear refusals.** Sharing the item, widening its access (create or update), sharing or publishing a map, app or collection that refers to it, and adding it to one that others can open all answer 409 with the reason. Changing the owner is refused too: switch the move, or release it, first.
+
+`switched` and `switched back` lift the rule. Releasing an abandoned copy on purpose (an audited step with a confirmation that rows may be missing) comes with the move state route.
