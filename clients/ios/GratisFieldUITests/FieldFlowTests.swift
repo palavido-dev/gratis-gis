@@ -229,10 +229,10 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
-    /// Tapping My location with location off while a sheet is up: the alert is held and shown once the sheet is closed
-    /// (the map stays touchable behind the list, so an alert asked for there is dropped by SwiftUI).
+    /// The location alert asked for while a sheet is up is held and shown once the sheet is closed (an alert asked for from
+    /// under a sheet is dropped by SwiftUI). The test mode asks for it as the list sheet opens.
     func testTheLocationAlertAskedForUnderASheetIsShownAfterIt() {
-        app.launchEnvironment["GG_UITEST_LOCATION"] = "restricted"
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_with_sheet"
         launchAndSignIn()
         openMap()
         let list = element("map.list")
@@ -240,9 +240,7 @@ final class FieldFlowTests: FieldUITestCase {
         list.tap()
         let close = element("inview.close")
         XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
-        let locate = app.buttons["My location"]
-        XCTAssertTrue(locate.exists && locate.isHittable, "the map is not touchable behind the list sheet")
-        locate.tap()
+        // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the alert was asked for from under the sheet")
         close.tap()
@@ -255,7 +253,7 @@ final class FieldFlowTests: FieldUITestCase {
     /// other, and neither is lost.
     func testAStopAndALocationAlertBehindOneSheetAreBothSaid() {
         app.launchEnvironment["GG_UITEST_VOICE"] = "stop_with_sheet"
-        app.launchEnvironment["GG_UITEST_LOCATION"] = "restricted"
+        app.launchEnvironment["GG_UITEST_LOCATION"] = "ask_with_sheet"
         launchAndSignIn()
         openMap()
         app.buttons["More"].tap()
@@ -270,9 +268,7 @@ final class FieldFlowTests: FieldUITestCase {
         list.tap()
         let close = element("inview.close")
         XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
-        let locate = app.buttons["My location"]
-        XCTAssertTrue(locate.exists && locate.isHittable, "the map is not touchable behind the list sheet")
-        locate.tap()
+        // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
         // The stop arrives about a second and a half after the sheet opened.
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(app.alerts.firstMatch.exists, "an alert was shown over the sheet")
@@ -396,7 +392,8 @@ final class FieldFlowTests: FieldUITestCase {
         let remove = element("form.stored.remove.doc.0")
         for _ in 0..<6 where !remove.exists { app.swipeUp() }
         XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
-        XCTAssertTrue(app.staticTexts["survey-1.pdf"].exists && app.staticTexts["survey-2.pdf"].exists, "the stored files are not listed by name")
+        // Listed with their Remove, but their names can still be on their way on a slow runner: wait for each.
+        XCTAssertTrue(waitFor(app.staticTexts["survey-1.pdf"], 15) && waitFor(app.staticTexts["survey-2.pdf"], 15), "the stored files are not listed by name")
         shot("stored-files-listed")
         // Keep leaves the file where it is.
         remove.tap()

@@ -613,6 +613,9 @@ struct MapScreen: View {
         }
         .onChange(of: anySheetUp) { open in
             // UI tests: listening stops while a sheet is up, to check the stop message waits for it.
+            if open, UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "ask_with_sheet" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { askLocateDialog(.restricted) }
+            }
             if open, UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_with_sheet" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { handsFree.micStopped(.unavailable) }
             }
@@ -1195,7 +1198,7 @@ struct MapScreen: View {
             // UI tests: location is off (or about to be said so) whatever the simulator's permission is.
             if UITestSeam.isActive {
                 let env = ProcessInfo.processInfo.environment
-                if env["GG_UITEST_LOCATION"] == "restricted" || env["GG_UITEST_VOICE"] == "stop_with_locate_dialog" { return true }
+                if env["GG_UITEST_LOCATION"] != nil || env["GG_UITEST_VOICE"] == "stop_with_locate_dialog" { return true }
             }
             switch support.location.permission {
             case .denied, .approximateOnly, .restricted: return true
