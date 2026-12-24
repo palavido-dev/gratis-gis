@@ -54,6 +54,10 @@ internal static class LayerExport
         return path;
     }
 
+    /// <summary>The layer's definition query (its filter), or an empty string. It still limits what is published.</summary>
+    public static Task<string> DefinitionQueryAsync(FeatureLayer layer) =>
+        QueuedTask.Run(() => layer.DefinitionQuery ?? "");
+
     /// <summary>How many features are selected, so the dialog can say the export will be partial.</summary>
     public static Task<int> SelectedCountAsync(FeatureLayer layer) =>
         QueuedTask.Run(() => (int)layer.GetSelection().GetCount());
@@ -179,7 +183,11 @@ internal sealed class PublishLayerButton : ProButton
             if (layer is null) { ProMessageBox.Show("Select a feature layer in the Contents pane first."); return; }
 
             var selected = await LayerExport.SelectedCountAsync(layer);
-            await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", "", layer.Name, selected, async (choice, progress, ct) =>
+            var filter = await LayerExport.DefinitionQueryAsync(layer);
+            var note = filter.Length > 0
+                ? $"This layer has a filter on it ({filter}), so only the features that match it are published, whichever option you choose."
+                : "";
+            await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", note, layer.Name, selected, async (choice, progress, ct) =>
             {
                 progress.Report((2, "Exporting from Pro"));
                 var file = await LayerExport.ToGeoJsonAsync(layer, choice.OnlySelected);
@@ -218,9 +226,12 @@ internal sealed class PublishMapButton : ProButton
         foreach (var l in layers) plan.Add((l, await LayerExport.PortalSourceAsync(l, portal)));
         var local = plan.Where(p => p.Source is null).ToList();
         if (plan.Count == 0) { ProMessageBox.Show("This map has no feature layers to publish."); return; }
-        var note = local.Count > 0
-            ? $"{local.Count} layer(s) are not on the portal yet and will be published first, whole: {string.Join(", ", local.Select(l => l.Layer.Name))}."
-            : "";
+        var filtered = new List<string>();
+        foreach (var (l, src) in plan) if (src is null && (await LayerExport.DefinitionQueryAsync(l)).Length > 0) filtered.Add(l.Name);
+        var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "") + (local.Count > 0
+            ? $"{local.Count} layer(s) are not on the portal yet and will be published first: {string.Join(", ", local.Select(l => l.Layer.Name))}."
+            : "");
+        note = note.Trim();
 
         await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, 0, async (choice, progress, ct) =>
         {

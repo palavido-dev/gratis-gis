@@ -37,6 +37,12 @@ Build with Visual Studio's MSBuild, not `dotnet build`. The Esri packaging step 
 
 The add-in compiles with 0 errors on Pro 3.8 and the 65 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
 
+## Look and feel
+
+The ribbon, catalog panel and publish dialog follow Pro's light or dark theme (the choice is read when the pane or dialog opens). While nobody is signed in the ribbon shows only **Sign in**; once signed in it shows Catalog, Sign out and the Publish buttons. Publishing sends the whole layer by default, with a choice to send only the selected features. A layer filter (definition query) always applies.
+
+Left out for now: item thumbnails. Most portal thumbnails are SVG, which WPF cannot draw, so catalog rows use a type icon instead.
+
 ## Server side
 
 Browser sign-in uses the Keycloak client `arcgis-pro-addin` (public, PKCE, loopback redirect). It is optional: an operator turns it on with `ENABLE_ARCGIS_PRO_ADDIN=1` when running `infra/deploy.sh`, which creates the client and adds it to the token allowlist (see `docs/auth-model.md`). Without it, sign in with a personal API key, which works on every portal.

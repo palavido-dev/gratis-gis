@@ -19,8 +19,22 @@ internal sealed class GratisModule : Module
     {
         Session.Changed += SyncRibbon;
         if (PortalSession.LastPortalUrl is { Length: > 0 } last)
-            _ = Session.TryResumeAsync(last); // quiet; a failed resume just leaves the ribbon signed out
+            _ = Task.Run(() => ResumeQuietlyAsync(last)); // off the startup path
         return base.Initialize();
+    }
+
+    /// <summary>
+    /// Pick up a saved sign-in without ever getting in Pro's way: it runs in the background, gives up after
+    /// 15 seconds, and never shows an error. If the portal cannot be reached the ribbon simply stays signed out.
+    /// </summary>
+    private async Task ResumeQuietlyAsync(string portalUrl)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await Session.TryResumeAsync(portalUrl, cts.Token);
+        }
+        catch (Exception) { /* offline, timed out, or portal down */ }
     }
 
     /// <summary>The ribbon enables its buttons from a state; the sign-out caption names who is signed in.</summary>
