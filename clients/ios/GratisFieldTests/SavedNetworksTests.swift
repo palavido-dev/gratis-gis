@@ -29,8 +29,8 @@ final class SavedNetworksTests: XCTestCase {
 
     func testTheRemovalQuestionSaysWhenASavedNetworkStaysForAnotherCollection() {
         let preview = RemovalPreview(unsentEdits: 0, drafts: 0, photos: 0, bytes: 0)
-        XCTAssertFalse(CollectionScreen.removeMessage(preview, final: false).contains(String(localized: "collection_remove_network_kept")))
-        XCTAssertTrue(CollectionScreen.removeMessage(preview, final: false, networkKept: true).contains(String(localized: "collection_remove_network_kept")))
+        XCTAssertFalse(RemovalCopy.message(preview, final: false).contains(String(localized: "collection_remove_network_kept")))
+        XCTAssertTrue(RemovalCopy.message(preview, final: false, networkKept: true).contains(String(localized: "collection_remove_network_kept")))
     }
 
     func testRemovingTheCollectionWithItsNetworkTakesTheNetworkToo() async throws {
