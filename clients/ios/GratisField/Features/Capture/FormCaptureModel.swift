@@ -327,24 +327,26 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         return PickListResolver.resolve(schema, lists: lists)
     }
 
-    /// Submit was pressed on a form held up only by pick lists the phone lacks. Ask for them first: if they arrive the
-    /// form takes their choices (the answers so far kept, saved as a draft) and the person answers as usual. If not, the
-    /// record is kept as a draft and the person is told so, in plain words. Returns true when it handled the press.
-    /// Android `FormCaptureViewModel.healBeforeSubmit`.
-    private func healBeforeSubmit() async -> Bool {
-        let waiting = WebOnlyQuestions.waitingForList(WebOnlyQuestions.of(controller.model, controller.snapshot))
-        if waiting.isEmpty { return false }
-        var healed = 0
+    /// The engine refused the form and a required choice question waits only for a pick list the phone lacks. Ask for those
+    /// lists: if they all arrived the form takes their choices (the answers so far kept; a new record is saved as a draft
+    /// first) and the person answers as usual. If not, a new record is kept as a draft and the person is told so, in plain
+    /// words; an edit has no draft, so it is told the change is not saved yet. The engine's own messages stay on the form.
+    /// Android `FormCaptureViewModel.healAfterRefusal`.
+    private func healAfterRefusal() async {
+        let ids = WebOnlyQuestions.listsWaitedFor(WebOnlyQuestions.of(controller.model, controller.snapshot))
+        if ids.isEmpty { return }
+        let db = self.db
         if let fetch = fetchPickList {
-            let db = self.db
-            healed = await PickListRefs.healMissing(ids: Set(controller.session.pendingPickListIds), have: { (try? await db.form(id: PickListRefs.key($0))) != nil },
-                                                    fetch: fetch, store: { id, data in
+            await PickListRefs.healMissing(ids: ids, have: { (try? await db.form(id: PickListRefs.key($0))) != nil },
+                                           fetch: fetch, store: { id, data in
                 try? await db.upsert(FormRecord(id: PickListRefs.key(id), schemaJson: data.jsonString, requiredEngineVersion: nil,
                                                 cachedAt: ISO8601DateFormatter().string(from: Date())))
             })
         }
         await persist()
-        if healed > 0 {
+        var arrived = true
+        for id in ids where (try? await db.form(id: PickListRefs.key(id))) == nil { arrived = false }
+        if arrived {
             var lists: [String: [FormChoice]] = [:]
             for id in controller.session.pendingPickListIds {
                 guard let row = try? await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
@@ -352,10 +354,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
             controller.session.fillPickLists(lists)
             controller.choicesChanged()
-            return true
+            return
         }
-        message = String(localized: "form_saved_draft_list")
-        return true
+        message = String(localized: setup.editing == nil ? "form_saved_draft_list" : "form_edit_list_missing")
     }
 
     // MARK: the draft
@@ -532,9 +533,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         saving = true
         message = nil
         defer { saving = false }
-        if await healBeforeSubmit() { return false }
         guard let outcome = await controller.submit() else { return false }
-        guard case .valid(_, var properties, var blobs) = outcome else { return false }
+        guard case .valid(_, var properties, var blobs) = outcome else {
+            await healAfterRefusal()
+            return false
+        }
         if let editing = setup.editing {
             // The files the record already held when the form opened are not new: drop them from what the update carries.
             if !sentFileIds.isEmpty {

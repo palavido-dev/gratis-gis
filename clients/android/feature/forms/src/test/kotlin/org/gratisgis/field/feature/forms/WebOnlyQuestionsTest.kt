@@ -64,6 +64,7 @@ class WebOnlyQuestionsTest {
     val snap = FormSnapshot(states = mapOf(state("s", true), state("o", false), state("v", true)))
     val entries = WebOnlyQuestions.of(withLists, snap)
     assertEquals(listOf("Soil"), WebOnlyQuestions.waitingForList(entries))
+    assertEquals("only the list the required question waits for", setOf("p1"), WebOnlyQuestions.listsWaitedFor(entries))
     assertEquals(listOf("Soil", "Clip"), WebOnlyQuestions.blocking(entries))
   }
 }

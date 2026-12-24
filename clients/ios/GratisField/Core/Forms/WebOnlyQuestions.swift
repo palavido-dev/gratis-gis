@@ -12,6 +12,8 @@ enum WebOnlyQuestions {
         var blocksSubmit: Bool
         /// A choice question whose pick list is not on the phone: answerable once the list is fetched.
         var listMissing = false
+        /// The pick lists those questions wait for.
+        var listIds: Set<String> = []
     }
 
     /// Types the engine never asks for, even when marked required (packages/form-schema UNCAPTURABLE_QUESTION_TYPES):
@@ -30,6 +32,11 @@ enum WebOnlyQuestions {
 
     /// The names of the required questions that wait only for a pick list the phone does not hold.
     static func waitingForList(_ entries: [Entry]) -> [String] { entries.filter { $0.blocksSubmit && $0.listMissing }.map(\.label) }
+
+    /// The pick lists the required questions in `waitingForList` are waiting for.
+    static func listsWaitedFor(_ entries: [Entry]) -> Set<String> {
+        entries.filter { $0.blocksSubmit && $0.listMissing }.reduce(into: Set<String>()) { $0.formUnion($1.listIds) }
+    }
 
     /// The names of the questions a saved record has no answer for, because the phone could not ask them.
     static func leftBlank(_ entries: [Entry]) -> [String] { entries.filter { !$0.blocksSubmit }.map(\.label) }
@@ -59,8 +66,10 @@ enum WebOnlyQuestions {
                     out[at].required = out[at].required || required
                     out[at].blocksSubmit = out[at].blocksSubmit || blocks
                     out[at].listMissing = out[at].listMissing || listGone
+                    if listGone, let id = q.pickListId { out[at].listIds.insert(id) }
                 } else {
-                    out.append(Entry(label: label, required: required, blocksSubmit: blocks, listMissing: listGone))
+                    out.append(Entry(label: label, required: required, blocksSubmit: blocks, listMissing: listGone,
+                                   listIds: listGone ? Set([q.pickListId].compactMap { $0 }) : []))
                 }
             default:
                 break

@@ -14679,6 +14679,41 @@
         }
       }
     },
+    "form_edit_list_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This question needs a list that is not on this phone, so the change is not saved yet. Connect and press Save again, or leave the change for later. If the list still does not show, ask the form's owner."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette question a besoin d'une liste qui n'est pas sur ce téléphone, la modification n'est donc pas encore enregistrée. Connectez-vous et appuyez de nouveau sur Enregistrer, ou laissez la modification pour plus tard. Si la liste ne s'affiche toujours pas, demandez au propriétaire du formulaire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pregunta necesita una lista que no está en este teléfono, así que el cambio aún no se ha guardado. Conéctese y pulse Guardar de nuevo, o deje el cambio para más tarde. Si la lista sigue sin aparecer, pregunte al propietario del formulario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Frage braucht eine Liste, die nicht auf diesem Telefon ist, deshalb ist die Änderung noch nicht gespeichert. Stellen Sie eine Verbindung her und tippen Sie erneut auf Speichern, oder lassen Sie die Änderung für später. Wenn die Liste weiterhin fehlt, fragen Sie den Eigentümer des Formulars."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pergunta precisa de uma lista que não está neste telefone, então a alteração ainda não foi salva. Conecte-se e toque em Salvar novamente, ou deixe a alteração para depois. Se a lista ainda não aparecer, pergunte ao proprietário do formulário."
+          }
+        }
+      }
+    },
     "form_entry_remove_message": {
       "extractionState": "manual",
       "localizations": {

@@ -33,7 +33,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.DraftEntity
-import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.location.GpsBanners
@@ -65,7 +64,6 @@ import org.gratisgis.field.feature.forms.model.SchemaDrift
 import org.gratisgis.field.feature.forms.ui.BlobInfo
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
-import org.gratisgis.field.feature.sync.PickListRefs
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.ParentCandidate
 import org.gratisgis.field.feature.sync.ParentChoices
@@ -327,7 +325,6 @@ class FormCaptureViewModel(
         val earlyAnswers = early?.let { runCatching { json.parseToJsonElement(it.responseJson).jsonObject }.getOrNull() }
         if (earlyAnswers != null && RelatedParent.read(earlyAnswers) != null) placeByForm = false
       }
-      pickListSchema = rawSchema
       val resolved = resolvePickLists(rawSchema)
       val schema = if (placeByForm) {
         FormPlacement.withLocationQuestion(resolved, getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_question))
@@ -453,57 +450,28 @@ class FormCaptureViewModel(
   }
 
   /** Fill each pick list question's choices from the lists downloaded with the collection. */
-  private suspend fun resolvePickLists(schema: JsonObject): JsonObject {
-    val ids = PickListResolver.referencedIds(schema)
-    if (ids.isEmpty()) return schema
-    healPickLists(ids)
-    val lists = ids.mapNotNull { id ->
-      val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
-      val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
-      id to PickListResolver.choicesOf(data)
-    }.toMap()
-    return PickListResolver.resolve(schema, lists)
-  }
-
-  /** The unresolved form, kept so a list that arrives later can be put in. */
-  private var pickListSchema: JsonObject? = null
+  private suspend fun resolvePickLists(schema: JsonObject): JsonObject = PickListSchemas.resolve(app, schema)
 
   /**
-   * A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now,
-   * all at once under one cap, and not at all when the phone knows it is offline. Returns how many arrived.
+   * The engine refused the form and a required choice question is among the questions waiting only for a pick list the
+   * phone lacks. Ask for those lists: if they all arrived the form is rebuilt with its choices (the answers so far kept,
+   * as a draft), and the person answers as usual. If not, the record is kept as a draft and the person is told so, in
+   * plain words, next to the engine's own messages. Returns the message to show, or null when the form was reloaded or
+   * nothing waits for a list.
    */
-  private suspend fun healPickLists(ids: Set<String>): Int = PickListRefs.healMissing(
-    ids,
-    have = { app.db.forms().get(PickListRefs.key(it)) != null },
-    fetch = { id -> app.portal.getItem(id).let { PickListRefs.Fetched(it.type, it.data) } },
-    store = { id, data ->
-      app.db.forms().upsert(FormEntity(id = PickListRefs.key(id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
-    },
-    online = { app.connectivity.online.value },
-  )
-
-  /**
-   * Submit was pressed on a form held up only by pick lists the phone lacks. Ask for them first: if they arrive the form
-   * is rebuilt with its choices (the answers so far kept, as a draft) and the person answers as usual. If not, the
-   * record is kept as a draft and the person is told so, in plain words. Returns true when it handled the press.
-   */
-  private suspend fun healBeforeSubmit(onRefused: (Map<String, String>, String?) -> Unit): Boolean {
-    val model = _state.value.model ?: return false
-    val waiting = WebOnlyQuestions.waitingForList(WebOnlyQuestions.of(model, _state.value.snapshot))
-    if (waiting.isEmpty()) return false
-    val raw = pickListSchema ?: return false
-    val healed = healPickLists(PickListResolver.referencedIds(raw))
+  private suspend fun healAfterRefusal(): Pair<Boolean, String?> {
+    val model = _state.value.model ?: return false to null
+    val ids = WebOnlyQuestions.listsWaitedFor(WebOnlyQuestions.of(model, _state.value.snapshot))
+    if (ids.isEmpty()) return false to null
+    PickListSchemas.heal(app, ids)
     persist()
-    if (healed > 0) {
+    if (PickListSchemas.allHeld(app, ids)) {
       photoWatch?.cancel()
       blobWatch?.cancel()
       load(_state.value.draftId)
-      return true
+      return true to null
     }
-    val m = getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_saved_draft_list)
-    _state.update { it.copy(message = m) }
-    onRefused(emptyMap(), m)
-    return true
+    return false to getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_saved_draft_list)
   }
 
   /** Keep [FormCaptureState.blobs] in step with the files the answers name. */
@@ -927,11 +895,13 @@ class FormCaptureViewModel(
       _state.update { it.copy(busy = true, message = null) }
       try {
         val owner = scope ?: error("Signed out")
-        if (healBeforeSubmit(onRefused)) return@launch
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> {
             _state.update { it.copy(snapshot = out.snapshot) }
-            onRefused(out.snapshot.errors, null)
+            val (reloaded, note) = healAfterRefusal()
+            if (reloaded) return@launch
+            if (note != null) _state.update { it.copy(message = note) }
+            onRefused(out.snapshot.errors, note)
           }
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()

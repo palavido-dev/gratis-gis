@@ -330,6 +330,29 @@ class FormTypesTest {
   }
 
   @Test
+  fun aRequiredListThatArrivesAtSubmitGivesTheQuestionItsChoicesAndTheRecordGoesOnceAnswered() {
+    openForm(schema(soilRequired, signature))
+    flow.waitForTag("form.sign.pad.sig")
+    drawOnPad()
+    click("form.sign.save.sig")
+    flow.waitForTag("form.sign.saved.sig")
+    val file = blobs().single()
+    // The signal comes back and the portal has the list: Submit asks for it and the form reloads from its draft.
+    FixtureSession.portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
+    flow.goOnline()
+    submit()
+    flow.waitForTag("form.choice.soil.clay")
+    assertTrue("nothing was sent yet", queued().isEmpty())
+    assertTrue("the draft still names the signature", draftHas(file.id))
+    assertEquals(BlobStates.HELD, blobs().single { it.id == file.id }.state)
+    flow.waitForTag("form.sign.saved.sig")
+    click("form.choice.soil.sand")
+    submit()
+    assertEquals("sand", properties()["soil"]!!.jsonPrimitive.content)
+    assertEquals("one record", 1, queued().size)
+  }
+
+  @Test
   fun aSignatureIsDrawnSavedAsAPngAndSentWithTheRecord() {
     openForm(schema(name, signature))
     flow.waitForTag("form.sign.pad.sig")

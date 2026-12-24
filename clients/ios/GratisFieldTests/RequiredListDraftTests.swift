@@ -24,7 +24,7 @@ final class RequiredListDraftTests: XCTestCase {
                                 fieldsJson: "[]", schemaHash: "h1", editingPolicy: "open", addable: true, boundFormItemId: "f1")
         try await db.upsert(collection)
         try await db.upsert(layer)
-        let form = #"{"schemaVersion":1,"id":"f1","title":"T","questions":[{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"p1","choices":[]},{"id":"pics","type":"photo","label":"Pics"}]}"#
+        let form = #"{"schemaVersion":1,"id":"f1","title":"T","questions":[{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"p1","choices":[]},{"id":"name","type":"text","label":"Name","required":true},{"id":"pics","type":"photo","label":"Pics"}]}"#
         try await db.upsert(FormRecord(id: "f1", schemaJson: form, requiredEngineVersion: nil, cachedAt: "t"))
         let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: "f1",
                                      geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
@@ -47,6 +47,7 @@ final class RequiredListDraftTests: XCTestCase {
         let sent = await m.submit()
         XCTAssertFalse(sent, "nothing is sent while the question cannot be answered")
         XCTAssertEqual(m.message, String(localized: "form_saved_draft_list"))
+        XCTAssertNotNil(m.controller.snapshot.errors["name"], "the ordinary check still shows what else is missing")
         let draft = try await db.draft(id: "f1")
         XCTAssertNotNil(draft, "the draft is kept")
         XCTAssertTrue(draft?.responseJson.contains(added.record.id) == true, "and it still names the photo")
@@ -74,8 +75,35 @@ final class RequiredListDraftTests: XCTestCase {
         XCTAssertNil(late.message)
         XCTAssertEqual(WebOnlyQuestions.waitingForList(WebOnlyQuestions.of(late.controller.model, late.controller.snapshot)), [])
         late.controller.answer("soil", .string("clay"))
+        late.controller.answer("name", .string("A"))
         let again = await late.submit()
         XCTAssertTrue(again, "and it is sent as usual once answered")
         _ = (db, m)
+    }
+
+    func testAnEditWithNoListStaysOpenAndSaysTheChangeIsNotSaved() async throws {
+        let (db, setup, store) = try await world()
+        var edit = setup
+        edit.editing = FormEditContext(original: ["name": .string("A")], baseObservationId: "obs-1")
+        let m = try await FormCaptureModel.prepare(edit, db: db, engine: try engine(), blobs: store, fetchPickList: { _ in nil })
+        let sent = await m.submit()
+        XCTAssertFalse(sent)
+        XCTAssertEqual(m.message, String(localized: "form_edit_list_missing"))
+        let draft = try await db.draft(id: "f1")
+        XCTAssertNil(draft, "an edit has no draft, so none is claimed")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(queued.isEmpty)
+    }
+
+    func testOnlyTheListThatWasWaitingForCountsAsArrived() async throws {
+        let (db, setup, store) = try await world()
+        // An optional list question is fetched at Submit too, but it is not the one holding the form up.
+        let form = #"{"schemaVersion":1,"id":"f1","title":"T","questions":[{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"p1","choices":[]},{"id":"extra","type":"select-one","label":"Extra","pickListId":"p2","choices":[]}]}"#
+        try await db.upsert(FormRecord(id: "f1", schemaJson: form, requiredEngineVersion: nil, cachedAt: "t"))
+        let m = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store,
+                                                   fetchPickList: { id in id == "p2" ? PickListRefs.Fetched(type: "pick_list", data: self.list) : nil })
+        let sent = await m.submit()
+        XCTAssertFalse(sent)
+        XCTAssertEqual(m.message, String(localized: "form_saved_draft_list"), "the waiting list did not come, so the person is told")
     }
 }
