@@ -15,6 +15,9 @@ export const MAX_LOOKUP_CANDIDATES = 5;
 /** The most items one lookup checks the caller's access to, in all. Past it the rest are left out (no match, never a wrong one). */
 export const MAX_VISIBILITY_CHECKS = 150;
 
+/** The most other-people rows read for each source, newest first, so a few hidden copies cannot hide a visible older one. */
+export const MAX_LOOKUP_ROWS_PER_SOURCE = 25;
+
 /** The most records one lookup reads, however many sources it asks about. */
 export const MAX_LOOKUP_ROWS = 500;
 

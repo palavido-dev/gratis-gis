@@ -38,11 +38,27 @@ function setup(items: Record<string, Record<string, unknown>>, canEdit = true) {
         if (i >= 0) rows[i] = { ...rows[i]!, ...a.update };
         else rows.push({ ...a.create, copiedAt: new Date('2026-03-01T00:00:00Z') });
       }),
-      findMany: jest.fn(async (a: { where: { orgId: string; fingerprint: { in: string[] } }; orderBy?: { copiedAt: 'desc' }; take?: number }) =>
-        rows
-          .filter((r) => r.orgId === a.where.orgId && a.where.fingerprint.in.includes(r.fingerprint))
-          .sort((x, y) => (a.orderBy ? y.copiedAt.getTime() - x.copiedAt.getTime() : 0))
-          .slice(0, a.take ?? Infinity),
+      findMany: jest.fn(
+        async (a: {
+          where: { orgId: string; fingerprint: string | { in: string[] }; item?: { ownerId: string | { not: string } } };
+          orderBy?: { copiedAt: 'desc' };
+          take?: number;
+        }) => {
+          const prints = typeof a.where.fingerprint === 'string' ? [a.where.fingerprint] : a.where.fingerprint.in;
+          const owner = a.where.item?.ownerId;
+          return rows
+            .filter((r) => r.orgId === a.where.orgId && prints.includes(r.fingerprint))
+            .filter((r) => {
+              const it = items[r.itemId];
+              if (!it) return false;
+              if (typeof owner === 'string') return it.ownerId === owner;
+              if (owner) return it.ownerId !== owner.not;
+              return true;
+            })
+            .sort((x, y) => (a.orderBy ? y.copiedAt.getTime() - x.copiedAt.getTime() : 0))
+            .slice(0, a.take ?? Infinity)
+            .map((r) => ({ ...r, item: items[r.itemId] }));
+        },
       ),
     },
   } as unknown as PrismaService;
@@ -138,7 +154,7 @@ describe('SourceFingerprintService', () => {
     await expect(svc.lookup(me, Array.from({ length: 101 }, (_, i) => `s${i}`))).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('reads at most the newest few layers per source and a bounded number of records in all', async () => {
+  it('returns at most five layers per source, newest first, and reads a bounded number of records', async () => {
     const items: Record<string, Record<string, unknown>> = {};
     for (let i = 0; i < 9; i++) items[`i${i}`] = item(`i${i}`);
     const { svc, rows, prisma } = setup(items);
@@ -146,9 +162,10 @@ describe('SourceFingerprintService', () => {
     rows.forEach((r, i) => (r.copiedAt = new Date(2026, 0, 1 + i)));
     const answer = (await svc.lookup(me, [ID]))[0]!;
     expect(answer).toHaveLength(5); // the five most recent copies
-    const call = (prisma.itemSourceFingerprint.findMany as jest.Mock).mock.calls.at(-1)![0] as { orderBy: unknown; take: number };
-    expect(call.orderBy).toEqual({ copiedAt: 'desc' });
-    expect(call.take).toBe(500);
+    for (const [call] of (prisma.itemSourceFingerprint.findMany as jest.Mock).mock.calls as [{ orderBy: unknown; take: number }][]) {
+      expect(call.orderBy).toEqual({ copiedAt: 'desc' });
+      expect(call.take).toBeLessThanOrEqual(500);
+    }
   });
 
   it('checks access to a bounded number of items in one lookup', async () => {
@@ -168,6 +185,39 @@ describe('SourceFingerprintService', () => {
     const get = (svc as unknown as { items: { get: jest.Mock } }).items.get;
     expect(get.mock.calls.length).toBeLessThanOrEqual(150);
     expect(answers.every((a) => a.length === 1)).toBe(true);
+  });
+
+  it('still finds the caller own older copy when five newer copies are hidden from them', async () => {
+    const items: Record<string, Record<string, unknown>> = {
+      mine: item('mine', { ownerId: 'u-me', owner: { username: 'me', fullName: 'Me' } }),
+    };
+    for (let i = 0; i < 6; i++) items[`h${i}`] = item(`h${i}`, { hiddenFrom: ['u-me'] });
+    items.seen = item('seen');
+    const { svc, rows } = setup(items);
+    const admin = { ...me, id: 'u-admin' } as AuthUser;
+    for (const id of ['mine', 'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'seen']) await svc.set(admin, id, ID);
+    const when = (id: string) => (id === 'mine' ? 1 : id === 'seen' ? 2 : 10 + Number(id.slice(1)));
+    rows.forEach((r) => (r.copiedAt = new Date(2026, 0, when(r.itemId))));
+    const r = await svc.lookup1(me, ID);
+    // Six newer hidden layers sit between the caller and their own older copy and the older visible one.
+    expect(r.map((m) => m.id)).toEqual(['mine', 'seen']);
+    expect(r[0]).toMatchObject({ mine: true });
+  });
+
+  it('does not let one busy source spend the visibility budget of the others', async () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    const admin = { ...me, id: 'u-admin' } as AuthUser;
+    const { svc, rows } = setup(items);
+    for (let i = 0; i < 30; i++) {
+      items[`busy${i}`] = item(`busy${i}`, { hiddenFrom: ['u-me'] });
+      await svc.set(admin, `busy${i}`, 'src-busy');
+    }
+    items.quiet = item('quiet');
+    await svc.set(admin, 'quiet', 'src-quiet');
+    rows.forEach((r, i) => (r.copiedAt = new Date(2026, 0, 1 + i)));
+    const answers = await svc.lookup(me, ['src-busy', 'src-quiet']);
+    expect(answers[0]).toEqual([]);
+    expect(answers[1]!.map((m) => m.id)).toEqual(['quiet']);
   });
 
   it('records a newer copy time when the source is set again', async () => {

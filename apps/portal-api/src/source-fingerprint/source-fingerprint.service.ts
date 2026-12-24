@@ -10,6 +10,7 @@ import {
   MAX_IDENTITY_LENGTH,
   MAX_LOOKUP_CANDIDATES,
   MAX_LOOKUP_ROWS,
+  MAX_LOOKUP_ROWS_PER_SOURCE,
   MAX_VISIBILITY_CHECKS,
   MAX_LOOKUP_SOURCES,
   fingerprintOf,
@@ -17,6 +18,14 @@ import {
   normalizeIdentity,
   orgFingerprintKey,
 } from './source-fingerprint.js';
+
+interface ItemRow {
+  id: string;
+  title: string;
+  access: string;
+  data: unknown;
+  owner: { username: string | null; fullName: string | null } | null;
+}
 
 /** A portal layer that was published from the source asked about. Nothing here names the source. */
 export interface SourceMatch {
@@ -90,44 +99,79 @@ export class SourceFingerprintService {
       throw new BadRequestException(`Ask about 1 to ${MAX_LOOKUP_SOURCES} sources at a time.`);
     }
     const prints = identities.map((identity) => this.fingerprint(user.orgId, identity).fingerprint);
-    const rows = await this.prisma.itemSourceFingerprint.findMany({
-      where: { orgId: user.orgId, fingerprint: { in: [...new Set(prints)] } },
-      select: { itemId: true, fingerprint: true, copiedAt: true },
-      // Newest first, so one fingerprint on very many layers cannot use up the shared limit.
+    const distinct = [...new Set(prints)];
+    const forMatch = (item: ItemRow, copiedAt: Date, mine: boolean): SourceMatch => {
+      const layers = (item.data as { layers?: unknown } | null)?.layers;
+      return {
+        id: item.id,
+        title: item.title,
+        access: item.access,
+        ownerUsername: item.owner?.username ?? null,
+        ownerName: item.owner?.fullName ?? null,
+        mine,
+        copiedAt: copiedAt.toISOString(),
+        layerCount: Array.isArray(layers) ? layers.length : 0,
+      };
+    };
+    const live = { type: 'data_layer', deletedAt: null } as const;
+    const itemSelect = {
+      id: true,
+      title: true,
+      access: true,
+      data: true,
+      owner: { select: { username: true, fullName: true } },
+    } as const;
+
+    // 1. The caller's own copies. The owner can always see them, so no visibility call and no per-source cap
+    //    is needed, and nobody else's layers can push one out of the answer.
+    const own = await this.prisma.itemSourceFingerprint.findMany({
+      where: { orgId: user.orgId, fingerprint: { in: distinct }, item: { ownerId: user.id, ...live } },
+      select: { fingerprint: true, copiedAt: true, item: { select: itemSelect } },
       orderBy: { copiedAt: 'desc' },
       take: MAX_LOOKUP_ROWS,
     });
-    // One visibility check per item, however many sources name it.
+
+    // 2. Other people's copies, newest first, a few rows per source from an indexed query for each source.
+    const others = new Map<string, { itemId: string; copiedAt: Date }[]>();
+    for (const print of distinct) {
+      const rows = await this.prisma.itemSourceFingerprint.findMany({
+        where: { orgId: user.orgId, fingerprint: print, item: { ownerId: { not: user.id }, ...live } },
+        select: { itemId: true, copiedAt: true },
+        orderBy: { copiedAt: 'desc' },
+        take: MAX_LOOKUP_ROWS_PER_SOURCE,
+      });
+      others.set(print, rows);
+    }
+
+    // Walk the candidates one level at a time across all sources, so a spent budget never starves the
+    // later sources, and stop a source once it has enough that the caller can see.
+    const found = new Map<string, SourceMatch[]>();
+    for (const print of distinct) {
+      found.set(
+        print,
+        own.filter((r) => r.fingerprint === print).slice(0, MAX_LOOKUP_CANDIDATES).map((r) => forMatch(r.item as ItemRow, r.copiedAt, true)),
+      );
+    }
     const seen = new Map<string, Awaited<ReturnType<ItemsService['get']>> | null>();
     let checks = 0;
-    const visible = async (itemId: string) => {
-      if (!seen.has(itemId)) {
-        if (checks++ >= MAX_VISIBILITY_CHECKS) return null;
-        // The one visibility rule every item read uses; a hidden or trashed item throws and is left out.
-        seen.set(itemId, await this.items.get(user, itemId).catch(() => null));
+    for (let depth = 0; depth < MAX_LOOKUP_ROWS_PER_SOURCE && checks < MAX_VISIBILITY_CHECKS; depth++) {
+      for (const print of distinct) {
+        const mine = found.get(print)!;
+        if (mine.length >= MAX_LOOKUP_CANDIDATES) continue;
+        const row = others.get(print)![depth];
+        if (!row) continue;
+        if (!seen.has(row.itemId)) {
+          if (checks++ >= MAX_VISIBILITY_CHECKS) break;
+          // The one visibility rule every item read uses; a hidden or trashed item throws and is left out.
+          seen.set(row.itemId, await this.items.get(user, row.itemId).catch(() => null));
+        }
+        const item = seen.get(row.itemId);
+        if (item && item.type === 'data_layer') mine.push(forMatch(item as unknown as ItemRow, row.copiedAt, false));
       }
-      return seen.get(itemId) ?? null;
-    };
-    const answers: SourceMatch[][] = [];
-    for (const print of prints) {
-      const out: SourceMatch[] = [];
-      for (const row of rows.filter((r) => r.fingerprint === print).slice(0, MAX_LOOKUP_CANDIDATES)) {
-        const item = await visible(row.itemId);
-        if (!item || item.type !== 'data_layer') continue;
-        const layers = (item.data as { layers?: unknown } | null)?.layers;
-        out.push({
-          id: item.id,
-          title: item.title,
-          access: item.access,
-          ownerUsername: item.owner?.username ?? null,
-          ownerName: item.owner?.fullName ?? null,
-          mine: item.ownerId === user.id,
-          copiedAt: row.copiedAt.toISOString(),
-          layerCount: Array.isArray(layers) ? layers.length : 0,
-        });
-      }
-      answers.push(out.sort((a, b) => Number(b.mine) - Number(a.mine) || b.copiedAt.localeCompare(a.copiedAt)));
     }
+    const answers: SourceMatch[][] = prints.map((print) =>
+      [...found.get(print)!].sort((x, y) => Number(y.mine) - Number(x.mine) || y.copiedAt.localeCompare(x.copiedAt)),
+    );
     return answers;
   }
 }
