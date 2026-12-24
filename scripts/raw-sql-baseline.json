@@ -92,7 +92,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/attachments.service.ts": {
-      "prisma": 2,
+      "prisma": 3,
       "pg": 0,
       "raw": 0
     },

@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// How a move to GratisGIS sorts the files already on a layer when a copy finishes (plan A2). Pure.
+
+export interface LedgerFile {
+  id: string;
+  featureId: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string | null;
+  /** The copy job that uploaded the file, null for a file a person added. */
+  copyJobId: string | null;
+  createdBy: string;
+  createdAt: Date;
+}
+
+export interface CleanUpPlan {
+  /** Uploaded by an earlier finished copy of this person, on a feature that still exists. Removed only when the add-in names the id. */
+  stale: LedgerFile[];
+  /** On a feature that is gone, uploaded by a finished copy of this layer by this person. Removed. */
+  orphanOwned: LedgerFile[];
+  /** On a feature that is gone, and nothing says a copy of this person's uploaded it. Removed only when the person agreed. */
+  orphanPersonal: LedgerFile[];
+}
+
+/**
+ * @param goneFeatureIds features that have files and no live row now (a replace left them behind)
+ * @param ownJobs finished guarded copies of this layer by this person, the current one included
+ */
+export function sortFiles(
+  files: readonly LedgerFile[],
+  goneFeatureIds: ReadonlySet<string>,
+  currentJobId: string,
+  ownJobs: ReadonlySet<string>,
+): CleanUpPlan {
+  const plan: CleanUpPlan = { stale: [], orphanOwned: [], orphanPersonal: [] };
+  for (const f of files) {
+    const owned = f.copyJobId !== null && ownJobs.has(f.copyJobId);
+    if (goneFeatureIds.has(f.featureId)) {
+      (owned ? plan.orphanOwned : plan.orphanPersonal).push(f);
+    } else if (owned && f.copyJobId !== currentJobId) {
+      plan.stale.push(f);
+    }
+  }
+  return plan;
+}
+
+/** Most files one clean-up page covers. */
+export const CLEAN_UP_PAGE_MAX = 1000;
+
+/** The largest stored file the server hashes when a sha256 is registered with it. */
+export const MOVE_HASH_MAX_BYTES = 25 * 1024 * 1024;
