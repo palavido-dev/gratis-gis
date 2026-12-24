@@ -7,7 +7,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
 
 import { formatFrom } from './email-transport.js';
-import { sendSmtpMail } from './smtp-client.js';
+import { sendSmtpMail, warnUnencryptedMail } from './smtp-client.js';
 
 type Script = (line: string, sock: Socket, state: { data: boolean; body: string }) => void;
 
@@ -101,6 +101,33 @@ describe('SMTP session', () => {
       expect(String(err)).not.toMatch(/OpenSSH/);
     } finally {
       srv.close();
+    }
+  });
+
+  it('refuses to send unencrypted when encryption is required, and still sends otherwise', async () => {
+    const srv = await smtpServer(plainRelay);
+    try {
+      await expect(
+        sendSmtpMail({ host: '127.0.0.1', port: srv.port, secure: false, requireEncryption: true }, msg),
+      ).rejects.toThrow(/SMTP_REQUIRE_ENCRYPTION/);
+      expect(srv.received).not.toContain('DATA');
+      await expect(
+        sendSmtpMail({ host: '127.0.0.1', port: srv.port, secure: false }, msg),
+      ).resolves.toBeUndefined();
+    } finally {
+      srv.close();
+    }
+  });
+
+  it('warns about unencrypted mail once an hour', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const t = Date.now() + 10 * 3_600_000;
+      expect(warnUnencryptedMail('relay', t)).toBe(true);
+      expect(warnUnencryptedMail('relay', t + 60_000)).toBe(false);
+      expect(warnUnencryptedMail('relay', t + 3_700_000)).toBe(true);
+    } finally {
+      warn.mockRestore();
     }
   });
 });

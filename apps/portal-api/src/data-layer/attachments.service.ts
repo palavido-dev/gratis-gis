@@ -13,6 +13,7 @@ import type {
 } from '@gratis-gis/shared-types';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import { imageBytesMatch } from './image-magic.js';
 import {
   assertKeysAttachable,
   deleteIfUnreferenced,
@@ -319,6 +320,24 @@ export class DataLayerAttachmentsService {
       throw new BadRequestException(
         `Attachment exceeds the ${FEATURE_ATTACHMENT_MAX_BYTES} byte limit`,
       );
+    }
+
+    // A file labelled as a picture must start like one. A read that fails
+    // is not a refusal: the size check above already proved the object exists.
+    if (/^image\//i.test(input.mime)) {
+      let head: Buffer | null = null;
+      try {
+        const got = await this.storage.streamObject(input.storageKey, owner, 'bytes=0-63');
+        const chunks: Buffer[] = [];
+        for await (const chunk of got.body) chunks.push(Buffer.from(chunk as Buffer));
+        head = Buffer.concat(chunks);
+      } catch {
+        head = null;
+      }
+      if (head !== null && head.length > 0 && !imageBytesMatch(input.mime, head)) {
+        await deleteIfUnreferenced(this.prisma, this.storage, input.storageKey, owner);
+        throw new BadRequestException('That file is not a picture of the type it says it is.');
+      }
     }
 
     // The real size against the org's storage limit. A refused upload

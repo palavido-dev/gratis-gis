@@ -48,6 +48,26 @@ export interface SmtpClientOptions {
    * for a trusted local relay.
    */
   allowPlaintextAuth?: boolean;
+  /**
+   * Refuse to send when the connection is not encrypted (no TLS and no
+   * STARTTLS). Off by default so an install that sends through a plain
+   * local relay keeps working: it is warned instead, once an hour. New
+   * installs turn it on with SMTP_REQUIRE_ENCRYPTION=true.
+   */
+  requireEncryption?: boolean;
+}
+
+let lastPlaintextWarning = 0;
+/** Warn about unencrypted mail at most once an hour (exported for tests). */
+export function warnUnencryptedMail(host: string, now = Date.now()): boolean {
+  if (now - lastPlaintextWarning < 3_600_000) return false;
+  lastPlaintextWarning = now;
+  // eslint-disable-next-line no-console
+  console.warn(
+    `[smtp] Mail to ${host} is sent without encryption (the server offers no STARTTLS and TLS is off). ` +
+      'Turn on TLS at the mail server, or set SMTP_REQUIRE_ENCRYPTION=true to refuse unencrypted mail.',
+  );
+  return true;
 }
 
 export interface SmtpMessage {
@@ -291,6 +311,15 @@ async function runSession(
     // (some servers gate AUTH on TLS).
     await s.write(`EHLO gratisgis.local`);
     await expectCode(s, [250]);
+  }
+
+  if (!encrypted) {
+    if (opts.requireEncryption) {
+      throw new Error(
+        'The SMTP server did not offer STARTTLS and SMTP_REQUIRE_ENCRYPTION is on, so nothing was sent. Use port 465 with TLS, or a server that supports STARTTLS.',
+      );
+    }
+    warnUnencryptedMail(opts.host);
   }
 
   // AUTH LOGIN when credentials were supplied. We don't enforce
