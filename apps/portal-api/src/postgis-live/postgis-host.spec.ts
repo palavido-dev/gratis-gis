@@ -13,6 +13,7 @@ import {
   normalizePostgisHost,
   postgisGuardedStream,
   postgisHostBlockReason,
+  resolveStackName,
   setStackAddressesForTests,
 } from './postgis-host.js';
 
@@ -405,6 +406,8 @@ describe('operator denials on saved connections', () => {
   });
 });
 
+const flush = () => new Promise((r) => setTimeout(r, 30));
+
 describe('createStackResolver', () => {
   const dns = (table: Record<string, string[] | string>) => async (name: string) => {
     const hit = table[name];
@@ -459,30 +462,149 @@ describe('createStackResolver', () => {
     table = { 'portal-api': ['172.18.0.5'], postgres: 'ETIMEOUT' };
     // Stale: served at once, refresh runs behind it.
     expect((await get())!.has('172.18.0.3')).toBe(true);
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
+    await flush();
     expect((await get())!.has('172.18.0.3')).toBe(true);
     // Later, with the network answering again, the set follows it.
     clock += 31_000;
     table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.8'] };
     await get();
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
+    await flush();
     expect([...(await get())!]).toContain('172.18.0.8');
   });
 
-  it('answers null until a first complete set exists, warns once, and retries after 5 s', async () => {
+  it('settles as empty when portal-api cannot be looked up, after a bounded number of tries', async () => {
+    for (const code of ['ESERVFAIL', 'EREFUSED', 'ECONNREFUSED', 'ETIMEOUT']) {
+      clock = 1_000;
+      const warn = jest.fn();
+      const get = createStackResolver({
+        resolve: (n) => dns({ 'portal-api': code, postgres: ['192.168.1.50'] })(n),
+        own,
+        now,
+        warn,
+      });
+      expect(await get()).toBeNull();
+      clock += 5_000;
+      expect(await get()).toBeNull();
+      clock += 5_000;
+      const third = await get();
+      expect(third).not.toBeNull();
+      expect(third!.size).toBe(0);
+      expect(warn).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('lets a list that finishes later replace the settled one', async () => {
+    let table: Record<string, string[] | string> = { 'portal-api': 'ESERVFAIL' };
+    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
+    for (let i = 0; i < 3; i += 1) {
+      await get();
+      clock += 5_000;
+    }
+    expect((await get())!.size).toBe(0);
+    await flush();
+    table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'] };
+    clock += 31_000;
+    await get();
+    await flush();
+    expect((await get())!.has('172.18.0.3')).toBe(true);
+  });
+
+  it('completes when the list finishes before the bound', async () => {
     let table: Record<string, string[] | string> = { 'portal-api': 'ETIMEOUT' };
-    const warn = jest.fn();
-    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now, warn });
+    const get = createStackResolver({ resolve: (n) => dns(table)(n), own, now });
     expect(await get()).toBeNull();
-    clock += 1_000;
-    expect(await get()).toBeNull();
-    expect(warn).toHaveBeenCalledTimes(1);
     table = { 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'] };
     clock += 5_000;
     expect((await get())!.has('172.18.0.3')).toBe(true);
+  });
+
+  it('takes a stack name that keeps failing as absent, after the same bound', async () => {
+    const get = createStackResolver({
+      resolve: (n) =>
+        dns({ 'portal-api': ['172.18.0.5'], postgres: ['172.18.0.3'], nominatim: 'ESERVFAIL' })(n),
+      own,
+      now,
+    });
+    expect(await get()).toBeNull();
+    clock += 5_000;
+    expect(await get()).toBeNull();
+    clock += 5_000;
+    const set = await get();
+    expect([...set!].sort()).toEqual(['172.18.0.3', '172.18.0.5']);
+  });
+
+  it('repeats the warning every 10 minutes while the list is unfinished', async () => {
+    const warn = jest.fn();
+    const get = createStackResolver({
+      resolve: (n) => dns({ 'portal-api': ['172.18.0.5'], nominatim: 'ESERVFAIL' })(n),
+      own,
+      now,
+      warn,
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await get();
+      clock += 5_000;
+    }
     expect(warn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 3; i += 1) {
+      clock += 31_000;
+      await get();
+      await flush();
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    clock += 600_000;
+    await get();
+    await flush();
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('resolveStackName', () => {
+  const nx = Object.assign(new Error('nx'), { code: 'ENOTFOUND' });
+  const servfail = Object.assign(new Error('sf'), { code: 'ESERVFAIL' });
+
+  it('uses the IPv4 answer when the IPv6 one is late', async () => {
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: () => new Promise(() => undefined) },
+      'postgres',
+      20,
+    );
+    expect(out).toEqual([{ address: '172.18.0.3' }]);
+  });
+
+  it('uses the IPv4 answer when the IPv6 one fails', async () => {
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => Promise.reject(servfail) },
+      'postgres',
+      20,
+    );
+    expect(out).toEqual([{ address: '172.18.0.3' }]);
+  });
+
+  it('keeps an IPv6 answer that arrives within the grace', async () => {
+    const out = await resolveStackName(
+      { resolve4: async () => ['172.18.0.3'], resolve6: async () => ['fd00::3'] },
+      'postgres',
+      20,
+    );
+    expect(out.map((a) => a.address)).toEqual(['172.18.0.3', 'fd00::3']);
+  });
+
+  it('reports not found only when both lookups say so, and an error otherwise', async () => {
+    await expect(
+      resolveStackName(
+        { resolve4: async () => Promise.reject(nx), resolve6: async () => Promise.reject(nx) },
+        'x',
+        20,
+      ),
+    ).rejects.toMatchObject({ code: 'ENOTFOUND' });
+    await expect(
+      resolveStackName(
+        { resolve4: async () => Promise.reject(nx), resolve6: async () => Promise.reject(servfail) },
+        'x',
+        20,
+      ),
+    ).rejects.toMatchObject({ code: 'ESERVFAIL' });
   });
 });
 
