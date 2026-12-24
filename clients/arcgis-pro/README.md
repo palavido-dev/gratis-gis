@@ -32,11 +32,15 @@ Needs Windows, ArcGIS Pro 3.3 or newer, and Visual Studio 2022 17.13 or newer wi
 
 Build with Visual Studio's MSBuild, not `dotnet build`. The Esri packaging step needs it, and `dotnet build` stops with error MSB4801. From a Developer Command Prompt: `msbuild src\GratisGIS.ProAddIn /p:Configuration=Release /p:Platform=x64 /restore`.
 
+The build restores `Esri.ArcGISPro.Extensions30` from nuget.org, so nuget.org must be one of NuGet's package sources (Visual Studio: Tools > NuGet Package Manager > Package Manager Settings > Package Sources). A machine with only Visual Studio's offline sources fails the restore. Add nuget.org, and the local cache `%userprofile%\.nuget\packages` if you build offline after one good restore. ArcGIS Pro does not have to be installed to compile; it is needed to load the add-in and to sign it.
+
+CI builds the add-in project on a Windows runner for any change under `clients/arcgis-pro`, in Release x64. It only compiles: it does not package, sign or load it.
+
 1. Open `GratisGIS.ArcGISPro.sln` and build `GratisGIS.ProAddIn` (x64). The build fails if no `.esriAddinX` is written.
 2. The build produces `GratisGIS.ProAddIn.esriAddinX`. Double click it, or copy it to `Documents\ArcGIS\AddIns\ArcGISPro\` (Pro loads that folder).
 3. In Pro, Project > Add-In Manager should list **GratisGIS**. If Pro refuses it, set Add-In Manager security to "Load all add-ins" while testing; the build is not signed.
 
-The add-in compiles with 0 errors on Pro 3.8 and the 65 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
+The add-in compiles with 0 errors on Pro 3.8 and the 107 client tests pass. It has not been loaded in Pro yet, so whether Pro 3.8 accepts a .NET 8 add-in and the DAML ids are still untested.
 
 ## Layers that are already on the portal
 
