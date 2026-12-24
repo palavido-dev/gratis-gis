@@ -955,6 +955,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/expressions/sources': read(),
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
+  // Row hashes of a layer for the ArcGIS Pro add-in's move check. limit 0 asks for the field list alone.
+  'GET /api/items/:id/layers/:layerId/row-hashes': read({ query: { limit: '=0' } }),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
   // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
   'GET /api/items/:id/layers/:layerId/restore/available': read(),
