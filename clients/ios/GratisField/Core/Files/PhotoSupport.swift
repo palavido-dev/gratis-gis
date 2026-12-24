@@ -162,14 +162,19 @@ final class PhotoSupport {
         }
     }
 
-    /// Take these files off the phone: the person removed them from the form, or removed the entry that held them. One a
-    /// drain is sending right now cannot be deleted under it: it is marked removed instead, which no drain sends again and
-    /// the sweep deletes.
+    /// The person took these files off the form, or took out the entry that held them. A file of an entry that was taken in
+    /// this edit (held) is theirs alone and goes at once. Any other file may still be named by an unsent write, so it is left
+    /// for the sweep, which deletes it once no write names it. A held file a drain is sending right now is marked removed,
+    /// which no drain sends again and the sweep deletes. A question's own file is deleted as before.
     func removeFiles(_ ids: [String]) async {
         for id in ids {
             guard let row = try? await db.blob(id: id), scope.ownsBlob(row) else { continue }
-            if await store.deleteUnlessSending(id) { continue }
-            if (row.fieldKey ?? "").contains("[") { try? await db.setBlobState(id: id, state: BlobStates.removed) }
+            if (row.fieldKey ?? "").contains("[") {
+                guard row.state == BlobStates.held else { continue }
+                if await !store.deleteUnlessSending(id) { try? await db.setBlobState(id: id, state: BlobStates.removed) }
+            } else {
+                _ = await store.deleteUnlessSending(id)
+            }
         }
     }
 

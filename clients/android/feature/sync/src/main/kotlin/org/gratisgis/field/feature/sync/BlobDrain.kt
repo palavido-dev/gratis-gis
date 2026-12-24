@@ -375,7 +375,7 @@ internal class BlobDrain(
         // It went up, but only the portal can say whether the write that named it landed.
         if (!asked) {
           asked = true
-          live = runCatching { portal.getFeaturesByEntity(dataLayerId, layerKey, globalId, collectionId) }.getOrNull()
+          live = portal.getFeaturesByEntityChecked(dataLayerId, layerKey, globalId, collectionId)
         }
         if (live == null) continue
         if (live.contains("\"${b.storageKey}\"")) blobs.delete(b.id)

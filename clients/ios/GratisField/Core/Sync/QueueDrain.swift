@@ -486,15 +486,10 @@ final class QueueDrain {
         r.propertiesJson.flatMap { JSONValue.parse($0) }.map { PendingFiles.all($0) } ?? []
     }
 
-    /// The write still names a file nobody could upload (gone from the phone, or not this account's).
-    struct MissingFile: LocalizedError {
-        var errorDescription: String? { "A file for this record is missing on this phone." }
-    }
-
     /// `properties` as they may leave the phone: no placeholder may remain. A write that still names a missing file is
     /// neither sent without the photo nor silently trimmed: it fails with a plain reason, where the person sees it.
     static func resolved(_ properties: JSONObject) throws -> JSONObject {
-        if PendingFiles.hasAny(.object(properties)) { throw MissingFile() }
+        if PendingFiles.hasAny(.object(properties)) { throw MissingFileError() }
         return properties
     }
 

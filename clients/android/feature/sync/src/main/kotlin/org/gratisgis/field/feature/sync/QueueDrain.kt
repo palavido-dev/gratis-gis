@@ -305,7 +305,7 @@ class QueueDrain(
    * fails with a plain reason, where the person sees it.
    */
   private fun resolved(properties: JsonObject): JsonObject {
-    if (PendingFiles.hasAny(properties)) error("A file for this record is missing on this phone.")
+    if (PendingFiles.hasAny(properties)) throw MissingFile.failure()
     return properties
   }
 

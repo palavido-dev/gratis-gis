@@ -132,6 +132,11 @@ struct OutboxScreen: View {
                             .accessibilityIdentifier("outbox.reapply.\(row.id)")
                     }
                     if row.canRetry { Button(String(localized: "outbox_retry")) { Task { await model.retry(row) } }.buttonStyle(.bordered) }
+                    if row.missingFile {
+                        Button(String(localized: "outbox_send_without")) { Task { await model.sendWithoutMissing(row) } }
+                            .buttonStyle(.bordered).disabled(model.busy)
+                            .accessibilityIdentifier("outbox.sendWithout.\(row.id)")
+                    }
                     if row.status == .needsYou {
                         Button(model.armedDiscard == row.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                                role: .destructive) { Task { await model.discardTapped(row) } }

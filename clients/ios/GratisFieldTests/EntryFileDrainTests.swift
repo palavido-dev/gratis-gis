@@ -295,24 +295,58 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertTrue(OutboxViewModel.isStranded(kept!), "the Outbox lists it under what needs the person")
     }
 
-    func testAFileRemovedWhileADrainWasSendingItIsMarkedAndTheSweepDeletesIt() async throws {
+    func testAFileMarkedRemovedIsDeletedBySweepAndNeverSent() async throws {
         let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
-        try await db.setBlobState(id: files[0].id, state: BlobStates.uploading)
-        let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", featureId: "f1")
-        await support.removeFiles([files[0].id])
-        let marked = try await db.blob(id: files[0].id)
-        XCTAssertEqual(marked?.state, BlobStates.removed, "not deleted under the upload")
-        _ = try await drain(db, store, EntryAPI())
+        try await db.setBlobState(id: files[0].id, state: BlobStates.removed)
+        let api = EntryAPI()
+        _ = try await drain(db, store, api)
         let gone = try await db.blob(id: files[0].id)
         XCTAssertNil(gone)
+        XCTAssertEqual(api.presigns, 0)
     }
 
-    func testAFileThePersonRemovedBeforeAnyUploadIsDeletedAtOnce() async throws {
-        let (db, store, files) = try await world(keys: ["visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+    func testRemovingAFileTakenInThisEditDeletesItButOneAWaitingWriteNamesIsLeftAlone() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo", "visits[0].photo"]) { ids in self.record([self.entry("one", [self.ph(ids[1])])]) }
+        try await db.setBlobState(id: files[0].id, state: BlobStates.held)
         let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", featureId: "f1")
-        await support.removeFiles([files[0].id])
-        let gone = try await db.blob(id: files[0].id)
-        XCTAssertNil(gone)
+        await support.removeFiles([files[0].id, files[1].id])
+        let mine = try await db.blob(id: files[0].id)
+        XCTAssertNil(mine, "a file of this edit goes at once")
+        let queued = try await db.blob(id: files[1].id)
+        XCTAssertNotNil(queued, "a file a waiting write names stays, so leaving without saving undoes nothing")
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(count(visits(api)[0]["photo"]), 1)
+    }
+
+    func testSendingWithoutTheMissingFileTakesOnlyThatPlaceholderOutAndTheRecordGoes() async throws {
+        let (db, store, files) = try await world(keys: ["visits[1].photo"]) { ids in
+            self.record([self.entry("one", [self.ph("gone")]), self.entry("two", [self.ph(ids[0])])])
+        }
+        _ = files
+        let api = EntryAPI()
+        let first = try await drain(db, store, api)
+        XCTAssertEqual(first.synced, 0)
+        let failed = try await db.queuedRows(scope: scope).first!
+        XCTAssertTrue(MissingFile.isMissing(failed.failureJson))
+        let changed = await MissingFile.sendWithout(db: db, row: failed, scope: scope)
+        XCTAssertTrue(changed)
+        let second = try await drain(db, store, api)
+        XCTAssertEqual(second.synced, 1)
+        let v = visits(api)
+        XCTAssertEqual(count(v[0]["photo"]), 0)
+        XCTAssertEqual(count(v[1]["photo"]), 1)
+    }
+
+    func testAnErrorAnswerFromThePortalIsNotReadAsTheRecordAndStrandsNothing() async throws {
+        let (db, store, files) = try await world(keys: ["visits[0].photo"], op: "update") { _ in self.record([self.entry("one")]) }
+        try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/wait.jpg", url: "https://storage.test/wait.jpg", at: "2026-12-19T10:00:00.000Z")
+        let api = EntryAPI()
+        api.lookupFails = true
+        _ = try await drain(db, store, api)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertFalse(OutboxViewModel.isStranded(kept!))
     }
 
     func testAnUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() async throws {

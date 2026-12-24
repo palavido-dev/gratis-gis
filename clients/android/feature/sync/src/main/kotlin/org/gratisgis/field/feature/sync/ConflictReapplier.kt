@@ -82,7 +82,7 @@ class ConflictReapplier(
             }
           }
           // A placeholder still in the write means a file for it is missing: it is not sent without the photo.
-          if (PendingFiles.hasAny(properties)) error("A file for this record is missing on this phone.")
+          if (PendingFiles.hasAny(properties)) throw MissingFile.failure()
           portal.patchFeature(
             row.dataLayerId, row.layerKey, plan.featureId, properties, plan.geometry,
             baseObservationId = plan.baseObservationId,

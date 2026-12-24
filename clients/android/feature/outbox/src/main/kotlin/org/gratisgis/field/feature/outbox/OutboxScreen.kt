@@ -155,6 +155,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               onRetry = { scope.launch { controller.retry(row) } },
               onDiscard = { scope.launch { controller.discardTapped(row) } },
               onReapply = { scope.launch { controller.prepareReapply(row) } },
+              onSendWithout = { scope.launch { controller.sendWithoutMissing(row) } },
             )
           }
         }
@@ -314,6 +315,7 @@ private fun RowCard(
   onRetry: () -> Unit,
   onDiscard: () -> Unit,
   onReapply: () -> Unit,
+  onSendWithout: () -> Unit,
 ) {
   val c = Contour.colors
   val tint = when (row.status) {
@@ -373,6 +375,11 @@ private fun RowCard(
         if (row.canRetry) {
           OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.retry.${row.id}")) {
             Text(stringResource(R.string.outbox_retry))
+          }
+        }
+        if (org.gratisgis.field.feature.sync.MissingFile.isMissing(row.entity.failureJson)) {
+          OutlinedButton(onClick = onSendWithout, enabled = !busy, modifier = Modifier.testTag("outbox.sendWithout.${row.id}")) {
+            Text(stringResource(R.string.outbox_send_without))
           }
         }
         if (row.canDiscard) {

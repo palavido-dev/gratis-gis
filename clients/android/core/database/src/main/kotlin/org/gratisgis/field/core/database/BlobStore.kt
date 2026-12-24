@@ -68,13 +68,14 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
-   * Remove files of an entry the person took out of a repeating group (or a file they took off). One a drain is sending
-   * right now cannot be deleted under it: it is marked removed instead, which no drain sends again and the sweep deletes.
+   * The person took files off a form or took an entry out. Only a file taken in this edit (held) goes now: it is theirs
+   * alone, so leaving without saving has nothing to undo. Any other file may still be named by an unsent write, so it is
+   * left for the sweep, which deletes it once no write names it. A held file a drain is sending right now is marked removed.
    */
   suspend fun removeEntryFiles(scope: AccountScope, ids: Collection<String>) {
     for (id in ids) {
       val row = db.blobs().get(id) ?: continue
-      if (!scope.ownsBlob(row)) continue
+      if (!scope.ownsBlob(row) || row.state != BlobStates.HELD) continue
       if (!deleteUnlessSending(id)) db.blobs().settle(id, BlobStates.REMOVED, row.retryCount, null)
     }
   }

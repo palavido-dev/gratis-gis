@@ -220,6 +220,20 @@ class OutboxController(private val env: OutboxEnvironment) {
     }
   }
 
+  /** A write that names a file this phone no longer has: take that file out of it and send the rest. */
+  suspend fun sendWithoutMissing(row: OutboxRow) {
+    _state.update { it.copy(armedDiscard = null, notice = null) }
+    try {
+      val scope = env.accountScope() ?: return
+      if (!owned(row)) return
+      org.gratisgis.field.feature.sync.MissingFile.sendWithout(env.db, row.entity, scope)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+  }
+
   /**
    * Discard asks twice: the first tap arms the row, the second throws
    * it away. Returns true when the row was discarded.

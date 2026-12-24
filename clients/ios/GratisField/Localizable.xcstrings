@@ -28838,6 +28838,41 @@
         }
       }
     },
+    "outbox_send_without": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send without the missing file"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer sans le fichier manquant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar sin el archivo que falta"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne die fehlende Datei senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar sem o arquivo ausente"
+          }
+        }
+      }
+    },
     "outbox_photo_unplaced": {
       "extractionState": "manual",
       "localizations": {

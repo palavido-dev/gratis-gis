@@ -93,6 +93,9 @@ struct OutboxRow: Identifiable, Equatable {
     var server: ServerVersion?
 
     /// A conflict needs Re-apply, not a blind resend.
+    /// Fails because a file it names is not on the phone: it can be sent without that file.
+    var missingFile = false
+
     var canReapply: Bool { conflict }
     var canRetry: Bool { !conflict && (status == .failed || status == .needsYou) }
 }
@@ -264,6 +267,7 @@ final class OutboxViewModel: ObservableObject {
             var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            row.missingFile = MissingFile.isMissing(r.failureJson)
             let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
             if r.syncStatus == "rejected", r.conflictCurrentJson != nil {
                 row.conflict = true
@@ -339,6 +343,15 @@ final class OutboxViewModel: ObservableObject {
         await load()
     }
 
+    /// A write that names a file this phone no longer has: take that file out of it and send the rest.
+    func sendWithoutMissing(_ row: OutboxRow) async {
+        armedDiscard = nil
+        notice = nil
+        guard let account = await scope(),
+              let record = ((try? await db.queuedRows(collectionId: row.collectionId)) ?? []).first(where: { $0.id == row.id && account.ownsQueueRow($0) }) else { return }
+        if await MissingFile.sendWithout(db: db, row: record, scope: account) { await retry(row) } else { await load() }
+    }
+
     /// Discard asks twice: the first tap arms the row, the second throws it away. Only a refused row goes.
     func discardTapped(_ row: OutboxRow) async {
         if armedDiscard != row.id {
@@ -351,6 +364,8 @@ final class OutboxViewModel: ObservableObject {
             if let gone = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) {
                 // The files that were waiting to go with the record go too.
                 await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+                // A file only that write named has no place left: set it aside now, with no network.
+                if let account = await scope() { await EntryFileSweep.local(db: db, blobs: blobs, collectionId: gone.collectionId, scope: account) }
             }
         } catch { notice = .problem(error.localizedDescription) }
         await load()

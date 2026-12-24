@@ -924,29 +924,56 @@ class PhotoCaptureTest {
   }
 
   @Test
-  fun aFileRemovedWhileADrainWasSendingItIsMarkedAndTheSweepDeletesIt() {
+  fun aFileMarkedRemovedIsDeletedBySweepAndNeverSent() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    val file = seedBlob(globalId, "mid", state = BlobStates.UPLOADING, fieldKey = "visits[0].photo"); val id = lastBlobId
-
-    runBlocking(Dispatchers.IO) { app.blobStore.removeEntryFiles(scope, listOf(id)) }
-    assertEquals(BlobStates.REMOVED, blobsLeft().single().state)
-    assertTrue("not deleted under the upload", file.isFile)
-
+    val file = seedBlob(globalId, "mid", state = BlobStates.REMOVED, fieldKey = "visits[0].photo")
     drain()
-
     assertTrue(blobsLeft().isEmpty())
     assertFalse(file.exists())
+    assertTrue(portal.requestsTo("presign-upload").isEmpty())
   }
 
   @Test
-  fun aFileThePersonRemovedBeforeAnyUploadIsDeletedAtOnce() {
+  fun removingAFileTakenInThisEditDeletesItButOneAWaitingWriteNamesIsLeftAlone() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    val file = seedBlob(globalId, "gone", fieldKey = "visits[1].photo"); val id = lastBlobId
-    runBlocking(Dispatchers.IO) { app.blobStore.removeEntryFiles(scope, listOf(id)) }
-    assertTrue(blobsLeft().isEmpty())
-    assertFalse(file.exists())
+    val mine = seedBlob(globalId, "mine", state = BlobStates.HELD, fieldKey = "visits[1].photo"); val heldId = lastBlobId
+    val queued = seedBlob(globalId, "queued", fieldKey = "visits[0].photo"); val queuedId = lastBlobId
+    seedInsert(globalId, properties = record(entry("one", ph(queuedId))))
+    runBlocking(Dispatchers.IO) { app.blobStore.removeEntryFiles(scope, listOf(heldId, queuedId)) }
+    assertFalse("a file of this edit goes at once", mine.exists())
+    assertTrue("a file a waiting write names stays, so leaving without saving undoes nothing", queued.isFile)
+    assertEquals(1, drain().synced)
+    assertEquals(1, sentVisits()[0].jsonObject["photo"]!!.jsonArray.size)
+  }
+
+  @Test
+  fun sendingWithoutTheMissingFileTakesOnlyThatPlaceholderOutAndTheRecordGoes() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "here", fieldKey = "visits[1].photo"); val here = lastBlobId
+    seedInsert(globalId, properties = record(entry("one", ph("gone")), entry("two", ph(here))))
+    assertEquals(0, drain().synced)
+    val failed = queuedRow(globalId)
+    assertTrue(org.gratisgis.field.feature.sync.MissingFile.isMissing(failed.failureJson))
+    assertTrue(runBlocking(Dispatchers.IO) { org.gratisgis.field.feature.sync.MissingFile.sendWithout(app.db, failed, scope) })
+    assertEquals(1, drain(manual = true).synced)
+    val visits = sentVisits()
+    assertEquals(0, visits[0].jsonObject["photo"]?.jsonArray?.size ?: 0)
+    assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
+  }
+
+  @Test
+  fun anErrorAnswerFromThePortalIsNotReadAsTheRecordAndStrandsNothing() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val file = seedBlob(globalId, "wait", fieldKey = "visits[0].photo"); val id = lastBlobId
+    runBlocking(Dispatchers.IO) { app.db.blobs().setStorage(id, "feature-attachment/wait.jpg", "https://storage.test/wait.jpg", Instant.now().toString()) }
+    portal.failNext("/features", 502, method = "GET")
+    drain()
+    assertTrue(file.isFile)
+    assertFalse(BlobStates.isStranded(blobsLeft().single().state, blobsLeft().single().failureJson))
   }
 
   @Test
