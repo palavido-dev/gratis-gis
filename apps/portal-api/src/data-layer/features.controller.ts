@@ -1103,6 +1103,9 @@ export class DataLayerFeaturesController {
    * as a complete answer. `limit=0` returns the field list alone. Pages echo `asOf` and `syncVersion`; the
    * caller sends the same `asOf` back with `after` and stops when `syncVersion` changes.
    */
+  // A full keyset query per page. A move of a million rows asks for a few hundred pages, so the limit sits
+  // well above that and well below a loop.
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
   @Get('row-hashes')
   async rowHashes(
     @CurrentUser() user: AuthUser,

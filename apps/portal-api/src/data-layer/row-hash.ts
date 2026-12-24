@@ -152,6 +152,7 @@ export function isBlankText(s: string): boolean {
 
 const LONE_SURROGATE_RE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const INT_RE = /^-?[0-9]+$/;
+const MAX_EXACT = 2n ** 53n;
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
 
@@ -258,6 +259,10 @@ export function encodeCell(kind: HashKind, cell: RawCell): EncodedCell {
     }
     case 'double': {
       if (jsonType !== 'number') return UNFIT_CELL;
+      // A whole number past 2^53 cannot be told from its neighbours once it is a double (two different
+      // stored values give the same eight bytes), and the stored digits of a real double that large are
+      // the shortest text that reads back to it, not its exact value. So none of them can be compared.
+      if (INT_RE.test(raw) && (BigInt(raw) > MAX_EXACT || BigInt(raw) < -MAX_EXACT)) return UNFIT_CELL;
       const n = Number(raw);
       if (!Number.isFinite(n)) return UNFIT_CELL;
       const b = Buffer.alloc(8);

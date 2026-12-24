@@ -43,6 +43,15 @@ describe('row hash, attribute values (hand checked bytes)', () => {
     expect(hex(encodeCell('double', num('0.1')).bytes)).toBe('033fb999999999999a');
   });
 
+  it('stops a whole number past 2^53 in a double field, and keeps 2^53 itself', () => {
+    expect(encodeCell('double', num('9007199254740993')).unfit).toBe(true);
+    expect(encodeCell('double', num('-9007199254740993')).unfit).toBe(true);
+    expect(encodeCell('double', num('1000000000000000000000')).unfit).toBe(true);
+    expect(encodeCell('double', num('9007199254740992')).unfit).toBe(false);
+    expect(encodeCell('double', num('-9007199254740992')).unfit).toBe(false);
+    expect(encodeCell('double', num('9007199254740991.5')).unfit).toBe(false);
+  });
+
   it('writes negative zero as positive zero and refuses what is not finite', () => {
     expect(hex(encodeCell('double', num('-0')).bytes)).toBe('030000000000000000');
     expect(encodeCell('double', num('1e999')).unfit).toBe(true);
@@ -375,7 +384,9 @@ const ATTR_CASES: AttrCase[] = [
   { name: 'int-given-2.5', note: 'does not fit', fields: [{ name: 'n', kind: 'int' }], portal: { n: ['number', '2.5'] } },
   { name: 'double-whole-number', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '5'] } },
   { name: 'double-negative-zero', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '-0'] } },
-  { name: 'double-1e21', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '1000000000000000000000'] } },
+  { name: 'double-1e21', note: 'does not fit: a whole number past 2^53 in a double field', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '1000000000000000000000'] } },
+  { name: 'double-2-53', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '9007199254740992'] } },
+  { name: 'double-2-53-plus-1', note: 'does not fit: it would equal 2^53 as a double', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '9007199254740993'] } },
   { name: 'double-subnormal', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '5e-324'] } },
   { name: 'double-largest', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '1.7976931348623157e308'] } },
   { name: 'double-float32-0.1', note: 'a float32 widened to double', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '0.10000000149011612'] } },
@@ -546,6 +557,9 @@ describe('row hash, shared fixture', () => {
     expect(attr('text-empty').streamHex).toBe(attr('text-null').streamHex);
     expect(attr('int-given-2.5').attr).toBe('unfit');
     expect(attr('double-infinity').attr).toBe('unfit');
+    expect(attr('double-1e21').attr).toBe('unfit');
+    expect(attr('double-2-53-plus-1').attr).toBe('unfit');
+    expect(attr('double-2-53').attr).not.toBe('unfit');
     expect(attr('datetime-no-zone').attr).toBe('unfit');
     expect(attr('text-lone-surrogate').attr).toBe('unfit');
     expect(attr('datetime-before-1970').streamHex).toBe('05fffffffffffffffd');

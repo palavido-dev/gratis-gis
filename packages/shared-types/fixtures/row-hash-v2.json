@@ -123,6 +123,7 @@
     },
     {
       "name": "double-1e21",
+      "note": "does not fit: a whole number past 2^53 in a double field",
       "fields": [
         {
           "name": "d",
@@ -135,9 +136,50 @@
           "1000000000000000000000"
         ]
       },
-      "streamHex": "03444b1ae4d6e2ef50",
-      "attr": "ed7afd14dcedaff425dbc4194fb6ffd7d1e0f91d7b543312877a9c6742e993b4",
+      "streamHex": "ff",
+      "attr": "unfit",
+      "unfitFields": [
+        "d"
+      ]
+    },
+    {
+      "name": "double-2-53",
+      "fields": [
+        {
+          "name": "d",
+          "kind": "double"
+        }
+      ],
+      "portal": {
+        "d": [
+          "number",
+          "9007199254740992"
+        ]
+      },
+      "streamHex": "034340000000000000",
+      "attr": "a0c8f9d8351af13498b4823bec7446003167e3e1e37e268b258e72faaafae468",
       "unfitFields": []
+    },
+    {
+      "name": "double-2-53-plus-1",
+      "note": "does not fit: it would equal 2^53 as a double",
+      "fields": [
+        {
+          "name": "d",
+          "kind": "double"
+        }
+      ],
+      "portal": {
+        "d": [
+          "number",
+          "9007199254740993"
+        ]
+      },
+      "streamHex": "ff",
+      "attr": "unfit",
+      "unfitFields": [
+        "d"
+      ]
     },
     {
       "name": "double-subnormal",

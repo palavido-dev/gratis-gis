@@ -1671,7 +1671,14 @@ export class DataLayerFeaturesService {
   readHashPage(
     itemId: string,
     layerId: string,
-    args: { fieldNames: string[]; withGeometry: boolean; after: string | null; pageSize: number; asOf: Date },
+    args: {
+      fieldNames: string[];
+      withGeometry: boolean;
+      after: string | null;
+      pageSize: number;
+      asOf: Date;
+      maxWkbBytes?: number;
+    },
   ) {
     return this.dataLayer.readHashPage({ itemId, layerId, ...args });
   }

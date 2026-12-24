@@ -167,7 +167,7 @@ snapped to the grid of the file it was imported from (or one of the words `none`
 cannot be written in its declared kind gets `attr: "unfit"` and never matches.
 
 - The caller must be able to read the whole layer. A share limited to an area or to the caller's own rows is refused.
-- `limit` (default 2000, at most 5000) and `after` (the last id of the previous page) page by feature id. `limit=0`
+- `limit` (default 2000, at most 5000) and `after` (the last id of the previous page) page by feature id. A page also stops after about 32 MB of shapes and hands back `nextCursor`, so it can hold fewer rows than `limit`; one shape larger than that still comes through alone. `limit=0`
   returns the field list alone. Send the `asOf` the first page answered with on every later page, and stop if
   `syncVersion` changes.
 - `xmin`, `ymin` and `resolution` give the export grid and are needed for a layer with shapes.

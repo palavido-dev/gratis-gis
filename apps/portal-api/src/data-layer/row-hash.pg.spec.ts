@@ -238,6 +238,31 @@ d('row hashes on a real layer', () => {
     expect(asInt.stream.toString('hex')).toBe('020020000000000001');
   });
 
+  it('cuts a page by shape bytes, always lets one row through, and walks on with the cursor', async () => {
+    const seen: string[] = [];
+    let after: string | null = null;
+    let pages = 0;
+    for (let i = 0; i < 10; i++) {
+      const p = await engine.readHashPage({
+        itemId: ITEM, layerId: LAYER, fieldNames: ['name'], withGeometry: true, after, pageSize: 100, asOf: new Date(),
+        // A point is 21 bytes of well known binary. A row stays while the rows before it are under the cap, so 21 keeps one.
+        maxWkbBytes: 21,
+      });
+      pages += 1;
+      expect(p.rows.length).toBeLessThanOrEqual(1);
+      seen.push(...p.rows.map((r) => r.id));
+      if (p.nextCursor === null) break;
+      after = p.nextCursor;
+    }
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen).size).toBe(3);
+    expect(pages).toBe(3);
+    const tiny = await engine.readHashPage({
+      itemId: ITEM, layerId: LAYER, fieldNames: ['name'], withGeometry: true, after: null, pageSize: 100, asOf: new Date(), maxWkbBytes: 1,
+    });
+    expect(tiny.rows).toHaveLength(1);
+  });
+
   it('drops a deleted feature and walks pages by id', async () => {
     const first = await engine.readHashPage({
       itemId: ITEM,
