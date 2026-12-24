@@ -13,11 +13,11 @@ CREATE TABLE IF NOT EXISTS "feature_attachment_trash" (
   "size_bytes"    INTEGER NOT NULL,
   "storage_key"   TEXT NOT NULL,
   "storage_url"   TEXT NOT NULL,
-  "created_at"    TIMESTAMPTZ NOT NULL,
+  "created_at"    TIMESTAMP(3) NOT NULL,
   "created_by"    UUID NOT NULL,
   "copy_job_id"   UUID,
   "sha256"        TEXT,
-  "deleted_at"    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "deleted_at"    TIMESTAMP(3) NOT NULL DEFAULT now(),
   "deleted_by"    UUID NOT NULL,
   CONSTRAINT "feature_attachment_trash_item_id_fkey" FOREIGN KEY ("item_id")
     REFERENCES "item" ("id") ON DELETE CASCADE ON UPDATE CASCADE
