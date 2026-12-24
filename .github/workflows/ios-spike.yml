@@ -87,7 +87,8 @@ jobs:
   test:
     name: Unit tests on a simulator
     needs: engine
-    runs-on: macos-latest
+    if: false
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,15 +197,17 @@ jobs:
     # and does not block a merge until it has proved steady (the app is a universal one and iPad was never run).
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 120
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
       # The iPad job is not a required check and macOS runners are scarce, so a pull request runs only the
       # iPhone job. Tags (the release path) and manual runs still run both, so iPad is covered before a release.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"device":"iPhone","suffix":""}]' || '[{"device":"iPhone","suffix":""},{"device":"iPad","suffix":" (iPad)"}]') }}
+        include:
+          - device: iPhone
+            suffix: ''
     permissions:
       # Only to push the screenshots to the ci-screenshots branch. A pull request from a fork gets a read-only
       # token whatever is asked here, and skips that step.
@@ -325,6 +328,9 @@ jobs:
             -scheme GratisFieldUI \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
+            -only-testing:GratisFieldUITests/FieldFlowTests/testHandsFreeStopWhileTheFormIsOpenIsSaid \
+            -only-testing:GratisFieldUITests/FieldFlowTests/testALayerSwitchedOffStaysOffAfterATripToTheOutbox \
+            -test-iterations 5 \
             -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/ui-test.log" | tail -n 200
@@ -425,7 +431,8 @@ jobs:
   testflight:
     name: Sign and upload to TestFlight
     needs: [engine, test]
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.upload)
+    # TRIAL BRANCH: never sign or upload.
+    if: false
     runs-on: macos-latest
     timeout-minutes: 45
     # Protected environment: main and ios-v* tags only. The signing secrets
