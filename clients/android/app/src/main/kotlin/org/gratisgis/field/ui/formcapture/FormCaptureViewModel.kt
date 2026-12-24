@@ -455,6 +455,15 @@ class FormCaptureViewModel(
   private suspend fun resolvePickLists(schema: JsonObject): JsonObject {
     val ids = PickListResolver.referencedIds(schema)
     if (ids.isEmpty()) return schema
+    // A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now.
+    PickListRefs.healMissing(
+      ids,
+      have = { app.db.forms().get(PickListRefs.key(it)) != null },
+      fetch = { app.portal.getItem(it).data },
+      store = { id, data ->
+        app.db.forms().upsert(FormEntity(id = PickListRefs.key(id), schemaJson = data.toString(), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+      },
+    )
     val lists = ids.mapNotNull { id ->
       val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
       val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null

@@ -321,7 +321,8 @@ private fun QuestionBody(
       onScan = { cb.onScanBarcode(path) },
       onText = { text -> cb.onAnswer(path, AnswerCodec.fromText(QuestionKind.TEXT, text), text) },
     )
-    else -> UnsupportedQuestion(path, label, required)
+    // A choice question with no choices is missing its pick list (not downloaded, and not fetched when the form opened).
+    else -> UnsupportedQuestion(path, label, required, listMissing = q.type == "select-one" || q.type == "select-many")
   }
   // What the record already holds for a file question, from before this edit: listed, and removable.
   if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.FILE) {
@@ -345,11 +346,11 @@ internal fun ExistingFilesQuestion(id: String, label: String, count: Int) {
 }
 
 @Composable
-internal fun UnsupportedQuestion(id: String, label: String, required: Boolean = false) {
+internal fun UnsupportedQuestion(id: String, label: String, required: Boolean = false, listMissing: Boolean = false) {
   Column(modifier = Modifier.testTag("form.web.$id")) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     Text(
-      stringResource(R.string.form_web_only),
+      stringResource(if (listMissing) R.string.form_list_missing else R.string.form_web_only),
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

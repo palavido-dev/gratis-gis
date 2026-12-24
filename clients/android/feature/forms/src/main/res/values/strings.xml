@@ -16,6 +16,7 @@
     <string name="form_pick_time">Pick a time</string>
     <string name="form_required">Required</string>
     <string name="form_web_only">Fill this question on the web</string>
+    <string name="form_list_missing">This list has not been downloaded. Connect and open this collection again.</string>
     <string name="form_add_photo">Add photo</string>
     <string name="form_photo_unreadable">This picture could not be read. Try another photo.</string>
     <string name="form_add_photo_gallery">From gallery</string>

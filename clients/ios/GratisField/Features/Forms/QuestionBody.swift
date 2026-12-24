@@ -126,7 +126,8 @@ struct QuestionBody: View {
                 WebOnlyRow(label: label, required: required)
             }
         default:
-            WebOnlyRow(label: label, required: required)
+            // A choice question with no choices is missing its pick list (not downloaded, and not fetched when the form opened).
+            WebOnlyRow(label: label, required: required, listMissing: q.type == "select-one" || q.type == "select-many")
         }
     }
 }
@@ -134,11 +135,12 @@ struct QuestionBody: View {
 struct WebOnlyRow: View {
     let label: String
     let required: Bool
+    var listMissing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
-            Text("form_web_only").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            Text(LocalizedStringKey(listMissing ? "form_list_missing" : "form_web_only")).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             if required {
                 Text("form_web_required").font(FieldFont.caption).foregroundStyle(Contour.danger)
             }

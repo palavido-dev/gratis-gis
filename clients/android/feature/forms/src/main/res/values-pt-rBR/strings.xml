@@ -16,6 +16,7 @@
     <string name="form_pick_time">Escolher uma hora</string>
     <string name="form_required">Obrigatório</string>
     <string name="form_web_only">Preencha esta pergunta na web</string>
+    <string name="form_list_missing">Esta lista não foi baixada. Conecte-se e abra esta coleção novamente.</string>
     <string name="form_add_photo">Adicionar foto</string>
     <string name="form_photo_unreadable">Não foi possível ler esta imagem. Tente outra foto.</string>
     <string name="form_add_photo_gallery">Da galeria</string>

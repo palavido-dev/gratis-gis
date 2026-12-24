@@ -147,6 +147,29 @@ enum PickListRefs {
         }
     }
 
+    /// Fetch the lists a form needs that the phone does not hold, one at a time and each for at most `timeout` seconds. A list
+    /// that cannot be had now (no signal, no access, deleted) is left missing: the form opens without it and says so.
+    /// Returns how many were fetched and kept. Android `PickListRefs.healMissing`.
+    @discardableResult
+    static func healMissing(ids: Set<String>, have: (String) async -> Bool, fetch: @escaping (String) async -> JSONValue?,
+                            store: (String, JSONValue) async -> Void, timeout: TimeInterval = 4) async -> Int {
+        var healed = 0
+        for id in ids.sorted() {
+            if await have(id) { continue }
+            let data: JSONValue? = await withTaskGroup(of: JSONValue?.self) { group in
+                group.addTask { await fetch(id) }
+                group.addTask { try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)); return nil }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first
+            }
+            guard let data else { continue }
+            await store(id, data)
+            healed += 1
+        }
+        return healed
+    }
+
     /// Pick lists named by a form's questions, groups included.
     static func fromQuestions(_ questions: JSONValue?) -> [String] {
         var out: [String] = []

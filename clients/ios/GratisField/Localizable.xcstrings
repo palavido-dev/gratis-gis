@@ -14889,6 +14889,41 @@
         }
       }
     },
+    "form_list_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This list has not been downloaded. Connect and open this collection again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette liste n'a pas été téléchargée. Connectez-vous et rouvrez cette collection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta lista no se ha descargado. Conéctese y vuelva a abrir esta colección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Liste wurde nicht heruntergeladen. Stellen Sie eine Verbindung her und öffnen Sie diese Sammlung erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta lista não foi baixada. Conecte-se e abra esta coleção novamente."
+          }
+        }
+      }
+    },
     "form_location_question": {
       "extractionState": "manual",
       "localizations": {
