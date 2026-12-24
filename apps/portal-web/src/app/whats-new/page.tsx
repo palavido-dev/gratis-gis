@@ -39,12 +39,13 @@ export default async function WhatsNewPage() {
       : !!session && !isSessionStale(session);
   const entries = await loadWhatsNewEntries();
   const groups = groupWhatsNewByRelease(entries);
+  const Content = isAuthenticated ? 'div' : 'main';
 
   return (
     <div className="flex min-h-screen flex-col bg-surface-0">
       {!isAuthenticated ? <TopBar locale={locale} /> : null}
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12 sm:py-16">
+      <Content className="mx-auto w-full max-w-3xl flex-1 px-6 py-12 sm:py-16">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink-0"
@@ -93,7 +94,7 @@ export default async function WhatsNewPage() {
             ))}
           </div>
         )}
-      </main>
+      </Content>
 
       <footer className="border-t border-border bg-surface-1 py-6 text-center text-xs text-muted">
         <Link href="/" className="underline hover:text-ink-0">
