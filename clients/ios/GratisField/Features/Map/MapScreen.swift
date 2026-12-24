@@ -1331,9 +1331,16 @@ struct MapScreen: View {
             // A placed feature opens its form, with its draft already written. A code scanned for it goes in once.
             let scanned = scanForNew
             scanForNew = nil
+            // Hands-free: the point is on its way to a form from now until the form is up or has failed.
+            handsFree.pointHandedToForm()
             Task {
                 captureError = nil
-                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch { captureError = error.localizedDescription }
+                do { formModel = try await building { try await support.makeForm(placed, collectionId, scanned) } } catch {
+                    captureError = error.localizedDescription
+                    // No form is coming: the point is over, and what was said after it has nowhere to go.
+                    handsFree.formPending = false
+                    handsFree.mic.carry = nil
+                }
                 await loadDrafts()
             }
         }
@@ -1931,7 +1938,7 @@ struct LayersSheet: View {
             .navigationTitle(hasBasemaps ? Text(verbatim: "") : Text("map_layers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() }.accessibilityIdentifier("layers.close") }
             }
             .background(Contour.surface1)
         }

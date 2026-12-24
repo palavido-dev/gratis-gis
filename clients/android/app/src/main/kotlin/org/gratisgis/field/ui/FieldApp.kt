@@ -952,6 +952,7 @@ private fun MapTab(
       controller = controller,
       locateRequest = locate,
       onPlaced = { placed ->
+        handsFree.pointHandedToForm()
         shownCollection?.let { onPending(PendingPlacement.of(placed, it).copy(scanned = scanForNew).toJson()) }
         scanForNew = null
       },

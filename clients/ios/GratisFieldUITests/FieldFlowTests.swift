@@ -218,7 +218,7 @@ final class FieldFlowTests: FieldUITestCase {
         if waitFor(pick, 3) { pick.tap() }
         XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
         app.buttons["Layers"].tap()
-        let close = app.buttons["OK"].firstMatch
+        let close = element("layers.close")
         XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")
@@ -282,6 +282,43 @@ final class FieldFlowTests: FieldUITestCase {
         app.terminate()
     }
 
+    /// A sample point's details offer to add a visit (a related record). Related records had no simulator coverage.
+    func testASamplePointOffersToAddARelatedVisit() {
+        openPoolADetails(photos: 0)
+        let add = app.buttons["related.add.visits"]
+        XCTAssertTrue(waitFor(add, 30, "the details sheet offers no way to add a visit"))
+        add.tap()
+        XCTAssertTrue(waitFor(app.buttons["Submit"], 30), "the visit form did not open")
+        let note = app.textFields.firstMatch
+        if note.exists { enter("UI test visit", into: note) }
+        app.buttons["Submit"].tap()
+        // Back on the sample point's details, with the visit form gone.
+        XCTAssertTrue(waitFor(app.staticTexts["Pool A"], 30), "the details did not come back after the visit was saved")
+    }
+
+    /// Listening stops while a visit's form is open over a point's details: the form says so, the details sheet comes back
+    /// when it closes, and the map's message is said only once that sheet has been closed (never over it).
+    func testAStopWhileARelatedFormIsOpenIsSaidAfterTheDetailsSheetIsClosed() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "stop_in_form"
+        openPoolADetails(photos: 0, handsFreeSession: true)
+        let add = app.buttons["related.add.visits"]
+        XCTAssertTrue(waitFor(add, 30, "the details sheet offers no way to add a visit"))
+        add.tap()
+        XCTAssertTrue(waitFor(element("voice.stopped"), 30), "the visit form did not say that listening stopped")
+        let note = app.textFields.firstMatch
+        if note.exists { enter("UI test visit", into: note) }
+        app.buttons["Submit"].tap()
+        XCTAssertTrue(waitFor(app.staticTexts["Pool A"], 30), "the details did not come back after the visit was saved")
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the stop message was shown over the details sheet")
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(waitFor(close, 10), "the details sheet has no Close button")
+        close.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(waitFor(alert, 20), "the stop message was lost on the way back from the visit form")
+        XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
+    }
+
     /// With several pictures the larger view moves between them by swipe and by the arrows.
     func testThePhotoViewerSwipesBetweenPictures() {
         openPoolADetails(photos: 3)
@@ -299,11 +336,20 @@ final class FieldFlowTests: FieldUITestCase {
 
 
     /// Opens the live map, taps the one feature and waits for its details sheet with `photos` pictures in the strip.
-    private func openPoolADetails(photos: Int) {
+    private func openPoolADetails(photos: Int, handsFreeSession: Bool = false) {
         // The portal says the feature has one attachment, a small picture: the sheet shows it, the edit form counts it.
         FixtureHooks.call("set", query: "attachments=\(photos)")
         launchAndSignIn()
         openMap()
+        if handsFreeSession {
+            app.buttons["More"].tap()
+            let row = element("more.voice_points")
+            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+            row.tap()
+            let pick = button(startingWith: "Sample points")
+            if waitFor(pick, 3) { pick.tap() }
+            XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        }
         // Centre the camera on the one point, so the tap goes where it is drawn.
         app.buttons["Layers"].tap()
         let zoom = app.buttons["Zoom to Sample points"]

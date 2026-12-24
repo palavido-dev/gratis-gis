@@ -61,7 +61,10 @@ final class VoiceMic: ObservableObject {
     /// False while the app is not on screen (the phone locked, or another app in front). Set by the session.
     var appVisible = true
     /// Words said after "point", waiting for the new record's form to open and take them.
-    var carry: String?
+    var carry: String? { didSet { carryReady = false } }
+    /// The words in `carry` belong to a point that has been handed to a form: only that form takes them. Words from a
+    /// point that was cancelled never become ready, so a form opened by hand cannot pick them up.
+    var carryReady = false
 
     private var loop: SpeechLoop?
     private var hints: [String] = []

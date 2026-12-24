@@ -106,7 +106,29 @@ final class HandsFreeState: ObservableObject {
     func noticeShown() { stoppedNotice = nil }
     /// Forms being built right now (the map counts as covered while any is), so a new session does not turn `covered` off
     /// under one that is about to present.
-    var formsBuilding = 0
+    var formsBuilding = 0 { didSet { settleDropping() } }
+    /// A placed point's form is on its way: set when the capture hands the point over, cleared once the form is up or has
+    /// failed to build. With `formsBuilding` it covers the whole time between the point being placed and its form showing.
+    var formPending = false { didSet { settleDropping() } }
+
+    /// The capture has placed a point and is handing it to a form (called as it does, before the capture is observed idle).
+    /// What was said after "point" now belongs to that form and to no other.
+    func pointHandedToForm() {
+        // Only a point the voice session placed takes the words: a point placed by hand takes none, so words left by a
+        // cancelled spoken point cannot land in its record.
+        let byVoice = on && dropping
+        formPending = true
+        if byVoice && mic.carry != nil { mic.carryReady = true }
+    }
+
+    /// `dropping` is a point being turned into a form. It is over as soon as the capture is idle with nothing on its way to
+    /// a form, however it got there (a failed form, the person cancelling, a layer with nothing to open), so no path has to
+    /// remember to clear it and a later spoken "point" is never refused for a point that is gone.
+    private func settleDropping() {
+        guard dropping, let capture, capture.phase == .idle, !capture.busy, capture.averaging == nil,
+              formsBuilding == 0, !formPending, !formOpen else { return }
+        dropping = false
+    }
     /// Counts the covers that have finished leaving the map, so a message that waited for one is shown then.
     @Published private(set) var coverTick = 0
 
@@ -156,8 +178,11 @@ final class HandsFreeState: ObservableObject {
                     DispatchQueue.main.async { [weak self] in self?.micStopped(.unavailable) }
                 }
                 dropping = false
+                formPending = false
                 mic.clearMapHandler()
             } else {
+                // Words still marked ready were never taken by the form: they go. Words waiting for the next point stay.
+                if mic.carryReady { mic.carry = nil }
                 installMapHandler()
             }
             checkNext()
@@ -230,6 +255,7 @@ final class HandsFreeState: ObservableObject {
         awaitingPick = false
         wantPoint = false
         dropping = false
+        formPending = false
         mic.carry = nil
         template = nil
         mic.clearMapHandler()
@@ -353,6 +379,13 @@ final class HandsFreeState: ObservableObject {
             say(.rejected, "one moment, then say it again", "Busy, say it again")
             return
         }
+        // A form for the last point is still opening: a second point would replace it. Say that it was not taken.
+        settleDropping()
+        if formsBuilding > 0 || formPending || dropping {
+            mic.carry = nil
+            say(.rejected, "the last point is not finished, say it again", "Last point not finished")
+            return
+        }
         dropping = true
         capture.choose(t)
         capture.placeAtFix()
@@ -379,6 +412,7 @@ final class HandsFreeState: ObservableObject {
         // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
         if awaitingPick && capture.phase == .idle { awaitingPick = false }
 
+        settleDropping()
         let warning = capture.accuracyWarning != nil
         let confirming = capture.confirming
         let averaging = capture.averaging != nil
