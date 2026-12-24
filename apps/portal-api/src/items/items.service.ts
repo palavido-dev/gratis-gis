@@ -4156,6 +4156,16 @@ export class ItemsService {
         }
         if (nextData !== undefined) throw new StaleItemRead();
       }
+      // Widening access on a layer is checked against the stored state under the lock: a copy may have
+      // started since the row was read, and a public layer in an open move would be served anonymously.
+      if (
+        item.type === 'data_layer' &&
+        input.access !== undefined &&
+        input.access !== 'private' &&
+        hasOpenMove(locked.data)
+      ) {
+        throw new ConflictException(MOVE_SHARE_MESSAGE);
+      }
       if (item.type === 'data_layer' && nextData !== undefined) {
         nextData = carryLayerSyncVersionsFrom(locked.data, nextData);
       }

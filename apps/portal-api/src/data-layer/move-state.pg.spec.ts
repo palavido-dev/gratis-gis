@@ -14,6 +14,7 @@ import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { MoveStateController } from './move-state.controller.js';
+import { MoveExposureWarningService } from './move-exposure-warning.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -249,5 +250,20 @@ d('move state route', () => {
     runId = undefined;
     await set('one', 'copying', 'none');
     await expect(controller.release(user, ITEM, 'one', { confirm: true })).rejects.toThrow(/Only an abandoned copy/);
+  });
+
+  it('warns about an open move on a layer that is not private, and about nothing else', async () => {
+    const svc = new MoveExposureWarningService(prismaClient as unknown as PrismaService, { shouldRun: () => true } as never);
+    // The layer is private and in copying (from the previous test): nothing to warn about.
+    expect(await svc.findExposed()).toEqual([]);
+    await pool.query(`UPDATE item SET access = 'org' WHERE id = $1`, [ITEM]);
+    expect(await svc.findExposed()).toEqual([ITEM]);
+    // A settled move on a shared layer is fine.
+    await pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,moveState,state}', '"switched"') WHERE id = $1`,
+      [ITEM],
+    );
+    expect(await svc.findExposed()).toEqual([]);
+    await pool.query(`UPDATE item SET access = 'private' WHERE id = $1`, [ITEM]);
   });
 });

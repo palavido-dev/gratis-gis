@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**442 sites** in 88 files. The guard counts the same 442.
+**443 sites** in 89 files. The guard counts the same 443.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 365 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 366 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 221 |
-| system | 134 |
+| system | 135 |
 | external | 9 |
 | org-scoped | 27 |
 | user-scoped | 0 |
@@ -687,6 +687,7 @@ the statement they set up.
 | 371 | `data-layer/move-state.controller.ts:106` | prisma | `liveRows` | observation | item and layer of a move the caller may change in full (replace-import right), scope from `dataLayerScope` | **item-scoped** | Read only, inside the item row lock: counts the live features of the layer so a verified step must have compared exactly that many. All values bound. |
 | 371a | `data-layer/move-start-check.ts:23` | prisma | `isOpenToOthers` (one hop) | item, item_share | the layer's own id and org from the locked item row, in the transaction that starts a move the caller may change in full | **item-scoped** | Read only, inside the item row lock: finds items of the same org whose data mentions the layer, and whether each is shared, so a copy never starts on a layer others can reach. All values bound. |
 | 371b | `data-layer/move-start-check.ts:37` | prisma | `isOpenToOthers` (two hops) | item, item_share | ids found by the one hop query, same org | **item-scoped** | Read only: is any shared item mentioning one of those items (a shared collection pointing at a private map that holds the layer). All values bound. |
+| 371c | `data-layer/move-exposure-warning.service.ts:34` | prisma | `findExposed` | item | none (system sweep, runs as system, read only, log only) | **system** | Finds data layers with an open move whose access is not private and warns in the log with their ids. Returns ids only; no value is user supplied. |
 
 ## Keeping this up to date
 
