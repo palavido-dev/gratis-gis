@@ -46,6 +46,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(401)
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         store[n] = body['value']
+        open(sys.argv[1] + '.puts', 'a').write(n + '\n')
         json.dump(store, open(sys.argv[1], 'w'))
         self.send(200)
 HTTPServer(('127.0.0.1', port), H).serve_forever()
@@ -169,7 +170,10 @@ s = json.load(open(sys.argv[1]))
 assert s['prod-a-b'] == 'x=y', "--update touched a variable it was not asked about"
 PY
 # --from stores values from another file, before the live file changes.
-printf 'POSTGRES_HOST=new.example.org\nA_B=nope\n' >"$T/newvals"
+printf 'POSTGRES_HOST=new.example.org\nA_B=nope\nPOSTGRES_CA_FILE=/etc/new.pem\n' >"$T/newvals"
+if bash "$HERE/gg-vault-update.sh" --from "$T/newvals" POSTGRES_HOST >/dev/null 2>"$T/err"; then fail "--from must refuse a file others can read"; fi
+grep -q 'readable by others' "$T/err" || fail "--from did not say why it refused"
+chmod 600 "$T/newvals"
 bash "$HERE/gg-vault-update.sh" --from "$T/newvals" POSTGRES_HOST >/dev/null
 grep -q '"new.example.org"' "$T/store.json" || fail "--from did not store the value from the given file"
 python3 - "$T/store.json" <<'PY'
@@ -178,8 +182,21 @@ s = json.load(open(sys.argv[1]))
 assert s['prod-a-b'] == 'x=y', "--from touched a variable it was not asked about"
 PY
 grep -q 'POSTGRES_HOST' "$T/gg/infra/.env.prod" && fail "--from must not need or change the live file"
-if bash "$HERE/gg-vault-update.sh" --from "$T/newvals" POSTGRES_PASSWORD >/dev/null 2>&1; then fail "--from must fail for a name that is not in that file"; fi
 if bash "$HERE/gg-vault-update.sh" --from "$T/missing-file" POSTGRES_HOST >/dev/null 2>&1; then fail "--from must fail for a missing file"; fi
+# A misspelt name stops the run before anything is stored.
+: >"$T/store.json.puts"
+printf 'POSTGRES_HOST=other.example.org\nPOSTGRES_CA_FIEL=x.pem\n' >"$T/typo"; chmod 600 "$T/typo"
+if bash "$HERE/gg-vault-update.sh" --from "$T/typo" POSTGRES_HOST,POSTGRES_CA_FILE >/dev/null 2>"$T/err"; then fail "a misspelt name must fail"; fi
+grep -q 'Nothing was changed' "$T/err" || fail "the failure must say nothing was changed"
+[ ! -s "$T/store.json.puts" ] || fail "a misspelt later name must not leave earlier names stored"
+grep -q '"new.example.org"' "$T/store.json" || fail "the vault changed on a failed run"
+# The server settings are stored first, whatever order the names are typed in.
+printf 'ZZ_LAST=1\nPOSTGRES_CA_FILE=/etc/new.pem\nPOSTGRES_HOST=third.example.org\n' >"$T/ordered"; chmod 600 "$T/ordered"
+: >"$T/store.json.puts"
+bash "$HERE/gg-vault-update.sh" --from "$T/ordered" ZZ_LAST,POSTGRES_CA_FILE,POSTGRES_HOST >/dev/null
+[ "$(paste -sd' ' "$T/store.json.puts")" = "prod-postgres-host prod-postgres-ca-file prod-zz-last" ] || fail "order was: $(paste -sd' ' "$T/store.json.puts")"
+# No value is put on a command line (it would show in the process list).
+grep -n 'jq -n --arg' "$HERE/gg-vault-update.sh" && fail "gg-vault-update.sh must not pass values to jq as arguments"
 ok "seed stores, skips existing, overwrites with --force, and gg-vault-update.sh changes only what is named"
 
 echo "all $pass checks passed"

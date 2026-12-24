@@ -354,7 +354,12 @@ integration runs all migrations and partition maintenance this way
   lines (`POSTGRES_HOST=...`, and `POSTGRES_CA_FILE=...` or any other value
   that changes) in a new file with mode 600, run
   `sudo infra/azure/scripts/gg-vault-update.sh --from <that file> POSTGRES_HOST,POSTGRES_CA_FILE`,
-  then edit `infra/.env.prod` to the same values and delete the new file.
+  then edit `infra/.env.prod` to the same values and remove the new file
+  with `shred -u`. The script refuses a file others can read, checks every
+  name before it stores anything, and stores the server settings first. If it
+  stops part way (a Key Vault or network error) it says so, and `doctor.sh`
+  fails while the vault and the file differ: run it again until it prints
+  `Done`, before you edit `infra/.env.prod`.
   `infra/azure/scripts/gg-secrets-check.sh` (also run by `doctor.sh`, which
   fails while the vault and the file differ) confirms that they agree.
   Then set up its private network access and firewall, which are not

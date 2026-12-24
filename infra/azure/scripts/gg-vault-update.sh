@@ -48,6 +48,10 @@ done
 
 die() { echo "gg-vault-update: $*" >&2; exit 1; }
 [ -z "$FROM" ] || [ -r "$FROM" ] || die "cannot read $FROM."
+if [ -n "$FROM" ]; then
+  mode="$(stat -c %a "$FROM")"
+  [ $((8#$mode & 8#077)) -eq 0 ] || die "$FROM is readable by others (mode $mode). Run: chmod 600 $FROM"
+fi
 [ -n "$NAMES" ] || die "name the variables to update, comma separated (see --help)."
 [ -n "$KEY_VAULT_NAME" ] || [ -n "${GG_VAULT_URL:-}" ] || die "KEY_VAULT_NAME is not set in $CONF."
 for tool in curl jq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required."; done
@@ -67,8 +71,30 @@ fi
 secret_name() { printf '%s-%s' "$1" "$(printf '%s' "$2" | tr 'A-Z_' 'a-z-')"; }
 
 IFS=',' read -r -a WANT <<<"$NAMES"
+
+# Store the settings that name the server first, whatever order they were
+# typed in: if this stops part way, the site then fails loudly on the new
+# server instead of running quietly on the old one.
+FIRST=(POSTGRES_HOST POSTGRES_PORT POSTGRES_URL_PARAMS POSTGRES_MIGRATE_URL_PARAMS POSTGRES_CA_FILE DATABASE_URL MIGRATE_DATABASE_URL APP_DATABASE_URL SYSTEM_DATABASE_URL)
+ORDERED=()
+for f in "${FIRST[@]}"; do
+  for var in "${WANT[@]}"; do [ "$var" = "$f" ] && ORDERED+=("$var"); done
+done
 for var in "${WANT[@]}"; do
-  [[ "$var" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "not a variable name: ${var:0:30}"
+  skip=0
+  for f in "${FIRST[@]}"; do [ "$var" = "$f" ] && skip=1; done
+  [ "$skip" -eq 1 ] || ORDERED+=("$var")
+done
+
+# Pass 1: check every name and read every value before anything is stored,
+# so a typo in a later name cannot leave the vault half changed. The request
+# bodies are built here, from standard input, so no value is ever on a
+# command line (where any local user could read it in the process list).
+PLAN="$WORK/plan"
+: >"$PLAN"
+n=0
+for var in "${ORDERED[@]}"; do
+  [[ "$var" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "not a variable name: ${var:0:30}. Nothing was changed."
   found=0
   pairs=("prod:$GRATIS_DIR/infra/.env.prod" "pitr:$GRATIS_DIR/infra/.env.pitr")
   [ -z "$FROM" ] || pairs=("prod:$FROM")
@@ -80,14 +106,19 @@ for var in "${WANT[@]}"; do
     found=1
     value="${line#*=}"
     [ -n "$value" ] || value="__EMPTY__"
-    name="$(secret_name "$prefix" "$var")"
-    if [ "$DRY" -eq 1 ]; then echo "  would store $name"; continue; fi
-    body="$(jq -n --arg v "$value" '{value: $v, contentType: "text/plain"}')"
-    code="$(printf '%s' "$body" | curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X PUT \
-      -H "@$WORK/auth" -H 'Content-Type: application/json' --data @- "${VAULT_URL}/secrets/${name}?${API}")"
-    [ "$code" = "200" ] || die "Key Vault answered $code while storing $name (is the token valid, and does it have Key Vault Secrets Officer?)."
-    echo "  stored $name"
+    n=$((n + 1))
+    printf '%s' "$value" | jq -Rs '{value: ., contentType: "text/plain"}' >"$WORK/body.$n" || die "could not build the request for $var. Nothing was changed."
+    printf '%s\n' "$(secret_name "$prefix" "$var") $n" >>"$PLAN"
   done
-  [ "$found" -eq 1 ] || die "$var is not in ${FROM:-$GRATIS_DIR/infra/.env.prod or .env.pitr}."
+  [ "$found" -eq 1 ] || die "$var is not in ${FROM:-$GRATIS_DIR/infra/.env.prod or .env.pitr}. Nothing was changed."
 done
+
+# Pass 2: store, in that order.
+while read -r name idx; do
+  if [ "$DRY" -eq 1 ]; then echo "  would store $name"; continue; fi
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X PUT \
+    -H "@$WORK/auth" -H 'Content-Type: application/json' --data "@$WORK/body.$idx" "${VAULT_URL}/secrets/${name}?${API}")"
+  [ "$code" = "200" ] || die "Key Vault answered $code while storing $name (is the token valid, and does it have Key Vault Secrets Officer?). Some of the names before it may already be stored: run this again until it prints Done, before you edit infra/.env.prod. doctor.sh fails while the vault and the file differ."
+  echo "  stored $name"
+done <"$PLAN"
 echo "Done. A reboot (or: sudo systemctl restart gratisgis-secrets) now keeps these values."
