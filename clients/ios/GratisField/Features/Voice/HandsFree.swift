@@ -85,9 +85,6 @@ final class HandsFreeState: ObservableObject {
     /// The point's form or the scanner is over the map, as the map screen last said. Read here (not from a copy of the
     /// view) so a message is never shown, or lost, on a stale value.
     var covered = false
-    /// What the map screen's own state says now (a cover is requested or presented), as against `covered`, which only
-    /// goes off once the cover has finished leaving.
-    var coverRequested = false
     /// Counts the covers that have finished leaving the map, so a message that waited for one is shown then.
     @Published private(set) var coverTick = 0
 
@@ -198,6 +195,9 @@ final class HandsFreeState: ObservableObject {
     /// The session was asked for: one point layer starts it, several ask which first.
     func request(points: [CaptureTemplate], capture: CaptureModel) {
         problem = nil
+        // Asked for from the map's menu, so nothing covers the map now: a cover whose dismissal never arrived cannot
+        // leave this stuck on.
+        covered = false
         // With nothing to drop points on, say that first: no language pack would not help.
         if points.isEmpty {
             problemIsStop = false
@@ -445,16 +445,7 @@ struct HandsFreeHooks: ViewModifier {
             // An alert cannot be shown from the map while the form covers it, so it waits there until the form is closed.
             .onReceive(state.$problem) { p in takeProblem(p) }
             // Covered goes on here and off only when the cover has finished leaving (`coverDismissed`).
-            .onChange(of: covered) { now in
-                state.coverRequested = now
-                if now { state.covered = true; return }
-                // Safety net: a cover that never presented has no onDismiss, so `covered` cannot stay on for good.
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    if !state.coverRequested, state.covered { state.coverDismissed() }
-                }
-            }
-            .onAppear { state.covered = covered }
+            .onChange(of: covered) { if $0 { state.covered = true } }
             // The cover has finished leaving (the map screen says so from the cover's own onDismiss).
             .onReceive(state.$coverTick.dropFirst()) { _ in takeProblem(state.problem) }
             .alert(String(localized: shownIsStop ? "voice_problem_stopped_title" : "voice_problem_title"), isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
