@@ -498,14 +498,6 @@ public class MapBuilderTests
     }
 
     [Fact]
-    public void FindsTheLayerIdByIndex()
-    {
-        using var doc = JsonDocument.Parse("""{"data":{"version":3,"layers":[{"id":"roads"},{"id":"signs"}]}}""");
-        Assert.Equal("signs", MapBuilder.LayerIdAt(doc.RootElement, 1));
-        Assert.Null(MapBuilder.LayerIdAt(doc.RootElement, 2));
-    }
-
-    [Fact]
     public void ZoomForScaleIsSane()
     {
         Assert.InRange(MapBuilder.ZoomForScale(559082264.0287178, 0), -0.01, 0.01);

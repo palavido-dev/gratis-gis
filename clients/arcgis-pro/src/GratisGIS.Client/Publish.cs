@@ -244,15 +244,6 @@ public static class MapBuilder
         ["access"] = new Dictionary<string, object?> { ["policy"] = "inherit", ["entries"] = Array.Empty<string>() },
     };
 
-    /// <summary>The id of layer <paramref name="index"/> inside a data layer item's data, or null.</summary>
-    public static string? LayerIdAt(JsonElement item, int index)
-    {
-        if (item.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object &&
-            d.TryGetProperty("layers", out var arr) && arr.ValueKind == JsonValueKind.Array && index >= 0 && index < arr.GetArrayLength())
-            return arr[index].TryGetProperty("id", out var id) ? id.GetString() : null;
-        return null;
-    }
-
     /// <summary>Web Mercator zoom for a map scale denominator at a latitude (96 dpi screen).</summary>
     public static double ZoomForScale(double scale, double latitudeDeg)
     {

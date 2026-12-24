@@ -328,16 +328,20 @@ internal sealed class PublishMapButton : ProButton
                     if (source is { } k)
                     {
                         var detail = await api.GetAsync(k.ItemId, ct);
-                        layerKey = MapBuilder.LayerIdAt(detail, k.LayerIndex ?? 0)
-                            ?? throw new PortalException($"\"{layer.Name}\" points at a layer the portal does not have any more.");
+                        var title = detail.TryGetProperty("title", out var tt) && tt.GetString() is { } ts ? ts : "";
+                        // Pro's layer number is the portal's own number for the layer, not its place in the list.
+                        var numbering = await LayerNumbering.FetchAsync(session.Client!, k.ItemId, title, ct);
+                        layerKey = (k.LayerIndex is { } number ? LayerNumbering.LayerIdFor(numbering, number) : LayerNumbering.OnlyLayerId(numbering))
+                            ?? throw new PortalException(LayerNumbering.NotFoundMessage(layer.Name));
                         itemId = k.ItemId;
                     }
                     else if (found.Count > 0 && choice.Reuse[offerIndex++] is { } existing)
                     {
                         // Same feature class, already on the portal: point the map at it. Nothing is uploaded or changed in the source.
-                        var detail = await api.GetAsync(existing.Id, ct);
-                        layerKey = MapBuilder.LayerIdAt(detail, 0)
-                            ?? throw new PortalException($"The portal layer \"{existing.Title}\" has no layers in it.");
+                        // Offered only when it holds exactly one layer, so that layer is the one.
+                        var numbering = await LayerNumbering.FetchAsync(session.Client!, existing.Id, existing.Title, ct);
+                        layerKey = LayerNumbering.OnlyLayerId(numbering)
+                            ?? throw new PortalException(LayerNumbering.NotFoundMessage(existing.Title));
                         itemId = existing.Id;
                         notes.Add($"{layer.Name}: used the layer already on the portal ({existing.Describe()}). Edits in the database since then are not in it.");
                     }

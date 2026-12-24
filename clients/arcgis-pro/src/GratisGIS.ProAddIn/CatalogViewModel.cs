@@ -145,33 +145,22 @@ internal sealed class CatalogViewModel : DockPane
         var item = Selected!.Item;
         var client = Session.Client!;
         var portal = Session.PortalUrl!;
-        var detail = await new ItemsApi(client).GetAsync(item.Id, ct);
-        var layers = LayerTitles(detail);
+        // The portal's own list of layers, each with the number Pro must use. Not the position in the item's list.
+        var layers = await LayerNumbering.FetchAsync(client, item.Id, item.Title, ct);
+        if (layers.Count == 0) throw new PortalException("This item has no layers to add.");
         Status = $"Adding {item.Title}...";
         await QueuedTask.Run(() =>
         {
             var map = MapView.Active?.Map ?? throw new PortalException("Open a map first, then add the layer.");
-            for (var i = 0; i < layers.Count; i++)
+            foreach (var layer in layers)
             {
                 // A plain URL: no token in the project file. Pro asks for a sign-in the first time.
-                var url = FeatureServer.LayerUrl(portal, item.Id, item.Title, i);
-                var name = layers.Count == 1 ? item.Title : $"{item.Title} - {layers[i]}";
+                var url = FeatureServer.LayerUrl(portal, item.Id, item.Title, layer.Number);
+                var name = layers.Count == 1 ? item.Title : $"{item.Title} - {(layer.Name.Length > 0 ? layer.Name : "layer " + layer.Number)}";
                 LayerFactory.Instance.CreateLayer<FeatureLayer>(new FeatureLayerCreationParams(new Uri(url)) { Name = name }, map);
             }
         });
         Status = $"Added {item.Title} to the map. If Pro asks you to sign in, use your user name ({Session.Username}) and a personal API key as the password.";
-    }
-
-    /// <summary>Layer titles inside a data layer item, in the order the FeatureServer numbers them.</summary>
-    internal static List<string> LayerTitles(JsonElement item)
-    {
-        var titles = new List<string>();
-        if (item.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object &&
-            d.TryGetProperty("layers", out var arr) && arr.ValueKind == JsonValueKind.Array)
-            foreach (var l in arr.EnumerateArray())
-                titles.Add(l.TryGetProperty("title", out var t) && t.GetString() is { Length: > 0 } s ? s : (l.TryGetProperty("id", out var id) ? id.GetString() ?? "layer" : "layer"));
-        if (titles.Count == 0) titles.Add("layer");
-        return titles;
     }
 }
 
