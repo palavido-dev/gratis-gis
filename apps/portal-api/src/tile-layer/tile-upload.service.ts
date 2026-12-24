@@ -22,6 +22,7 @@ import {
   assertGrantRate,
   assertLargeGrantRoom,
   recordUploadGrant,
+  releaseUploadGrant,
   withLargeGrantLock,
 } from '../storage/key-ownership.js';
 import { isKeyOfKind, keyOrgId, orgOwner, storageKey } from '../storage/object-keys.js';
@@ -294,6 +295,8 @@ export class TileUploadService {
       }
       throw err;
     }
+    // The store has joined the parts: this upload no longer counts toward the person's open-upload limit.
+    await releaseUploadGrant(this.prisma, claims.key);
     return {
       storageKey: claims.key,
       storageUrl: StorageService.privateApiUrl(KIND, claims.key),
@@ -306,6 +309,7 @@ export class TileUploadService {
     const claims = this.claimsFor(user, handle);
     const owner = orgOwner(user.orgId);
     await this.storage.abortMultipartUpload(claims.key, owner, claims.upl);
+    await releaseUploadGrant(this.prisma, claims.key);
     // Not a plain delete: a handle lives 24 hours, so the file may by now
     // be in an item. Keep it when anything still points at it.
     await deleteIfUnreferenced(this.prisma, this.storage, claims.key, owner);
@@ -331,6 +335,7 @@ export class TileUploadService {
         // Unknown start time counts as fresh.
         if (!u.initiated || now - u.initiated.getTime() < ABANDONED_UPLOAD_MS) continue;
         await this.storage.abortMultipartUpload(u.key, SWEEP_OWNER, u.uploadId);
+        await releaseUploadGrant(this.prisma, u.key);
         aborted += 1;
       }
     } catch (err) {

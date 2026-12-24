@@ -87,6 +87,14 @@ export function maxOpenUploadBytes(
 }
 
 const GB = 1024 ** 3;
+/** A wait in words: "about a minute", "about 12 minutes", "about 3 hours". */
+function waitText(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes === 1) return 'about a minute';
+  if (minutes < 90) return `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return `about ${hours} hours`;
+}
 const gbText = (bytes: number): string => `${Math.max(0.1, Math.round((bytes / GB) * 10) / 10)} GB`;
 
 /**
@@ -122,7 +130,7 @@ async function assertOpenUploadBytes(
   });
   const waitMs = soonest ? soonest.expiresAt.getTime() - Date.now() : PRESIGN_WINDOW_MS;
   throw new GrantRateError(
-    `You have ${gbText(open)} of large uploads in progress and this one adds ${gbText(sizeBytes)}, which is over the limit of ${gbText(cap)}. Finish or cancel an upload that is still running, or wait a few minutes for unfinished ones to expire, then try again.`,
+    `You have ${gbText(open)} of large uploads in progress and this one adds ${gbText(sizeBytes)}, which is over the limit of ${gbText(cap)}. Finish or cancel an upload that is still running, which frees its room at once, or try again in ${waitText(waitMs)}, when your earliest unfinished upload expires.`,
     Math.max(1, Math.ceil(waitMs / 1000)),
   );
 }
@@ -273,6 +281,15 @@ export async function recordUploadGrant(
       where: { createdAt: { lt: new Date(Date.now() - GRANT_TTL_MS) } },
     })
     .catch(() => undefined);
+}
+
+/**
+ * An upload for `key` is over (finished, cancelled or swept): its bytes stop counting toward the person's
+ * open-upload limit. Call this only after the store has confirmed the complete, abort or sweep, never before.
+ * The grant row stays, because attach paths still need it to accept the key. Best effort.
+ */
+export async function releaseUploadGrant(prisma: GrantDb, key: string): Promise<void> {
+  await prisma.storageUploadGrant.updateMany({ where: { key }, data: { sizeBytes: 0n } }).catch(() => undefined);
 }
 
 /**

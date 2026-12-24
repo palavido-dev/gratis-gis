@@ -43,6 +43,7 @@ function build(
       aggregate: jest.fn(async () => ({ _sum: { sizeBytes: null } })),
       findFirst: jest.fn(async () => null),
       create: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
       deleteMany: jest.fn(async () => ({})),
     },
     $queryRaw: jest.fn(async () => [{ n: 0 }]),
@@ -140,10 +141,15 @@ describe('TileUploadService', () => {
   });
 
   it('completes a whole upload and returns what finalize needs', async () => {
-    const { svc, storage } = build([{ partNumber: 1, etag: 'e1', size: 1000 }]);
+    const { svc, storage, prisma: h } = build([{ partNumber: 1, etag: 'e1', size: 1000 }]);
     const { handle } = await svc.startFor(USER, 'a.pmtiles', 1000);
     const out = await svc.complete(USER, handle);
     expect(storage.completeMultipartUpload).toHaveBeenCalled();
+    // The finished upload stops counting toward the person's open-upload limit.
+    expect((h.storageUploadGrant as { updateMany: jest.Mock }).updateMany).toHaveBeenCalledWith({
+      where: { key: out.storageKey },
+      data: { sizeBytes: 0n },
+    });
     expect(out.fileName).toBe('a.pmtiles');
     expect(out.sizeBytes).toBe(1000);
     expect(out.storageKey).toMatch(/^item-tile-layer\/o\//);
