@@ -26,6 +26,16 @@ const SECRET = 'S3CR3T-access-key-value-0001';
 const KEY_PASS = 'my key file passphrase 0002';
 const DAY = 24 * 60 * 60 * 1000;
 const NAME1 = 'backup-2026-11-24T02-00-00-000-aaaaaaaa.tar.gz';
+// The fixtures carry fixed dates (2026-11-24). Retention and "older than the
+// window" checks compare them with the clock, so with the real clock these
+// tests stop passing 30 days after the date in the names. Only Date is faked
+// (everything else keeps running), and it starts a day after those dates.
+const TEST_NOW = new Date('2026-11-25T02:00:00.000Z');
+const FAKE_ONLY_DATE = [
+  'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+  'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+  'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+] as const;
 
 async function collect(it: AsyncIterable<unknown>): Promise<Buffer> {
   const out: Buffer[] = [];
@@ -94,6 +104,7 @@ describe('OffsiteService', () => {
   }
 
   beforeEach(() => {
+    jest.useFakeTimers({ now: TEST_NOW, doNotFake: [...FAKE_ONLY_DATE] });
     for (const k of ENV_KEYS) saved[k] = process.env[k];
     key = generateOffsiteKeyPair();
     Object.assign(process.env, {
@@ -141,6 +152,7 @@ describe('OffsiteService', () => {
 
   afterEach(() => {
     s3.release();
+    jest.useRealTimers();
     jest.restoreAllMocks();
     for (const k of ENV_KEYS) {
       if (saved[k] === undefined) delete process.env[k];
@@ -437,7 +449,11 @@ describe('OffsiteService', () => {
     expect(handle).toBeDefined();
     expect(runs[0]!.offsiteStatus).toBe('running');
     const first = runs[0]!.offsiteHeartbeatAt as Date;
-    await new Promise((r) => setTimeout(r, 150));
+    // The clock is frozen (see TEST_NOW), so move it on with the real wait.
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 30));
+      jest.setSystemTime(Date.now() + 30);
+    }
     expect(runs[0]!.offsiteStatus).toBe('running');
     expect((runs[0]!.offsiteHeartbeatAt as Date).getTime()).toBeGreaterThan(first.getTime());
     s3.release();

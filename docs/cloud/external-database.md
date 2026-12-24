@@ -90,12 +90,65 @@ verifies it. To check the server's identity everywhere:
 `verify-full` (or a certificate) without the migration line above, and prints
 the line to add. Both `deploy.sh` and `doctor.sh` warn when the mode is
 anything but `verify-full`.
-`infra/external-db-tls.test.sh` checks these settings against a server with a
-private CA: for psql, the portal's Node driver, Keycloak's JDBC driver and
-Prisma, the right CA connects and a different CA, no CA and a wrong host
-name are refused. What is not covered is Azure's own certificate chain
-(its root certificates change over time); that is part of the trial on a
-real server. Keycloak is tested through its driver, not the full container.
+
+What the CA file does and does not do depends on the server. With a private
+CA, only the file makes a connection work, so a different CA, no CA and a wrong
+host name are all refused (`infra/external-db-tls.test.sh` checks this for
+psql, the portal's Node driver, Keycloak's JDBC driver and Prisma). Azure
+Database for PostgreSQL uses public root certificates, so on Azure the file
+is not what lets a client connect, and "no CA is refused" does not hold:
+
+- psql, `pg_dump`, `pg_restore` and Keycloak: connect with the root bundle
+  and refuse a wrong host name, as tested on a real server.
+- The portal's Node driver trusts public roots on its own, so it connects
+  without the file too. Its host name check is what protects you.
+- Prisma (migrations) connected on a real server even with an unrelated CA
+  file. Treat its check as weaker than the others and rely on the private
+  database subnet.
+
+The certificate file is therefore a way to restrict trust to the two roots
+below where the client honors it, not a guarantee for every client. Keycloak
+is tested through its driver, not the full container.
+
+The bundle holds two roots. Download each file from its publisher and check
+the SHA-1 thumbprint (below) before you trust it:
+
+- DigiCert Global Root G2:
+  https://cacerts.digicert.com/DigiCertGlobalRootG2.crt,
+  thumbprint `DF3C24F9BFD666761B268073FE06D1CC8D4F82A4`
+  (the publisher's page is https://knowledge.digicert.com/general-information/digicert-trusted-root-authority-certificates)
+- Microsoft RSA Root Certificate Authority 2017:
+  https://www.microsoft.com/pkiops/certs/Microsoft%20RSA%20Root%20Certificate%20Authority%202017.crt,
+  thumbprint `73A5E64A3BFF8316FF0EDCCC618A906E4EAE4D74`
+  (index: https://www.microsoft.com/pkiops/docs/repository.htm)
+
+Both `.crt` files are DER, not PEM. Convert each, check it, and join them:
+
+```bash
+openssl x509 -inform DER -in DigiCertGlobalRootG2.crt -out g2.pem
+openssl x509 -inform DER -in "Microsoft RSA Root Certificate Authority 2017.crt" -out msroot.pem
+openssl x509 -noout -fingerprint -sha1 -in g2.pem     # compare with the thumbprint
+openssl x509 -noout -fingerprint -sha1 -in msroot.pem
+cat g2.pem msroot.pem | sudo tee /etc/gratisgis/azure-db-ca.pem >/dev/null   # then POSTGRES_CA_FILE=/etc/gratisgis/azure-db-ca.pem
+```
+
+Microsoft lists which roots Azure services use at
+https://learn.microsoft.com/azure/security/fundamentals/azure-ca-details.
+Roots rotate, so check that page when you rebuild the file.
+
+**Key Vault installs: change the vault too.** On an Azure install, the vault
+values replace `infra/.env.prod` at every boot. Turning on certificate
+checking only in the file is undone by the next reboot, which silently goes
+back to `sslmode=require`. After editing `POSTGRES_URL_PARAMS`,
+`POSTGRES_MIGRATE_URL_PARAMS` or any other setting, store the new values in the
+vault as well:
+
+```bash
+sudo infra/azure/scripts/gg-vault-update.sh POSTGRES_URL_PARAMS,POSTGRES_MIGRATE_URL_PARAMS
+```
+
+`doctor.sh` lists, by name only, every variable that differs between the vault
+and `.env.prod` (the same check is `infra/azure/scripts/gg-secrets-check.sh`).
 
 ## On Azure: let the template create the server
 
@@ -122,7 +175,9 @@ database port from the app subnet. Transport is pinned to TLS 1.2 or newer.
 `sslmode=require` encrypts but does not check the server's identity; the
 target for a real install is `verify-full` with a certificate file that holds
 both of the roots Azure uses (DigiCert Global Root G2 and Microsoft RSA Root
-CA 2017, because they rotate), as in "Encryption" above.
+Certificate Authority 2017, because they rotate), as in "Encryption" above,
+including what that does and does not check for each client. Store the
+settings in Key Vault too, or a reboot undoes them.
 
 Geo-redundant backup (`pgGeoRedundantBackup`) is a decision to make before
 creating the server you will keep: it cannot be changed afterwards. It is off
@@ -292,7 +347,15 @@ integration runs all migrations and partition maintenance this way
   change `POSTGRES_HOST` (and the certificate, if its name changes) to the
   new server; set up its private network access and firewall, which are not
   copied; and check that the portal's logins came across (they do, because
-  the whole server is restored).
+  the whole server is restored). A restored server sits **outside the
+  template**: its server parameters come back as Azure's defaults (in the
+  trial, 10 of the template's 20, among them `log_parameter_max_length`, which
+  at its default lets logged statements carry people's data), and its backup
+  and alert settings need checking too. Before pointing the portal at it, run
+  `infra/azure/scripts/gg-pg-params.sh --check <group> <server>` and then
+  `--apply` where the Azure CLI is signed in; the list is read from the
+  template, so the two cannot differ. `doctor.sh` warns on any difference
+  and fails on `log_parameter_max_length`.
   The check counts database migrations only. Data the new version writes
   when it starts (one-time backfills) is not counted; it is additive, and the
   old version ignores it.

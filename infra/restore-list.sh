@@ -137,7 +137,11 @@ awk '
       schema = rest; sub(/^.* /, "", schema)
       kind = rest; sub(/ [^ ]+$/, "", kind)
       sub(/ [^ ]*$/, "", tail)                       # drop the owner
-      sub(/\(.*$/, "", tail)                         # the dump names arguments differently in grants
+      # A grant lists argument names ("name(p_scope text)") where the
+      # definition lists only types ("name(text)"), so they are matched by
+      # name. Two overloads of one function would share the grants of either;
+      # there is none among our own functions today.
+      sub(/\(.*$/, "", tail)
       defined[class(kind) "|" schema "|" tail] = 1
     }
     next

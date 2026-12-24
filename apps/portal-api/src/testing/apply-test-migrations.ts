@@ -36,7 +36,9 @@ export function rewritePartitionMigration(sql: string): string {
   const head = sql
     .slice(0, cut)
     .replace(/CREATE SCHEMA IF NOT EXISTS partman;\s*/g, '')
-    .replace(/CREATE EXTENSION IF NOT EXISTS pg_partman SCHEMA partman;\s*/g, '');
+    .replace(/CREATE EXTENSION IF NOT EXISTS pg_partman SCHEMA partman;\s*/g, '')
+    // The same statement after prisma/guard-extensions.mjs has wrapped it.
+    .replace(/DO \$gg_ext\$ BEGIN IF NOT EXISTS \(SELECT 1 FROM pg_extension WHERE extname = 'pg_partman'\)[\s\S]*?END \$gg_ext\$;\s*/g, '');
   const partitions = `
 DO $$
 DECLARE
