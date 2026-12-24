@@ -51,6 +51,7 @@ import { RestoreDiffService } from './restore-diff.service.js';
 import { RestoreSearchService, type SearchFilters } from './restore-search.service.js';
 import {
   RESTORE_APPLY_MAX,
+  RESTORE_JOB_MAX,
   RestoreApplyService,
   type RestoreSelection,
 } from './restore-apply.service.js';
@@ -152,7 +153,7 @@ export class RestoreApplyDto {
   /** Choose by list ... */
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(500)
+  @ArrayMaxSize(RESTORE_JOB_MAX)
   @IsUUID(undefined, { each: true })
   entities?: string[];
   /** ... or by the search's filters, less the records in `exclude`. */
@@ -236,7 +237,7 @@ export class RestoreController {
     @Param('layerId') layerId: string,
   ) {
     await this.authorize(user, itemId, layerId);
-    return { available: true, maxRecords: RESTORE_APPLY_MAX };
+    return { available: true, maxRecords: RESTORE_JOB_MAX, directRecords: RESTORE_APPLY_MAX };
   }
 
   @AllowWhenReadOnly()
@@ -504,5 +505,19 @@ export class RestoreController {
   ) {
     await this.authorize(user, itemId, layerId);
     return this.applier.undo(user, rid, itemId, layerId);
+  }
+
+  /** Stops a restore that waits or runs in the background. */
+  @Post('runs/:rid/cancel')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  async cancel(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('rid') rid: string,
+  ) {
+    await this.authorize(user, itemId, layerId);
+    return this.applier.cancel(user, rid, itemId, layerId);
   }
 }

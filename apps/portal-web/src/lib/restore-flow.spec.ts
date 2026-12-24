@@ -11,6 +11,8 @@ import {
   leftAloneLines,
   periodZoneLabel,
   moveSummary,
+  runIsActive,
+  runProgress,
   wrapLongitude,
   showPlace,
   showValue,
@@ -317,6 +319,30 @@ describe('limits, others and zones', () => {
     );
     expect(moveSummary(a, a, 'metric')).toBeNull();
     expect(moveSummary(a, null, 'metric')).toBeNull();
+  });
+});
+
+describe('background restores', () => {
+  it('knows which runs are still going and how far they are', () => {
+    const counts = { selected: 600, restored: 250, partly: 0, skipped: 10 };
+    expect(runIsActive({ status: 'queued' })).toBe(true);
+    expect(runIsActive({ status: 'undoing' })).toBe(true);
+    expect(runIsActive({ status: 'applied' })).toBe(false);
+    expect(runIsActive({ status: 'cancelled' })).toBe(false);
+    expect(runProgress({ status: 'applying', counts, undoProgress: null })).toEqual({
+      done: 260,
+      total: 600,
+    });
+    expect(
+      runProgress({ status: 'queued', counts: { selected: 600 }, undoProgress: null }),
+    ).toEqual({
+      done: 0,
+      total: 600,
+    });
+    expect(
+      runProgress({ status: 'undoing', counts, undoProgress: { done: 100, total: 590 } }),
+    ).toEqual({ done: 100, total: 590 });
+    expect(runProgress({ status: 'applied', counts, undoProgress: null })).toBeNull();
   });
 });
 
