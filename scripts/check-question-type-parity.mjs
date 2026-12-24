@@ -39,6 +39,9 @@ const SCHEMA = 'packages/form-schema/src/index.ts';
 const WEB = 'apps/portal-web/src/components/form-runtime.tsx';
 const ANDROID = 'clients/android/feature/forms/src/main/kotlin/org/gratisgis/field/feature/forms/model/FormModel.kt';
 const IOS = 'clients/ios/GratisField/Core/Forms/FormModel.swift';
+const ANDROID_SCREEN = 'clients/android/feature/forms/src/main/kotlin/org/gratisgis/field/feature/forms/ui/FormContent.kt';
+const IOS_SCREEN = 'clients/ios/GratisField/Features/Forms/QuestionBody.swift';
+const IOS_SCREEN_ALSO = 'clients/ios/GratisField/Features/Forms/FormContentView.swift';
 const EXCEPTIONS = 'docs/question-type-exceptions.json';
 
 /** Types a renderer deliberately does not draw as an input. */
@@ -56,10 +59,50 @@ export function uncapturableTypes(schemaSource) {
   return [...m[1].matchAll(/'([a-z-]+)'/g)].map((x) => x[1]);
 }
 
+/** Types whose `case` in the web renderer only draws the "cannot be collected yet" placeholder. */
+export function placeholderTypes(rendererSource) {
+  const out = new Set();
+  const re = /((?:case '[a-z-]+':\s*)+)return\s*\(?\s*<[^>]*>\s*This kind of answer cannot be collected/g;
+  for (const m of rendererSource.matchAll(re)) {
+    for (const t of m[1].matchAll(/case '([a-z-]+)':/g)) out.add(t[1]);
+  }
+  return out;
+}
+
 export function webGaps(types, schemaSource, rendererSource) {
   const uncapturable = new Set(uncapturableTypes(schemaSource));
+  const placeholder = placeholderTypes(rendererSource);
   const cased = new Set([...rendererSource.matchAll(/case '([a-z-]+)':/g)].map((x) => x[1]));
-  return types.filter((t) => uncapturable.has(t) || !cased.has(t));
+  // A placeholder is not an answer: a type that only draws one is a gap even once it leaves the uncapturable list.
+  return types.filter((t) => uncapturable.has(t) || placeholder.has(t) || !cased.has(t));
+}
+
+/** Kinds a phone's kindOf hands out that are not drawn as an input of their own. */
+const STRUCTURAL_KINDS = new Set(['UNSUPPORTED', 'SKIPPED', 'GROUP', 'REPEAT', 'PAGE', 'unsupported', 'skipped', 'group', 'repeatGroup', 'page']);
+
+/** Kinds `kindOf` can return for a type, from every right-hand side. */
+export function androidKinds(source) {
+  const body = kindOfBody(source, /internal fun kindOf\(/, /\/\*\*[^*]|\n  (?:internal |private )?fun /);
+  return new Set([...body.matchAll(/QuestionKind\.([A-Z_]+)/g)].map((m) => m[1]).filter((k) => !STRUCTURAL_KINDS.has(k)));
+}
+
+export function iosKinds(source) {
+  const body = kindOfBody(source, /static func kindOf\(/, /\/\/\/ |\n    static func /);
+  const out = new Set();
+  for (const line of body.split('\n')) {
+    const m = /\breturn\s+(.*)$/.exec(line);
+    if (m) for (const k of m[1].matchAll(/(?<![A-Za-z0-9_])\.([a-z][A-Za-z]*)\b/g)) out.add(k[1]);
+  }
+  return new Set([...out].filter((k) => !STRUCTURAL_KINDS.has(k)));
+}
+
+/** Kinds that kindOf returns but the screen code never mentions: a question the form could read but not draw. */
+export function undrawnAndroid(kinds, screenSource) {
+  return [...kinds].filter((k) => !new RegExp(`QuestionKind\\.${k}\\b`).test(screenSource)).sort();
+}
+
+export function undrawnIos(kinds, screenSource) {
+  return [...kinds].filter((k) => !new RegExp(`case\\s+[^:\\n]*\\.${k}\\b`).test(screenSource)).sort();
 }
 
 /** The text of `kindOf`: from its declaration to the next doc comment or function. */
@@ -178,6 +221,10 @@ export function gather() {
       android: androidGaps(types, readText(ANDROID)),
       ios: iosGaps(types, readText(IOS)),
     },
+    undrawn: {
+      android: undrawnAndroid(androidKinds(readText(ANDROID)), readText(ANDROID_SCREEN)),
+      ios: undrawnIos(iosKinds(readText(IOS)), `${readText(IOS_SCREEN)}\n${readText(IOS_SCREEN_ALSO)}`),
+    },
   };
 }
 
@@ -194,6 +241,13 @@ function selfTest() {
   assert(uncapturableTypes(schema).join() === 'route', 'uncapturable list');
   const web = webGaps(types, schema, "case 'text': case 'video': case 'hidden': case 'route': case 'photo': case 'select-one':");
   assert(sorted(web).join() === 'banner,route', `web gaps: ${web}`);
+  assert(placeholderTypes("case 'geotrace': case 'route': return ( <div className=\"x\"> This kind of answer cannot be collected yet").has('geotrace'), 'placeholder detection');
+  const web2 = webGaps(['geotrace', 'text'], "const X = [\n 'text', ]; export const UNCAPTURABLE_QUESTION_TYPES = new Set<QuestionType>([\n])", "case 'text': return null; case 'geotrace': return ( <div className=\"p\"> This kind of answer cannot be collected yet");
+  assert(web2.join() === 'geotrace', `a placeholder-only type must stay a web gap: ${web2}`);
+  assert(undrawnAndroid(new Set(['PHOTO', 'RANKING']), 'QuestionKind.PHOTO -> X()').join() === 'RANKING', 'android undrawn');
+  assert(undrawnIos(new Set(['photo', 'ranking']), 'case .photo where x:\n').join() === 'ranking', 'ios undrawn');
+  assert([...androidKinds('internal fun kindOf(\n  when (type) {\n "a" -> QuestionKind.TEXT\n "b" -> QuestionKind.UNSUPPORTED\n }\n\n  /** x */')].join() === 'TEXT', 'android kinds');
+  assert([...iosKinds('static func kindOf(\n case "a": return hasX ? .selectOne : .unsupported\n\n    /// x')].join() === 'selectOne', 'ios kinds');
   const kt = [
     'internal fun kindOf(',
     '    when (type) {',
@@ -237,7 +291,7 @@ function selfTest() {
 function main() {
   const args = process.argv.slice(2);
   if (args.includes('--self-test')) return selfTest();
-  const { found } = gather();
+  const { found, undrawn } = gather();
   if (args.includes('--print')) {
     const out = {
       web: sorted(found.web.filter((g) => !isSituation(g))),
@@ -254,6 +308,8 @@ function main() {
   }
   const listed = JSON.parse(readText(EXCEPTIONS));
   const bad = problems(found, listed);
+  for (const k of undrawn.android) bad.push(`android: kindOf returns ${k} but ${ANDROID_SCREEN} never draws it. A type needs a real screen, not only a parser.`);
+  for (const k of undrawn.ios) bad.push(`ios: kindOf returns .${k} but ${IOS_SCREEN} and ${IOS_SCREEN_ALSO} never draws it. A type needs a real screen, not only a parser.`);
   if (bad.length > 0) {
     console.error('Question types are not answerable everywhere:\n');
     for (const b of bad) console.error(`  - ${b}`);
@@ -262,7 +318,8 @@ function main() {
   }
   const types = new Set([...found.web, ...found.android, ...found.ios].filter((g) => !isSituation(g)));
   const situations = new Set([...found.android, ...found.ios].filter(isSituation));
-  console.log(`question types ok: ${types.size} listed gap${types.size === 1 ? '' : 's'} (types, per surface and inside repeats), ${situations.size} pick-list situation${situations.size === 1 ? '' : 's'}`);
+  const entries = [listed.web, listed.android, listed.ios].reduce((n, l) => n + (l?.length ?? 0), 0);
+  console.log(`question types ok: ${types.size} distinct gaps, ${entries} entries in all (web, Android, iPhone), ${situations.size} pick-list situation${situations.size === 1 ? '' : 's'}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
