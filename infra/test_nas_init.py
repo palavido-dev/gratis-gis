@@ -212,9 +212,9 @@ class ResolveUrlsTests(unittest.TestCase):
     def test_check_admin_password(self):
         check = self.mod.check_admin_password
         self.assertEqual(check("my garden map 2026", "my garden map 2026"), "")
-        self.assertIn("10", check("short", "short"))
+        self.assertIn("12", check("short", "short"))
         self.assertIn("not the same", check("my garden map 2026", "my garden map 2025"))
-        self.assertIn("easy to guess", check("password12", "password12"))
+        self.assertIn("easy to guess", check("password1234", "password1234"))
 
     def test_setup_questions_only_for_interactive_lan(self):
         import os

@@ -96,6 +96,9 @@ fi
 
 if [[ -n "${RESET_PASSWORD:-}" ]]; then
   NEW_PW="$RESET_PASSWORD"
+  if [[ "${#NEW_PW}" -lt 12 ]]; then
+    die "RESET_PASSWORD is shorter than 12 characters. Portal passwords need at least 12 (and at most 128). Choose a longer one, or leave RESET_PASSWORD unset to get a generated password."
+  fi
 else
   NEW_PW="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"
 fi

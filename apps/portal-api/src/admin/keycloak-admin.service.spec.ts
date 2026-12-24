@@ -493,3 +493,59 @@ describe('KeycloakAdminService.createOidcProvider default role', () => {
     expect(roleMapperValue()).toBe('contributor');
   });
 });
+
+describe('KeycloakAdminService.ensurePasswordPolicy', () => {
+  const realFetch = globalThis.fetch;
+  let svc: KeycloakAdminService;
+  let puts: Array<Record<string, unknown>>;
+
+  beforeEach(() => {
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = {
+      accessToken: 'token',
+      expiresAt: Date.now() + 60_000,
+    };
+    puts = [];
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  function realm(rep: Record<string, unknown>, putStatus = 204): void {
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(null, { status: putStatus });
+      }
+      return new Response(JSON.stringify(rep), { status: 200 });
+    }) as unknown as typeof fetch;
+  }
+
+  it('sets the rules on a realm without any, keeping its other attributes', async () => {
+    realm({ attributes: { frontendUrl: 'https://x' } });
+    await expect(svc.ensurePasswordPolicy()).resolves.toBe(true);
+    expect(puts).toHaveLength(1);
+    expect(puts[0]!.passwordPolicy).toBe('length(12) and maxLength(128) and notUsername and notEmail');
+    expect(puts[0]!.attributes).toEqual({ frontendUrl: 'https://x', 'gratis.passwordPolicy': 'set' });
+  });
+
+  it('leaves a policy the operator already set', async () => {
+    realm({ passwordPolicy: 'length(8)', attributes: {} });
+    await expect(svc.ensurePasswordPolicy()).resolves.toBe(false);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('does not set the rules again after they were set or opted out', async () => {
+    realm({ passwordPolicy: '', attributes: { 'gratis.passwordPolicy': 'off' } });
+    await expect(svc.ensurePasswordPolicy()).resolves.toBe(false);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('reports a refused update', async () => {
+    realm({}, 403);
+    await expect(svc.ensurePasswordPolicy()).rejects.toThrow(/403/);
+  });
+});
