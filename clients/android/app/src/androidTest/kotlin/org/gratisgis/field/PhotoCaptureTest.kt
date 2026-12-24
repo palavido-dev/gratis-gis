@@ -647,7 +647,15 @@ class PhotoCaptureTest {
     assertEquals("only the draft with no queued record stays", listOf(other), left)
   }
 
-  private val entryRecord = """{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"bbb","note":"two"},{"_eid":"ccc","note":"three"}]}"""
+  private var lastBlobId = ""
+
+  /** The placeholder an entry's answer holds for the file [id]. */
+  private fun ph(id: String) = """{"pendingFile":"$id"}"""
+
+  private fun entry(note: String, vararg files: String) =
+    if (files.isEmpty()) """{"note":"$note"}""" else """{"note":"$note","photo":[${files.joinToString(",")}]}"""
+
+  private fun record(vararg entries: String) = """{"visits":[${entries.joinToString(",")}]}"""
 
   private fun sentVisits(): kotlinx.serialization.json.JsonArray {
     val body = portal.requests.last { it.method == "POST" && it.path.endsWith("/features") }.body!!
@@ -655,19 +663,34 @@ class PhotoCaptureTest {
     return props["visits"]!!.jsonArray
   }
 
+  private fun blobsLeft() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+
+  private fun patchBodies(globalId: String) =
+    portal.requests.filter { it.method == "PATCH" && it.path.endsWith("/features/$globalId") && it.body != null }.map { it.body!! }
+
+  private fun patchedVisits(globalId: String): kotlinx.serialization.json.JsonArray {
+    val props = Json.parseToJsonElement(patchBodies(globalId).last()).jsonObject.let { it["properties"]?.jsonObject ?: it }
+    return props["visits"]!!.jsonArray
+  }
+
+  private fun queuedRow(globalId: String) = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).first { it.globalId == globalId } }
+
+  private fun rowsOf(globalId: String) = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).filter { it.globalId == globalId } }
+
+  private val storedPhoto = """{"name":"old.jpg","mimeType":"image/jpeg","sizeBytes":9,"url":"https://storage.test/old.jpg","key":"feature-attachment/old.jpg"}"""
+
   @Test
-  fun aFileTakenForAnEntryGoesIntoThatEntryAndNoEntryIdLeavesThePhone() {
+  fun aFileNamedInAnEntryGoesIntoThatEntryAndNothingOfTheRuleLeavesThePhone() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    seedInsert(globalId, properties = entryRecord)
-    val second = seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
-    val third = seedBlob(globalId, "third", fieldKey = "visits[~ccc].photo")
+    val second = seedBlob(globalId, "second", fieldKey = "visits[1].photo"); val secondId = lastBlobId
+    val third = seedBlob(globalId, "third", fieldKey = "visits[2].photo"); val thirdId = lastBlobId
+    seedInsert(globalId, properties = record(entry("one"), entry("two", ph(secondId)), entry("three", ph(thirdId))))
 
     assertEquals(1, drain().synced)
 
     val body = portal.requests.first { it.method == "POST" && it.path.endsWith("/features") }.body!!
-    assertFalse("no entry id leaves the phone", body.contains("_eid"))
-    assertFalse("no file key leaves the phone as a property", body.contains("[~"))
+    assertFalse("no placeholder leaves the phone", body.contains("pendingFile"))
     val visits = sentVisits()
     assertNull("entry one has no file", visits[0].jsonObject["photo"])
     assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
@@ -675,54 +698,320 @@ class PhotoCaptureTest {
     assertEquals("two", visits[1].jsonObject["note"]!!.jsonPrimitive.content)
     assertFalse(second.exists())
     assertFalse(third.exists())
-    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+    assertTrue(blobsLeft().isEmpty())
   }
 
   @Test
-  fun anInsertThatFailedAfterTheUploadsLandsTheSameFilesInTheSameEntriesOnRetry() {
+  fun anInsertThatFailedAfterTheUploadsLandsTheSameFilesInTheSameEntriesOnRetryWithoutSendingTheBytesAgain() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    seedInsert(globalId, properties = entryRecord)
-    seedBlob(globalId, "second", fieldKey = "visits[~bbb].photo")
-    seedBlob(globalId, "third", fieldKey = "visits[~ccc].photo")
+    seedBlob(globalId, "second", fieldKey = "visits[1].photo"); val a = lastBlobId
+    seedBlob(globalId, "third", fieldKey = "visits[2].photo"); val b = lastBlobId
+    seedInsert(globalId, properties = record(entry("one"), entry("two", ph(a)), entry("three", ph(b))))
     // The files go up, then the record does not arrive: the phone is left with the record and its files.
     portal.failNext("/features", 500, method = "POST")
 
     assertEquals(0, drain().synced)
-    assertEquals("both files stay for the retry", 2, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    assertEquals("both files stay for the retry", 2, blobsLeft().size)
     val uploadsBefore = portal.requestsTo("presign-upload").size
     assertEquals(2, uploadsBefore)
 
-    // A later pass (a new drain, as after the app is reopened) sends the record once, with the files where they belong.
+    // The app is reopened and a new drain sends the record once, with the files where they belong.
     assertEquals(1, drain().synced)
     assertEquals("the bytes were not sent again", uploadsBefore, portal.requestsTo("presign-upload").size)
     val visits = sentVisits()
     assertNull(visits[0].jsonObject["photo"])
     assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
     assertEquals(1, visits[2].jsonObject["photo"]!!.jsonArray.size)
-    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+    assertTrue(blobsLeft().isEmpty())
   }
 
   @Test
-  fun aFileWhoseEntryIsGoneIsNeitherUploadedNorThrownAwayAndShowsAsNeedingAttention() {
+  fun aWriteThatNamesAFileThePhoneNoLongerHasIsNotSentAndFailsWhereThePersonSeesIt() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    // Entry bbb is not in the record, though a file was taken for it (not removed by the person: its file is still here).
-    seedInsert(globalId, properties = """{"visits":[{"_eid":"aaa","note":"one"},{"_eid":"ccc","note":"three"}]}""")
-    val lost = seedBlob(globalId, "lost", fieldKey = "visits[~bbb].photo")
-    val third = seedBlob(globalId, "third", fieldKey = "visits[~ccc].photo")
+    seedInsert(globalId, properties = record(entry("one", ph("no-such-file"))))
+
+    val result = drain()
+
+    assertEquals(0, result.synced)
+    assertTrue("nothing was sent without the photo", portal.requests.none { it.method == "POST" && it.path.endsWith("/features") })
+    val row = queuedRow(globalId)
+    assertEquals("the write is still there", "failed", row.syncStatus)
+    assertTrue("with a reason the person can read", row.failureJson!!.contains("missing on this phone"))
+  }
+
+  @Test
+  fun aFileAddedToAnEntryOfAnEditGoesAfterWhatTheEntryHolds() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val added = seedBlob(globalId, "added", fieldKey = "visits[0].photo"); val id = lastBlobId
+    seedInsert(globalId, op = "update", properties = record(entry("one", storedPhoto, ph(id)), entry("two")))
 
     assertEquals(1, drain().synced)
 
-    assertEquals("only the file whose entry is there went up", 1, portal.requestsTo("presign-upload").size)
+    val body = patchBodies(globalId).last()
+    assertFalse(body.contains("pendingFile"))
+    val visits = patchedVisits(globalId)
+    val photos = visits[0].jsonObject["photo"]!!.jsonArray
+    assertEquals(2, photos.size)
+    assertEquals("feature-attachment/old.jpg", photos[0].jsonObject["key"]!!.jsonPrimitive.content)
+    assertNull(visits[1].jsonObject["photo"])
+    assertFalse(added.exists())
+  }
+
+  @Test
+  fun aStoredFileThePersonTookOffStaysOffWhenANewOneIsAdded() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "added", fieldKey = "visits[0].photo"); val id = lastBlobId
+    // The entry as the person saved it holds no stored file; the server's copy is not consulted for it.
+    seedInsert(globalId, op = "update", properties = record(entry("one", ph(id))))
+
+    assertEquals(1, drain().synced)
+
+    val photos = patchedVisits(globalId)[0].jsonObject["photo"]!!.jsonArray
+    assertEquals(1, photos.size)
+    assertTrue(photos[0].jsonObject["key"]!!.jsonPrimitive.content != "feature-attachment/old.jpg")
+  }
+
+  @Test
+  fun anEntryFileThatOnlyFailedOnABadConnectionIsRetriedAndSent() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val file = seedBlob(globalId, "later", state = BlobStates.FAILED, fieldKey = "visits[0].photo",
+      failureJson = """{"code":"sync.unexpected","params":{"error":"timeout"}}""")
+    seedInsert(globalId, op = "update", properties = record(entry("one", ph(lastBlobId))))
+
+    assertEquals(1, drain().synced)
+
+    assertEquals(1, patchedVisits(globalId)[0].jsonObject["photo"]!!.jsonArray.size)
+    assertFalse(file.exists())
+  }
+
+  @Test
+  fun aFileWithNoPlaceLeftIsNeverRetriedOrThrownAway() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = record(entry("one")))
+    val file = seedBlob(globalId, "stranded", state = BlobStates.FAILED, fieldKey = "visits[0].photo",
+      failureJson = """{"code":"${BlobStates.ENTRY_GONE}"}""")
+
+    drain()
+    drain()
+
+    assertTrue(portal.requestsTo("presign-upload").isEmpty())
+    assertTrue(file.isFile)
+    val kept = blobsLeft().single()
+    assertTrue(BlobStates.isStranded(kept.state, kept.failureJson))
+  }
+
+  @Test
+  fun aSecondOfflineEditThatAddsAnEntryWithAPhotoKeepsItsPhotoWhenTheFirstEditSendsFirst() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "second", fieldKey = "visits[1].photo"); val id = lastBlobId
+    seedInsert(globalId, op = "update", properties = record(entry("one")))
+    seedInsert(globalId, op = "update", properties = record(entry("one"), entry("two", ph(id))))
+
+    // One write of a record goes per pass, so the second edit goes in the next one.
+    assertEquals(1, drain().synced)
+    assertEquals(1, drain().synced)
+
+    val bodies = patchBodies(globalId)
+    assertFalse("the first edit does not carry the second edit's photo", bodies.first().contains("fixture/"))
+    assertTrue("the second edit carries it", bodies.last().contains("fixture/"))
+    assertTrue(blobsLeft().isEmpty())
+  }
+
+  @Test
+  fun anEditThatAddsAnEntryWithAPhotoToAnUnsentNewRecordKeepsItsPhotoForTheEdit() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "second", fieldKey = "visits[1].photo"); val id = lastBlobId
+    seedInsert(globalId, properties = record(entry("one")))
+    seedInsert(globalId, op = "update", properties = record(entry("one"), entry("two", ph(id))))
+
+    drain()
+    drain()
+
+    assertTrue("the insert did not take the edit's photo", portal.requests.none { it.method == "POST" && it.path.endsWith("/features") && it.body!!.contains("fixture/") })
+    assertTrue("the edit's photo went with the edit", patchBodies(globalId).any { it.contains("fixture/") })
+    assertTrue(blobsLeft().isEmpty())
+  }
+
+  @Test
+  fun aFileHeldForAnEditStillOpenOnScreenIsLeftAloneWhenTheEarlierEditSends() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId, op = "update", properties = record(entry("one")))
+    val held = seedBlob(globalId, "open", state = BlobStates.HELD, fieldKey = "visits[1].photo")
+
+    assertEquals(1, drain().synced)
+
+    assertTrue(held.isFile)
+    assertEquals(BlobStates.HELD, blobsLeft().single().state)
+  }
+
+  private fun parkedPlan(globalId: String, props: String) = org.gratisgis.field.feature.sync.ConflictReapplyPlan.Patch(
+    globalId, Json.parseToJsonElement(props).jsonObject, null, "obs-theirs",
+  )
+
+  private fun reapply(globalId: String, plan: org.gratisgis.field.feature.sync.ConflictReapplyPlan, row: org.gratisgis.field.core.database.QueueEntity = queuedRow(globalId)) {
+    runBlocking(Dispatchers.IO) {
+      PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
+        org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope) { true }.apply(row, plan)
+      }
+    }
+  }
+
+  @Test
+  fun keepingMineOnAConflictedFirstEditPutsTheFileInItAndTheWaitingEditGetsTheDescriptor() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "shared", fieldKey = "visits[1].photo"); val id = lastBlobId
+    val mine = record(entry("one"), entry("two", ph(id)))
+    seedInsert(globalId, op = "update", properties = mine)
+    seedInsert(globalId, op = "update", properties = mine)
+    val first = rowsOf(globalId).minByOrNull { it.queuedAt }!!
+
+    reapply(globalId, parkedPlan(globalId, mine), first)
+
+    assertTrue("the first edit carries the file", patchBodies(globalId).last().contains("fixture/"))
+    assertTrue("the file is off the phone, it is on the server", blobsLeft().isEmpty())
+    val waiting = rowsOf(globalId).single { it.id != first.id }
+    assertFalse("the waiting edit no longer names a file", waiting.propertiesJson!!.contains("pendingFile"))
+    assertTrue("it holds the descriptor instead", waiting.propertiesJson!!.contains("fixture/"))
+    // It then sends with no second upload.
+    val uploads = portal.requestsTo("presign-upload").size
+    assertEquals(1, drain().synced)
+    assertEquals(uploads, portal.requestsTo("presign-upload").size)
+  }
+
+  @Test
+  fun keepingTheServersVersionLeavesTheFileForTheWaitingEditAndNeverLosesIt() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "shared", fieldKey = "visits[1].photo"); val id = lastBlobId
+    val mine = record(entry("one"), entry("two", ph(id)))
+    seedInsert(globalId, op = "update", properties = mine)
+    seedInsert(globalId, op = "update", properties = mine)
+    val first = rowsOf(globalId).minByOrNull { it.queuedAt }!!
+
+    reapply(globalId, parkedPlan(globalId, """{"note":"theirs"}"""), first)
+
+    assertFalse("the server's version carries no file", patchBodies(globalId).last().contains("pendingFile"))
+    assertEquals("the file stays for the edit that still names it", 1, blobsLeft().size)
+    assertFalse(BlobStates.isStranded(blobsLeft().single().state, blobsLeft().single().failureJson))
+    assertEquals(1, drain().synced)
+    assertTrue(patchBodies(globalId).last().contains("fixture/"))
+    assertEquals("one upload in all", 1, portal.requestsTo("presign-upload").size)
+    assertTrue(blobsLeft().isEmpty())
+  }
+
+  @Test
+  fun keepingTheServersVersionWithNoOtherWriteSetsTheFileAsideForThePerson() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val file = seedBlob(globalId, "added", fieldKey = "visits[0].photo"); val id = lastBlobId
+    seedInsert(globalId, op = "update", properties = record(entry("mine", ph(id))))
+
+    reapply(globalId, parkedPlan(globalId, """{"note":"theirs"}"""))
+    // The write is gone; nothing names the file, and the live record has no such file.
+    runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION).forEach { app.db.queue().delete(it.collectionId, it.id) } }
+    drain()
+
+    assertTrue("kept on the phone", file.isFile)
+    val kept = blobsLeft().single()
+    assertTrue(BlobStates.isStranded(kept.state, kept.failureJson))
+  }
+
+  @Test
+  fun aFileMarkedRemovedIsDeletedBySweepAndNeverSent() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val file = seedBlob(globalId, "mid", state = BlobStates.REMOVED, fieldKey = "visits[0].photo")
+    drain()
+    assertTrue(blobsLeft().isEmpty())
+    assertFalse(file.exists())
+    assertTrue(portal.requestsTo("presign-upload").isEmpty())
+  }
+
+  @Test
+  fun removingAFileTakenInThisEditDeletesItButOneAWaitingWriteNamesIsLeftAlone() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val mine = seedBlob(globalId, "mine", state = BlobStates.HELD, fieldKey = "visits[1].photo"); val heldId = lastBlobId
+    val queued = seedBlob(globalId, "queued", fieldKey = "visits[0].photo"); val queuedId = lastBlobId
+    seedInsert(globalId, properties = record(entry("one", ph(queuedId))))
+    runBlocking(Dispatchers.IO) { app.blobStore.removeEntryFiles(scope, listOf(heldId, queuedId)) }
+    assertFalse("a file of this edit goes at once", mine.exists())
+    assertTrue("a file a waiting write names stays, so leaving without saving undoes nothing", queued.isFile)
+    assertEquals(1, drain().synced)
+    assertEquals(1, sentVisits()[0].jsonObject["photo"]!!.jsonArray.size)
+  }
+
+  @Test
+  fun sendingWithoutTheMissingFileTakesOnlyThatPlaceholderOutAndTheRecordGoes() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "here", fieldKey = "visits[1].photo"); val here = lastBlobId
+    seedInsert(globalId, properties = record(entry("one", ph("gone")), entry("two", ph(here))))
+    assertEquals(0, drain().synced)
+    val failed = queuedRow(globalId)
+    assertTrue(org.gratisgis.field.feature.sync.MissingFile.isMissing(failed.failureJson))
+    assertTrue(runBlocking(Dispatchers.IO) { org.gratisgis.field.feature.sync.MissingFile.sendWithout(app.db, failed, scope) })
+    assertEquals(1, drain(manual = true).synced)
     val visits = sentVisits()
-    assertEquals(2, visits.size)
-    assertNull(visits[0].jsonObject["photo"])
+    assertEquals(0, visits[0].jsonObject["photo"]?.jsonArray?.size ?: 0)
     assertEquals(1, visits[1].jsonObject["photo"]!!.jsonArray.size)
-    assertFalse(third.exists())
-    assertTrue("the orphan is kept on the phone", lost.isFile)
-    val kept = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
-    assertEquals(BlobStates.FAILED, kept.state)
+  }
+
+  @Test
+  fun anErrorAnswerFromThePortalIsNotReadAsTheRecordAndStrandsNothing() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val file = seedBlob(globalId, "wait", fieldKey = "visits[0].photo"); val id = lastBlobId
+    runBlocking(Dispatchers.IO) { app.db.blobs().setStorage(id, "feature-attachment/wait.jpg", "https://storage.test/wait.jpg", Instant.now().toString()) }
+    portal.failNext("/features", 502, method = "GET")
+    drain()
+    assertTrue(file.isFile)
+    assertFalse(BlobStates.isStranded(blobsLeft().single().state, blobsLeft().single().failureJson))
+  }
+
+  @Test
+  fun anUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val landed = seedBlob(globalId, "landed", fieldKey = "visits[0].photo"); val landedId = lastBlobId
+    val missing = seedBlob(globalId, "missing", fieldKey = "visits[1].photo"); val missingId = lastBlobId
+    runBlocking(Dispatchers.IO) {
+      app.db.blobs().setStorage(landedId, "feature-attachment/landed.jpg", "https://storage.test/landed.jpg", Instant.now().toString())
+      app.db.blobs().setStorage(missingId, "feature-attachment/missing.jpg", "https://storage.test/missing.jpg", Instant.now().toString())
+    }
+    portal.setLiveFeature(globalId, """{"type":"Feature","id":"$globalId","properties":{"visits":[{"photo":[{"key":"feature-attachment/landed.jpg"}]}]}}""")
+
+    drain()
+
+    assertFalse("the write landed: its file goes", landed.exists())
+    assertTrue("no write names it and the portal lacks it: kept", missing.isFile)
+    val kept = blobsLeft().single()
+    assertTrue(BlobStates.isStranded(kept.state, kept.failureJson))
+  }
+
+  @Test
+  fun theSweepLeavesAnUploadedFileAloneWhenThePortalCannotBeAsked() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    val file = seedBlob(globalId, "wait", fieldKey = "visits[0].photo"); val id = lastBlobId
+    runBlocking(Dispatchers.IO) { app.db.blobs().setStorage(id, "feature-attachment/wait.jpg", "https://storage.test/wait.jpg", Instant.now().toString()) }
+    portal.failNext("/features", 500, method = "GET")
+
+    drain()
+
+    assertTrue(file.isFile)
+    val row = blobsLeft().single()
+    assertFalse(BlobStates.isStranded(row.state, row.failureJson))
   }
 
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
@@ -773,8 +1062,10 @@ class PhotoCaptureTest {
     state: String = BlobStates.PENDING,
     fieldKey: String? = null,
     storedAt: Instant? = null,
+    failureJson: String? = null,
   ): java.io.File = runBlocking(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
+    lastBlobId = id
     val file = app.blobStore.newFile(scope, id)
     file.writeBytes(ByteArray(2048) { (it % 251).toByte() } + name.toByteArray())
     app.blobStore.insert(
@@ -797,7 +1088,7 @@ class PhotoCaptureTest {
         lastAttemptAt = null,
         storageKey = storedAt?.let { "fixture/earlier-$name" },
         storageUrl = storedAt?.let { "${portal.baseUrl}/storage/public/earlier-$name" },
-        failureJson = null,
+        failureJson = failureJson,
         storedAt = storedAt?.toString(),
       ),
     )

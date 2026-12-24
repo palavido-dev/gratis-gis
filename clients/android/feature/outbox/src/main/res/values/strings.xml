@@ -83,4 +83,9 @@
     <string name="outbox_rescue_link">Save to a file</string>
     <string name="outbox_rescue_save">Save</string>
     <string name="outbox_rescue_cancel">Not now</string>
+    <string name="outbox_photo_unplaced">This file has no place left in its record, so it was not sent: %1$s on %2$s %3$s. Keep a copy off the phone, then discard it.</string>
+    <string name="outbox_keep_copy">Keep a copy</string>
+    <string name="outbox_send_without">Send without the missing file</string>
+    <string name="outbox_send_without_note">These questions lose their file: %1$s. The rest of the record is sent.</string>
+    <string name="outbox_send_without_go">Send</string>
 </resources>

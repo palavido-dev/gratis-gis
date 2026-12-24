@@ -32,10 +32,12 @@ import org.gratisgis.field.feature.camera.UnreadablePhotoException
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
+import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
-import org.gratisgis.field.feature.forms.model.EntryIds
+import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
+import org.gratisgis.field.feature.forms.model.ResponsePath
 import org.gratisgis.field.feature.forms.ui.BlobInfo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -168,6 +170,21 @@ class FeatureEditViewModel(
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
+      // The files held for the entries of a repeating group, each under its answer's path. The ones a waiting write of
+      // this record names are not new in this edit.
+      val entryHeld = s.blobSlots(snap.response).filter { it.path.contains('[') }.associate { it.path to AnswerCodec.toBlobIds(ResponsePath.get(snap.response, it.path)) }
+      for ((path, held) in entryHeld) app.photoResults.set(path, held)
+      if (back == null) queuedBlobIds = entryHeld.values.flatten().toSet()
+      // Files an earlier edit of this record queued and that are still on the phone show again, as they do on iPhone: they
+      // can be removed and count against a question's cap. They are not new files for this edit.
+      if (back == null) {
+        val queuedFiles = app.db.blobs().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId).filter {
+          it.fieldKey != null && feature.account.let { a -> a.userId == it.ownerUserId } &&
+            it.state in setOf(BlobStates.PENDING, BlobStates.UPLOADING)
+        }
+        queuedBlobIds = queuedBlobIds + queuedFiles.map { it.id }.toSet()
+        for (b in queuedFiles) app.photoResults.add(b.fieldKey!!, b.id)
+      }
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, ids(back?.get("attachments")))
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
@@ -193,7 +210,7 @@ class FeatureEditViewModel(
   private fun watchBlobs(s: FormSession) {
     blobWatch = viewModelScope.launch {
       _state
-        .map { st -> (s.blobIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) } + st.attachments).distinct().sorted() }
+        .map { st -> (s.blobSlots(st.snapshot.response).flatMap { AnswerCodec.toBlobIds(ResponsePath.get(st.snapshot.response, it.path)) } + st.attachments).distinct().sorted() }
         .distinctUntilChanged()
         .flatMapLatest { ids -> app.blobStore.observe(ids) }
         .collect { rows ->
@@ -239,8 +256,26 @@ class FeatureEditViewModel(
     }
   }
 
+  /** The files a waiting edit of this record already holds on the phone (shown again, but not new in this edit). */
+  private var queuedBlobIds: Set<String> = emptySet()
+
+  /** The files this edit adds: what the form holds, less what an earlier waiting edit already carries. */
+  private fun newFiles(blobs: Map<String, List<String>>): Map<String, List<String>> =
+    blobs.mapValues { (_, ids) -> ids.filter { it !in queuedBlobIds } }.filterValues { it.isNotEmpty() }
+
+  /** The holder keys (answer paths) of the files held for the entries of a repeating group in the form as it stands. */
+  private fun entryHolderKeys(): List<String> {
+    val s = session ?: return emptyList()
+    return s.blobSlots(_state.value.snapshot.response).filter { it.path.contains('[') }.map { it.path }
+  }
+
+  /** The descriptors of the files the record already holds at an entry's answer [path], as the person has left them. */
+  private fun storedAt(path: String): List<JsonElement> =
+    (ResponsePath.get(_state.value.snapshot.response, path) as? JsonArray)?.filter { it is JsonObject }.orEmpty()
+
   private fun clearHolder() {
     session?.blobIds?.forEach { app.photoResults.clear(it) }
+    entryHolderKeys().forEach { app.photoResults.clear(it) }
     app.photoResults.clear(LAYER_ATTACHMENTS_KEY)
   }
 
@@ -270,7 +305,8 @@ class FeatureEditViewModel(
     touched ||
       _state.value.snapshot.response != baseline ||
       _state.value.attachments.isNotEmpty() ||
-      session?.blobIds.orEmpty().any { app.photoResults.photos.value[it].orEmpty().isNotEmpty() }
+      session?.blobIds.orEmpty().any { app.photoResults.photos.value[it].orEmpty().any { id -> id !in queuedBlobIds } } ||
+      entryHolderKeys().any { app.photoResults.photos.value[it].orEmpty().any { id -> id !in queuedBlobIds } }
     )
 
   /** Saving or leaving is under way: Back must not start a second way out. */
@@ -367,7 +403,7 @@ class FeatureEditViewModel(
   }
 
   /** The question as the form declares it, for the caps a recorder or picker honours. */
-  fun question(id: String) = _state.value.model?.find(id)
+  fun question(id: String) = _state.value.model?.find(id.substringAfterLast('.').substringBefore('['))
 
   /** What the voice recorder needs: the signed-in account, the store, the result holder and a scope that outlives it. */
   fun account() = loaded?.account
@@ -388,7 +424,9 @@ class FeatureEditViewModel(
   /** How many more photos question [questionKey] takes (its cap less what the record already has), or null for no cap. */
   private fun photoRoom(questionKey: String): Int? {
     val cap = _state.value.model?.photoCap(questionKey) ?: return null
-    return (cap - existingPhotos[questionKey].orEmpty().size).coerceAtLeast(0)
+    // What the record already holds counts against the cap: at the question for a top-level one, in the answer for an entry's.
+    val stored = if (questionKey.contains('[')) storedAt(questionKey).size else existingPhotos[questionKey].orEmpty().size
+    return (cap - stored).coerceAtLeast(0)
   }
 
   /** A stored file is named by its descriptor; one without a name still reads as a file. */
@@ -402,11 +440,29 @@ class FeatureEditViewModel(
     val shown = existingPhotos
       .mapValues { (q, list) -> if (replaces(q) && held[q].orEmpty().isNotEmpty()) emptyList() else list.map(::storedName) }
       .filterValues { it.isNotEmpty() }
-    _state.update { it.copy(storedFiles = shown) }
+    // The files an entry already holds are named from its answer.
+    val s = session
+    val inEntries = s?.blobSlots(_state.value.snapshot.response).orEmpty().filter { it.path.contains('[') }.mapNotNull { slot ->
+      val list = if (slot.question.kind == org.gratisgis.field.feature.forms.model.QuestionKind.SIGNATURE &&
+        app.photoResults.photos.value[slot.path].orEmpty().isNotEmpty()) emptyList() else storedAt(slot.path).map(::storedName)
+      if (list.isEmpty()) null else slot.path to list
+    }.toMap()
+    _state.update { it.copy(storedFiles = shown + inEntries) }
   }
 
   /** Take a file the record already holds off it when the edit is saved. */
   fun removeStored(questionKey: String, index: Int) {
+    if (questionKey.contains('[')) {
+      // A file an entry holds: it leaves the entry's answer; the files added now stay.
+      val kept = storedAt(questionKey).filterIndexed { i, _ -> i != index }
+      touched = true
+      val added = app.photoResults.photos.value[questionKey].orEmpty()
+      viewModelScope.launch {
+        setAnswer(questionKey, JsonArray(kept + added.map { JsonPrimitive(it) }), null)
+        publishStored()
+      }
+      return
+    }
     val old = existingPhotos[questionKey] ?: return
     if (index !in old.indices) return
     touched = true
@@ -432,13 +488,78 @@ class FeatureEditViewModel(
         setAnswer(q, JsonArray(old + want.map { JsonPrimitive(it) }), null)
       }
     }
+    // An entry's files are held under the path of their answer. The answer is what the entry already holds as the
+    // person has left it, then the files added now (a new signature replaces the stored one).
+    val slots = s.blobSlots(_state.value.snapshot.response).filter { it.path.contains('[') }.map { it.path }.toSet()
+    for ((path, want) in held) {
+      if (path !in slots) continue
+      val have = AnswerCodec.toBlobIds(ResponsePath.get(_state.value.snapshot.response, path))
+      if (want == have) continue
+      val kind = s.blobSlots(_state.value.snapshot.response).firstOrNull { it.path == path }?.question?.kind
+      val old = if (kind == org.gratisgis.field.feature.forms.model.QuestionKind.SIGNATURE && want.isNotEmpty()) emptyList() else storedAt(path)
+      setAnswer(path, JsonArray(old + want.map { JsonPrimitive(it) }), null)
+    }
   }
 
   /** The form's own remove button: the photo goes from the answer and from the device. */
   fun removePhoto(questionKey: String, blobId: String) {
     touched = true
     app.photoResults.remove(questionKey, blobId)
-    viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
+    // Not while the drain is sending it.
+    viewModelScope.launch {
+      val acct = loaded?.account
+      if (questionKey.contains('[') && acct != null) runCatching { app.blobStore.removeEntryFiles(acct, listOf(blobId)) }
+      else runCatching { app.blobStore.deleteUnlessSending(blobId) }
+    }
+  }
+
+  /** A repeating group's "Add an entry": the new entry gets its own id the files taken for it are keyed to. */
+  fun addEntry(groupPath: String) {
+    val s = session ?: return
+    if (closed) return
+    touched = true
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          _state.update { it.copy(snapshot = s.addEntry(it.snapshot, groupPath), message = null) }
+          save()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /**
+   * Remove an entry. The files taken for it in this edit go with it, off the device; what the record already holds
+   * for it leaves with the entry when the edit is saved.
+   */
+  fun removeEntry(groupPath: String, index: Int) {
+    val s = session ?: return
+    if (closed) return
+    touched = true
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          val response = _state.value.snapshot.response
+          val gone = s.entryBlobIds(response, groupPath, index)
+          val slotPaths = s.blobSlots(response).filter { it.path.contains('[') }.map { it.path }
+          _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
+          // The later entries move up: what is held for their answers moves with them.
+          val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
+          slotPaths.forEach { app.photoResults.clear(it) }
+          for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          // A file taken off the phone with its entry; one a drain is sending is marked removed for the sweep.
+          loaded?.account?.let { acct -> runCatching { app.blobStore.removeEntryFiles(acct, gone) } }
+          publishStored()
+          save()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
   }
 
   /** Leave without saving: the photos taken for this edit go. */
@@ -476,6 +597,8 @@ class FeatureEditViewModel(
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> _state.update { it.copy(snapshot = out.snapshot) }
           is SubmitOutcome.Valid -> {
+            // A file still on the phone is named in its entry's answer by a placeholder, so a new file changes the
+            // answer and the whole group goes; opening and saving with no change leaves the answer as it was.
             val changed = EditDiff.changed(
               original,
               out.properties,
@@ -485,7 +608,7 @@ class FeatureEditViewModel(
             val addedAttachments = _state.value.attachments.isNotEmpty()
             // A question the person took files off: what stays is sent, even when nothing was added.
             val trimmed = s.blobIds.filter { photoList(original[it]).size != existingPhotos[it].orEmpty().size }
-            if (changed.isEmpty() && out.blobs.isEmpty() && trimmed.isEmpty() && !addedAttachments) {
+            if (changed.isEmpty() && newFiles(out.blobs).isEmpty() && trimmed.isEmpty() && !addedAttachments) {
               _state.update { it.copy(message = app.getString(R.string.edit_no_changes)) }
               return@launch
             }
@@ -502,7 +625,7 @@ class FeatureEditViewModel(
             // with). The PATCH's base observation id guards against a record that changed since.
             // A signature that is drawn again says so with an explicit empty list, so the drain does not fall back to
             // the cached copy of the record and send the old drawing ahead of the new one.
-            val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
+            val stored = newFiles(out.blobs).keys.mapNotNull { q ->
               if (replaces(q)) q to JsonArray(emptyList())
               else if (q in trimmed) q to JsonArray(existingPhotos[q].orEmpty())
               else existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
@@ -530,9 +653,7 @@ class FeatureEditViewModel(
                 ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }
               }
             }
-            // An entry the person took out of a record not yet sent takes its files with it.
-            val removedEntries = EntryIds.all(feature.properties) - EntryIds.all(out.properties)
-            if (changed.isNotEmpty() || out.blobs.isNotEmpty() || trimmed.isNotEmpty()) {
+            if (changed.isNotEmpty() || newFiles(out.blobs).isNotEmpty() || trimmed.isNotEmpty()) {
               loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release)
             } else {
               release()
@@ -547,7 +668,6 @@ class FeatureEditViewModel(
                 )
               }
             }
-            runCatching { app.blobStore.deleteEntryFiles(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId, removedEntries) }
             closed = true
             persist(null)
             photoWatch?.cancel()
