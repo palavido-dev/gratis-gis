@@ -89,6 +89,17 @@ printf 'POSTGRES_HOST=old.example.org\n' > "$tmp/site/infra/.env.prod"
 [[ "$(choose "")" == 0 ]] || fail "the same host needs no choice"
 printf 'POSTGRES_HOST=new.example.org\n' > "$tmp/site/infra/.env.prod"
 GG_DB_EXTERNAL=0 gg_rollback_db_choice "$tmp/copy" >/dev/null || fail "bundled mode needs no choice"
+# Key Vault installs are reminded; others are not.
+printf 'POSTGRES_HOST=old.example.org\n' > "$tmp/copy/env.prod"
+printf 'POSTGRES_HOST=new.example.org\n' > "$tmp/site/infra/.env.prod"
+: > "$tmp/azure.env"
+vault_msg() {  # $1 = conf file
+  (cd "$tmp/site" && say() { printf '%s\n' "$*"; } && GG_AZURE_CONF="$1" GG_DB_EXTERNAL=1 GG_ROLLBACK_DATABASE="$2" gg_rollback_db_choice "$tmp/copy" 2>&1 || true)
+}
+for choice in "" current saved; do
+  vault_msg "$tmp/azure.env" "$choice" | grep -q "gg-vault-update.sh POSTGRES_HOST" || fail "Key Vault install: the rollback must mention the vault (choice '$choice')"
+  vault_msg "$tmp/none.env" "$choice" | grep -q "Key Vault" && fail "no vault: the rollback must not mention it (choice '$choice')"
+done
 # current: the copy's file with the database lines of the current file.
 printf 'POSTGRES_HOST=new.example.org\nPOSTGRES_PORT=6432\nPOSTGRES_PASSWORD=newsecret\nAPP_DATABASE_URL=postgresql://a@new.example.org/db\n' > "$tmp/currentfile"
 printf 'POSTGRES_HOST=old.example.org\nPOSTGRES_PASSWORD=oldsecret\nSYSTEM_DATABASE_URL=postgresql://s@old.example.org/db\nKEEP=1\n' > "$tmp/copy/env.prod"
