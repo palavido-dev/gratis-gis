@@ -889,6 +889,9 @@ services:
       TILE_CACHE_DISK_MAX_FILES: ${TILE_CACHE_DISK_MAX_FILES:-}
       # Most features one vector tile carries (default 5000, up to 50000).
       GRATIS_TILE_MAX_FEATURES: ${GRATIS_TILE_MAX_FEATURES:-}
+      # Most gigabytes of large uploads (tile layers, point clouds) one person may have open at once
+      # (default 100; 0 or off removes the limit).
+      GRATIS_MAX_OPEN_UPLOAD_GB: ${GRATIS_MAX_OPEN_UPLOAD_GB:-}
       # Public-testing hardening (#134). When on, admins cannot mint
       # new admins; AI config save/clear is also locked (unless
       # PORTAL_LOCK_AI_CONFIG=0) and AI build is disabled (unless

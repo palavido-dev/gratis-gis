@@ -253,7 +253,7 @@ export class TileImportService {
       }
       await this.storage.reserveForUpload(KIND, user.orgId, key, size, UPLOAD_HANDLE_TTL_MS);
       uploadId = await this.storage.createMultipartUpload(key, owner);
-      await recordUploadGrant(this.prisma, KIND, key, user.id);
+      await recordUploadGrant(this.prisma, KIND, key, user.id, { sizeBytes: size, ttlMs: UPLOAD_HANDLE_TTL_MS });
       const partSize = choosePartSize(size);
       const count = partCountFor(size, partSize);
       const parts: Array<{ partNumber: number; etag: string }> = [];

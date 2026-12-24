@@ -22,6 +22,7 @@ import {
   assertGrantRate,
   assertLargeGrantRoom,
   recordUploadGrant,
+  withLargeGrantLock,
 } from '../storage/key-ownership.js';
 import { isKeyOfKind, keyOrgId, orgOwner, storageKey } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -150,14 +151,17 @@ export class TileUploadService {
       }
     }
     await assertGrantRate(this.prisma, KIND, user.id);
-    await assertLargeGrantRoom(this.prisma, KIND, user.id);
 
     const key = storageKey(KIND, user.orgId);
     const owner = orgOwner(user.orgId);
+    // Checked and recorded together under the person's lock, so two starts at once cannot both slip under the byte limit.
+    await withLargeGrantLock(this.prisma, KIND, user.id, async (db) => {
+      await assertLargeGrantRoom(db, KIND, user.id, sizeBytes);
+      await recordUploadGrant(db, KIND, key, user.id, { sizeBytes, ttlMs: UPLOAD_HANDLE_TTL_MS });
+    });
     // Held for as long as the handle lives, so a long upload keeps its room.
     await this.storage.reserveForUpload(KIND, user.orgId, key, sizeBytes, UPLOAD_HANDLE_TTL_MS);
     const uploadId = await this.storage.createMultipartUpload(key, owner);
-    await recordUploadGrant(this.prisma, KIND, key, user.id);
 
     const partSize = choosePartSize(sizeBytes);
     const exp = Date.now() + UPLOAD_HANDLE_TTL_MS;

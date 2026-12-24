@@ -37,14 +37,18 @@ function build(
     abortMultipartUpload: jest.fn(async () => undefined),
     deleteObject: jest.fn(async () => true),
   };
-  const prisma = {
+  const prisma: Record<string, unknown> = {
     storageUploadGrant: {
       count: jest.fn(async () => 0),
+      aggregate: jest.fn(async () => ({ _sum: { sizeBytes: null } })),
+      findFirst: jest.fn(async () => null),
       create: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({})),
     },
     $queryRaw: jest.fn(async () => [{ n: 0 }]),
+    $executeRaw: jest.fn(async () => 0),
   };
+  prisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
   const items = { get: jest.fn(async () => ({ type: 'tile_layer', orgId: ORG })) };
   const sharing = { canAdmin: jest.fn(() => true) };
   const tileLayer = {
@@ -109,7 +113,7 @@ describe('TileUploadService', () => {
     const { svc, created, prisma } = build();
     await svc.startFor(USER, 'a.pmtiles', 50 * 1024 * 1024);
     expect(created[0]).toMatch(new RegExp(`^item-tile-layer/o/${ORG}/`));
-    expect(prisma.storageUploadGrant.create).toHaveBeenCalled();
+    expect((prisma.storageUploadGrant as { create: jest.Mock }).create).toHaveBeenCalled();
   });
 
   it('binds a handle to the user who started it', async () => {

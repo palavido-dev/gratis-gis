@@ -66,6 +66,87 @@ export const MAX_OPEN_LARGE_GRANTS = 150;
 /** How long a presigned PUT stays usable (StorageService signs 600 s). */
 const PRESIGN_WINDOW_MS = 10 * 60 * 1000;
 
+/** The grant table, as the real client or a transaction on it offers it. */
+export type GrantDb = Pick<PrismaService, 'storageUploadGrant'>;
+
+/** Default most bytes one person may hold in open large uploads: 100 GB. */
+export const DEFAULT_MAX_OPEN_UPLOAD_GB = 100;
+
+/**
+ * The most bytes one person's open large uploads may add up to, or null for no limit.
+ * GRATIS_MAX_OPEN_UPLOAD_GB sets it in gigabytes; 0 or "off" turns the limit off.
+ */
+export function maxOpenUploadBytes(
+  env: Record<string, string | undefined> = process.env,
+): number | null {
+  const raw = env.GRATIS_MAX_OPEN_UPLOAD_GB?.trim().toLowerCase();
+  if (raw === undefined || raw === '') return DEFAULT_MAX_OPEN_UPLOAD_GB * 1024 ** 3;
+  if (raw === 'off' || raw === '0') return null;
+  const gb = Number(raw);
+  return Number.isFinite(gb) && gb > 0 ? Math.floor(gb * 1024 ** 3) : DEFAULT_MAX_OPEN_UPLOAD_GB * 1024 ** 3;
+}
+
+const GB = 1024 ** 3;
+const gbText = (bytes: number): string => `${Math.max(0.1, Math.round((bytes / GB) * 10) / 10)} GB`;
+
+/**
+ * Refuse a large upload that would take one person's open uploads past the byte limit. An upload counts
+ * until it expires; one that was never finished or was cancelled falls away when its time runs out.
+ */
+async function assertOpenUploadBytes(
+  prisma: GrantDb,
+  userId: string,
+  sizeBytes: number,
+  env: Record<string, string | undefined>,
+): Promise<void> {
+  const cap = maxOpenUploadBytes(env);
+  if (cap === null) return;
+  const sum = await prisma.storageUploadGrant.aggregate({
+    where: {
+      userId,
+      expiresAt: { gt: new Date() },
+      OR: [...LARGE_UPLOAD_KINDS].map((k) => ({ key: { startsWith: `${k}/` } })),
+    },
+    _sum: { sizeBytes: true },
+  });
+  const open = Number(sum._sum.sizeBytes ?? 0n);
+  if (open + Math.max(0, sizeBytes) <= cap) return;
+  const soonest = await prisma.storageUploadGrant.findFirst({
+    where: {
+      userId,
+      expiresAt: { gt: new Date() },
+      OR: [...LARGE_UPLOAD_KINDS].map((k) => ({ key: { startsWith: `${k}/` } })),
+    },
+    orderBy: { expiresAt: 'asc' },
+    select: { expiresAt: true },
+  });
+  const waitMs = soonest ? soonest.expiresAt.getTime() - Date.now() : PRESIGN_WINDOW_MS;
+  throw new GrantRateError(
+    `You have ${gbText(open)} of large uploads in progress and this one adds ${gbText(sizeBytes)}, which is over the limit of ${gbText(cap)}. Finish or cancel an upload that is still running, or wait a few minutes for unfinished ones to expire, then try again.`,
+    Math.max(1, Math.ceil(waitMs / 1000)),
+  );
+}
+
+/**
+ * Run `fn` with one person's large-upload grants locked, so two requests at the same moment cannot both
+ * pass the check before either records its grant. Other kinds run without the lock.
+ */
+export async function withLargeGrantLock<T>(
+  prisma: PrismaService,
+  kind: AssetKind,
+  userId: string,
+  fn: (db: GrantDb) => Promise<T>,
+): Promise<T> {
+  if (!LARGE_UPLOAD_KINDS.has(kind)) return fn(prisma);
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`upload-grants:${userId}`}))`);
+      return fn(tx as unknown as GrantDb);
+    },
+    { timeout: 30_000 },
+  );
+}
+
 /** A 429 that says how many seconds to wait (sent as Retry-After). */
 export class GrantRateError extends HttpException {
   constructor(
@@ -83,11 +164,14 @@ export class GrantRateError extends HttpException {
  * store, 8 GB at a time.
  */
 export async function assertLargeGrantRoom(
-  prisma: PrismaService,
+  prisma: GrantDb,
   kind: AssetKind,
   userId: string,
+  sizeBytes = 0,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<void> {
   if (!LARGE_UPLOAD_KINDS.has(kind)) return;
+  await assertOpenUploadBytes(prisma, userId, sizeBytes, env);
   const open = await prisma.storageUploadGrant.count({
     where: {
       userId,
@@ -166,13 +250,21 @@ export async function assertGrantRate(
 
 /** Record that `userId` was issued `key` by presign. */
 export async function recordUploadGrant(
-  prisma: PrismaService,
+  prisma: GrantDb,
   kind: AssetKind,
   key: string,
   userId: string,
+  opts: { sizeBytes?: number; ttlMs?: number } = {},
 ): Promise<void> {
   if (!GRANTED_KINDS.has(kind)) return;
-  await prisma.storageUploadGrant.create({ data: { key, userId } });
+  await prisma.storageUploadGrant.create({
+    data: {
+      key,
+      userId,
+      sizeBytes: BigInt(Math.max(0, Math.trunc(opts.sizeBytes ?? 0))),
+      expiresAt: new Date(Date.now() + (opts.ttlMs ?? PRESIGN_WINDOW_MS)),
+    },
+  });
   // A presigned PUT lives ten minutes at most and the attach follows
   // the upload, so old grants only matter as history. Prune them here
   // rather than adding a cron. Best effort.

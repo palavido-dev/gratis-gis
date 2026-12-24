@@ -47,6 +47,7 @@ import {
   GrantRateError,
   assertLargeGrantRoom,
   recordUploadGrant,
+  withLargeGrantLock,
 } from './key-ownership.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { ORG_SEGMENT, isLowerUuid, keyOrgId, orgOwner, parseKeyOfKind } from './object-keys.js';
@@ -160,29 +161,33 @@ export class StorageController {
       }
       throw err;
     }
-    try {
-      await assertLargeGrantRoom(this.prisma, dto.kind, user.id);
-    } catch (err) {
-      if (err instanceof GrantRateError) {
-        res?.setHeader('Retry-After', String(err.retryAfterSeconds));
+    // One person's checks and grant are done under a lock, so two requests at once cannot both slip under the limit.
+    const signed = await withLargeGrantLock(this.prisma, dto.kind, user.id, async (db) => {
+      try {
+        await assertLargeGrantRoom(db, dto.kind, user.id, dto.sizeBytes);
+      } catch (err) {
+        if (err instanceof GrantRateError) {
+          res?.setHeader('Retry-After', String(err.retryAfterSeconds));
+        }
+        throw err;
       }
-      throw err;
-    }
-    let signed;
-    try {
-      signed = await this.storage.presignUpload(
-        dto.kind,
-        { orgId: user.orgId },
-        dto.contentType,
-        dto.sizeBytes,
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign upload';
-      throw new BadRequestException(msg);
-    }
-    // Record who was issued the key. Attach paths accept a key only
-    // from the user it was issued to (storage/key-ownership.ts).
-    await recordUploadGrant(this.prisma, dto.kind, signed.key, user.id);
+      let grant;
+      try {
+        grant = await this.storage.presignUpload(
+          dto.kind,
+          { orgId: user.orgId },
+          dto.contentType,
+          dto.sizeBytes,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to sign upload';
+        throw new BadRequestException(msg);
+      }
+      // Record who was issued the key. Attach paths accept a key only
+      // from the user it was issued to (storage/key-ownership.ts).
+      await recordUploadGrant(db, dto.kind, grant.key, user.id, { sizeBytes: dto.sizeBytes });
+      return grant;
+    });
     return signed;
   }
 
