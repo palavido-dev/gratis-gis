@@ -341,9 +341,10 @@ final class AppModel: ObservableObject {
             scope: { [weak self] in await self?.accountScope() },
             api: { [weak self] in self?.client },
             previews: previews), previews: previews)
-        model.onLiveCatalogue = { [weak self] collections in
-            // A full page may be only part of the list: drop saved networks only when the list is clearly whole.
-            guard let self, collections.count < 200 else { return }
+        model.onLiveCatalogue = { [weak self] collections, whole in
+            // A list that may be missing collections (it stopped short, or moved while it was read) must not drop anything:
+            // saved networks go only when the list is known to be whole. A failed load never reaches here.
+            guard let self, whole else { return }
             await self.networks.keepOnly(Set(collections.compactMap { CollectionNetwork.id(dataJson: $0.dataJson) }))
         }
         return model

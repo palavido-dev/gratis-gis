@@ -32,6 +32,7 @@ export default async function RestorePage(props: Props) {
   const layers = (data as unknown as DataLayerDataV3).layers.map((l) => ({
     id: l.id,
     label: l.label || l.id,
+    fields: (l.fields ?? []).map((f) => ({ name: f.name, label: f.label || f.name })),
   }));
   const first = layers.find((l) => l.id === layer) ?? layers[0];
   if (!first) notFound();

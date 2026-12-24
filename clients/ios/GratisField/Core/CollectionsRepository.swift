@@ -49,6 +49,8 @@ struct Catalogue: Equatable {
     /// True when the list is the device's own copies because the portal could not be reached.
     var offline = false
     var error: String?
+    /// True when the list came from the portal and is known to be the whole of it (nothing past it, nothing skipped).
+    var complete = false
     /// True when the portal refused the sign-in (401 or 403), so the person needs to sign in again.
     var authFailed = false
     /// True when a failed refresh kept the last good list (portal rows included) rather than the device's copies.
@@ -114,7 +116,8 @@ final class CollectionsRepository {
             return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: String(localized: "msg_not_connected"))
         }
         do {
-            let network = try await api.listCollections(limit: 200)
+            let answer = try await api.listCollectionsPaged()
+            let network = answer.items
             if Task.isCancelled { return nil }
             await previews?.saveMeta(network)
             // The group chips: a failure here only leaves the chips as they were.
@@ -123,7 +126,9 @@ final class CollectionsRepository {
                 groups = fresh
                 await previews?.saveGroups(fresh)
             }
-            return Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
+            var fresh = Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
+            fresh.complete = answer.complete
+            return fresh
         } catch {
             if Self.isCancellation(error) || Task.isCancelled { return nil }
             var failed = Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.friendly(error))
@@ -179,7 +184,7 @@ final class CollectionsViewModel: ObservableObject {
 
     /// Told the whole list after each answer from the portal (not a failed or cut-short one), so saved utility networks
     /// that no collection links to can be dropped.
-    var onLiveCatalogue: (([CollectionSummary]) async -> Void)?
+    var onLiveCatalogue: (([CollectionSummary], Bool) async -> Void)?
 
     init(repository: CollectionsRepository, previews: CollectionPreviews = CollectionPreviews()) {
         self.repository = repository
@@ -206,7 +211,7 @@ final class CollectionsViewModel: ObservableObject {
         }
         guard let fresh = await repository.attempt() else { return }
         catalogue = Self.settle(shown: catalogue, fresh: fresh)
-        if fresh.error == nil, !fresh.offline { await onLiveCatalogue?(fresh.collections) }
+        if fresh.error == nil, !fresh.offline { await onLiveCatalogue?(fresh.collections, fresh.complete) }
     }
 
     /// What to show once a refresh has answered. A failed refresh keeps the last good list (marked as not live).

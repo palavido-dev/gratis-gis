@@ -46,6 +46,14 @@ export const RESTORE_APPLY_MAX = 500;
 /** Records written in one transaction. */
 const CHUNK = 250;
 /** A run still "applying" after this long was cut short (a restart, a crash). */
+const emptyNotice = (): WriteNotice => ({
+  properties: [],
+  inserted: [],
+  updatedBefore: [],
+  updatedAfter: [],
+  removed: [],
+});
+
 export const RESTORE_RUN_STALE_MS = 10 * 60 * 1000;
 /** A chunk's transaction, and each statement in it, may run this long. */
 const CHUNK_TX_MS = 30_000;
@@ -96,6 +104,8 @@ export type RestoreRunRowView = {
   leftBy: string | null;
   undoStatus: string | null;
   undoReason: string | null;
+  /** What the record is called, when the layer has a name-like field. */
+  name: string | null;
 };
 
 type RawVersion = {
@@ -371,6 +381,10 @@ export class RestoreApplyService {
         // Counted and announced only once the chunk has committed.
         for (const [k, n] of Object.entries(done.value.counts)) counts[k] = (counts[k] ?? 0) + n;
         this.announce(itemId, layerKey, done.value.notice);
+        // Kept as it goes, so a restore that stops partway still shows what it did.
+        await this.prisma.$executeRaw(Prisma.sql`
+          UPDATE restore_run SET counts = ${JSON.stringify(counts)}::jsonb, last_progress_at = now()
+          WHERE id = ${run}::uuid AND status = 'applying'`);
       }
     } catch (e) {
       await this.prisma.$executeRaw(Prisma.sql`
@@ -503,7 +517,7 @@ export class RestoreApplyService {
     // last chunk stops this one. Checked inside the layer's lock, which an
     // undo's chunks also take, so the two can never both write.
     const live = await tx.$queryRaw<Array<{ status: string }>>(Prisma.sql`
-      SELECT status FROM restore_run WHERE id = ${a.runId}::uuid FOR UPDATE`);
+      UPDATE restore_run SET last_progress_at = now() WHERE id = ${a.runId}::uuid RETURNING status`);
     if (live[0]?.status !== 'applying') {
       return { wrote: false, value: { counts: {}, notice, stopped: true } };
     }
@@ -785,7 +799,7 @@ export class RestoreApplyService {
       items: rows.map((r) => ({
         id: r.id,
         status:
-          r.status === 'applying' && Date.now() - r.createdAt.getTime() > RESTORE_RUN_STALE_MS
+          r.status === 'applying' && Date.now() - r.lastProgressAt.getTime() > RESTORE_RUN_STALE_MS
             ? 'partial'
             : r.status,
         from: r.fromTime,
@@ -835,6 +849,7 @@ export class RestoreApplyService {
         created_at: Date;
         finished_at: Date | null;
         undone_at: Date | null;
+        last_progress_at: Date;
         user_id: string;
         by_name: string | null;
         undone_by: string | null;
@@ -842,7 +857,7 @@ export class RestoreApplyService {
       }>
     >(Prisma.sql`
       SELECT ru.id::text AS id, ru.status, ru.from_time, ru.to_time, ru.mode, ru.remove_added, ru.include_edited_after,
-             ru.counts, ru.undo_counts, ru.created_at, ru.finished_at, ru.undone_at,
+             ru.counts, ru.undo_counts, ru.created_at, ru.finished_at, ru.undone_at, ru.last_progress_at,
              ru.user_id::text AS user_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS by_name,
              ru.undone_by::text AS undone_by, COALESCE(NULLIF(ub.full_name, ''), ub.username) AS undone_by_name
       FROM restore_run ru
@@ -856,7 +871,7 @@ export class RestoreApplyService {
       // A run still applying long after it began was cut short; it counts as partial.
       status:
         r.status === 'applying' &&
-        Date.now() - new Date(r.created_at).getTime() > RESTORE_RUN_STALE_MS
+        Date.now() - new Date(r.last_progress_at).getTime() > RESTORE_RUN_STALE_MS
           ? 'partial'
           : r.status,
       from: r.from_time,
@@ -880,7 +895,7 @@ export class RestoreApplyService {
     runId: string,
     itemId: string,
     layerKey: string,
-    page: { limit: number; after?: string; onlySkipped?: boolean },
+    page: { limit: number; after?: string; onlySkipped?: boolean; orgId?: string },
   ): Promise<{ items: RestoreRunRowView[]; nextAfter: string | null }> {
     await this.getRun(userId, runId, itemId, layerKey);
     const limit = Math.min(Math.max(1, Math.trunc(page.limit)), 500);
@@ -906,8 +921,17 @@ export class RestoreApplyService {
         ${page.onlySkipped ? Prisma.sql`AND (action = 'none' OR cardinality(left_fields) > 0)` : Prisma.empty}
       ORDER BY entity LIMIT ${limit + 1}`);
     const more = rows.length > limit;
-    const items = (more ? rows.slice(0, limit) : rows).map((r) => ({
+    const pageRows = more ? rows.slice(0, limit) : rows;
+    const names = page.orgId
+      ? await this.diff.recordNames(
+          page.orgId,
+          dataLayerScope(itemId, layerKey),
+          pageRows.map((r) => r.entity),
+        )
+      : new Map<string, string>();
+    const items = pageRows.map((r) => ({
       id: r.entity,
+      name: names.get(r.entity) ?? null,
       action: r.action,
       reason: r.reason,
       message:
@@ -943,13 +967,13 @@ export class RestoreApplyService {
     // One undo at a time: take the claim or refuse. An undo that began long ago and
     // never finished (the server stopped) can be taken over and resumed.
     const claimed = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      UPDATE restore_run SET status = 'undoing', undo_started_at = now(), undone_by = ${user.id}::uuid
+      UPDATE restore_run SET status = 'undoing', undo_started_at = now(), last_progress_at = now(), undone_by = ${user.id}::uuid
       WHERE id = ${runId}::uuid AND item_id = ${itemId}::uuid AND layer_key = ${layerKey}
         AND (status IN ('applied', 'partial')
              OR (status = 'applying'
-                 AND created_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))
-             OR (status = 'undoing' AND (undo_started_at IS NULL
-                 OR undo_started_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))))
+                 AND last_progress_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond'))
+             OR (status = 'undoing'
+                 AND last_progress_at < now() - (${RESTORE_RUN_STALE_MS} * interval '1 millisecond')))
       RETURNING id::text AS id`);
     if (claimed.length === 0) {
       throw new HttpException(
@@ -975,6 +999,17 @@ export class RestoreApplyService {
         itemId,
         layerKey,
         async ({ tx, source }) => {
+          // Still ours? Checked inside the layer's lock in every step, and stamped as progress.
+          const mine = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            UPDATE restore_run SET last_progress_at = now()
+            WHERE id = ${runId}::uuid AND status = 'undoing' AND undone_by = ${user.id}::uuid
+            RETURNING id::text AS id`);
+          if (mine.length === 0) {
+            return {
+              wrote: false,
+              value: { more: false, lost: true, notice: emptyNotice() },
+            };
+          }
           const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
             SELECT entity::text AS entity, action, fields, geometry, prev_obs::text AS prev_obs, written_obs::text AS written_obs
             FROM restore_run_row
@@ -987,7 +1022,8 @@ export class RestoreApplyService {
             updatedAfter: [],
             removed: [],
           };
-          if (rows.length === 0) return { wrote: false, value: { more: false, notice } };
+          if (rows.length === 0)
+            return { wrote: false, value: { more: false, lost: false, notice } };
           const stamped = {
             ...source,
             details: { ...(source.details ?? {}), restoreRun: runId, restoreUndo: true },
@@ -1128,11 +1164,21 @@ export class RestoreApplyService {
             UPDATE restore_run_row r SET undo_status = v.st, undo_reason = v.rs
             FROM (VALUES ${Prisma.join(values)}) AS v(entity, st, rs)
             WHERE r.run_id = ${runId}::uuid AND r.entity = v.entity`);
-          return { wrote: done.some((d) => d.status === 'undone'), value: { more: true, notice } };
+          return {
+            wrote: done.some((d) => d.status === 'undone'),
+            value: { more: true, lost: false, notice },
+          };
         },
         { timeoutMs: CHUNK_TX_MS },
       );
       this.announce(itemId, layerKey, more.value.notice);
+      if (more.value.lost) {
+        // Another undo took over (this one looked stuck). Leave the run to it.
+        throw new HttpException(
+          { message: 'This restore is already being undone.' },
+          HttpStatus.CONFLICT,
+        );
+      }
       if (!more.value.more) break;
     }
     // Counted from the rows, so a resumed undo reports the whole of it.

@@ -21,7 +21,16 @@ export default async function RestoreFixturePage(props: {
     <RestoreFlow
       itemId="00000000-0000-4000-8000-000000000001"
       itemTitle="Field Observations (sample)"
-      layers={[{ id: 'obs', label: 'Observations' }]}
+      layers={[
+        {
+          id: 'obs',
+          label: 'Observations',
+          fields: [
+            { name: 'condition', label: 'Condition' },
+            { name: 'notes', label: 'Notes' },
+          ],
+        },
+      ]}
       initialLayerId="obs"
       initialRunId={run ?? null}
     />

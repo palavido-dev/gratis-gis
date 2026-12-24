@@ -3322,6 +3322,8 @@ model RestoreRun {
   /// Who undid it (not a foreign key: shown only), and when the undo began.
   undoneBy           String?   @map("undone_by") @db.Uuid
   undoStartedAt      DateTime? @map("undo_started_at") @db.Timestamptz(6)
+  /// Stamped by every chunk of a restore or an undo; "stuck" counts from here.
+  lastProgressAt     DateTime  @default(now()) @map("last_progress_at") @db.Timestamptz(6)
 
   org  Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "restore_run_org_id_fkey")
   item Item            @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "restore_run_item_id_fkey")
