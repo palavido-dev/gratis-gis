@@ -165,7 +165,8 @@ class FormSession(
   }
 
   private suspend fun refresh(snap: FormSnapshot): FormSnapshot {
-    val calculated = engine.applyCalculations(engineSchema, snap.response)
+    // The engine hands back what it knows; the entries' ids are put back so a file stays with its entry.
+    val calculated = engine.applyCalculations(engineSchema, snap.response).let { if (entryFiles) EntryIds.carry(snap.response, it) else it }
     val states = engine.state(engineSchema, calculated).associateBy { it.path }
     // Once the respondent has tried to submit, messages follow edits.
     val errors = if (snap.submitAttempted) {

@@ -164,7 +164,9 @@ final class FormSession {
 
     /// Let the engine recalculate and re-read visibility and, once a submit was tried, the messages.
     func refresh(_ snap: FormSnapshot) async throws -> FormSnapshot {
-        let calculated = try await engine.applyCalculations(form: engineSchema, response: snap.response)
+        // The engine hands back what it knows; the entries' ids are put back so a file stays with its entry.
+        var calculated = try await engine.applyCalculations(form: engineSchema, response: snap.response)
+        if entryFiles { calculated = EntryIds.carry(from: snap.response, to: calculated) }
         let states = try await engine.state(form: engineSchema, response: calculated)
         var next = snap
         next.response = calculated
