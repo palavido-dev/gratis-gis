@@ -434,7 +434,7 @@ internal static class PublishReportWindow
         };
         var ok = new WpfButton { Content = "OK", IsDefault = true, IsCancel = true, Style = (Style)win.FindResource("Gg.PrimaryButton") };
         ok.Click += (_, _) => win.Close();
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         buttons.Children.Add(save);
         buttons.Children.Add(ok);
 
