@@ -3803,6 +3803,69 @@ export class DataLayerEngine {
   }
 
   /**
+   * One keyset page of what the row hash needs, for the whole layer: each live entity's latest version,
+   * the value cells of the named fields (jsonb type word and text, numbers never parsed here) and, when
+   * asked, the shape as plain two dimensional well known binary (hex). Same collapse as readFeaturePage's
+   * unfiltered shape: latest observation per entity at `asOf`, tombstones dropped after the page is cut so
+   * the cursor still moves past them. The caller has already checked that the person may read all of it.
+   */
+  async readHashPage(args: {
+    itemId: string;
+    layerId: string;
+    fieldNames: string[];
+    withGeometry: boolean;
+    after: string | null;
+    pageSize: number;
+    asOf: Date;
+  }): Promise<{
+    rows: Array<{ id: string; cells: Record<string, [string | null, string | null]>; wkbHex: string | null }>;
+    nextCursor: string | null;
+  }> {
+    const scope = this.scope(args.itemId, args.layerId);
+    const pageSize = Math.min(Math.max(Math.floor(args.pageSize), 1), 5000);
+    const cursorFilter: Prisma.Sql =
+      args.after === null ? Prisma.empty : Prisma.sql`AND entity > ${args.after}::uuid`;
+    const geomSelect: Prisma.Sql = args.withGeometry
+      ? Prisma.sql`CASE WHEN h.geom IS NULL THEN NULL ELSE encode(ST_AsBinary(ST_Force2D(h.geom)), 'hex') END`
+      : Prisma.sql`NULL::text`;
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        entity: string;
+        kind: string;
+        cells: Record<string, [string | null, string | null]> | null;
+        wkb_hex: string | null;
+      }>
+    >`
+      WITH heads AS (
+        SELECT DISTINCT ON (entity) entity, kind, attrs, geom
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${args.asOf}
+          ${cursorFilter}
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+        LIMIT ${pageSize}
+      )
+      SELECT
+        h.entity::text AS entity,
+        h.kind,
+        (
+          SELECT jsonb_object_agg(e.key, jsonb_build_array(jsonb_typeof(e.value), e.value #>> '{}'))
+          FROM jsonb_each(COALESCE(h.attrs, '{}'::jsonb)) e
+          WHERE e.key = ANY(${args.fieldNames}::text[])
+        ) AS cells,
+        ${geomSelect} AS wkb_hex
+      FROM heads h
+      ORDER BY h.entity
+    `;
+    return {
+      rows: rows
+        .filter((r) => r.kind !== 'delete')
+        .map((r) => ({ id: r.entity, cells: r.cells ?? {}, wkbHex: r.wkb_hex })),
+      nextCursor: rows.length < pageSize ? null : rows[rows.length - 1]!.entity,
+    };
+  }
+
+  /**
    * The organization whose rows of `feature_current` hold this layer, when
    * the table may answer a read of it now: the layer is registered, its
    * fill and its check are done, and no version dated ahead has come due

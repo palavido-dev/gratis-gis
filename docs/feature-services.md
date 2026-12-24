@@ -158,6 +158,28 @@ When the PostGIS path ships, `/geojson` gains `?bbox`, `?where`, and
 several ingest verbs (`POST /:id/features` for append,
 `DELETE /:id/features/:fid` for single-feature delete, and so on).
 
+### Row hashes
+
+`GET /api/items/:id/layers/:layerId/row-hashes` returns a short fingerprint of every live row, so a copy of a layer
+made somewhere else (the ArcGIS Pro add-in's "Move to GratisGIS") can be compared with what the portal holds without
+downloading the rows. Each row gets `attr`, the SHA-256 of its attribute values, and `geom`, the SHA-256 of its shape
+snapped to the grid of the file it was imported from (or one of the words `none`, `null`, `refused`). A row whose value
+cannot be written in its declared kind gets `attr: "unfit"` and never matches.
+
+- The caller must be able to read the whole layer. A share limited to an area or to the caller's own rows is refused.
+- `limit` (default 2000, at most 5000) and `after` (the last id of the previous page) page by feature id. `limit=0`
+  returns the field list alone. Send the `asOf` the first page answered with on every later page, and stop if
+  `syncVersion` changes.
+- `xmin`, `ymin` and `resolution` give the export grid and are needed for a layer with shapes.
+- `kinds=name:kind,...` asks for a field to be hashed as a kind the portal type allows (for example a text field as
+  `guid`, a date as `offsetdatetime`). Without it a field is hashed as text, a double (a whole number when the layer says
+  so), or a date only (a date and time when the layer says so). Yes/no and multi select fields are listed with no kind
+  and cannot be hashed.
+- The portal's own columns (`gps_accuracy_m`, `gps_below_requirement`, `submitted_by`, `submitted_at`, fields starting
+  with `_`, `Shape_Length`, `Shape_Area`) are left out.
+
+The byte layout is the row hash spec; the shared test cases are in `packages/shared-types/fixtures/row-hash-v2.json`.
+
 ## Vector tiles
 
 Hosted (v3) layers are drawn from Mapbox Vector Tiles. Owners can tune
