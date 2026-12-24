@@ -62,8 +62,10 @@ final class VoiceInput: ObservableObject {
 
     /// Take the hands-free session's microphone (or, with none, keep the form's own).
     func useMic(_ session: VoiceMic?) {
-        // A session that is over is not borrowed from again, and the form's own microphone is closed before it lets go.
-        if let session, session !== mic, !session.sessionOver {
+        // A session that is over is not borrowed from again: the form stays as it is.
+        if let session, session.sessionOver { return }
+        // The form's own microphone is closed before it lets go.
+        if let session, session !== mic {
             mic.clearHandler(self)
             if ownsMic { mic.stop() }
             mic = session

@@ -470,12 +470,14 @@ struct HandsFreeHooks: ViewModifier {
     /// `p` is the problem just published: a published property sends its new value before it stores it, so reading
     /// `state.problem` in that callback would still give the old one. It is cleared on the next turn, once stored.
     /// While the form or the scanner covers the map the message waits: an alert cannot show from under a cover.
-    private func takeProblem(_ p: VoiceProblem?) {
+    private func takeProblem(_ p: VoiceProblem?, tries: Int = 0) {
         guard let p else { return }
         if !state.canShowProblem {
             MapOpenLog.note("voice: stop message held until the form, scanner or other alert has left")
             // Backstop: whatever releases it is missed, it is looked at again, until it is shown or the session restarts.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if state.problem == p { takeProblem(p) } }
+            // It gives up after about a minute, so a map that went away under a cover cannot leave it running for good.
+            guard tries < 40 else { state.mapClosed(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if state.problem == p { takeProblem(p, tries: tries + 1) } }
             return
         }
         MapOpenLog.note("voice: stop message shown")

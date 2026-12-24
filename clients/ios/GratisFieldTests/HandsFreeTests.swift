@@ -186,7 +186,12 @@ final class HandsFreeTests: XCTestCase {
         let own = input.mic
         input.useMic(hands.mic)
         XCTAssertTrue(input.mic === own, "an ended session is ignored")
-        XCTAssertTrue(input.ownsMic)
+        XCTAssertTrue(input.ownsMic, "and the form still owns the microphone it has")
+        // Stop and start again: a form opened in the new session borrows its microphone once more.
+        hands.begin(layer)
+        input.useMic(hands.mic)
+        XCTAssertTrue(input.mic === hands.mic, "the restarted session is borrowed again")
+        XCTAssertFalse(input.ownsMic)
     }
 
     func testClosingTheMapClearsWhatWasHeld() async {
