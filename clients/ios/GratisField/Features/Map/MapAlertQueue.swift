@@ -28,6 +28,11 @@ enum MapAlert: Equatable {
 final class MapAlertQueue: ObservableObject {
     /// The alert on screen now; the map's alert binds to it.
     @Published private(set) var current: MapAlert?
+    /// The entry behind `current`, kept so it can be put back at the front if the screen turns out not to have shown it.
+    private var currentEntry: Entry?
+    /// An alert that was put back because a cover or sheet went up as it was shown. If the person did answer it in that
+    /// instant, the answer arrives while it waits here, and it is then dropped rather than said a second time.
+    private var putBack: Entry?
 
     private struct Entry {
         let alert: MapAlert
@@ -73,15 +78,25 @@ final class MapAlertQueue: ObservableObject {
 
     /// The person answered the alert that was on screen.
     func answered() {
-        guard current != nil else { return }
+        guard current != nil else {
+            // The alert was put back a moment ago, but the person had in fact answered it: it is not said again.
+            if let gone = putBack {
+                waiting.removeAll { $0.alert == gone.alert }
+                putBack = nil
+            }
+            return
+        }
         current = nil
+        currentEntry = nil
         settle()
     }
 
     /// The map has gone: nothing is left to say on it.
     func clear() {
         waiting.removeAll()
+        putBack = nil
         current = nil
+        currentEntry = nil
         generation += 1
         settling = false
     }
@@ -89,7 +104,18 @@ final class MapAlertQueue: ObservableObject {
     private func set(_ flag: inout Bool, _ up: Bool) {
         guard flag != up else { return }
         flag = up
-        if !up { settle() }
+        if up {
+            // A cover or sheet came up while an alert was marked as showing: SwiftUI drops an alert presented in the same
+            // instant, and it would never be asked for again. Put it back at the front; it shows after the cover has gone.
+            if let entry = currentEntry {
+                waiting.insert(entry, at: 0)
+                putBack = entry
+                current = nil
+                currentEntry = nil
+            }
+        } else {
+            settle()
+        }
     }
 
     /// Wait `delay` after something went, then show the next alert (if the screen is still quiet).
@@ -110,6 +136,8 @@ final class MapAlertQueue: ObservableObject {
             let next = waiting.removeFirst()
             if next.stillNeeded() {
                 current = next.alert
+                currentEntry = next
+                putBack = nil
                 next.onShow()
                 return
             }

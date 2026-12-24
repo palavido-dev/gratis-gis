@@ -164,3 +164,60 @@ final class MapAlertQueueTests: XCTestCase {
         XCTAssertEqual(shown, 1)
     }
 }
+
+@MainActor
+final class MapAlertQueuePutBackTests: XCTestCase {
+    private var due: [() -> Void] = []
+    private func makeQueue() -> MapAlertQueue {
+        due = []
+        return MapAlertQueue(delay: 0.5, schedule: { [unowned self] _, block in self.due.append(block) })
+    }
+    private func settle() { let now = due; due = []; now.forEach { $0() } }
+    private let stop = MapAlert.voice(.unavailable, stop: true)
+    private let location = MapAlert.location(.restricted)
+
+    func testAnAlertShownAsASheetOpensIsPutBackAndSaidAfterIt() {
+        let q = makeQueue()
+        q.add(stop)
+        XCTAssertEqual(q.current, stop)
+        q.setSheet(true)
+        XCTAssertNil(q.current, "SwiftUI drops it, so it is no longer counted as showing")
+        XCTAssertEqual(q.pending, [stop], "and is waiting at the front")
+        q.setSheet(false)
+        settle()
+        XCTAssertEqual(q.current, stop, "shown again once the sheet has gone")
+    }
+
+    func testThePutBackAlertGoesBeforeTheOnesThatWaited() {
+        let q = makeQueue()
+        q.add(stop)
+        q.add(location)
+        q.setCover(true)
+        XCTAssertEqual(q.pending, [stop, location])
+        q.setCover(false)
+        settle()
+        XCTAssertEqual(q.current, stop)
+    }
+
+    func testAnAlertThePersonAnsweredInThatInstantIsNotSaidTwice() {
+        let q = makeQueue()
+        q.add(stop)
+        q.setSheet(true)
+        q.answered()
+        XCTAssertTrue(q.pending.isEmpty, "the answer arrived after it was put back: it is gone for good")
+        q.setSheet(false)
+        settle()
+        XCTAssertNil(q.current)
+    }
+
+    func testAnAnswerBeforeTheSheetLeavesNothingToPutBack() {
+        let q = makeQueue()
+        q.add(stop)
+        q.answered()
+        q.setSheet(true)
+        XCTAssertTrue(q.pending.isEmpty)
+        q.setSheet(false)
+        settle()
+        XCTAssertNil(q.current)
+    }
+}
