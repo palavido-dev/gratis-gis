@@ -1192,7 +1192,11 @@ struct MapScreen: View {
     private func askLocateDialog(_ d: LocationAlert) {
         alerts.add(.location(d), stillNeeded: { [self] in
             guard let support else { return false }
-            if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_LOCATION"] == "restricted" { return true }
+            // UI tests: location is off (or about to be said so) whatever the simulator's permission is.
+            if UITestSeam.isActive {
+                let env = ProcessInfo.processInfo.environment
+                if env["GG_UITEST_LOCATION"] == "restricted" || env["GG_UITEST_VOICE"] == "stop_with_locate_dialog" { return true }
+            }
             switch support.location.permission {
             case .denied, .approximateOnly, .restricted: return true
             default: return false

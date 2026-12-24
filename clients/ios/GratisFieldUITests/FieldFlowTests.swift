@@ -218,7 +218,7 @@ final class FieldFlowTests: FieldUITestCase {
         if waitFor(pick, 3) { pick.tap() }
         XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
         app.buttons["Layers"].tap()
-        let close = app.buttons["Close"].firstMatch
+        let close = app.buttons["OK"].firstMatch
         XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")
@@ -238,7 +238,7 @@ final class FieldFlowTests: FieldUITestCase {
         let list = element("map.list")
         XCTAssertTrue(waitFor(list, 10), "the map has no list button")
         list.tap()
-        let close = app.buttons["Close"].firstMatch
+        let close = element("inview.close")
         XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
         let locate = app.buttons["My location"]
         XCTAssertTrue(locate.exists && locate.isHittable, "the map is not touchable behind the list sheet")
@@ -268,7 +268,7 @@ final class FieldFlowTests: FieldUITestCase {
         let list = element("map.list")
         XCTAssertTrue(waitFor(list, 10), "the map has no list button")
         list.tap()
-        let close = app.buttons["Close"].firstMatch
+        let close = element("inview.close")
         XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
         let locate = app.buttons["My location"]
         XCTAssertTrue(locate.exists && locate.isHittable, "the map is not touchable behind the list sheet")
