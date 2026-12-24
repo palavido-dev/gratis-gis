@@ -3,6 +3,8 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { readV3Layers } from '../read-v3-layers.js';
+import { pickNameField, recordName } from './restore-name.js';
 import {
   RESTORE_CANDIDATE_CAP,
   RESTORE_PAGE_MAX,
@@ -53,6 +55,8 @@ export type RestoreChange = {
   beforeObservationId: string | null;
   lastObservationId: string;
   headObservationId: string | null;
+  /** What the record is called (the layer's name, title or label field), or null when it has none. */
+  name: string | null;
   /** Where the record is (where it was, for a deleted one). */
   location: unknown;
   /** Where a moved record was. */
@@ -250,6 +254,39 @@ export class RestoreDiffService {
   }
 
   /**
+   * What each record is called: the layer's name-like field, read from the
+   * newest version that is not a deletion (so a deleted record keeps its name).
+   * Records with no such field or an empty value are left out.
+   */
+  async recordNames(
+    orgId: string,
+    scope: string,
+    entities: string[],
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const [, itemId, layerId] = scope.split(':');
+    if (entities.length === 0 || !itemId || !layerId) return out;
+    const item = await this.prisma.item.findFirst({
+      where: { id: itemId, orgId },
+      select: { data: true },
+    });
+    const layer = readV3Layers(item?.data)?.find((l) => l.id === layerId);
+    const field = pickNameField(layer?.fields);
+    if (!field) return out;
+    const rows = await this.prisma.$queryRaw<Array<{ entity: string; v: unknown }>>(Prisma.sql`
+      SELECT DISTINCT ON (o.entity) o.entity::text AS entity, o.attrs -> ${field} AS v
+      FROM observation o
+      WHERE o.scope = ${scope} AND o.entity = ANY(${entities}::uuid[])
+        AND o.kind IN ('create', 'update')
+      ORDER BY o.entity, o.valid_from DESC, o.tx_time DESC, o.id DESC`);
+    for (const r of rows) {
+      const n = recordName(r.v);
+      if (n) out.set(r.entity, n);
+    }
+    return out;
+  }
+
+  /**
    * Turns diff rows into what the screen shows: names for the people, and
    * who else wrote a version of each record in the period. Shared with the
    * frozen search, which reads the same row shape from its own table.
@@ -288,6 +325,7 @@ export class RestoreDiffService {
     const via = new Map(
       viaRows.map((v) => [v.id, v.restored ? ('restore' as const) : ('undo' as const)]),
     );
+    const recNames = await this.recordNames(orgId, scope, entities);
     const names = await this.people(orgId, [
       ...pageRows.flatMap((r) => [...r.editors, ...(r.head_author ? [r.head_author] : [])]),
       ...others.flatMap((o) => o.editors),
@@ -313,6 +351,7 @@ export class RestoreDiffService {
         beforeObservationId: r.before_obs,
         lastObservationId: r.last_obs,
         headObservationId: r.head_obs,
+        name: recNames.get(r.entity) ?? null,
         location: r.loc,
         previousLocation: r.prev_loc,
       };

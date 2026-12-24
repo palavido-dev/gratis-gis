@@ -180,7 +180,7 @@ d('restore apply and undo', () => {
               label: 'Sites',
               geometryType: 'point',
               syncVersion: 0,
-              fields: [f('condition'), f('notes')],
+              fields: [f('name'), f('condition'), f('notes')],
             },
             {
               id: VISITS,
@@ -757,6 +757,39 @@ d('restore apply and undo', () => {
     expect(out.run.status).toBe('undone');
     expect(out.run.undoneBy?.id).toBe(ANA);
     expect((await live(id))!.properties.condition).toBe('poor');
+  });
+
+  it("names records by the layer's name field, a deleted one by its last live version", async () => {
+    // An earlier test changes the layer's fields; this one needs a name field.
+    await pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,fields}', $2::jsonb) WHERE id = $1`,
+      [
+        ITEM,
+        JSON.stringify(
+          ['name', 'condition', 'notes'].map((n) => ({
+            name: n,
+            type: 'string',
+            label: n,
+            nullable: true,
+          })),
+        ),
+      ],
+    );
+    const named = await make({ name: 'Pump 3', condition: 'good' }, 63);
+    const plain = await make({ condition: 'good' }, 64);
+    const from = await mark();
+    await svc.deleteFeature(ITEM, SITES, named, sam);
+    await upd(plain, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [named, plain] });
+    const rows = await applier.runRows(SAM, run.id, ITEM, SITES, { limit: 10, orgId: ORG });
+    const by = new Map(rows.items.map((r) => [r.id, r.name]));
+    expect(by.get(named)).toBe('Pump 3');
+    expect(by.get(plain)).toBeNull();
+    // Without an organization the names are simply left out.
+    const bare = await applier.runRows(SAM, run.id, ITEM, SITES, { limit: 10 });
+    expect(bare.items.every((r) => r.name === null)).toBe(true);
   });
 
   it('whole mode puts a record back as it was, but not one somebody else edited', async () => {

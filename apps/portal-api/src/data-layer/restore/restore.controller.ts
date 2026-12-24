@@ -472,6 +472,7 @@ export class RestoreController {
     if (!Number.isFinite(limit)) throw new BadRequestException('limit must be a number.');
     return this.applier.runRows(user.id, rid, itemId, layerId, {
       limit,
+      orgId: user.orgId,
       ...(q.after !== undefined ? { after: q.after } : {}),
       ...(q.onlySkipped === 'true' ? { onlySkipped: true } : {}),
     });

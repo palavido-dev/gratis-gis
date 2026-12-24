@@ -104,6 +104,8 @@ export type RestoreRunRowView = {
   leftBy: string | null;
   undoStatus: string | null;
   undoReason: string | null;
+  /** What the record is called, when the layer has a name-like field. */
+  name: string | null;
 };
 
 type RawVersion = {
@@ -893,7 +895,7 @@ export class RestoreApplyService {
     runId: string,
     itemId: string,
     layerKey: string,
-    page: { limit: number; after?: string; onlySkipped?: boolean },
+    page: { limit: number; after?: string; onlySkipped?: boolean; orgId?: string },
   ): Promise<{ items: RestoreRunRowView[]; nextAfter: string | null }> {
     await this.getRun(userId, runId, itemId, layerKey);
     const limit = Math.min(Math.max(1, Math.trunc(page.limit)), 500);
@@ -919,8 +921,17 @@ export class RestoreApplyService {
         ${page.onlySkipped ? Prisma.sql`AND (action = 'none' OR cardinality(left_fields) > 0)` : Prisma.empty}
       ORDER BY entity LIMIT ${limit + 1}`);
     const more = rows.length > limit;
-    const items = (more ? rows.slice(0, limit) : rows).map((r) => ({
+    const pageRows = more ? rows.slice(0, limit) : rows;
+    const names = page.orgId
+      ? await this.diff.recordNames(
+          page.orgId,
+          dataLayerScope(itemId, layerKey),
+          pageRows.map((r) => r.entity),
+        )
+      : new Map<string, string>();
+    const items = pageRows.map((r) => ({
       id: r.entity,
+      name: names.get(r.entity) ?? null,
       action: r.action,
       reason: r.reason,
       message:
