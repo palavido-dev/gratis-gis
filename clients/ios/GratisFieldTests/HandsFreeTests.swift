@@ -154,6 +154,31 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertFalse(hands.mic.active, "and the session's microphone was never started")
     }
 
+    func testAStopWaitsBehindTheLocationAlertAndIsReleasedWhenItIsGone() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.otherAlertUp = true
+        hands.micStopped(.unavailable)
+        XCTAssertEqual(hands.problem, .unavailable, "kept while the location alert is up")
+        XCTAssertFalse(hands.canShowProblem, "not shown over the other alert")
+        hands.otherAlertUp = false
+        XCTAssertTrue(hands.canShowProblem, "released once the alert has really gone")
+        XCTAssertEqual(hands.problem, .unavailable, "and still there to say")
+        hands.covered = true
+        XCTAssertFalse(hands.canShowProblem, "a cover holds it too")
+    }
+
+    func testAnEndedSessionIsKnownToItsMicrophoneWhateverEndedIt() async {
+        let (hands, _, _, _) = await makeSession()
+        XCTAssertFalse(hands.mic.sessionOver)
+        hands.end()
+        XCTAssertTrue(hands.mic.sessionOver, "a form that borrowed it must not start it again")
+        let input = VoiceInput()
+        input.useMic(hands.mic)
+        XCTAssertTrue(input.leaveEndedSession(), "even with no stop message")
+        hands.begin(layer)
+        XCTAssertFalse(hands.mic.sessionOver)
+    }
+
     func testANoticeIsSaidOnceAndLapsesAfterAMinute() async {
         let (hands, _, _, _) = await makeSession()
         hands.micStopped(.unavailable)

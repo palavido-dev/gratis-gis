@@ -24,6 +24,8 @@ final class VoiceMic: ObservableObject {
     private(set) var micRefused = false
     /// Why a hands-free session stopped listening, shown on the open form until a new session starts.
     @Published var stopped: VoiceProblem?
+    /// The hands-free session that owns this microphone has ended (for any reason): a form must not start it again.
+    var sessionOver = false
     /// The last few things heard and what was done with them, newest first.
     @Published private(set) var lines: [String] = []
 

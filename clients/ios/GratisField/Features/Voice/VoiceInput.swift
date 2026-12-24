@@ -71,11 +71,14 @@ final class VoiceInput: ObservableObject {
     /// Returns true when it moved.
     @discardableResult
     func leaveEndedSession() -> Bool {
-        guard !ownsMic, mic.stopped != nil else { return false }
+        guard !ownsMic, mic.stopped != nil || mic.sessionOver else { return false }
         mic.clearHandler(self)
         mic = VoiceMic()
         ownsMic = true
         pointStartsNext = false
+        // A plain form from here: "point" is no longer a command to save and start the next, and nothing follows a save.
+        controller = VoiceFormController(vocab: vocab, pointStartsNext: false)
+        onNextPoint = nil
         mic.setHints(vocab.hints)
         mic.setHandler(self) { [weak self] heard in self?.process(heard) }
         return true
