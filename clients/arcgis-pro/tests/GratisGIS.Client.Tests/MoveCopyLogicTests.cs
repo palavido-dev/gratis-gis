@@ -167,9 +167,11 @@ public class OffsetWriterTests
 public class AttachmentPlannerTests
 {
     private static readonly HashSet<string> Own = new() { "j1" };
-    private static SourceAttachment S(string f, string n, long size, string? h) => new(f, n, size, h);
+    private static long _id;
+    private static SourceAttachment S(string f, string n, long size, string? h, long? id = null) => new(f, "OID-" + f, id ?? ++_id, n, size, h);
     private static LedgerEntry L(string f, string n, long size, string? h, string? job = "j1") => new(Guid.NewGuid().ToString(), f, n, size, h, job);
-    private static AttachmentPlan Plan(IEnumerable<SourceAttachment> s, IEnumerable<LedgerEntry> l) => AttachmentPlanner.Plan(s, l, Own);
+    private static AttachmentPlan Plan(IEnumerable<SourceAttachment> s, IEnumerable<LedgerEntry> l, params string[] live) =>
+        AttachmentPlanner.Plan(s, l, Own, new HashSet<string>(live.Length == 0 ? new[] { "a", "b", "f0", "f1", "f2", "f3", "f4" } : live));
 
     [Fact]
     public void A_file_the_portal_already_holds_with_the_same_hash_is_not_sent_again()
@@ -189,7 +191,6 @@ public class AttachmentPlannerTests
     [Fact]
     public void A_person_s_file_of_the_same_name_and_size_never_counts_as_the_copy_of_a_different_file()
     {
-        // A person added IMG_0001.jpg (the server could not hash it) and the source holds another IMG_0001.jpg of the same size.
         var p = Plan(new[] { S("a", "IMG_0001.jpg", 30_000_000, "src") }, new[] { L("a", "IMG_0001.jpg", 30_000_000, null, job: null) });
         Assert.Single(p.Upload);
         Assert.Empty(p.AlreadyThere);
@@ -237,13 +238,103 @@ public class AttachmentPlannerTests
     }
 
     [Fact]
-    public void Two_files_with_one_name_on_one_feature_stop_the_plan_and_upload_nothing()
+    public void An_unreadable_file_message_names_the_record_the_file_and_what_to_do()
     {
-        var p = Plan(new[] { S("a", "x.jpg", 1, "h1"), S("a", "x.jpg", 2, "h2"), S("b", "fine.jpg", 1, "h3") }, Array.Empty<LedgerEntry>());
+        var p = Plan(new[] { S("a", "bad.jpg", 2_500_000, null) }, Array.Empty<LedgerEntry>());
+        var m = Assert.Single(p.Messages());
+        Assert.Contains("Record OID-a", m);
+        Assert.Contains("bad.jpg (2.4 MB)", m);
+        Assert.Contains("check that the file opens", m);
+    }
+
+    // ---- clean-up safety: a stopped plan has an empty AlreadyThere, which must never read as "everything is stale"
+
+    [Fact]
+    public void A_stopped_plan_has_no_stale_list_and_the_clean_up_refuses_it()
+    {
+        var ledger = new[] { L("a", "x.jpg", 10, "h1"), L("a", "y.jpg", 10, "h2") };
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1"), S("a", "bad.jpg", 1, null) }, ledger);
         Assert.True(p.Stops);
-        Assert.Equal(new[] { "a: x.jpg" }, p.NameClashes);
-        Assert.Empty(p.Upload);
         Assert.Empty(p.AlreadyThere);
+        Assert.Null(p.Stale);
+        Assert.Throws<InvalidOperationException>(() => p.StaleIds());
+    }
+
+    [Fact]
+    public void Stale_is_what_this_layers_own_runs_put_there_and_the_source_no_longer_has()
+    {
+        var kept = L("a", "x.jpg", 10, "h1");
+        var gone = L("a", "old.jpg", 10, "h9");
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { kept, gone });
+        Assert.Equal(new[] { gone.Id }, p.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_a_person_added_or_another_run_uploaded_is_never_stale()
+    {
+        var mine = L("a", "mine.jpg", 10, "h2", job: null);
+        var other = L("a", "other.jpg", 10, "h3", job: "someone-elses");
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { mine, other });
+        Assert.Empty(p.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_on_a_feature_the_source_no_longer_has_is_not_stale_it_is_the_servers_orphan_clean_up()
+    {
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { L("zzz", "x.jpg", 10, "h1") }, "a");
+        Assert.Empty(p.StaleIds());
+    }
+
+    // ---- name clashes: the second file is stored under a numbered name, the same on every run
+
+    [Fact]
+    public void Two_files_with_one_name_on_one_record_are_both_kept_and_the_second_is_numbered()
+    {
+        var p = Plan(new[] { S("a", "IMG_0001.jpg", 1, "h1", id: 1), S("a", "IMG_0001.jpg", 2, "h2", id: 2) }, Array.Empty<LedgerEntry>());
+        Assert.False(p.Stops);
+        Assert.Equal(new[] { "IMG_0001.jpg", "IMG_0001 (2).jpg" }, p.Upload.Select(u => u.FileName).ToArray());
+        var r = Assert.Single(p.Renamed);
+        Assert.Equal("IMG_0001.jpg", r.OriginalName);
+        Assert.Contains("Record OID-a: two files were called IMG_0001.jpg. The second (2 bytes) is stored as IMG_0001 (2).jpg", Assert.Single(p.Messages()));
+    }
+
+    [Fact]
+    public void The_numbered_name_is_the_same_whatever_order_the_source_lists_the_files_in()
+    {
+        var one = S("a", "IMG.jpg", 1, "h1", id: 5);
+        var two = S("a", "IMG.jpg", 2, "h2", id: 9);
+        var p1 = Plan(new[] { one, two }, Array.Empty<LedgerEntry>());
+        var p2 = Plan(new[] { two, one }, Array.Empty<LedgerEntry>());
+        Assert.Equal(p1.Upload.Select(u => (u.AttachmentId, u.FileName)).OrderBy(x => x.AttachmentId), p2.Upload.Select(u => (u.AttachmentId, u.FileName)).OrderBy(x => x.AttachmentId));
+    }
+
+    [Fact]
+    public void A_resumed_move_does_not_upload_the_numbered_file_twice()
+    {
+        var src = new[] { S("a", "IMG.jpg", 1, "h1", id: 1), S("a", "IMG.jpg", 2, "h2", id: 2) };
+        var first = Plan(src, Array.Empty<LedgerEntry>());
+        // The run stopped after uploading both; the portal now holds them under the names the plan chose.
+        var ledger = first.Upload.Select(u => L(u.FeatureKey, u.FileName, u.SizeBytes, u.Sha256)).ToArray();
+        var second = Plan(src, ledger);
+        Assert.Empty(second.Upload);
+        Assert.Equal(2, second.AlreadyThere.Count);
+        Assert.Empty(second.StaleIds());
+    }
+
+    [Fact]
+    public void A_number_is_skipped_when_a_file_already_has_that_name()
+    {
+        var p = Plan(new[] { S("a", "IMG.jpg", 1, "h1", id: 1), S("a", "IMG.jpg", 2, "h2", id: 2), S("a", "IMG (2).jpg", 3, "h3", id: 3) }, Array.Empty<LedgerEntry>());
+        Assert.Equal(3, p.Upload.Select(u => u.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Contains(p.Upload, u => u.FileName == "IMG (3).jpg");
+        Assert.Contains(p.Upload, u => u.FileName == "IMG (2).jpg" && u.AttachmentId == 3);
+    }
+
+    [Fact]
+    public void Names_that_differ_only_in_case_clash_and_a_name_with_no_extension_is_numbered_at_the_end()
+    {
+        var p = Plan(new[] { S("a", "Readme", 1, "h1", id: 1), S("a", "README", 2, "h2", id: 2) }, Array.Empty<LedgerEntry>());
+        Assert.Contains(p.Upload, u => u.FileName == "README (2)");
     }
 
     [Fact]
