@@ -83,10 +83,11 @@ internal sealed class PortalSession
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
         var oauth = new OAuthClient(Http, info);
         var tokens = await oauth.SignInAsync(u => Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }), TimeSpan.FromMinutes(3), ct);
-        ForgetPreviousPortal(url);
+        var previous = new[] { PortalUrl, LastPortalUrl }; // read before attaching: attaching replaces both
         _store.Save(url, tokens);
         try { await AttachAsync(url, info, new OAuthCredential(oauth, _store, url, tokens), ct); }
         catch { _store.Clear(url); throw; } // the portal refused a token it was just given: do not keep it
+        ForgetPreviousPortal(url, previous); // only once this portal has accepted the sign-in
     }
 
     /// <summary>Quietly pick up a saved sign-in. False when there is none or it has expired.</summary>
@@ -125,8 +126,9 @@ internal sealed class PortalSession
     public async Task SignInWithApiKeyAsync(string portalInput, string apiKey, CancellationToken ct = default)
     {
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
+        var previous = new[] { PortalUrl, LastPortalUrl };
         await AttachAsync(url, info, new ApiKeyCredential(apiKey), ct);
-        ForgetPreviousPortal(url);
+        ForgetPreviousPortal(url, previous); // only once this portal has accepted the key
         await DropSavedBrowserSignInAsync(url, info); // otherwise the next Pro start resumes the old browser sign-in
     }
 
@@ -144,9 +146,9 @@ internal sealed class PortalSession
     /// Another portal is being signed in to: the browser sign-in saved for the one before it must not stay on disk.
     /// The saved file is removed at once; ending it on that portal's server is tried in the background, and may fail.
     /// </summary>
-    private void ForgetPreviousPortal(string newUrl)
+    private void ForgetPreviousPortal(string newUrl, IEnumerable<string?> previous)
     {
-        foreach (var old in new[] { PortalUrl, LastPortalUrl }.Where(u => !string.IsNullOrEmpty(u)).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var old in previous.Where(u => !string.IsNullOrEmpty(u)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (string.Equals(old, newUrl, StringComparison.OrdinalIgnoreCase)) continue;
             var saved = _store.Load(old!);

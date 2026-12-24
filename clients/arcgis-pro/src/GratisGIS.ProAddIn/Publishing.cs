@@ -62,11 +62,12 @@ internal static class LayerExport
         QueuedTask.Run(() => (int)layer.GetSelection().GetCount());
 
     /// <summary>
-    /// The source tag (see <see cref="SourceKey"/>) for a layer whose data is an SDE or file geodatabase feature class,
-    /// or null. A layer with a definition query, a join, a query layer or any other source gets null on purpose:
-    /// it is not the whole feature class, so it is never taken for the copy already on the portal.
+    /// What names this layer's data source (see <see cref="SourceKey"/>), or null. Only a layer that is the whole of an SDE or
+    /// network-share file geodatabase feature class gets one. A layer with a definition query, hidden fields, a join, a
+    /// query layer or any other source gets null on purpose: it is not the whole feature class, so it is never taken for
+    /// a copy that was published earlier.
     /// </summary>
-    public static Task<string?> SourceTagAsync(FeatureLayer layer, string portalUrl) =>
+    public static Task<string?> SourceIdentityAsync(FeatureLayer layer) =>
         QueuedTask.Run(() =>
         {
             if (!string.IsNullOrWhiteSpace(layer.DefinitionQuery)) return null;
@@ -74,17 +75,8 @@ internal static class LayerExport
             if (layer.GetFieldDescriptions().Any(f => !f.IsVisible)) return null;
             // A join or a query layer is a different data connection class, so this is null for them.
             if (layer.GetDataConnection() is not CIMStandardDataConnection c) return null;
-            var identity = SourceKey.Identity(c.WorkspaceFactory.ToString(), c.WorkspaceConnectionString, c.Dataset);
-            return identity is null ? null : SourceKey.For(portalUrl, identity);
+            return SourceKey.Identity(c.WorkspaceFactory.ToString(), c.WorkspaceConnectionString, c.Dataset);
         });
-
-    /// <summary>The newest portal layer the person can see for a source tag, or null. A lookup that fails is the same as none.</summary>
-    public static async Task<ItemSummary?> FindOnPortalAsync(ItemsApi api, string? tag, CancellationToken ct)
-    {
-        if (tag is null) return null;
-        try { return (await api.FindBySourceAsync(tag, ct)).FirstOrDefault(); }
-        catch (PortalException) { return null; }
-    }
 
     /// <summary>
     /// The portal item and layer a Pro layer already points at, or null for a local layer.
@@ -98,7 +90,11 @@ internal static class LayerExport
         });
 }
 
-internal sealed record PublishChoices(string Title, string Access, bool OnlySelected, bool ReuseExisting = false);
+/// <summary>Portal layers that already hold one layer of the map, to choose between. <see cref="Default"/> is set only for the person's own single copy.</summary>
+internal sealed record ReuseOffer(string LayerName, IReadOnlyList<SourceMatch> Options, SourceMatch? Default);
+
+/// <param name="Reuse">For each offer, the portal layer chosen to use, or null to upload a new copy.</param>
+internal sealed record PublishChoices(string Title, string Access, bool OnlySelected, IReadOnlyList<SourceMatch?> Reuse);
 
 /// <summary>
 /// The publish window: title, who can see it, what to publish (when something is selected), progress.
@@ -107,7 +103,7 @@ internal sealed record PublishChoices(string Title, string Access, bool OnlySele
 internal static class PublishDialog
 {
     public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
-        Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, int reusable = 0)
+        Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null)
     {
         var win = new ProWindow { Title = "GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
@@ -122,7 +118,17 @@ internal static class PublishDialog
         var accessRadios = new[] { Radio("Only me", "who", true), Radio("My organization", "who", false), Radio("Everyone", "who", false) };
         var wholeLayer = Radio(selectedCount > 0 ? "The whole layer" : "The whole layer", "what", true);
         var onlySelected = Radio($"Only the {selectedCount} selected feature(s)", "what", false);
-        var reuse = new CheckBox { Content = "Use the layers already on the portal (recommended)", IsChecked = true, Margin = new Thickness(0, 10, 0, 0) };
+        const string NewCopy = "Upload a new copy";
+        var reuseBoxes = new List<ComboBox>();
+        foreach (var offer in offers ?? Array.Empty<ReuseOffer>())
+        {
+            var box = new ComboBox { Margin = new Thickness(0, 2, 0, 0) };
+            foreach (var m in offer.Options) box.Items.Add(m.Describe());
+            box.Items.Add(NewCopy);
+            // Reuse is picked for the person only when it is exactly their own single copy. Otherwise they choose.
+            box.SelectedIndex = offer.Default is { } d ? offer.Options.ToList().IndexOf(d) : offer.Options.Count;
+            reuseBoxes.Add(box);
+        }
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 4) };
         var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2") };
         var go = new WpfButton { Content = "Publish", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -146,14 +152,19 @@ internal static class PublishDialog
                 TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 4, 0, 0),
             });
         }
-        if (reusable > 0)
+        if (offers is { Count: > 0 })
         {
-            form.Children.Add(reuse);
+            form.Children.Add(Label("Already on the portal"));
             form.Children.Add(new TextBlock
             {
-                Text = "Untick it to upload these layers again as new copies. The original data is never changed either way.",
-                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 4, 0, 0),
+                Text = "These layers were published before. Using one points the map at it and uploads nothing. A portal copy is as of the day it was published: later edits in the database are not in it. The database itself is never changed either way.",
+                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
             });
+            for (var i = 0; i < offers.Count; i++)
+            {
+                form.Children.Add(new TextBlock { Text = offers[i].LayerName, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+                form.Children.Add(reuseBoxes[i]);
+            }
         }
         form.Children.Add(bar); form.Children.Add(msg);
 
@@ -177,14 +188,16 @@ internal static class PublishDialog
         {
             void Lock(bool on)
             {
-                go.IsEnabled = title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = reuse.IsEnabled = on;
+                go.IsEnabled = title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = on;
+                foreach (var box in reuseBoxes) box.IsEnabled = on;
                 foreach (var r in accessRadios) r.IsEnabled = on;
             }
             Lock(false);
             running = true;
             msg.Foreground = B("Text2");
             var progress = new Progress<(double Percent, string Message)>(p => { if (!closed) { bar.Value = p.Percent; msg.Text = p.Message; } });
-            var choice = new PublishChoices(title.Text.Trim(), new[] { "private", "org", "public" }[Array.FindIndex(accessRadios, r => r.IsChecked == true)], selectedCount > 0 && onlySelected.IsChecked == true, reusable > 0 && reuse.IsChecked == true);
+            var choice = new PublishChoices(title.Text.Trim(), new[] { "private", "org", "public" }[Array.FindIndex(accessRadios, r => r.IsChecked == true)], selectedCount > 0 && onlySelected.IsChecked == true,
+                reuseBoxes.Select((box, i) => box.SelectedIndex >= 0 && box.SelectedIndex < offers![i].Options.Count ? offers[i].Options[box.SelectedIndex] : null).ToList());
             try
             {
                 await publish(choice, progress, cts.Token);
@@ -222,12 +235,13 @@ internal sealed class PublishLayerButton : ProButton
                 ? $"This layer has a filter on it ({filter}), so only the features that match it are published, whichever option you choose."
                 : "";
             // The same source may be on the portal already; say so, since a second copy drifts from the first.
-            var tag = session.PortalUrl is { } portalUrl ? await LayerExport.SourceTagAsync(layer, portalUrl) : null;
-            var existing = await LayerExport.FindOnPortalAsync(new ItemsApi(session.Client), tag, CancellationToken.None);
-            FrameworkElement? warning = existing is null ? null : new TextBlock
+            var identity = await LayerExport.SourceIdentityAsync(layer);
+            var sources = new SourceApi(session.Client);
+            var found = identity is null ? Array.Empty<SourceMatch>() : (await sources.FindAsync(identity)).ToArray();
+            FrameworkElement? warning = found.Length == 0 ? null : new TextBlock
             {
-                Text = $"This layer is already on the portal as \"{existing.Title}\"{(existing.OwnerName is { Length: > 0 } o ? $" ({o})" : "")}. Publishing again makes a second copy that will not follow edits to the first. " +
-                       "To use the existing layer, cancel and add it from the catalog instead.",
+                Text = "This layer is already on the portal: " + string.Join("; ", found.Take(3).Select(m => m.Describe())) +
+                       ". Publishing again makes another copy that will not follow edits to those. To use an existing layer, cancel and add it from the catalog instead.",
                 TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold,
             };
             await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", note, layer.Name, selected, async (choice, progress, ct) =>
@@ -237,9 +251,9 @@ internal sealed class PublishLayerButton : ProButton
                 var file = await LayerExport.ToGeoJsonAsync(layer, choice.OnlySelected, restoreNotes.Add);
                 try
                 {
-                    // Only a whole-layer publish is tagged with its source, so a partial copy is never mistaken for the layer.
-                    var tags = tag is not null && !choice.OnlySelected ? new[] { tag } : null;
-                    var outcome = await new PublishPipeline(session.Client!).PublishFileAsync(file, choice.Title, null, choice.Access, progress, null, ct, null, tags);
+                    var outcome = await new PublishPipeline(session.Client!).PublishFileAsync(file, choice.Title, null, choice.Access, progress, null, ct);
+                    // Only a whole-layer publish records its source, so a partial copy is never mistaken for the layer.
+                    if (identity is not null && !choice.OnlySelected) await sources.TrySetAsync(outcome.ItemId, identity, ct);
                     progress.Report((100, "Published."));
                     ProMessageBox.Show($"\"{outcome.Title}\" is on the portal." + (restoreNotes.Count > 0 ? "\n\n" + string.Join("\n", restoreNotes) : ""), "GratisGIS");
                 }
@@ -268,25 +282,23 @@ internal sealed class PublishMapButton : ProButton
 
         // GetLayersAsFlattenedList is top of the Contents pane first, which is the portal's order too.
         var layers = await QueuedTask.Run(() => view.Map.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList());
-        var plan = new List<(FeatureLayer Layer, (string ItemId, int? LayerIndex)? Source, string? Tag, ItemSummary? Existing)>();
-        var itemsApi = new ItemsApi(session.Client);
+        var plan = new List<(FeatureLayer Layer, (string ItemId, int? LayerIndex)? Source, string? Identity, IReadOnlyList<SourceMatch> Found)>();
+        var sourcesApi = new SourceApi(session.Client);
         foreach (var l in layers)
         {
             var source = await LayerExport.PortalSourceAsync(l, portal);
             // A layer that is not from the portal may still be a feature class that was published before.
-            var tag = source is null ? await LayerExport.SourceTagAsync(l, portal) : null;
-            plan.Add((l, source, tag, await LayerExport.FindOnPortalAsync(itemsApi, tag, CancellationToken.None)));
+            var identity = source is null ? await LayerExport.SourceIdentityAsync(l) : null;
+            plan.Add((l, source, identity, identity is null ? Array.Empty<SourceMatch>() : await sourcesApi.FindAsync(identity)));
         }
         var local = plan.Where(p => p.Source is null).ToList();
-        var reusable = local.Where(p => p.Existing is not null).ToList();
+        var offers = plan.Where(p => p.Found.Count > 0).Select(p => new ReuseOffer(p.Layer.Name, p.Found, SourceMatch.DefaultChoice(p.Found))).ToList();
         if (plan.Count == 0) { ProMessageBox.Show("This map has no feature layers to publish."); return; }
         var filtered = new List<string>();
         foreach (var (l, src, _, _) in plan) if (src is null && (await LayerExport.DefinitionQueryAsync(l)).Length > 0) filtered.Add(l.Name);
         var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "") + (local.Count > 0
             ? $"{local.Count} layer(s) are not in the map from the portal: {string.Join(", ", local.Select(l => l.Layer.Name))}."
             : "");
-        if (reusable.Count > 0)
-            note += $" Already on the portal, so the existing layer can be used instead of uploading again: {string.Join(", ", reusable.Select(r => $"{r.Layer.Name} (\"{r.Existing!.Title}\")"))}.";
         note = note.Trim();
 
         await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, 0, async (choice, progress, ct) =>
@@ -300,7 +312,8 @@ internal sealed class PublishMapButton : ProButton
                 var mapLayers = new List<MapBuilder.MapLayer>();
                 var done = 0;
                 var notes = new List<string>();
-                foreach (var (layer, source, tag, existing) in plan)
+                var offerIndex = 0;
+                foreach (var (layer, source, identity, found) in plan)
                 {
                     ct.ThrowIfCancellationRequested();
                     var (visible, opacity) = await QueuedTask.Run(() => (layer.IsVisible, 1.0 - layer.Transparency / 100.0));
@@ -312,14 +325,14 @@ internal sealed class PublishMapButton : ProButton
                             ?? throw new PortalException($"\"{layer.Name}\" points at a layer the portal does not have any more.");
                         itemId = k.ItemId;
                     }
-                    else if (choice.ReuseExisting && existing is not null)
+                    else if (found.Count > 0 && choice.Reuse[offerIndex++] is { } existing)
                     {
                         // Same feature class, already on the portal: point the map at it. Nothing is uploaded or changed in the source.
                         var detail = await api.GetAsync(existing.Id, ct);
                         layerKey = MapBuilder.LayerIdAt(detail, 0)
                             ?? throw new PortalException($"The portal layer \"{existing.Title}\" has no layers in it.");
                         itemId = existing.Id;
-                        notes.Add($"{layer.Name}: used the layer already on the portal (\"{existing.Title}\").");
+                        notes.Add($"{layer.Name}: used the layer already on the portal ({existing.Describe()}). Edits in the database since then are not in it.");
                     }
                     else
                     {
@@ -327,9 +340,10 @@ internal sealed class PublishMapButton : ProButton
                         var file = await LayerExport.ToGeoJsonAsync(layer, false, notes.Add);
                         try
                         {
-                            // Tagged with its source so the next map that holds this feature class finds it.
-                            var o = await pipeline.PublishFileAsync(file, layer.Name, null, access, null, null, ct, created.Add, tag is null ? null : new[] { tag });
+                            var o = await pipeline.PublishFileAsync(file, layer.Name, null, access, null, null, ct, created.Add);
                             itemId = o.ItemId; layerKey = o.LayerIds[0];
+                            // Recorded so the next map that holds this feature class finds it.
+                            if (identity is not null) await sourcesApi.TrySetAsync(o.ItemId, identity, ct);
                         }
                         finally { try { File.Delete(file); } catch (IOException) { } }
                     }
@@ -355,6 +369,6 @@ internal sealed class PublishMapButton : ProButton
                     try { await api.DeleteAsync(id, CancellationToken.None); } catch (PortalException) { /* the portal trash keeps it */ }
                 throw;
             }
-        }, null, reusable.Count);
+        }, null, offers);
     }
 }

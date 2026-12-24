@@ -523,9 +523,8 @@ public class SourceKeyTests
     public void DifferentPeoplesConnectionsToOneFeatureClassGiveOneName()
     {
         var a = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels");
-        var b = SourceKey.Identity("SDE", Sde2, "infra.DBO.parcels");
         Assert.NotNull(a);
-        Assert.Equal(a, b);
+        Assert.Equal(a, SourceKey.Identity("SDE", Sde2, "infra.DBO.parcels"));
         Assert.DoesNotContain("alice", a!);
         Assert.DoesNotContain("00abc", a!);
     }
@@ -539,55 +538,84 @@ public class SourceKeyTests
     }
 
     [Fact]
-    public void FileGeodatabasesAreNamedByPathAndClass()
+    public void ANetworkFileGeodatabaseIsNamedByPathAndClass()
     {
-        var a = SourceKey.Identity("FileGDB", @"DATABASE=C:\Data\City.gdb", "Parcels");
-        Assert.Equal(a, SourceKey.Identity("FileGDB", @"DATABASE=c:/data/city.gdb/", "PARCELS"));
-        Assert.NotEqual(a, SourceKey.Identity("FileGDB", @"DATABASE=C:\Data\Other.gdb", "Parcels"));
+        var a = SourceKey.Identity("FileGDB", @"DATABASE=\\fileserver\gis\City.gdb", "Parcels");
+        Assert.NotNull(a);
+        Assert.Equal(a, SourceKey.Identity("FileGDB", @"DATABASE=\\FILESERVER/gis/city.gdb/", "PARCELS"));
+        Assert.NotEqual(a, SourceKey.Identity("FileGDB", @"DATABASE=\\fileserver\gis\Other.gdb", "Parcels"));
     }
 
     [Theory]
+    [InlineData("FileGDB", @"DATABASE=C:\Data\City.gdb", "Parcels")] // a local drive is a different folder on every computer
     [InlineData("Shapefile", @"DATABASE=C:\data", "roads")]
+    [InlineData("SDE", "SERVER=gisdb01;INSTANCE=sde:sqlserver:gisdb01;DATABASE=infra;VERSION=USER1.Edits", "Infra.dbo.Parcels")] // a named version
     [InlineData("SDE", "VERSION=dbo.DEFAULT", "Infra.dbo.Parcels")] // nothing says where the database is
     [InlineData("SDE", Sde1, "")]
     [InlineData("SDE", "", "Parcels")]
     [InlineData(null, null, null)]
-    public void WhatCannotBeNamedReliablyIsNotNamed(string? factory, string? conn, string? dataset) =>
+    public void WhatCannotBeNamedSoEveryoneAgreesIsNotNamed(string? factory, string? conn, string? dataset) =>
         Assert.Null(SourceKey.Identity(factory, conn, dataset));
 
     [Fact]
-    public void TheTagKeepsPortalsApartAndHidesTheServerName()
+    public void AnUnversionedSourceHasNoVersionKey() =>
+        Assert.NotNull(SourceKey.Identity("SDE", "SERVER=gisdb01;INSTANCE=sde:sqlserver:gisdb01;DATABASE=infra", "Infra.dbo.Parcels"));
+
+    private static SourceMatch M(string id, bool mine, int layers, string when) =>
+        new(id, "T" + id, "org", mine ? "me" : "other", null, mine, DateTimeOffset.Parse(when), layers);
+
+    [Fact]
+    public void OffersSingleLayerItemsOwnFirstThenNewest()
     {
-        var id = SourceKey.Identity("SDE", Sde1, "Infra.dbo.Parcels")!;
-        var a = SourceKey.For("https://one.example.org", id);
-        Assert.Matches("^gg-src:[0-9a-f]{32}$", a);
-        Assert.NotEqual(a, SourceKey.For("https://two.example.org", id));
-        Assert.Equal(a, SourceKey.For("https://ONE.example.org/", id));
-        Assert.DoesNotContain("gisdb01", a);
+        var o = SourceMatch.Offerable(new[] { M("a", false, 1, "2026-09-01"), M("b", true, 1, "2026-01-01"), M("c", true, 2, "2026-12-01"), M("d", false, 1, "2026-10-01") });
+        Assert.Equal(new[] { "b", "d", "a" }, o.Select(m => m.Id));
     }
 
     [Fact]
-    public async Task FindsOnlyLayersThatCarryTheExactTagNewestFirst()
+    public void ReuseIsTheDefaultOnlyForExactlyOneLayerOfYourOwn()
     {
-        var tag = "gg-src:0123456789abcdef0123456789abcdef";
-        var h = new FakeHandler().On(HttpMethod.Get, "/items", """
-            [{"id":"a","type":"data_layer","title":"Old","access":"org","tags":["gg-src:0123456789abcdef0123456789abcdef"],"updatedAt":"2026-01-01T00:00:00Z"},
-             {"id":"b","type":"data_layer","title":"New","access":"org","tags":["gg-src:0123456789abcdef0123456789abcdef"],"updatedAt":"2026-06-01T00:00:00Z"},
-             {"id":"c","type":"data_layer","title":"gg-src:0123456789abcdef0123456789abcdef in a title","access":"org","tags":[]},
-             {"id":"d","type":"map","title":"Map","access":"org","tags":["gg-src:0123456789abcdef0123456789abcdef"]}]
+        Assert.Equal("b", SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("b", true, 1, "2026-01-01") }))!.Id);
+        Assert.Null(SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("a", false, 1, "2026-09-01") }))); // someone else's: the person chooses
+        Assert.Null(SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("a", true, 1, "2026-09-01"), M("b", true, 1, "2026-01-01") }))); // several: ask
+        Assert.Null(SourceMatch.DefaultChoice(SourceMatch.Offerable(new[] { M("a", true, 3, "2026-09-01") }))); // not a single-layer item
+    }
+
+    [Fact]
+    public void DescribesWhoOwnsItAndWhenItWasPublished()
+    {
+        var d = new SourceMatch("i", "Parcels", "org", "kim", "Kim Lee", false, new DateTimeOffset(2026, 6, 3, 12, 0, 0, TimeSpan.Zero), 1).Describe();
+        Assert.Contains("Parcels", d);
+        Assert.Contains("Kim Lee", d);
+        Assert.Contains("2026", d);
+    }
+
+    [Fact]
+    public async Task LookupSendsTheIdentityAndReadsTheMatches()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """
+            {"matches":[{"id":"a","title":"Parcels","access":"org","ownerUsername":"kim","ownerName":"Kim Lee","mine":false,"updatedAt":"2026-06-03T12:00:00Z","layerCount":1},
+                        {"id":"b","title":"Two layers","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"updatedAt":"2026-06-04T12:00:00Z","layerCount":2}]}
             """);
-        var api = new ItemsApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
-        var found = await api.FindBySourceAsync(tag);
-        Assert.Equal(new[] { "b", "a" }, found.Select(i => i.Id));
-        Assert.Contains("q=gg-src", h.Calls[0].Url.Replace("%3A", ":"));
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var found = await api.FindAsync("sde|x|y|z|w");
+        Assert.Equal(new[] { "a" }, found.Select(m => m.Id));
+        Assert.Contains("\"identity\":\"sde|x|y|z|w\"", h.Calls[0].Body);
     }
 
     [Fact]
-    public async Task PublishingSendsTheTagWithTheItem()
+    public async Task ALookupThatFailsIsNoMatchAndNeverStopsPublishing()
     {
-        var h = new FakeHandler().On(HttpMethod.Post, "/items", """{"id":"i1","type":"data_layer","title":"T","access":"private"}""");
-        var api = new ItemsApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
-        await api.CreateAsync("data_layer", "T", new { }, null, "private", default, new[] { "gg-src:abc" });
-        Assert.Contains("\"tags\":[\"gg-src:abc\"]", h.Calls[0].Body);
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"message":"boom"}""", System.Net.HttpStatusCode.InternalServerError);
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        Assert.Empty(await api.FindAsync("x"));
+    }
+
+    [Fact]
+    public async Task RecordingTheSourcePutsItOnTheItem()
+    {
+        var h = new FakeHandler().On(HttpMethod.Put, "/source-fingerprints/i1", "{}");
+        var api = new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        await api.TrySetAsync("i1", "sde|x");
+        Assert.Contains("\"identity\":\"sde|x\"", h.Calls[0].Body);
     }
 }

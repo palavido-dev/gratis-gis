@@ -39,14 +39,14 @@ The add-in compiles with 0 errors on Pro 3.8 and the 65 client tests pass. It ha
 
 ## Layers that are already on the portal
 
-When you publish a layer or a map, the add-in checks whether the same SDE or file geodatabase feature class was published before, and by anyone you can see. If it was:
+When you publish a layer or a map, the add-in asks the portal whether the same SDE feature class (or a feature class in a file geodatabase on a network share) was published before, by anyone in your organization whose layer you can see. If so:
 
-- **Publish layer** warns you that a second copy would not follow edits to the first.
-- **Publish map** points the map at the existing portal layer instead of uploading the data again. A box in the publish window ("Use the layers already on the portal") lets you upload new copies instead.
+- **Publish layer** warns you, naming the existing layers, their owners and publish dates.
+- **Publish map** offers, for each such layer, to point the map at an existing portal layer instead of uploading the data again, or to upload a new copy. Each choice shows the layer's title, owner and the day it was published. Reuse is pre-selected only when exactly one single-layer copy exists and it is yours. Otherwise you choose. A portal copy is as of its publish day: later edits in the database are not in it.
 
-Each layer the add-in publishes from one of these sources is tagged `gg-src:` plus a hash of the portal address and the source (server, instance, database and feature class, or the geodatabase path and feature class). The user name, password, version and connection file are left out, so two people's connections to the same database give the same tag. The tag is not a secret and the portal never sees the server name.
+How it works: the add-in sends a plain description of the source (server, instance, database and feature class; user names, passwords, the version and the connection file are left out, so two people's connections to the same database match). The portal turns it into a keyed fingerprint with a secret key that belongs to your organization, stores only that, and never returns it. It does not appear in tags, search or any answer, and it is not copied when an item is copied. The lookup only returns layers you can already see.
 
-A layer with a filter (definition query), a join, hidden fields, a query layer, or only a selection published is never treated as the whole feature class. The add-in only reads from the source. It never changes or deletes anything in SDE.
+A layer is never matched when it has a filter (definition query), hidden fields, a join, is a query layer, is on a local-drive file geodatabase (`C:\` is a different folder on every computer), is in a named version, or is only a selection. Lookups give up after 10 seconds and then count as no match. The add-in only reads from the source. It never changes or deletes anything in SDE.
 
 ## Look and feel
 
