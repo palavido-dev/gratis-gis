@@ -10,8 +10,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 n="$(bash "$HERE/gg-pg-params.sh" --list | wc -l)"
 [ "$n" -ge 20 ] || fail "expected at least 20 parameters from main.bicep, got $n"
-bash "$HERE/gg-pg-params.sh" --list | grep -qx 'log_parameter_max_length=0' || fail "log_parameter_max_length is not in the list"
-bash "$HERE/gg-pg-params.sh" --list | grep -qx 'require_secure_transport=on' || fail "transport settings are not in the list"
+listed="$(bash "$HERE/gg-pg-params.sh" --list)"
+grep -qx 'log_parameter_max_length=0' <<<"$listed" || fail "log_parameter_max_length is not in the list"
+grep -qx 'require_secure_transport=on' <<<"$listed" || fail "transport settings are not in the list"
 
 # A fake az that keeps parameter values in a file; the server starts with defaults.
 mkdir -p "$T/bin"
