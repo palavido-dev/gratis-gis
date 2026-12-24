@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: ArcGIS Pro client
 
-# Tests the portal client behind the ArcGIS Pro add-in. The add-in project
-# itself needs ArcGIS Pro installed and is not built here. Not part of any
-# release.
+# Tests the portal client behind the ArcGIS Pro add-in, and compiles the add-in
+# project itself on Windows with the Esri NuGet package (ArcGIS Pro does not have
+# to be installed to compile). It does not package, sign or load the add-in.
+# Not part of any release.
 on:
   pull_request:
     paths:
@@ -27,3 +28,21 @@ jobs:
       # The runner image ships the .NET 8 SDK.
       - name: Test
         run: dotnet test clients/arcgis-pro/tests/GratisGIS.Client.Tests --nologo
+
+  build-addin:
+    name: Add-in compiles (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Visual Studio's MSBuild, found with vswhere: `dotnet build` stops at the Esri
+      # packaging step (error MSB4801). The runner image has Visual Studio.
+      - name: Build the add-in project
+        shell: pwsh
+        run: |
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'Visual Studio MSBuild was not found on this runner.' }
+          & $msbuild clients/arcgis-pro/src/GratisGIS.ProAddIn /p:Configuration=Release /p:Platform=x64 /restore /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
