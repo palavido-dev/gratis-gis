@@ -9,7 +9,7 @@ import { UNCAPTURABLE_QUESTION_TYPES } from './index.js';
 const root = join(__dirname, '../../..');
 
 function quoted(text: string): string[] {
-  return [...text.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).sort();
+  return [...text.matchAll(/"([a-z-]+)"/g)].map((m) => m[1] ?? '').sort();
 }
 
 describe('the phones copy of the uncapturable question types', () => {
@@ -22,13 +22,13 @@ describe('the phones copy of the uncapturable question types', () => {
     );
     const m = src.match(/UNCAPTURABLE = setOf\(([^)]*)\)/);
     expect(m).not.toBeNull();
-    expect(quoted(m![1])).toEqual(schema);
+    expect(quoted(m?.[1] ?? '')).toEqual(schema);
   });
 
   it('matches on iPhone', () => {
     const src = readFileSync(join(root, 'clients/ios/GratisField/Core/Forms/WebOnlyQuestions.swift'), 'utf8');
     const m = src.match(/uncapturable: Set<String> = \[([^\]]*)\]/);
     expect(m).not.toBeNull();
-    expect(quoted(m![1])).toEqual(schema);
+    expect(quoted(m?.[1] ?? '')).toEqual(schema);
   });
 });
