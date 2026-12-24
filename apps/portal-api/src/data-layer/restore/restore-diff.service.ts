@@ -92,6 +92,23 @@ export class RestoreDiffService {
    * answered with a plain "narrow it down" 422, not a 500. A bad area
    * (shape the database cannot read) is a 400.
    */
+  /** One statement with the statement limit; a timeout is the plain 422. */
+  private async withLimit<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(RESTORE_STATEMENT_TIMEOUT_MS)}, true)`;
+          return fn(tx);
+        },
+        { timeout: RESTORE_STATEMENT_TIMEOUT_MS + 5_000 },
+      );
+    } catch (e) {
+      const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''}`;
+      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)) throw tooMany();
+      throw e;
+    }
+  }
+
   private async limited<T>(
     scope: string,
     f: RestoreFilters,
@@ -105,12 +122,13 @@ export class RestoreDiffService {
           if ((r[0]?.n ?? 0) > RESTORE_CANDIDATE_CAP) throw tooMany();
           return fn(tx);
         },
-        { timeout: RESTORE_STATEMENT_TIMEOUT_MS + 5_000 },
+        // The count and the query each get the statement limit.
+        { timeout: RESTORE_STATEMENT_TIMEOUT_MS * 2 + 5_000 },
       );
     } catch (e) {
       if (e instanceof HttpException) throw e;
       const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''} ${JSON.stringify((e as { meta?: unknown }).meta ?? '')}`;
-      if (/57014|statement timeout|canceling statement/i.test(text)) throw tooMany();
+      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed|expired transaction/i.test(text)) throw tooMany();
       if (
         f.area !== undefined &&
         /22023|XX000|GEOS|geometry|GeoJSON|TopologyException/i.test(text)
@@ -281,7 +299,7 @@ export class RestoreDiffService {
     f: Pick<RestoreFilters, 'from' | 'to'>,
   ): Promise<RestoreSession[]> {
     checkFilters({ ...f });
-    const rows = await this.prisma.$queryRaw<
+    const rows = await this.withLimit(async (tx) => tx.$queryRaw<
       Array<{ author_sub: string; minute: Date; versions: number; records: number }>
     >(Prisma.sql`
       SELECT o.author_sub, date_trunc('minute', o.tx_time) AS minute,
@@ -290,7 +308,7 @@ export class RestoreDiffService {
       WHERE o.scope = ${scope} AND o.tx_time > ${f.from} AND o.tx_time <= ${f.to}
         AND o.kind IN ('create', 'update', 'delete')
       GROUP BY 1, 2 ORDER BY 1, 2
-    `);
+    `));
     // Minutes of one person that are within the gap join into one session.
     // `records` adds per-minute distinct counts, so a record edited in two
     // minutes of one session counts twice: it is a size hint, not a total.

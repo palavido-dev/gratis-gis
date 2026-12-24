@@ -202,6 +202,29 @@ d('restore search (frozen diff)', () => {
     await expect(search.get(SAM, other.id, ITEM, LAYER)).resolves.toBeDefined();
   });
 
+  it('two searches started at once still leave at most 3 for a person', async () => {
+    await pool.query(`DELETE FROM restore_search WHERE user_id = $1`, [SAM]);
+    await Promise.all(
+      Array.from({ length: 6 }, () => search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM })),
+    );
+    const live = await pool.query(`SELECT count(*)::int AS n FROM restore_search WHERE user_id = $1`, [SAM]);
+    expect(live.rows[0].n).toBe(3);
+  });
+
+  it('keeps at most 20 live searches for an organization', async () => {
+    await pool.query(`DELETE FROM restore_search WHERE org_id = $1`, [ORG]);
+    for (let i = 0; i < 25; i += 1) {
+      await pool.query(
+        `INSERT INTO restore_search (org_id, item_id, layer_key, user_id, from_time, to_time, expires_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6, now() + interval '1 day', now() - ($7 || ' minutes')::interval)`,
+        [ORG, ITEM, LAYER, ANA, from, to, String(i + 1)],
+      );
+    }
+    await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM });
+    const live = await pool.query(`SELECT count(*)::int AS n FROM restore_search WHERE org_id = $1`, [ORG]);
+    expect(live.rows[0].n).toBe(20);
+  });
+
   it('is removed with the layer, and with the item', async () => {
     const s = await search.create(sam, ITEM, LAYER, scope, { from, to, editor: SAM });
     await pool.query(

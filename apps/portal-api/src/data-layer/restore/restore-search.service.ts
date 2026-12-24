@@ -36,6 +36,8 @@ import { RestoreDiffService, type DiffRow } from './restore-diff.service.js';
 export const RESTORE_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 /** Searches one person keeps at a time; the oldest go first. */
 export const RESTORE_SEARCHES_PER_USER = 3;
+/** Live searches one organization keeps at a time; the oldest go first. */
+export const RESTORE_SEARCHES_PER_ORG = 20;
 /** Most individual points one tile carries. */
 const TILE_POINT_LIMIT = 20_000;
 /** At this zoom and above the map shows records, below it counted groups. */
@@ -86,6 +88,8 @@ export class RestoreSearchService {
       return await this.prisma.$transaction(
         async (tx) => {
           await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(RESTORE_STATEMENT_TIMEOUT_MS * 2)}, true)`;
+          // One create per person at a time, so the limit of 3 holds.
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id})) IS NULL AS locked`;
           const n = await tx.$queryRaw<Array<{ n: number }>>(candidateCountSql(scope, f));
           if ((n[0]?.n ?? 0) > RESTORE_CANDIDATE_CAP) throw tooMany();
           // Keep each person's newest searches only.
@@ -93,6 +97,10 @@ export class RestoreSearchService {
             DELETE FROM restore_search WHERE id IN (
               SELECT id FROM restore_search WHERE user_id = ${user.id}::uuid
               ORDER BY created_at DESC OFFSET ${RESTORE_SEARCHES_PER_USER - 1})`);
+          await tx.$executeRaw(Prisma.sql`
+            DELETE FROM restore_search WHERE id IN (
+              SELECT id FROM restore_search WHERE org_id = ${user.orgId}::uuid
+              ORDER BY created_at DESC OFFSET ${RESTORE_SEARCHES_PER_ORG - 1})`);
           const made = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
             INSERT INTO restore_search (org_id, item_id, layer_key, user_id, from_time, to_time, editor, expires_at)
             VALUES (${user.orgId}::uuid, ${itemId}::uuid, ${layerKey}, ${user.id}::uuid, ${f.from}, ${f.to},
@@ -121,12 +129,13 @@ export class RestoreSearchService {
             expiresAt: expires,
           };
         },
-        { timeout: RESTORE_STATEMENT_TIMEOUT_MS * 2 + 5_000 },
+        // The count and the copy each get the statement limit.
+        { timeout: RESTORE_STATEMENT_TIMEOUT_MS * 4 + 5_000 },
       );
     } catch (e) {
       if (e instanceof HttpException) throw e;
       const text = `${(e as { code?: string }).code ?? ''} ${(e as Error).message ?? ''}`;
-      if (/57014|statement timeout|canceling statement/i.test(text)) throw tooMany();
+      if (/57014|P2028|statement timeout|canceling statement|Transaction already closed/i.test(text)) throw tooMany();
       throw e;
     }
   }
