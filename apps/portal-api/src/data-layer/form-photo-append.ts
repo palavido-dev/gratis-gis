@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import type { ItemsService } from '../items/items.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
 import { isKeyOfKind } from '../storage/object-keys.js';
+import { linkedDataCollection } from './data-collection-link.js';
 
 /** Most photo questions, and photos per question, one append may carry. */
 export const PHOTO_APPEND_MAX_QUESTIONS = 20;
@@ -17,11 +21,14 @@ export interface PhotoAnswerDescriptor {
   key: string;
 }
 
+/** Question types whose answer is a list of uploaded files, which the phones send after the record. */
+const FILE_QUESTION_TYPES: ReadonlySet<unknown> = new Set(['photo', 'signature', 'audio', 'file']);
+
 /**
- * The photo questions a set of form schemas ask at the top level of a record (looking through pages and plain
- * groups, whose answers sit at the same level; a repeat group's answers belong to its child records). A photo
- * question is often not bound to a layer column: its answer is stored under the question's id, so the layer's
- * fields alone do not name it.
+ * The file questions (photo, signature, audio, file) a set of form schemas ask at the top level of a record,
+ * looking through pages and plain groups, whose answers sit at the same level. A repeat group's answers belong to
+ * its child records. Such a question is often bound to no layer column: its answer is stored under the question's
+ * id, so the layer's fields alone do not name it.
  */
 export function formPhotoQuestionNames(schemas: readonly unknown[]): Set<string> {
   const out = new Set<string>();
@@ -29,12 +36,58 @@ export function formPhotoQuestionNames(schemas: readonly unknown[]): Set<string>
     if (!Array.isArray(questions)) return;
     for (const q of questions as Array<Record<string, unknown> | null>) {
       if (q === null || typeof q !== 'object') continue;
-      if (q.type === 'photo' && typeof q.id === 'string') out.add(q.id);
+      if (FILE_QUESTION_TYPES.has(q.type) && typeof q.id === 'string') out.add(q.id);
       else if ((q.type === 'group' || q.type === 'page') && !q.repeat) walk(q.children);
     }
   };
   for (const schema of schemas) walk((schema as { questions?: unknown } | null)?.questions);
   return out;
+}
+
+/** The most forms read for one layer when no collection names its form. */
+const FORMS_READ_MAX = 50;
+
+/**
+ * The forms whose file questions this layer may take after the record. When the request names a data collection
+ * the caller can read that includes this layer, and the collection binds a form to the layer, that form alone.
+ * Otherwise the forms linked to this data layer that target this sublayer (or name none), most recently changed
+ * first, so a layer with many forms never depends on which ones come back.
+ */
+export async function formsForPhotoAppend(
+  prisma: Pick<PrismaService, 'item'>,
+  items: Pick<ItemsService, 'get'>,
+  user: AuthUser,
+  dataCollectionId: string | undefined,
+  orgId: string,
+  itemId: string,
+  layerKey: string,
+): Promise<unknown[]> {
+  if (dataCollectionId) {
+    try {
+      const linked = await linkedDataCollection(prisma, items, user, dataCollectionId, itemId);
+      if (linked) {
+        const bindings = (linked.item.type === 'data_collection' ? linked.item.data : null) as {
+          formBindings?: Record<string, { formItemId?: unknown }>;
+        } | null;
+        const formId = bindings?.formBindings?.[layerKey]?.formItemId;
+        if (typeof formId === 'string') {
+          const form = await prisma.item.findFirst({ where: { id: formId, orgId, type: 'form', deletedAt: null }, select: { data: true } });
+          if (form) return [form.data];
+        }
+      }
+    } catch {
+      // Not a collection this caller can read: fall back to the layer's own forms.
+    }
+  }
+  const forms = await prisma.item.findMany({
+    where: { orgId, type: 'form', deletedAt: null, data: { path: ['linkedLayerId'], equals: itemId } },
+    select: { data: true },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    take: FORMS_READ_MAX,
+  });
+  return forms
+    .map((f) => f.data as { linkedLayerKey?: unknown } | null)
+    .filter((d) => d !== null && (typeof d.linkedLayerKey !== 'string' || d.linkedLayerKey === layerKey));
 }
 
 /**

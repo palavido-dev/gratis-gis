@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { appendPhotoAnswers, formPhotoQuestionNames, parsePhotoAppend } from './form-photo-append.js';
+import { appendPhotoAnswers, formPhotoQuestionNames, formsForPhotoAppend, parsePhotoAppend } from './form-photo-append.js';
 
 const K1 = 'feature-attachment/aaaa-1.jpg';
 const K2 = 'feature-attachment/bbbb-2.jpg';
@@ -52,8 +52,13 @@ describe('formPhotoQuestionNames', () => {
   const schema = {
     questions: [
       { id: 'species', type: 'select-one' },
+      { id: 'notes', type: 'text' },
+      { id: 'where', type: 'geopoint' },
       { id: 'photos', type: 'photo' },
       { id: 'p1', type: 'page', children: [{ id: 'close_up', type: 'photo' }, { id: 'g', type: 'group', children: [{ id: 'deep', type: 'photo' }] }] },
+      { id: 'sig', type: 'signature' },
+      { id: 'voice', type: 'audio' },
+      { id: 'doc', type: 'file' },
       { id: 'visits', type: 'group', repeat: {}, children: [{ id: 'visit_photo', type: 'photo' }] },
     ],
   };
@@ -65,8 +70,40 @@ describe('formPhotoQuestionNames', () => {
     expect(parsePhotoAppend({ answers: { photos: [{ key: K1 }] } }, names).has('photos')).toBe(true);
   });
 
-  it('looks through pages and plain groups, not repeat groups, and skips other question types', () => {
-    expect([...formPhotoQuestionNames([schema])].sort()).toEqual(['close_up', 'deep', 'photos']);
+  it('looks through pages and plain groups, not repeat groups, signature, audio and file questions too, and refuses every other question type', () => {
+    expect([...formPhotoQuestionNames([schema])].sort()).toEqual(['close_up', 'deep', 'doc', 'photos', 'sig', 'voice']);
     expect(formPhotoQuestionNames([null, {}, { questions: 'x' }]).size).toBe(0);
+  });
+});
+
+describe('formsForPhotoAppend', () => {
+  const user = { id: 'u1', orgId: 'o1' } as never;
+  const form = (linkedLayerKey?: string) => ({ data: { linkedLayerId: 'item', ...(linkedLayerKey ? { linkedLayerKey } : {}), questions: [] } });
+  const make = (forms: Array<{ data: unknown }>, dc?: unknown) => {
+    const findMany = jest.fn(async () => forms);
+    const findFirst = jest.fn(async ({ where }: { where: { id: string; type: string } }) =>
+      where.type === 'form' ? { data: { questions: [{ id: 'bound', type: 'photo' }] } } : null,
+    );
+    const items = { get: jest.fn(async () => dc) };
+    return { prisma: { item: { findMany, findFirst } } as never, items: items as never, findMany };
+  };
+
+  it('reads this layer\'s forms, newest first, and leaves out forms for another sublayer', async () => {
+    const { prisma, items, findMany } = make([form('sightings'), form('other'), form()]);
+    const out = await formsForPhotoAppend(prisma, items, user, undefined, 'o1', 'item', 'sightings');
+    expect(out).toHaveLength(2);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: 50 }));
+  });
+
+  it('uses the collection\'s own form when the request names a collection that binds one', async () => {
+    const dc = { type: 'data_collection', data: { formBindings: { sightings: { formItemId: 'f1' } } } };
+    const { prisma, items, findMany } = make([form('sightings')], dc);
+    // linkedDataCollection needs the collection to show the layer; stand in for it.
+    const mod = await import('./data-collection-link.js');
+    const spy = jest.spyOn(mod, 'linkedDataCollection').mockResolvedValue({ item: dc } as never);
+    const out = await formsForPhotoAppend(prisma, items, user, 'dc1', 'o1', 'item', 'sightings');
+    spy.mockRestore();
+    expect(out).toEqual([{ questions: [{ id: 'bound', type: 'photo' }] }]);
+    expect(findMany).not.toHaveBeenCalled();
   });
 });
