@@ -581,7 +581,7 @@ d('restore apply and undo', () => {
           await pool.query(`SELECT id FROM restore_run ORDER BY created_at DESC LIMIT 1`)
         ).rows[0].id as string;
         await pool.query(
-          `UPDATE restore_run SET created_at = now() - interval '20 minutes' WHERE id = $1`,
+          `UPDATE restore_run SET last_progress_at = now() - interval '20 minutes' WHERE id = $1`,
           [run],
         );
         runId = run;
@@ -725,13 +725,37 @@ d('restore apply and undo', () => {
     await pool.query(`UPDATE restore_run SET status = 'applying' WHERE id = $1`, [run.id]);
     await expect(applier.undo(sam, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 409 }); // still running
     await pool.query(
-      `UPDATE restore_run SET created_at = now() - interval '20 minutes' WHERE id = $1`,
+      `UPDATE restore_run SET last_progress_at = now() - interval '20 minutes' WHERE id = $1`,
       [run.id],
     );
     expect((await applier.getRun(SAM, run.id, ITEM, SITES)).status).toBe('partial');
     const undone = await applier.undo(sam, run.id, ITEM, SITES);
     expect(undone.run.status).toBe('undone');
     expect(undone.run.undoCounts).toEqual({ undone: 1, skipped: 0 });
+    expect((await live(id))!.properties.condition).toBe('poor');
+  });
+
+  it('an undo that stopped long ago can be taken over, a recent one cannot, and a lost claim stops the loop', async () => {
+    const id = await make({ condition: 'good' }, 62);
+    const from = await mark();
+    await upd(id, { condition: 'poor' }, sam);
+    const to = await mark();
+    const s = await find(sam, from, to, SAM);
+    const { run } = await apply(sam, s, { entities: [id] });
+    // An undo is running (it began just now): nobody else may start one.
+    await pool.query(
+      `UPDATE restore_run SET status = 'undoing', undone_by = $2, last_progress_at = now() WHERE id = $1`,
+      [run.id, SAM],
+    );
+    await expect(applier.undo(ana, run.id, ITEM, SITES)).rejects.toMatchObject({ status: 409 });
+    // Its last sign of life was long ago: it counts as stuck and is taken over.
+    await pool.query(
+      `UPDATE restore_run SET last_progress_at = now() - interval '20 minutes' WHERE id = $1`,
+      [run.id],
+    );
+    const out = await applier.undo(ana, run.id, ITEM, SITES);
+    expect(out.run.status).toBe('undone');
+    expect(out.run.undoneBy?.id).toBe(ANA);
     expect((await live(id))!.properties.condition).toBe('poor');
   });
 

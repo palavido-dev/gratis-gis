@@ -777,11 +777,7 @@ export function RestoreFlow({
               <ul className="divide-y divide-border rounded-md border border-border bg-surface-0 text-sm">
                 {earlier.map((r) => {
                   const done = (r.counts.restored ?? 0) + (r.counts.partly ?? 0);
-                  const canUndo =
-                    r.status !== 'undone' &&
-                    r.status !== 'undoing' &&
-                    r.status !== 'applying' &&
-                    done > 0;
+                  const canUndo = r.status === 'applied' || r.status === 'partial';
                   return (
                     <li
                       key={r.id}
