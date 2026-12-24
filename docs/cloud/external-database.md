@@ -353,8 +353,10 @@ integration runs all migrations and partition maintenance this way
   at its default lets logged statements carry people's data), and its backup
   and alert settings need checking too. Before pointing the portal at it, run
   `infra/azure/scripts/gg-pg-params.sh --check <group> <server>` and then
-  `--apply` where the Azure CLI is signed in; the list is read from the
-  template, so the two cannot differ. `doctor.sh` warns on any difference
+  `--apply` where the Azure CLI is signed in. The script needs `az` and a
+  checkout of this repository, because it reads the list from
+  `infra/azure/main.bicep` (so the two cannot differ); it stops with an error
+  if it cannot read the template or finds fewer parameters than expected. `doctor.sh` warns on any difference
   and fails on `log_parameter_max_length`.
   The check counts database migrations only. Data the new version writes
   when it starts (one-time backfills) is not counted; it is additive, and the
