@@ -37,6 +37,7 @@ import {
   putForm,
   putPickList,
 } from './offline-store';
+import { ruleTimeZoneFor } from './device-rule-sources';
 import { geometryBbox } from './geo-bbox';
 import {
   estimateTileCount,
@@ -543,6 +544,16 @@ export async function downloadDeployment(
       if (signal?.aborted) throw err;
       noteShortfall({ code: 'download.formFailed', params: { form } }, err);
     }
+  }
+
+  // The org's time zone for rules (#1669). Rules use it for today() and the
+  // like, and a device that has only ever been offline would otherwise
+  // run them as UTC until the first online form open. Asking now stores
+  // it with the rule pick lists below. Best effort: a layer with no
+  // answer simply keeps the UTC fallback, as before.
+  for (const layer of input.layers) {
+    throwIfAborted(signal);
+    await ruleTimeZoneFor({ dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, online: true });
   }
 
   // Fetch pick lists.
