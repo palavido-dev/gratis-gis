@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Logger,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -69,6 +70,8 @@ class CleanUpDto extends PageDto {
 @ApiBearerAuth()
 @Controller('items/:id/layers/:layerId/move-attachments')
 export class MoveAttachmentsController {
+  private readonly logger = new Logger(MoveAttachmentsController.name);
+
   constructor(
     private readonly items: ItemsService,
     private readonly attachments: DataLayerAttachmentsService,
@@ -137,15 +140,27 @@ export class MoveAttachmentsController {
       });
       const counts: Record<string, number> = {};
       for (const f of out.files) counts[f.result] = (counts[f.result] ?? 0) + 1;
-      await this.audit.record({
-        orgId: user.orgId,
-        actorUserId: user.id,
-        action: 'layer.move_verify_files',
-        targetType: 'item',
-        targetId: itemId,
-        outcome: 'succeeded',
-        detail: { layerId, files: out.files.length, bytesRead: out.bytesRead, complete: out.complete, ...counts },
-      });
+      // The audit line must never cost the caller the answer: all the reading is done, so a failed write is logged and the result still goes back.
+      try {
+        await this.audit.record({
+          orgId: user.orgId,
+          actorUserId: user.id,
+          action: 'layer.move_verify_files',
+          targetType: 'item',
+          targetId: itemId,
+          outcome: 'succeeded',
+          detail: {
+            layerId,
+            files: out.files.length,
+            bytesRead: out.bytesRead,
+            complete: out.complete,
+            ...(gone.signal.aborted ? { aborted: true } : {}),
+            ...counts,
+          },
+        });
+      } catch (err) {
+        this.logger.warn(`Could not write the audit line for a file re-read: ${err instanceof Error ? err.message : String(err)}`);
+      }
       return out;
     } finally {
       res?.off('close', onClose);

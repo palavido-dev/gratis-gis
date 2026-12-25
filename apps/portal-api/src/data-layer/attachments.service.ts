@@ -639,9 +639,20 @@ export class DataLayerAttachmentsService {
     }
     const obj = await this.storage.streamObject(key, owner, undefined, opts.signal);
     const h = createHash('sha256');
-    for await (const chunk of obj.body) {
-      h.update(chunk as Buffer);
-      opts.onProgress?.();
+    // Do not rely on the storage client to close the connection when the signal fires: destroy the body ourselves, so a stalled store can never
+    // hold the read (and the slot behind it) open. The read then throws and the file is reported as unreadable.
+    const stop = (): void => {
+      obj.body.destroy(new Error('The read was aborted.'));
+    };
+    if (opts.signal?.aborted) stop();
+    opts.signal?.addEventListener('abort', stop, { once: true });
+    try {
+      for await (const chunk of obj.body) {
+        h.update(chunk as Buffer);
+        opts.onProgress?.();
+      }
+    } finally {
+      opts.signal?.removeEventListener('abort', stop);
     }
     return h.digest('hex');
   }

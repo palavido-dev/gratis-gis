@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { createServer, get, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { DataLayerAttachmentsService } from './attachments.service.js';
@@ -347,10 +349,66 @@ describe('the verify route', () => {
     );
   });
 
+  it('still returns the result when the audit line cannot be written', async () => {
+    const { c, audit } = controller(done);
+    audit.record.mockRejectedValueOnce(new Error('audit store down'));
+    await expect(c.verify(user, 'item', 'lyr', {})).resolves.toMatchObject({ complete: true });
+  });
+
+  it('marks a call that was cut short by a disconnect as aborted in the audit line', async () => {
+    const res = new EventEmitter() as EventEmitter & { writableEnded: boolean };
+    res.writableEnded = false;
+    const { c, audit } = controller(async (_i: string, _l: string, o: { signal: AbortSignal }) => {
+      res.emit('close');
+      expect(o.signal.aborted).toBe(true);
+      return { files: [], nextCursor: null, bytesRead: 0, complete: false, fileCount: null };
+    });
+    await c.verify(user, 'item', 'lyr', {}, res as never);
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.objectContaining({ aborted: true, complete: false }) }));
+  });
+
   it('frees its slot when the re-read fails', async () => {
     const { c } = controller(async () => {
       throw new Error('storage down');
     });
     for (let i = 0; i < 4; i++) await expect(c.verify(user, 'item', 'lyr', {})).rejects.toThrow('storage down');
+  });
+});
+
+describe('a stalled store, against a real HTTP server', () => {
+  let server: Server;
+  let port: number;
+  let closed: Promise<void>;
+  let markClosed: () => void;
+  beforeEach(async () => {
+    closed = new Promise<void>((r) => (markClosed = r));
+    server = createServer((req, res) => {
+      // Headers and a few bytes, then nothing: the body never ends.
+      res.writeHead(200, { 'content-length': '1000' });
+      res.write('hel');
+      req.socket.on('close', () => markClosed());
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  it('ends as unreadable within the stall time and closes the connection, without the client library having to', async () => {
+    const { svc, storage } = make([row('a', 'x'.repeat(1000))], { a: 'x'.repeat(1000) });
+    // The body is the raw HTTP response and nothing wires the abort signal to the request, so only hashStored itself can close the socket.
+    storage.streamObject.mockImplementation((async () => {
+      const msg = await new Promise<IncomingMessage>((resolve, reject) => {
+        get({ host: '127.0.0.1', port, agent: false }, resolve).on('error', reject);
+      });
+      return { body: msg };
+    }) as never);
+    const started = Date.now();
+    const r = await svc.moveVerifyStored('item', 'lyr', { limit: 5, stallMs: 300 });
+    expect(r.files[0]!.result).toBe('unreadable');
+    expect(Date.now() - started).toBeLessThan(3000);
+    await expect(Promise.race([closed, new Promise((_, rej) => setTimeout(() => rej(new Error('socket still open')), 2000))])).resolves.toBeUndefined();
   });
 });
