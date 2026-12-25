@@ -64,4 +64,24 @@ class HeldSweepTest {
     assertNotNull(db.blobs().get("fresh"))
     assertNotNull(db.blobs().get("released"))
   }
+
+  @Test
+  fun heldFilesOfARecordWithAKeptEditAreLeftAloneWhateverTheEditSays() = runBlocking {
+    val old = "2026-12-01T00:00:00Z"
+    val account = AccountScope("u1", "p")
+    // Rows the text match could not read: empty, cut off inside an id, in the wrong case.
+    val rows = mapOf("empty" to "", "cut" to """{"edit":"{\"x\":\"cut-of""", "upper" to "CASE-OF-THE-ID")
+    for ((name, text) in rows) {
+      val gid = "rec-$name"
+      db.forms().upsert(FormEntity(EditDraftKeys.record(account, "c1", "dl1", "points", gid), text, null, old))
+      db.blobs().upsert(blob("file-of-$name", gid, BlobStates.HELD, old))
+    }
+    db.blobs().upsert(blob("orphan", "rec-none", BlobStates.HELD, old))
+
+    val removed = store.sweepOrphanedHeld(Instant.parse("2026-12-10T00:00:00Z"))
+
+    assertEquals(1, removed)
+    for (name in rows.keys) assertNotNull(db.blobs().get("file-of-$name"))
+    assertNull(db.blobs().get("orphan"))
+  }
 }

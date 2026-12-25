@@ -40,7 +40,7 @@ object EditDrafts {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
   fun key(account: AccountScope, ref: FeatureRef): String =
-    "${EditDraftKeys.prefix(account, ref.collectionId)}${ref.dataLayerId}/${ref.layerKey}/${ref.globalId}"
+    EditDraftKeys.record(account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
 
   /** Wait until every write asked for so far has been made, so a later change cannot be undone by an earlier one. */
   suspend fun settle() {

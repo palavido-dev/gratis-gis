@@ -104,8 +104,6 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var editDiscarded = false
     /// A kept edit is there but could not be read: it, its row and its files are never changed or removed.
     private(set) var draftUnreadable = false
-    /// The raw text of the kept edit that could not be read: the files it names are not released by a save.
-    private(set) var unreadableText: String?
     /// The save has started: the kept edit is not written again.
     private var saving = false
     /// The form's version when the kept edit began.
@@ -140,12 +138,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // the person's changes against that version, so a record changed meanwhile is caught when it is saved).
         var resumed: EditDraft?
         var unreadable = false
-        var unreadableRaw = ""
         if setup.editing != nil, draft == nil {
             let key = EditDraft.key(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId)
             switch await EditDraft.read(db: db, key: key) {
             case .none: break
-            case .unreadable(let raw): unreadable = true; unreadableRaw = raw
+            case .unreadable: unreadable = true
             case .readable(let kept):
                 resumed = kept
                 setup.editing = FormEditContext(original: kept.original, baseObservationId: kept.base)
@@ -283,7 +280,6 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         } else {
             model.draftUnreadable = unreadable
             if unreadable {
-                model.unreadableText = unreadableRaw
                 // Back asks before leaving, and only a confirmed discard removes the kept edit and its files.
                 controller.markTouched()
             }
@@ -495,6 +491,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId,
                               schemaHash: draftHash ?? setup.layer.schemaHash)
         try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
+    }
+
+    /// Beside a kept edit that could not be read, a save sends only the files taken on this screen (never "all but the ones the
+    /// broken row names"). Nil otherwise: every held file of the record belongs to this edit.
+    private func onlyThisScreen(_ newFiles: [String: [String]]) -> Set<String>? {
+        guard draftUnreadable else { return nil }
+        return Set(newFiles.values.flatMap { $0 } + (attachments?.ids ?? []))
     }
 
     /// The person confirmed leaving without saving: what the edit kept goes with it when the screen closes.
@@ -794,13 +797,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
             await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
-            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos, leaveAlone: unreadableText)
+            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos, only: onlyThisScreen(newFiles))
             if changed.isEmpty && !addedAnswerPhotos {
                 // Photos alone queue no update; they go up as attachments of the record.
                 if addedPhotos {
                     try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                                                     layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope,
-                                                    leaveAlone: unreadableText)
+                                                    only: onlyThisScreen(newFiles))
                 }
                 if !draftUnreadable { try? await db.deleteForm(id: editDraftKey) }
                 closed = true

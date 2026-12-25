@@ -30,8 +30,9 @@ struct FeatureEdit: Equatable {
 struct BlobRelease: Equatable {
     var attachments: Bool
     var formFiles: Bool
-    /// The raw text of a kept edit that could not be read: the held files whose id it names were not taken in this edit and stay held.
-    var leaveAlone: String? = nil
+    /// When set, only these held files go: the ones taken on this screen. Used beside a kept edit that could not be read, whose
+    /// files must stay held; nothing about them is read from the broken row.
+    var only: Set<String>? = nil
 }
 
 enum EnqueueResult: Equatable {

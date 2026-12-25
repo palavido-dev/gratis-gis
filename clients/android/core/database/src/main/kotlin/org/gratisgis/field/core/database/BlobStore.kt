@@ -53,13 +53,13 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     db.blobs().release(collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal)
 
   /**
-   * [release], except the held files whose id appears in [leaveAlone] (the text of a kept edit that could not be read): those
-   * were not taken in this edit, were never shown in it, and stay held.
+   * [release], but only for [ids]: the files this edit took. Used when a kept edit that could not be read still holds files of
+   * the record that this edit did not take and must not send; nothing about them is read from the broken text.
    */
-  suspend fun releaseExcept(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String, leaveAlone: String): Int {
+  suspend fun releaseOnly(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String, ids: Collection<String>): Int {
     var n = 0
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
-      if (row.state == BlobStates.HELD && scope.ownsBlob(row) && !leaveAlone.contains(row.id)) n += db.blobs().releaseOne(row.id)
+      if (row.id in ids && row.state == BlobStates.HELD && scope.ownsBlob(row)) n += db.blobs().releaseOne(row.id)
     }
     return n
   }
@@ -112,9 +112,15 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
    * again. The age keeps a restored edit's files safe. Returns how many went.
    */
   suspend fun sweepOrphanedHeld(olderThan: java.time.Instant): Int {
-    // A file an unsaved edit that was kept on the phone names stays with it.
-    val kept = db.forms().withPrefix("editdraft/").map { it.schemaJson }
-    val rows = db.blobs().staleHeld(olderThan.toString()).filter { row -> kept.none { it.contains(row.id) } }
+    // Every held file of a record that has a kept unsaved edit stays with it, whether or not the edit's text can be read or
+    // names the file: a miss here keeps a file longer, never deletes one.
+    val kept = db.forms().withPrefix(EditDraftKeys.ROOT)
+    val keptText = kept.map { it.schemaJson }
+    val keptKeys = kept.map { it.id }.toSet()
+    val rows = db.blobs().staleHeld(olderThan.toString()).filter { row ->
+      row.ownerUserId == null || row.portal == null ||
+        EditDraftKeys.record(AccountScope(row.ownerUserId!!, row.portal!!), row.collectionId, row.dataLayerId, row.layerKey, row.globalId) !in keptKeys
+    }.filter { row -> keptText.none { it.contains(row.id) } }
     for (row in rows) delete(row.id)
     return rows.size
   }

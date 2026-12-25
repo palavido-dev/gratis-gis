@@ -225,15 +225,20 @@ final class EditDraftTests: XCTestCase {
         XCTAssertEqual(left, 0)
     }
 
-    func testASaveLeavesTheFilesOfAnUnreadableKeptEditHeld() async throws {
+    private func saveBesideABrokenRow(_ broken: (String) -> String) async throws {
         let (db, setup, store) = try await world()
         let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
         let support = try XCTUnwrap(first.photos)
         let old = try await support.add(questionKey: "pics", image: try png())
         first.controller.setBlobs("pics", ids: [old.record.id], facts: [old.record.id: old.facts])
         await first.leave()
-        let broken = "not an edit, but it names \(old.record.id)"
-        try await db.upsert(FormRecord(id: key(scope), schemaJson: broken, requiredEngineVersion: nil, cachedAt: "t"))
+        let text = broken(old.record.id)
+        try await db.upsert(FormRecord(id: key(scope), schemaJson: text, requiredEngineVersion: nil, cachedAt: "t"))
+
+        // The clean-up sweep leaves the record's held files alone whatever the row says.
+        let far = ISO8601DateFormatter().string(from: Date().addingTimeInterval(30 * 24 * 3600))
+        let swept = try await db.orphanedFormBlobIds(before: far)
+        XCTAssertFalse(swept.contains(old.record.id), "a row the sweep cannot read keeps the record's files")
 
         let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
         let fresh = try await XCTUnwrap(second.photos).add(questionKey: "pics", image: try png())
@@ -246,7 +251,19 @@ final class EditDraftTests: XCTestCase {
         let freshRow = try await db.blob(id: fresh.record.id)
         XCTAssertNotEqual(freshRow?.state, BlobStates.held, "the file taken in this edit goes with it")
         let row = try await db.form(id: key(scope))
-        XCTAssertEqual(row?.schemaJson, broken)
+        XCTAssertEqual(row?.schemaJson, text)
+    }
+
+    func testASaveLeavesTheFilesOfAnUnreadableKeptEditHeld() async throws {
+        try await saveBesideABrokenRow { "not an edit, but it names \($0)" }
+    }
+
+    func testASaveBesideAnEmptyRowLeavesItsFilesHeld() async throws {
+        try await saveBesideABrokenRow { _ in "" }
+    }
+
+    func testASaveBesideARowCutOffInsideAFileIdLeavesItsFilesHeld() async throws {
+        try await saveBesideABrokenRow { #"{"answers":{"pics":["# + String($0.dropLast(8)) }
     }
 
     func testAConfirmedDiscardRemovesAnUnreadableKeptEditAndItsFiles() async throws {

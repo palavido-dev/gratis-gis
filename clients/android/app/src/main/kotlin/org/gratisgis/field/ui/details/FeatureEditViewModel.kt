@@ -120,8 +120,7 @@ class FeatureEditViewModel(
   /** A kept edit is there but could not be read: it and its files are left exactly as they are. */
   private var draftUnreadable = false
 
-  /** The raw text of the unreadable kept edit and its key: the files it names are not released by a save, and a confirmed discard removes it. */
-  private var unreadableText: String? = null
+  /** The key of the unreadable kept edit: a confirmed discard removes it. */
   private var unreadableKey: String? = null
 
   /** The portal confirmed the record is deleted and the person's unsaved edit is still held: it goes only when they say so. */
@@ -190,7 +189,6 @@ class FeatureEditViewModel(
       draftUnreadable = found is EditDrafts.Found.Unreadable
       if (draftUnreadable) {
         unreadableKey = key
-        unreadableText = app.db.forms().get(key)?.schemaJson.orEmpty()
       }
       // A kept edit that cannot be read is never overwritten or removed.
       if (!draftUnreadable) draftKey = key
@@ -741,12 +739,13 @@ class FeatureEditViewModel(
             // update without them; and not apart from it, or a failed queue write
             // would leave the photos going up for a save that showed an error.
             val release: suspend () -> Unit = {
-              // Files held for a kept edit that could not be read are not this edit's: they stay held.
-              val untouched = unreadableText
-              if (untouched == null) {
+              // With a kept edit that could not be read, files of the record held for it are not this edit's and stay held:
+              // only the files taken on this screen go, by their ids, never by reading the broken row.
+              if (!draftUnreadable) {
                 app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
               } else {
-                app.blobStore.releaseExcept(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId, untouched)
+                val taken = app.photoResults.photos.value.values.flatten().toSet() + _state.value.attachments
+                app.blobStore.releaseOnly(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId, taken)
               }
             }
             // Photos alone change no property: they go up as attachments, with no update to queue.

@@ -886,7 +886,9 @@ final class FieldDatabase {
         try String.fetchAll(db, sql: """
             SELECT id FROM blob WHERE fieldKey IS NOT NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft) AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue)
-            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/' AND instr(form.schemaJson, blob.id) > 0)
+            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/'
+                AND (instr(form.schemaJson, blob.id) > 0
+                     OR lower(form.id) = lower('editdraft/' || blob.portal || '/' || blob.ownerUserId || '/' || blob.collectionId || '/' || blob.dataLayerId || '/' || blob.layerKey || '/' || blob.globalId)))
             """, arguments: [before])
     }
 
@@ -900,7 +902,9 @@ final class FieldDatabase {
         try String.fetchAll(db, sql: """
             SELECT id FROM blob WHERE fieldKey IS NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft)
-            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/' AND instr(form.schemaJson, blob.id) > 0)
+            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/'
+                AND (instr(form.schemaJson, blob.id) > 0
+                     OR lower(form.id) = lower('editdraft/' || blob.portal || '/' || blob.ownerUserId || '/' || blob.collectionId || '/' || blob.dataLayerId || '/' || blob.layerKey || '/' || blob.globalId)))
             """, arguments: [before])
     }
 
@@ -990,10 +994,10 @@ extension FieldDatabase {
     /// Release the record's own photos held for an edit, so the blob pass may send them. The feature is already on the
     /// portal (or its insert is queued ahead of them), so they need no queued row of their own.
     func releaseAttachments(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope,
-                            leaveAlone: String? = nil) async throws {
+                            only: Set<String>? = nil) async throws {
         try await queue.write { db in
             try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
-                             scope: scope, formFiles: false, leaveAlone: leaveAlone)
+                             scope: scope, formFiles: false, only: only)
             // Photos alone queue no update, so Recent is told here: a failed upload still shows there.
             try SubmissionRecord.photosAdded(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
                                              globalId: globalId, scope: scope, in: db)
@@ -1002,14 +1006,14 @@ extension FieldDatabase {
 
     /// Only this account's own files, on its portal, as the Android release does.
     static func release(_ db: Database, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
-                        scope: AccountScope, formFiles: Bool, leaveAlone: String? = nil) throws {
-        if let leaveAlone {
+                        scope: AccountScope, formFiles: Bool, only: Set<String>? = nil) throws {
+        if let only {
             let ids = try String.fetchAll(db, sql: """
                 SELECT id FROM blob
                 WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS \(formFiles ? "NOT " : "")NULL
                   AND state = 'held' AND ownerUserId = ? AND portal = ?
                 """, arguments: [collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal])
-            for id in ids where !leaveAlone.contains(id) {
+            for id in ids where only.contains(id) {
                 try db.execute(sql: "UPDATE blob SET state = 'pending' WHERE id = ? AND state = 'held'", arguments: [id])
             }
             return
@@ -1048,8 +1052,8 @@ extension FieldDatabase {
             for id in ids { try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [id]) }
             if let add { try add.save(db) }
             if let e = releasing, let r = e.releasing {
-                if r.attachments { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: false, leaveAlone: r.leaveAlone) }
-                if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true, leaveAlone: r.leaveAlone) }
+                if r.attachments { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: false, only: r.only) }
+                if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true, only: r.only) }
             }
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
             if let clearingForm { try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm]) }

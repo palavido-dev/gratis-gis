@@ -257,11 +257,11 @@ class FeatureEditTest {
     return FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", drafts().single().id.substringAfterLast('/'))
   }
 
-  private fun reopenTheEditOfAnUnreadableDraft(): Pair<org.gratisgis.field.core.database.BlobEntity, String> {
+  private fun reopenTheEditOfAnUnreadableDraft(brokenAs: (String) -> String = { "not an edit, but it names $it" }): Pair<org.gratisgis.field.core.database.BlobEntity, String> {
     leaveAnEditWithAPhoto()
     val photo = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     val row = drafts().single()
-    val broken = "not an edit, but it names ${photo.id}"
+    val broken = brokenAs(photo.id)
     runBlocking(Dispatchers.IO) { app.db.forms().upsert(row.copy(schemaJson = broken)) }
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
@@ -275,8 +275,16 @@ class FeatureEditTest {
   }
 
   @Test
-  fun aSaveLeavesTheFilesOfAKeptEditThatCannotBeReadHeldAndUnsent() {
-    val (photo, broken) = reopenTheEditOfAnUnreadableDraft()
+  fun aSaveLeavesTheFilesOfAKeptEditThatCannotBeReadHeldAndUnsent() = saveBesideAnUnreadableEdit { "not an edit, but it names $it" }
+
+  @Test
+  fun aSaveBesideAnEmptyKeptEditLeavesItsFilesHeld() = saveBesideAnUnreadableEdit { "" }
+
+  @Test
+  fun aSaveBesideAKeptEditCutOffInsideAFileIdLeavesItsFilesHeld() = saveBesideAnUnreadableEdit { """{"edit":"{\"photos\":{\"_attachments\":[\"${it.dropLast(6)}""" }
+
+  private fun saveBesideAnUnreadableEdit(brokenAs: (String) -> String) {
+    val (photo, broken) = reopenTheEditOfAnUnreadableDraft(brokenAs)
     flow.waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
     compose.onNodeWithTag("form.submit").performClick()
