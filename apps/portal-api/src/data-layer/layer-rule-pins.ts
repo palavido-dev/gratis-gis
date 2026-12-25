@@ -34,7 +34,8 @@ function asData(v: unknown): Data {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Data) : {};
 }
 
-function validPin(v: unknown): RulePin | null {
+/** The pin when it names an item and a kind (and a sublayer for a data layer), else null. */
+export function validPin(v: unknown): RulePin | null {
   const p = asData(v);
   if (typeof p.itemId !== 'string' || p.itemId.length === 0) return null;
   if (p.kind !== 'data_layer' && p.kind !== 'pick_list') return null;
@@ -44,6 +45,19 @@ function validPin(v: unknown): RulePin | null {
     kind: p.kind,
     ...(p.kind === 'data_layer' ? { layerId: p.layerId as string } : {}),
   };
+}
+
+/**
+ * The pin recorded for a source name, or undefined. Only the object's own entries count: a source called
+ * "constructor" or "__proto__" must not find a built-in property, which would be taken for a pin, and a pin
+ * that does not name an item and a kind is no pin. A missing id or kind in a database filter means "no filter",
+ * so a pin without them must never reach one.
+ */
+export function pinFor(pins: LayerPins | undefined, name: string): RulePin | undefined {
+  if (!pins) return undefined;
+  const key = name.toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(pins, key)) return undefined;
+  return validPin(pins[key]) ?? undefined;
 }
 
 /** The recorded pins of one layer; anything malformed is ignored. */

@@ -19,7 +19,7 @@ import {
 } from '@gratis-gis/shared-types';
 import type { Prisma } from '@prisma/client';
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import type { LayerPins, RulePin } from './layer-rule-pins.js';
+import { pinFor, validPin, type LayerPins, type RulePin } from './layer-rule-pins.js';
 
 export { ruleSourceNames };
 
@@ -125,7 +125,7 @@ export async function resolveRuleSourcesDetailed(
   const byName: string[] = [];
   const fellBack = new Set<string>();
   for (const name of names) {
-    const pin = pins[name.toLowerCase()];
+    const pin = pinFor(pins, name);
     if (!pin) {
       byName.push(name);
       continue;
@@ -149,6 +149,8 @@ async function resolvePinned(
   name: string,
   pin: RulePin,
 ): Promise<ResolvedSource | 'gone'> {
+  // Never look up an item with no id or kind: a missing value in the filter would match anything.
+  if (!validPin(pin)) return { source: null, note: 'refused' };
   const here = { id: pin.itemId, orgId: owner.orgId };
   const [live] = await deps.findItems(
     { AND: [{ ...here, type: pin.kind, deletedAt: null }, deps.visibleWhere(owner)] },

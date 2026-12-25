@@ -7,7 +7,7 @@
  */
 import { ruleSourceNames, type LayerRule } from '@gratis-gis/shared-types';
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { layerRulesChanged, pinsForLayer, stampRulePins, type LayerPins, type RulePin } from './layer-rule-pins.js';
+import { layerRulesChanged, pinFor, pinsForLayer, stampRulePins, type LayerPins, type RulePin } from './layer-rule-pins.js';
 import { resolveRuleSourcesDetailed, type SourceLoaderDeps } from './layer-rules-sources.js';
 
 /**
@@ -46,7 +46,12 @@ export async function savePins(input: {
         // A pin already recorded stays while it still passes for both people:
         // a same-named table made later never moves it. Only a name with no pin,
         // or whose pin no longer passes, is looked up by name.
-        const old: LayerPins = Object.fromEntries(names.filter((n) => was[n.toLowerCase()]).map((n) => [n.toLowerCase(), was[n.toLowerCase()]!]));
+        const old: LayerPins = Object.fromEntries(
+          names.flatMap((n) => {
+            const had = pinFor(was, n);
+            return had ? [[n.toLowerCase(), had] as [string, RulePin]] : [];
+          }),
+        );
         const hasOld = Object.keys(old).length > 0;
         const checkedOwner = hasOld ? await resolveRuleSourcesDetailed(deps, owner, names, old) : null;
         const checkedSaver = !hasOld ? null : same ? checkedOwner : await resolveRuleSourcesDetailed(deps, saver, names, old);
@@ -54,8 +59,8 @@ export async function savePins(input: {
           const key = name.toLowerCase();
           const ko = checkedOwner?.get(name);
           const ks = checkedSaver?.get(name);
-          if (old[key] && ko?.source && ks?.source && !ko.note && !ks.note) {
-            pins.set(key, old[key]!);
+          if (pinFor(old, key) && ko?.source && ks?.source && !ko.note && !ks.note) {
+            pins.set(key, pinFor(old, key)!);
             continue;
           }
           const a = asOwner.get(name);

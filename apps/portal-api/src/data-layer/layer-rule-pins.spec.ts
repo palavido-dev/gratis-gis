@@ -2,6 +2,7 @@
 import type { LayerRule } from '@gratis-gis/shared-types';
 import {
   layerRulesChanged,
+  pinFor,
   pinsForLayer,
   RULE_PINS_KEY,
   stampRulePins,
@@ -249,5 +250,57 @@ describe('a rule source named like an object property', () => {
     expect(({} as Record<string, unknown>).itemId).toBeUndefined();
     // Read back from stored data, the same pin is found.
     expect(pinsForLayer(JSON.parse(JSON.stringify(stamped)), '__proto__')).toEqual(Object.fromEntries([['__proto__', pin]]));
+  });
+});
+
+describe('a source named like a built-in property', () => {
+  const odd = ['Constructor', 'toString', '__proto__', 'hasOwnProperty'];
+  const rows = [pick('c1', 'Constructor'), pick('c2', 'toString'), pick('c3', '__proto__'), pick('c4', 'hasOwnProperty')];
+
+  it('finds no pin for it, on a layer with pins and on one without', () => {
+    for (const pins of [{}, { species: pin }] as LayerPins[]) {
+      for (const name of odd) expect(pinFor(pins, name)).toBeUndefined();
+    }
+    expect(pinFor({ species: pin }, 'Species')).toEqual(pin);
+    expect(pinFor(undefined, 'Species')).toBeUndefined();
+  });
+  it('is no pin when it does not name an item and a kind', () => {
+    expect(pinFor({ species: { kind: 'pick_list' } as never }, 'Species')).toBeUndefined();
+    expect(pinFor({ species: { itemId: '', kind: 'pick_list' } as never }, 'Species')).toBeUndefined();
+    expect(pinFor({ species: { itemId: 'p1', kind: 'form' } as never }, 'Species')).toBeUndefined();
+    expect(pinFor({ sites: { itemId: 's1', kind: 'data_layer' } as never }, 'Sites')).toBeUndefined();
+  });
+  it('is looked up by its own name, never as an item with no id', async () => {
+    for (const pins of [{}, { species: pin }] as LayerPins[]) {
+      const r = await run([...rows, pick('p1', 'Species')], 'owner', odd, pins);
+      for (const [i, name] of odd.entries()) {
+        expect(r.get(name)!.note).toBeUndefined();
+        expect(r.get(name)!.source?.name).toBe(name);
+        expect(r.get(name)!.pin?.itemId).toBe(['c1', 'c2', 'c3', 'c4'][i]);
+      }
+    }
+  });
+  it('does not read an item of another name when there is none of its own', async () => {
+    // No list called Constructor exists; a lookup with no id would have matched the one list there is.
+    const r = await run([pick('p1', 'Species')], 'owner', ['Constructor', '__proto__'], { species: pin });
+    expect(r.get('Constructor')!.source).toBeNull();
+    expect(r.get('__proto__')!.source).toBeNull();
+  });
+});
+
+describe('saving pins for a source named like a built-in property', () => {
+  it('pins it to its own list', async () => {
+    const world1 = world([pick('c1', 'Constructor')]);
+    const warnings: string[] = [];
+    const out = (await savePins({
+      deps: world1.depsFor('owner') as never,
+      owner: as('owner'),
+      saver: as('owner'),
+      prevData: null,
+      nextData: layerData([rule("exists(layer('Constructor'), 'code', {{s}})")]),
+      warn: (m) => warnings.push(m),
+    })) as Record<string, unknown>;
+    expect(out[RULE_PINS_KEY]).toEqual({ L1: { constructor: { itemId: 'c1', kind: 'pick_list' } } });
+    expect(warnings).toEqual([]);
   });
 });

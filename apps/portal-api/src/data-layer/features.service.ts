@@ -17,7 +17,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { applyRulesToWrite, describeRuleRefusal } from './layer-rules-write.js';
 import { itemIdsWithSublayerLabel, resolveRuleSourcesDetailed, ruleSourceNames, type ResolvedSource } from './layer-rules-sources.js';
-import { pinsForLayer, type LayerPins } from './layer-rule-pins.js';
+import { pinFor, pinsForLayer, type LayerPins } from './layer-rule-pins.js';
 
 import { isUuid, type GeoJsonGeometry } from '@gratis-gis/engine';
 import {
@@ -667,7 +667,7 @@ export class DataLayerFeaturesService {
     const setterId = schema.rulesSetBy && schema.rulesSetBy !== schema.ownerId ? schema.rulesSetBy : null;
     const pins = schema.rulePins ?? {};
     const memoKey = (name: string): string =>
-      `${schema.ownerId}|${setterId ?? ''}|${name.toLowerCase()}|${pins[name.toLowerCase()]?.itemId ?? ''}`;
+      `${schema.ownerId}|${setterId ?? ''}|${name.toLowerCase()}|${pinFor(pins, name)?.itemId ?? ''}`;
     const out: RuleSource[] = [];
     const missing: string[] = [];
     const now = Date.now();
