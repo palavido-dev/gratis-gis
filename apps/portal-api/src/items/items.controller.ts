@@ -1248,11 +1248,11 @@ export class ItemsController {
     @Param('id', ITEM_ID) id: string,
     @Body() dto: UpdateItemDto,
   ) {
-    const ruleWarnings: string[] = [];
+    const ruleWarnings: Array<{ code: 'rule-source-unmatched'; name: string }> = [];
     const updated = await this.items.update(user, id, dto, {
       clientKeys: true,
-      onRuleWarning: (m) => {
-        if (!ruleWarnings.includes(m)) ruleWarnings.push(m);
+      onRuleWarning: (w) => {
+        if (!ruleWarnings.some((x) => x.name === w.name)) ruleWarnings.push(w);
       },
     });
     // Rules saved but not pinned to one table: say so, so the author is not left with a rule that silently does nothing.

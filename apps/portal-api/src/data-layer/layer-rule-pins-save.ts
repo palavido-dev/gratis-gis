@@ -24,7 +24,8 @@ export async function savePins(input: {
   saver: AuthUser | null;
   prevData: unknown;
   nextData: unknown;
-  warn: (message: string) => void;
+  /** A name that could not be matched to exactly one table both people can read. */
+  warn: (name: string) => void;
 }): Promise<unknown> {
   const { deps, owner, saver, prevData, nextData } = input;
   const fresh = new Map<string, LayerPins>();
@@ -65,9 +66,7 @@ export async function savePins(input: {
             pins[key] = a.pin;
             continue;
           }
-          input.warn(
-            `"${name}" matches more than one table, or one that the layer's owner and the person saving cannot both read. The rule that reads it will not run until you rename one of the tables or pick the one you mean.`,
-          );
+          input.warn(name);
         }
       }
       fresh.set(l.id, pins);

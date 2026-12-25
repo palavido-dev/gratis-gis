@@ -714,7 +714,7 @@ export interface ClientWriteOptions {
    *  (Save as), so create() does not look them up again. */
   checkedReferenceIds?: readonly string[];
   /** Told about a rule source that could not be pinned to one table, so the save response can show it (#1659). */
-  onRuleWarning?: (message: string) => void;
+  onRuleWarning?: (warning: { code: 'rule-source-unmatched'; name: string }) => void;
 }
 
 /**
@@ -3518,7 +3518,7 @@ export class ItemsService {
     ownerId: string | null,
     prevData: unknown,
     nextData: unknown,
-    onWarning?: (message: string) => void,
+    onWarning?: (warning: { code: 'rule-source-unmatched'; name: string }) => void,
   ): Promise<unknown> {
     const owner = ownerId && this.authSync ? await this.authSync.principalForUserId(ownerId) : null;
     const saver =
@@ -3540,9 +3540,9 @@ export class ItemsService {
       saver,
       prevData,
       nextData,
-      warn: (m) => {
-        this.log.warn(`layer rules: ${m}`);
-        onWarning?.(m);
+      warn: (name) => {
+        this.log.warn(`layer rules: "${name}" could not be matched to exactly one table both the layer's owner and the person saving can read, so the rule is not pinned`);
+        onWarning?.({ code: 'rule-source-unmatched', name });
       },
     });
   }

@@ -22,6 +22,10 @@ const WRITE_SITES: Record<string, { count: number; why: string }> = {
   'assistant-create/assistant-create.service.ts': { count: 1, why: OTHER },
   'auth/auth-sync.service.ts': { count: 4, why: OWN },
   'data-layer/attachments.service.ts': { count: 1, why: STORED },
+  'data-layer/collector-access-backfill.service.ts': {
+    count: 3,
+    why: 'sets one key on the stored data with jsonb_set (the rules author); stored pins pass through',
+  },
   'data-layer/features.service.ts': { count: 2, why: STORED },
   'data-layer/move-state.controller.ts': { count: 2, why: STORED },
   'data-layer/stamp-layer-source.ts': { count: 1, why: STORED },
@@ -41,7 +45,7 @@ const WRITE_SITES: Record<string, { count: number; why: string }> = {
   'travel-time-jobs/travel-time-jobs.service.ts': { count: 1, why: OTHER },
 };
 
-const WRITE = /\bitem\.(create|createMany|update|updateMany|upsert)\(|UPDATE\s+item\s+SET|INSERT\s+INTO\s+item\b/gi;
+const WRITE = /\bitem\.(create|createMany|update|updateMany|upsert)\(|UPDATE\s+item(?:\s+\w+)?\s+SET|INSERT\s+INTO\s+item\b/gi;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

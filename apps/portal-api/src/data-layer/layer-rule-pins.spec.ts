@@ -195,7 +195,7 @@ describe('recording pins on save', () => {
   it('does not pin when the saver cannot read the table', async () => {
     const { out, warnings } = await save([pick('p1', 'Species', ['owner'])], null, layerData([rule(species)]));
     expect(out[RULE_PINS_KEY]).toBeUndefined();
-    expect(warnings.join()).toMatch(/cannot both read.*will not run/);
+    expect(warnings).toEqual(['Species']);
   });
   it('keeps a working pin when the name has become ambiguous, and drops a client-sent pin', async () => {
     const rows = [pick('p1', 'Species'), pick('p2', 'Species')];
