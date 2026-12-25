@@ -9481,6 +9481,41 @@
         }
       }
     },
+    "details_gone_on_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record is no longer on the portal, or you can no longer see it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement n'est plus sur le portail, ou vous ne pouvez plus le voir."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro ya no está en el portal, o ya no puedes verlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro não está mais no portal, ou você não pode mais vê-lo."
+          }
+        }
+      }
+    },
     "details_last_edited": {
       "extractionState": "manual",
       "localizations": {

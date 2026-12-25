@@ -107,6 +107,7 @@
     <string name="details_close">Cerrar</string>
     <string name="details_loading">Cargando</string>
     <string name="details_missing">Este elemento ya no está en este dispositivo.</string>
+    <string name="details_gone_on_portal">Este registro ya no está en el portal, o ya no puedes verlo.</string>
     <string name="details_unreachable_title">No se pudo contactar con el portal</string>
     <string name="details_unreachable_body">Este elemento no está guardado en este teléfono, así que hay que leerlo desde el portal. Compruebe la conexión e inténtelo de nuevo.</string>
     <string name="details_try_again">Reintentar</string>
