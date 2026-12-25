@@ -48,6 +48,7 @@ export * from './app-package';
 export * from './number-format';
 export * from './source-scope';
 export * from './filter-match';
+export * from './export-ago-messages';
 export * from './filter-date';
 export * from './filter-compare';
 export * from './layer-schema-canonical';

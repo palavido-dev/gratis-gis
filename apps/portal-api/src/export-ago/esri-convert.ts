@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { FeatureField, FeatureRecord } from '@gratis-gis/shared-types';
+import { exportAgoMessage, type ExportAgoMessage, type FeatureField, type FeatureRecord } from '@gratis-gis/shared-types';
 
 /**
  * Pure conversions from a GratisGIS layer to the shapes ArcGIS Online and
@@ -52,7 +52,7 @@ export interface LayerPlan {
   geometry: EsriGeometryKind;
   fields: FieldPlan[];
   /** What did not map cleanly, in plain words. */
-  notes: string[];
+  notes: ExportAgoMessage[];
 }
 
 const RESERVED = new Set([
@@ -191,12 +191,12 @@ export function planLayer(args: {
   geometryType: 'point' | 'line' | 'polygon' | null;
   fields: FeatureField[];
 }): LayerPlan {
-  const notes: string[] = [];
+  const notes: ExportAgoMessage[] = [];
   const taken = new Set<string>([OID_FIELD.toLowerCase(), GRATIS_ID_FIELD]);
   const fields: FieldPlan[] = [];
   for (const f of args.fields) {
     const target = esriFieldName(f.name, taken);
-    if (target !== f.name) notes.push(`Field "${f.name}" is named "${target}" there (names are letters, digits and underscore).`);
+    if (target !== f.name) notes.push(exportAgoMessage('fieldRenamed', { field: f.name, target }));
     let type: string;
     let integer = false;
     let length: number | undefined;
@@ -230,7 +230,7 @@ export function planLayer(args: {
       case 'multi_select':
         type = 'esriFieldTypeString';
         length = DEFAULT_STRING_LENGTH;
-        notes.push(`Field "${f.name}" holds several choices; they are sent as one comma separated text.`);
+        notes.push(exportAgoMessage('fieldMultiText', { field: f.name }));
         break;
       default:
         type = 'esriFieldTypeString';
@@ -238,7 +238,7 @@ export function planLayer(args: {
     }
     const dom = f.domain;
     if (dom?.type === 'coded-value' && f.type === 'multi_select') {
-      notes.push(`The pick list of "${f.name}" was not sent: the field holds several choices as one text. Its choices are listed in the field description.`);
+      notes.push(exportAgoMessage('pickListMultiNotSent', { field: f.name }));
       description = `Choices: ${dom.values.map((v) => `${v.code} = ${v.label}`).join('; ')}`;
     } else if (dom?.type === 'coded-value' && f.type !== 'boolean') {
       const textual = type === 'esriFieldTypeString';
@@ -252,19 +252,19 @@ export function planLayer(args: {
       };
       if (!textual && dom.values.some((v) => !Number.isFinite(Number(v.code)))) {
         domain = undefined;
-        notes.push(`The pick list of "${f.name}" has codes that are not numbers, so it was not sent.`);
+        notes.push(exportAgoMessage('pickListCodesNotNumbers', { field: f.name }));
       } else if (integer && dom.values.some((v) => !Number.isInteger(Number(v.code)))) {
         domain = undefined;
-        notes.push(`The pick list of "${f.name}" has codes that are not whole numbers, and the field holds whole numbers, so it was not sent.`);
+        notes.push(exportAgoMessage('pickListCodesNotWhole', { field: f.name }));
       } else if (dom.values.length > MANY_LIST_ENTRIES) {
-        notes.push(`The pick list of "${f.name}" has ${dom.values.length} entries. ArcGIS may refuse or slow down with a list that long.`);
+        notes.push(exportAgoMessage('pickListLong', { field: f.name, count: dom.values.length }));
       }
     } else if (dom?.type === 'range' && (type === 'esriFieldTypeDouble' || type === 'esriFieldTypeInteger')) {
       domain = { type: 'range', name: `${target}_range`.slice(0, 60), range: [dom.min, dom.max] };
     } else if (dom?.type === 'coded-value-ref') {
-      notes.push(`The pick list of "${f.name}" is a shared list item; it was not sent as a domain.`);
+      notes.push(exportAgoMessage('pickListShared', { field: f.name }));
     } else if (dom?.type === 'range') {
-      notes.push(`The range of "${f.name}" was not sent (not a number column).`);
+      notes.push(exportAgoMessage('rangeNotSent', { field: f.name }));
     }
     fields.push({
       source: f.name,
@@ -354,7 +354,7 @@ function finite(p: unknown): p is Pos {
 export function toEsriGeometry(
   geometry: unknown,
   kind: EsriGeometryKind,
-  note: (m: string) => void,
+  note: (code: 'geometryPoint' | 'geometryLine' | 'geometryPolygon') => void,
 ): Record<string, unknown> | null {
   if (!geometry || typeof geometry !== 'object' || kind === null) return null;
   const g = geometry as { type?: string; coordinates?: unknown };
@@ -365,7 +365,7 @@ export function toEsriGeometry(
     if (g.type === 'MultiPoint' && Array.isArray(c) && c.length === 1 && finite(c[0])) {
       return { x: c[0]![0], y: c[0]![1], spatialReference: sr };
     }
-    note('A point layer feature that is not a single point was left without a location.');
+    note('geometryPoint');
     return null;
   }
   if (kind === 'esriGeometryPolyline') {
@@ -373,7 +373,7 @@ export function toEsriGeometry(
     if (g.type === 'LineString' && Array.isArray(c)) paths = [c as Pos[]];
     else if (g.type === 'MultiLineString' && Array.isArray(c)) paths = c as Pos[][];
     else {
-      note('A line layer feature that is not a line was left without a location.');
+      note('geometryLine');
       return null;
     }
     const clean = paths.map((p) => p.filter(finite).map(xy)).filter((p) => p.length >= 2);
@@ -383,7 +383,7 @@ export function toEsriGeometry(
   if (g.type === 'Polygon' && Array.isArray(c)) polys = [c as Pos[][]];
   else if (g.type === 'MultiPolygon' && Array.isArray(c)) polys = c as Pos[][][];
   else {
-    note('A polygon layer feature that is not a polygon was left without a location.');
+    note('geometryPolygon');
     return null;
   }
   const rings: Pos[][] = [];
@@ -412,7 +412,7 @@ export interface ConvertStats {
   /** Stored values missing from the field's pick list, per target field. */
   notInList: Map<string, number>;
   noGeometry: number;
-  geometryNotes: Set<string>;
+  geometryNotes: Set<'geometryPoint' | 'geometryLine' | 'geometryPolygon'>;
 }
 
 export function newConvertStats(): ConvertStats {
@@ -506,12 +506,12 @@ export function toEsriFeature(
 }
 
 /** Plain-words notes for what a layer's conversion changed. */
-export function statNotes(stats: ConvertStats, labelOf: (target: string) => string): string[] {
-  const out: string[] = [];
-  for (const [t, n] of stats.truncated) out.push(`${n} value(s) of "${labelOf(t)}" were longer than the field width and were cut.`);
-  for (const [t, n] of stats.outOfRange) out.push(`${n} value(s) of "${labelOf(t)}" are not whole numbers in range and were left empty.`);
-  for (const [t, n] of stats.notInList) out.push(`${n} value(s) of "${labelOf(t)}" are not in its pick list. They are sent as they are, and ArcGIS may show them as invalid.`);
-  if (stats.noGeometry > 0) out.push(`${stats.noGeometry} feature(s) have no usable location and were sent without one.`);
-  out.push(...stats.geometryNotes);
+export function statNotes(stats: ConvertStats, labelOf: (target: string) => string): ExportAgoMessage[] {
+  const out: ExportAgoMessage[] = [];
+  for (const [t, n] of stats.truncated) out.push(exportAgoMessage('valuesCut', { count: n, field: labelOf(t) }));
+  for (const [t, n] of stats.outOfRange) out.push(exportAgoMessage('valuesOutOfRange', { count: n, field: labelOf(t) }));
+  for (const [t, n] of stats.notInList) out.push(exportAgoMessage('valuesNotInList', { count: n, field: labelOf(t) }));
+  if (stats.noGeometry > 0) out.push(exportAgoMessage('featuresNoLocation', { count: stats.noGeometry }));
+  for (const code of stats.geometryNotes) out.push(exportAgoMessage(code));
   return out;
 }
