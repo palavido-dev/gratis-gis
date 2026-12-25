@@ -381,6 +381,7 @@ final class BlobCleanupTests: XCTestCase {
         try await db.saveDraft(DraftRecord(id: "f1", collectionId: "c1", formId: "f", layerKey: "pts", dataLayerId: "dl", responseJson: "{}",
                                            updatedAt: "t", ownerUserId: "u1", portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
         try Data([9]).write(to: store.url("stray"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-2 * 24 * 3600)], ofItemAtPath: store.url("stray").path)
         await store.sweep()
         let keptRow = try await db.blob(id: "kept")
         let orphanRow = try await db.blob(id: "orphan")
@@ -389,6 +390,63 @@ final class BlobCleanupTests: XCTestCase {
         XCTAssertNotNil(store.data("kept"))
         XCTAssertNil(store.data("orphan"))
         XCTAssertNil(store.data("stray"), "a file with no row is left over from a crash")
+    }
+
+    /// Files and rows for the three sweep-safety tests: one row so the table is not empty, and a stray file of a given age.
+    private func sweepSetup(strayAge: TimeInterval, strayName: String = "stray") async throws -> (BlobStore, FieldDatabase) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString, isDirectory: true)
+        let db = try FieldDatabase()
+        let store = BlobStore(supportDir: dir, db: db)
+        _ = try await store.save(blob("kept", feature: "f1"), data: Data([1]))
+        try await db.saveDraft(DraftRecord(id: "f1", collectionId: "c1", formId: "f", layerKey: "pts", dataLayerId: "dl", responseJson: "{}",
+                                           updatedAt: "t", ownerUserId: "u1", portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
+        try Data([9]).write(to: store.url(strayName))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-strayAge)], ofItemAtPath: store.url(strayName).path)
+        return (store, db)
+    }
+
+    /// An error is never an empty list: when the rows cannot be read, no file goes, whatever its age.
+    func testTheLaunchSweepRemovesNothingWhenTheRowsCannotBeRead() async throws {
+        let (store, db) = try await sweepSetup(strayAge: 30 * 24 * 3600)
+        try db.queue.close()
+        await store.sweep()
+        XCTAssertNotNil(store.data("stray"))
+        XCTAssertNotNil(store.data("kept"))
+    }
+
+    /// A capture writes the file first and the row second: a file written a moment ago is not left over from a crash.
+    func testTheLaunchSweepLeavesAFileThatIsLessThanADayOld() async throws {
+        let (store, _) = try await sweepSetup(strayAge: 3600)
+        await store.sweep()
+        XCTAssertNotNil(store.data("stray"))
+    }
+
+    /// A file an unfinished edit, draft or queued record still names is not lost, even with no row.
+    func testTheLaunchSweepLeavesAFileThatAKeptEditStillNames() async throws {
+        let (store, db) = try await sweepSetup(strayAge: 30 * 24 * 3600)
+        try await db.upsert(FormRecord(id: "editdraft/x", schemaJson: "{\"photos\":[\"stray\"]}", requiredEngineVersion: nil, cachedAt: "t"))
+        await store.sweep()
+        XCTAssertNotNil(store.data("stray"))
+    }
+
+    /// No rows at all but files in the folder looks the same as a reset database: nothing is removed.
+    func testTheLaunchSweepRemovesNothingWhenThereAreNoRowsButThereAreFiles() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString, isDirectory: true)
+        let db = try FieldDatabase()
+        let store = BlobStore(supportDir: dir, db: db)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("blobs"), withIntermediateDirectories: true)
+        try Data([9]).write(to: store.url("stray"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 24 * 3600)], ofItemAtPath: store.url("stray").path)
+        await store.sweep()
+        XCTAssertNotNil(store.data("stray"))
+    }
+
+    /// The sweep still does its job: an old file with no row and no owner goes, and a file a row names stays.
+    func testTheLaunchSweepStillRemovesAnOldUnownedFile() async throws {
+        let (store, _) = try await sweepSetup(strayAge: 30 * 24 * 3600)
+        await store.sweep()
+        XCTAssertNil(store.data("stray"))
+        XCTAssertNotNil(store.data("kept"))
     }
 
     func testDiscardingARefusedRecordTakesItsFilesWithIt() async throws {
