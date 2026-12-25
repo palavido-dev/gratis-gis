@@ -1243,12 +1243,20 @@ export class ItemsController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: AuthUser,
     @Param('id', ITEM_ID) id: string,
     @Body() dto: UpdateItemDto,
   ) {
-    return this.items.update(user, id, dto, { clientKeys: true });
+    const ruleWarnings: string[] = [];
+    const updated = await this.items.update(user, id, dto, {
+      clientKeys: true,
+      onRuleWarning: (m) => {
+        if (!ruleWarnings.includes(m)) ruleWarnings.push(m);
+      },
+    });
+    // Rules saved but not pinned to one table: say so, so the author is not left with a rule that silently does nothing.
+    return ruleWarnings.length > 0 ? { ...updated, ruleWarnings } : updated;
   }
 
   @Delete(':id')

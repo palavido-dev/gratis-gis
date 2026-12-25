@@ -713,6 +713,8 @@ export interface ClientWriteOptions {
   /** Internal: reference ids the caller has just found readable
    *  (Save as), so create() does not look them up again. */
   checkedReferenceIds?: readonly string[];
+  /** Told about a rule source that could not be pinned to one table, so the save response can show it (#1659). */
+  onRuleWarning?: (message: string) => void;
 }
 
 /**
@@ -3516,6 +3518,7 @@ export class ItemsService {
     ownerId: string | null,
     prevData: unknown,
     nextData: unknown,
+    onWarning?: (message: string) => void,
   ): Promise<unknown> {
     const owner = ownerId && this.authSync ? await this.authSync.principalForUserId(ownerId) : null;
     const saver =
@@ -3537,7 +3540,10 @@ export class ItemsService {
       saver,
       prevData,
       nextData,
-      warn: (m) => this.log.warn(m),
+      warn: (m) => {
+        this.log.warn(`layer rules: ${m}`);
+        onWarning?.(m);
+      },
     });
   }
 
@@ -3966,7 +3972,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.stampPins(user, item.ownerId, item.data ?? {}, nextData)) as Prisma.InputJsonValue;
+      nextData = (await this.stampPins(user, item.ownerId, item.data ?? {}, nextData, opts.onRuleWarning)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'derived_layer') {
       nextData = (await this.enrichDerivedLayerData(

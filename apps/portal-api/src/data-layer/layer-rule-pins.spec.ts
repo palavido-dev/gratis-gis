@@ -195,7 +195,7 @@ describe('recording pins on save', () => {
   it('does not pin when the saver cannot read the table', async () => {
     const { out, warnings } = await save([pick('p1', 'Species', ['owner'])], null, layerData([rule(species)]));
     expect(out[RULE_PINS_KEY]).toBeUndefined();
-    expect(warnings.join()).toMatch(/not pinned/);
+    expect(warnings.join()).toMatch(/cannot both read.*will not run/);
   });
   it('keeps a working pin when the name has become ambiguous, and drops a client-sent pin', async () => {
     const rows = [pick('p1', 'Species'), pick('p2', 'Species')];
@@ -205,6 +205,21 @@ describe('recording pins on save', () => {
     });
     const { out } = await save(rows, prev, next);
     expect(out[RULE_PINS_KEY]).toEqual({ L1: { species: pin } });
+  });
+  it('keeps the pinned table when it is renamed and a coworker\'s table now has the name', async () => {
+    // The owner renamed the pinned list; another list is now the one match for "Species".
+    const rows = [pick('p1', 'Plant list'), pick('p2', 'Species')];
+    const prev = layerData([rule(species)], { [RULE_PINS_KEY]: { L1: { species: pin } } });
+    const { out, warnings } = await save(rows, prev, layerData([rule(species), { ...rule('1 == 1'), id: 'r2' }]));
+    expect(out[RULE_PINS_KEY]).toEqual({ L1: { species: pin } });
+    expect(warnings).toEqual([]);
+  });
+  it('looks a name up again only for a rule that names a new source', async () => {
+    const rows = [pick('p1', 'Plant list'), pick('p2', 'Species'), pick('p3', 'Soils')];
+    const prev = layerData([rule(species)], { [RULE_PINS_KEY]: { L1: { species: pin } } });
+    const next = layerData([rule(species), { ...rule("exists(layer('Soils'), 'code', {{s}})"), id: 'r2' }]);
+    const { out } = await save(rows, prev, next);
+    expect(out[RULE_PINS_KEY]).toEqual({ L1: { species: pin, soils: { itemId: 'p3', kind: 'pick_list' } } });
   });
   it('does not keep an old pin that no longer passes for both people', async () => {
     const rows = [pick('p1', 'Species', ['setter']), pick('p2', 'Species', ['owner', 'setter'])];

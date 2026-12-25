@@ -40,7 +40,9 @@ export async function savePins(input: {
         const same = owner.id === saver.id;
         const asOwner = await resolveRuleSourcesDetailed(deps, owner, names);
         const asSaver = same ? asOwner : await resolveRuleSourcesDetailed(deps, saver, names);
-        // A pin already recorded counts again only if it still passes for both.
+        // A pin already recorded stays while it still passes for both people:
+        // a same-named table made later never moves it. Only a name with no pin,
+        // or whose pin no longer passes, is looked up by name.
         const old: LayerPins = {};
         for (const n of names) if (was[n.toLowerCase()]) old[n.toLowerCase()] = was[n.toLowerCase()]!;
         const hasOld = Object.keys(old).length > 0;
@@ -48,6 +50,12 @@ export async function savePins(input: {
         const checkedSaver = !hasOld ? null : same ? checkedOwner : await resolveRuleSourcesDetailed(deps, saver, names, old);
         for (const name of names) {
           const key = name.toLowerCase();
+          const ko = checkedOwner?.get(name);
+          const ks = checkedSaver?.get(name);
+          if (old[key] && ko?.source && ks?.source && !ko.note && !ks.note) {
+            pins[key] = old[key]!;
+            continue;
+          }
           const a = asOwner.get(name);
           const b = asSaver.get(name);
           if (
@@ -57,14 +65,8 @@ export async function savePins(input: {
             pins[key] = a.pin;
             continue;
           }
-          const ko = checkedOwner?.get(name);
-          const ks = checkedSaver?.get(name);
-          if (old[key] && ko?.source && ks?.source && !ko.note && !ks.note) {
-            pins[key] = old[key]!;
-            continue;
-          }
           input.warn(
-            `layer rules: "${name}" on layer ${l.id} is ambiguous or not readable by both the owner and the person saving, so the rule is not pinned to a table`,
+            `"${name}" matches more than one table, or one that the layer's owner and the person saving cannot both read. The rule that reads it will not run until you rename one of the tables or pick the one you mean.`,
           );
         }
       }

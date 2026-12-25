@@ -19,7 +19,7 @@ describe('rule pin write paths', () => {
     expect(items).toMatch(/this\.stampPins\(user, user\.id, null, resolvedData\)/);
   });
   it('update ignores a client pin and keeps or re-records the stored ones', () => {
-    expect(items).toMatch(/this\.stampPins\(user, item\.ownerId, item\.data \?\? \{\}, nextData\)/);
+    expect(items).toMatch(/this\.stampPins\(\s*user,\s*item\.ownerId,\s*item\.data \?\? \{\},\s*nextData,\s*opts\.onRuleWarning/);
   });
   it('the archive importer drops pins', () => {
     expect(src('org-archive/archive-item-check.ts')).toMatch(/delete rec\[RULE_PINS_KEY\]/);
