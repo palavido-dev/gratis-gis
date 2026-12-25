@@ -17,15 +17,13 @@ public sealed record LedgerEntry(string Id, string FeatureKey, string FileName, 
 public sealed record AttachmentPlan(
     IReadOnlyList<SourceAttachment> Upload,
     IReadOnlyList<SourceAttachment> AlreadyThere,
-    /// <summary>Big files the server could not hash, matched by name and size to a file this layer's own move uploaded. Shown in the report.</summary>
-    IReadOnlyList<SourceAttachment> MatchedWithoutHash,
     /// <summary>Files stored under a numbered name because the record already holds a file of that name. Listed in the report.</summary>
     IReadOnlyList<SourceAttachment> Renamed,
     /// <summary>Source files the add-in could not read.</summary>
     IReadOnlyList<SourceAttachment> Unreadable,
     /// <summary>Files this layer's own earlier moves uploaded that the source no longer has. Null when the plan stops: a plan that stops has no stale list at all.</summary>
     IReadOnlyList<LedgerEntry>? Stale,
-    /// <summary>Stale files whose replacement is still to be uploaded, with the uploads that replace them. Null when the plan stops.</summary>
+    /// <summary>Stale files on a record that still has uploads to do, with those uploads. They are held back until every upload on their record is confirmed. Null when the plan stops.</summary>
     IReadOnlyList<ReplacedFile>? Replaced = null)
 {
     /// <summary>An unreadable file stops the move. A stopped plan uploads nothing and removes nothing.</summary>
@@ -33,7 +31,8 @@ public sealed record AttachmentPlan(
 
     /// <summary>
     /// What the clean-up may remove now. Refuses unless the plan is complete, so a stopped plan can never be read as
-    /// "everything is stale". A file whose replacement is not on the portal yet is not in this list: see <see cref="ReleasedAfterUpload"/>.
+    /// "everything is stale". A stale file on a record that still has uploads to do is not in this list: see <see cref="ReleasedAfterUpload"/>.
+    /// The link is the record, not the file name, so a file renamed in the source cannot lose its old copy before the new one is safe.
     /// </summary>
     public IReadOnlyList<string> StaleIds()
     {
@@ -43,9 +42,9 @@ public sealed record AttachmentPlan(
     }
 
     /// <summary>
-    /// The replaced files that may go now, because every upload that replaces them is confirmed on the portal
-    /// (<paramref name="confirmedAttachmentIds"/> are source attachment ids the add-in saw registered). A file whose
-    /// replacement failed to upload is not released: the portal keeps the old copy rather than ending with neither.
+    /// The held stale files that may go now, because every upload on their record is confirmed on the portal
+    /// (<paramref name="confirmedAttachmentIds"/> are source attachment ids the add-in saw registered). A record where any
+    /// upload failed keeps all its old files: the portal keeps the old copy rather than ending with neither.
     /// </summary>
     public IReadOnlyList<string> ReleasedAfterUpload(IReadOnlySet<long> confirmedAttachmentIds)
     {
@@ -61,15 +60,13 @@ public sealed record AttachmentPlan(
             m.Add($"Record {u.ObjectId}: the file {u.FileName} ({Size(u.SizeBytes)}) could not be read. Open the record in Pro and check that the file opens, or remove it from the record, then run the move again.");
         foreach (var r in Renamed)
             m.Add($"Record {r.ObjectId}: the record already holds a file called {r.OriginalName}, so this one ({Size(r.SizeBytes)}) is stored as {r.FileName}. Nothing was lost.");
-        foreach (var w in MatchedWithoutHash)
-            m.Add($"Record {w.ObjectId}: {w.FileName} ({Size(w.SizeBytes)}) is too big for the portal to check, so it was matched by name and size to the file this move uploaded earlier. It was not uploaded again.");
         return m;
     }
 
     internal static string Size(long b) => b >= 1L << 20 ? $"{b / (double)(1L << 20):0.#} MB" : b >= 1L << 10 ? $"{b / 1024.0:0.#} KB" : $"{b} bytes";
 }
 
-/// <summary>A file of this move that the source no longer has as it was, with the upload(s) that take its place.</summary>
+/// <summary>A stale file of this move, with every upload still to do on its record. It goes only after all of them are confirmed.</summary>
 public sealed record ReplacedFile(LedgerEntry Old, IReadOnlyList<SourceAttachment> ReplacedBy);
 
 /// <summary>One recorded step of a move, from the portal's move history.</summary>
@@ -105,17 +102,17 @@ public static class MoveRuns
 /// The portal keeps files with the same name side by side, so a name is for the person, not a key. Matching:
 /// 1. By content: a source file whose hash equals a ledger entry's hash on the same record is already there,
 ///    whatever either is called, and keeps that entry's name. One entry satisfies one file.
-/// 2. A file the server could not hash (over 25 MB) matches by name and size, but only an entry that one of
-///    this move's own runs uploaded, and only where nothing can pair it with the wrong file: the record's
-///    source names must be unique and the ledger must hold no numbered family of that name. Otherwise it is
-///    uploaded again. An extra copy is a nuisance, a missing file is lost data.
+/// 2. Every file of a copy carries a sha256 the server checked against the stored object (a file without one is
+///    refused at register, and the portal's size limit equals the hash limit). So there is no matching by name and
+///    size: an entry with no hash never matches and its file is uploaded again.
 ///
 /// Names: only files that still need uploading are named, from the names left on the record. A file keeps its
 /// own name unless the record already holds one of that name (a person's file, another move's, or a file
 /// already matched), then it is stored as "name (2).ext", the first free number.
 ///
-/// Stale files are only ever files uploaded by <paramref name="currentMoveJobs"/> (see <see cref="MoveRuns"/>),
-/// on a record the source still has, that nothing in the source matches now. When a file's origin is not certain it stays.
+/// Stale files are only ever files uploaded by <c>currentMoveJobs</c> (see <see cref="MoveRuns"/>),
+/// on a record the source still has, that nothing in the source matches now. A stale file on a record that still
+/// has uploads to do is held until all of them are confirmed. When a file's origin is not certain it stays.
 /// </summary>
 public static class AttachmentPlanner
 {
@@ -127,11 +124,10 @@ public static class AttachmentPlanner
         var src = source.ToList();
         var unreadable = src.Where(s => s.Sha256 is null).ToList();
         if (unreadable.Count > 0)
-            return new AttachmentPlan(Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), unreadable, null);
+            return new AttachmentPlan(Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), unreadable, null);
 
         var upload = new List<SourceAttachment>();
         var there = new List<SourceAttachment>();
-        var weak = new List<SourceAttachment>();
         var renamed = new List<SourceAttachment>();
         var used = new HashSet<string>();
         var ledgerByFeature = ledgerList.GroupBy(l => l.FeatureKey).ToDictionary(g => g.Key, g => g.ToList());
@@ -152,16 +148,7 @@ public static class AttachmentPlanner
                 used.Add(m.Id); taken.Add(m.FileName); there.Add(s);
             }
 
-            // 2. Big files the server could not hash.
-            var weakOk = WeakMatchAllowed(files, held, currentMoveJobs);
-            var toUpload = new List<SourceAttachment>();
-            foreach (var s in left)
-            {
-                var m = weakOk ? held.FirstOrDefault(e => e.Sha256 is null && !used.Contains(e.Id) && e.SizeBytes == s.SizeBytes &&
-                    e.CopyJobId is not null && currentMoveJobs.Contains(e.CopyJobId) && string.Equals(e.FileName, s.FileName, StringComparison.OrdinalIgnoreCase)) : null;
-                if (m is null) { toUpload.Add(s); continue; }
-                used.Add(m.Id); taken.Add(m.FileName); there.Add(s); weak.Add(s);
-            }
+            var toUpload = left;
 
             // 3. Names for what still needs uploading. A name is taken by anything the record keeps: files that are
             //    not from this move's runs (a person's, another move's) and the files just matched.
@@ -185,38 +172,14 @@ public static class AttachmentPlanner
 
         var stale = ledgerList.Where(l => l.CopyJobId is not null && currentMoveJobs.Contains(l.CopyJobId)
             && liveFeatureKeys.Contains(l.FeatureKey) && !used.Contains(l.Id)).ToList();
-        // A stale file with an upload of its own name coming is a replacement: it goes only after the new copy is confirmed.
+        // A stale file on a record that still has uploads to do is held until every upload on that record is confirmed.
         var replaced = new List<ReplacedFile>();
         foreach (var old in stale)
         {
-            var coming = upload.Where(u => u.FeatureKey == old.FeatureKey &&
-                string.Equals(Family(u.OriginalName ?? u.FileName), Family(old.FileName), StringComparison.OrdinalIgnoreCase)).ToList();
+            var coming = upload.Where(u => u.FeatureKey == old.FeatureKey).ToList();
             if (coming.Count > 0) replaced.Add(new ReplacedFile(old, coming));
         }
-        return new AttachmentPlan(upload, there, weak, renamed, Array.Empty<SourceAttachment>(), stale, replaced);
-    }
-
-    /// <summary>
-    /// Name and size alone can pair a big file with the wrong one when names have been numbered or a file was removed
-    /// from a group. Allow it only when the source names on the record are unique and the ledger holds no
-    /// "name (n)" family on it.
-    /// </summary>
-    private static bool WeakMatchAllowed(List<SourceAttachment> files, List<LedgerEntry> held, ISet<string> jobs)
-    {
-        if (files.GroupBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).Any(x => x.Count() > 1)) return false;
-        var families = held.Where(e => e.CopyJobId is not null && jobs.Contains(e.CopyJobId))
-            .GroupBy(e => Family(e.FileName), StringComparer.OrdinalIgnoreCase);
-        return !families.Any(x => x.Count() > 1);
-    }
-
-    /// <summary>"IMG (2).jpg" and "IMG.jpg" are one family.</summary>
-    private static string Family(string name)
-    {
-        var dot = name.LastIndexOf('.');
-        var stem = dot > 0 ? name[..dot] : name;
-        var ext = dot > 0 ? name[dot..] : "";
-        var m = System.Text.RegularExpressions.Regex.Match(stem, @"^(.*) \(\d+\)$");
-        return (m.Success ? m.Groups[1].Value : stem) + ext;
+        return new AttachmentPlan(upload, there, renamed, Array.Empty<SourceAttachment>(), stale, replaced);
     }
 
     private static string WithNumber(string name, int n)
