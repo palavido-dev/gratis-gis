@@ -12,11 +12,10 @@ public enum MessageKind { Info, Warning, Error }
 public sealed record ScreenMessage(MessageKind Kind, string Text, string? NextStep = null);
 
 /// <param name="State">Where the layer stands on the portal (null when nobody has moved it).</param>
-/// <param name="Check">The read-only check of the source.</param>
-/// <param name="AcceptedWarnings">The keys (<see cref="KeyedFinding.Key"/>) of the warnings the person accepted by name.</param>
+/// <param name="Check">The checked result with the warnings accepted for it, taken from the Check screen as one value. Null means nothing was checked, and the copy stays off.</param>
 /// <param name="RepeatAllowed">The portal's own answer (from the layer's move facts) to whether a repeat into the same layer is allowed. Only read for a copied or verified layer. Not known (null) counts as not allowed.</param>
 /// <param name="RepeatReason">The portal's reason when a repeat is not allowed.</param>
-public sealed record CopyScreenInputs(string LayerName, MoveState? State, CheckResult Check, IReadOnlySet<string> AcceptedWarnings, bool Running,
+public sealed record CopyScreenInputs(string LayerName, MoveState? State, CheckSnapshot? Check, bool Running,
     bool? RepeatAllowed = null, string? RepeatReason = null);
 
 /// <summary>What the buttons do now. A button that is off always comes with the reason, in words.</summary>
@@ -39,13 +38,15 @@ public static class CopyScreen
             return CopyButtons.Off(StateWhy(i.LayerName, s));
         if (i.State is MoveState.Copied or MoveState.Verified && i.RepeatAllowed is not true)
             return CopyButtons.Off(i.RepeatReason is { Length: > 0 } r ? r : "This copy cannot be repeated into the same layer. Copy into a new layer instead.");
-        if (i.Check.Stops.FirstOrDefault() is { } stop)
+        if (i.Check is not { } snap) return CopyButtons.Off($"{i.LayerName} has not been checked yet.");
+        var check = snap.Result;
+        if (check.Stops.FirstOrDefault() is { } stop)
             return CopyButtons.Off($"{stop.Title}. {stop.Fix}".Trim());
-        if (i.Check.NotChecked.FirstOrDefault() is { } open)
+        if (check.NotChecked.FirstOrDefault() is { } open)
             return CopyButtons.Off($"{open.Title}, so {i.LayerName} is not ready to copy.");
-        if (!i.Check.Ready)
+        if (!check.Ready)
             return CopyButtons.Off("The check did not finish, so " + i.LayerName + " is not ready to copy.");
-        var unaccepted = i.Check.KeyedWarnings.Where(w => !i.AcceptedWarnings.Contains(w.Key)).ToList();
+        var unaccepted = snap.WarningsNotAccepted.ToList();
         if (unaccepted.Count > 0)
             return CopyButtons.Off(unaccepted.Count == 1 ? $"Accept the warning first: {unaccepted[0].Finding.Title}." : $"Accept the {unaccepted.Count} warnings first.");
         return new CopyButtons(true, null, false, true);

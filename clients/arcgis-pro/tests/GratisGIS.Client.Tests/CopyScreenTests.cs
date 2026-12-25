@@ -15,8 +15,15 @@ public class CopyScreenTests
     private static Finding Open() => new("n", Severity.NotChecked, "Attachments were not looked for", "d");
     private static Finding Warn(string code = "w1") => new(code, Severity.Warning, "Shapes are stored in WGS 84", "d", "Accept.");
 
-    private static CopyScreenInputs In(MoveState? state = null, CheckResult? check = null, IReadOnlySet<string>? accepted = null, bool running = false)
-        => new("Parcels", state, check ?? Check(), accepted ?? None, running);
+    // The check goes through a real CheckScreen, as the wiring will do. "accepted" are positions in the result's findings.
+    private static CopyScreenInputs In(MoveState? state = null, CheckResult? check = null, int[]? accepted = null, bool running = false)
+    {
+        var screen = new CheckScreen();
+        var r = check ?? Check();
+        screen.Show(r);
+        foreach (var p in accepted ?? Array.Empty<int>()) screen.SetAccepted(screen.Result!.KeyAt(p), true);
+        return new("Parcels", state, screen.Snapshot(), running);
+    }
 
     [Fact]
     public void With_the_gate_off_nothing_starts_and_the_reason_says_so()
@@ -41,7 +48,7 @@ public class CopyScreenTests
         Assert.Contains("not ready", CopyScreen.Buttons(In(check: Check(Open())), On).WhyNotStart);
         Assert.Contains("Accept the warning first", CopyScreen.Buttons(In(check: Check(Warn())), On).WhyNotStart);
         Assert.Contains("Accept the 2 warnings", CopyScreen.Buttons(In(check: Check(Warn("a"), Warn("b"))), On).WhyNotStart);
-        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new HashSet<string> { "f0" }), On).CanStart);
+        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new[] { 0 }), On).CanStart);
     }
 
     [Fact]
@@ -50,9 +57,9 @@ public class CopyScreenTests
         var a = new Finding("pick-list-new", Severity.Warning, "A new pick list called Soil", "d", "f");
         var b = new Finding("pick-list-new", Severity.Warning, "A new pick list called Zoning", "d", "f");
         var c = Check(a, b);
-        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "f0" }), On).CanStart);
-        Assert.True(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "f0", "f1" }), On).CanStart);
-        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "pick-list-new" }), On).CanStart);
+        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new[] { 0 }), On).CanStart);
+        Assert.True(CopyScreen.Buttons(In(check: c, accepted: new[] { 0, 1 }), On).CanStart);
+        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new[] { 5 }), On).CanStart);
     }
 
     [Fact]
@@ -64,6 +71,32 @@ public class CopyScreenTests
         var b = CopyScreen.Buttons(In(check: unfinished), On);
         Assert.False(b.CanStart);
         Assert.Contains("did not finish", b.WhyNotStart);
+    }
+
+    [Fact]
+    public void An_acceptance_from_an_older_look_never_counts_for_a_newer_result()
+    {
+        var screen = new CheckScreen();
+        screen.Show(Check(Warn("a")));
+        Assert.True(screen.SetAccepted(screen.Result!.KeyAt(0), true));
+        var older = screen.Snapshot()!;
+        Assert.True(CopyScreen.Buttons(new("Parcels", null, older, false), On).CanStart);
+
+        screen.Show(Check(Warn("a")));      // looked again: same warning, new result
+        var newer = screen.Snapshot()!;
+        var stale = new CheckSnapshot(newer.Result, older.Accepted);
+        var b = CopyScreen.Buttons(new("Parcels", null, stale, false), On);
+        Assert.False(b.CanStart);
+        Assert.Contains("Accept the warning first", b.WhyNotStart);
+        Assert.False(CopyScreen.Buttons(new("Parcels", null, newer, false), On).CanStart);
+    }
+
+    [Fact]
+    public void Nothing_checked_means_nothing_to_start()
+    {
+        var b = CopyScreen.Buttons(new("Parcels", null, null, false), On);
+        Assert.False(b.CanStart);
+        Assert.Contains("not been checked", b.WhyNotStart);
     }
 
     [Fact]

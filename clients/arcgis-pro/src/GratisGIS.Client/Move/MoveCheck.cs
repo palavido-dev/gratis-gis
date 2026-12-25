@@ -33,10 +33,14 @@ public sealed class CheckResult
     public IReadOnlyList<Finding> Findings { get; init; } = Array.Empty<Finding>();
     /// <summary>True only for a result that <see cref="MoveCheck.Evaluate"/> finished. A result built any other way never reads as ready.</summary>
     internal bool Complete { get; init; }
+    /// <summary>Names this one result. Every look makes a new one, so a key from any other result never matches this one.</summary>
+    internal string Id { get; init; } = Guid.NewGuid().ToString("N");
+    /// <summary>The key of the finding at this position in <see cref="Findings"/>. It holds this result's id, so it means nothing for any other result.</summary>
+    internal string KeyAt(int position) => Id + ":f" + position.ToString(CultureInfo.InvariantCulture);
     /// <summary>Every Stop, and any severity this code does not know: an unknown one never counts as clear.</summary>
     public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity is not (Severity.Warning or Severity.Info or Severity.NotChecked));
     /// <summary>Each warning with its key. Accepting is done by this key, never by code or text, because two findings can read exactly alike.</summary>
-    public IEnumerable<KeyedFinding> KeyedWarnings => Findings.Select((f, i) => new KeyedFinding("f" + i.ToString(CultureInfo.InvariantCulture), f)).Where(k => k.Finding.Severity == Severity.Warning);
+    public IEnumerable<KeyedFinding> KeyedWarnings => Findings.Select((f, i) => new KeyedFinding(KeyAt(i), f)).Where(k => k.Finding.Severity == Severity.Warning);
     public IEnumerable<Finding> Warnings => Findings.Where(f => f.Severity == Severity.Warning);
     public IEnumerable<Finding> Infos => Findings.Where(f => f.Severity == Severity.Info);
     public IEnumerable<Finding> NotChecked => Findings.Where(f => f.Severity == Severity.NotChecked);

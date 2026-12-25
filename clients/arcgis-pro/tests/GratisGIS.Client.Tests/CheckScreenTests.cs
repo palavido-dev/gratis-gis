@@ -9,7 +9,7 @@ public class CheckScreenTests
     private static CheckResult R(params Finding[] f) => new() { Layer = "Parcels", Findings = f, Complete = true };
     private static Finding W(string c, string? name = null) => new(c, Severity.Warning, "w " + c + (name is null ? "" : " " + name), "d", "f");
     // A finding's key is its position in the result's list.
-    private static string K(int position) => "f" + position;
+    private static string K(CheckScreen s, int position) => s.Result!.KeyAt(position);
     private static Finding S() => new("stop", Severity.Stop, "stop", "d", "f");
     private static Finding N() => new("open", Severity.NotChecked, "open", "d");
     private static Finding I() => new("info", Severity.Info, "info", "d");
@@ -31,11 +31,11 @@ public class CheckScreenTests
         var s = new CheckScreen();
         s.Show(R(W("a"), W("b")));
         Assert.False(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K(0), true));
+        Assert.True(s.SetAccepted(K(s, 0), true));
         Assert.Equal(1, s.WarningsLeft);
-        Assert.True(s.SetAccepted(K(1), true));
+        Assert.True(s.SetAccepted(K(s, 1), true));
         Assert.True(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K(0), false));
+        Assert.True(s.SetAccepted(K(s, 0), false));
         Assert.False(s.ReadyToCopy);
     }
 
@@ -44,12 +44,12 @@ public class CheckScreenTests
     {
         var s = new CheckScreen();
         s.Show(R(S(), N(), I(), W("a")));
-        Assert.False(s.SetAccepted(K(0), true));
-        Assert.False(s.SetAccepted(K(1), true));
-        Assert.False(s.SetAccepted(K(2), true));
+        Assert.False(s.SetAccepted(K(s, 0), true));
+        Assert.False(s.SetAccepted(K(s, 1), true));
+        Assert.False(s.SetAccepted(K(s, 2), true));
         Assert.False(s.SetAccepted("nope", true));
         Assert.False(s.AcceptAll());
-        s.SetAccepted(K(3), true);
+        s.SetAccepted(K(s, 3), true);
         Assert.False(s.ReadyToCopy);
     }
 
@@ -58,14 +58,14 @@ public class CheckScreenTests
     {
         var s = new CheckScreen();
         s.Show(R(W("pick-list-new", "Soil"), W("pick-list-new", "Zoning")));
-        Assert.True(s.SetAccepted(K(0), true));
+        Assert.True(s.SetAccepted(K(s, 0), true));
         Assert.Equal(1, s.WarningsLeft);
         Assert.False(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K(1), true));
+        Assert.True(s.SetAccepted(K(s, 1), true));
         Assert.True(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K(0), false));
+        Assert.True(s.SetAccepted(K(s, 0), false));
         Assert.Equal(1, s.WarningsLeft);
-        Assert.False(s.SetAccepted("pick-list-new", true));
+        Assert.False(s.SetAccepted("f0", true));
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class CheckScreenTests
         Assert.Equal(same[0], same[1]);
         var s = new CheckScreen();
         s.Show(r);
-        var keys = r.KeyedWarnings.Where(k => k.Finding.Code == "already-moved").Select(k => k.Key).ToList();
+        var keys = s.Result!.KeyedWarnings.Where(k => k.Finding.Code == "already-moved").Select(k => k.Key).ToList();
         Assert.Equal(2, keys.Distinct().Count());
         Assert.True(s.SetAccepted(keys[0], true));
         Assert.Contains(keys[1], s.Result!.KeyedWarnings.Select(k => k.Key));
@@ -125,6 +125,18 @@ public class CheckScreenTests
     }
 
     [Fact]
+    public void A_key_from_one_look_never_matches_a_newer_look_of_the_same_findings()
+    {
+        var s = new CheckScreen();
+        s.Show(R(W("a")));
+        var oldKey = K(s, 0);
+        s.Show(R(W("a")));
+        Assert.NotEqual(oldKey, K(s, 0));
+        Assert.False(s.SetAccepted(oldKey, true));
+        Assert.Equal(1, s.WarningsLeft);
+    }
+
+    [Fact]
     public void Accept_all_works_only_when_nothing_stops_the_move()
     {
         var s = new CheckScreen();
@@ -138,7 +150,7 @@ public class CheckScreenTests
     {
         var s = new CheckScreen();
         s.Show(R(W("a")));
-        s.SetAccepted(K(0), true);
+        s.SetAccepted(K(s, 0), true);
         Assert.True(s.ReadyToCopy);
         s.Show(R(W("a")));
         Assert.Empty(s.Accepted);
