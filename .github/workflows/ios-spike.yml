@@ -87,7 +87,10 @@ jobs:
   test:
     name: Unit tests on a simulator
     needs: engine
-    runs-on: macos-latest
+    # The Xcode 27 image (GitHub: generally available Oct 15 2026; free for public repositories like the standard runners).
+    # Apple requires the iOS 27 SDK for uploads from April 2027 (#1951). The release job below stays on macos-latest
+    # until these jobs have run clean on this image, then moves too.
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,7 +199,7 @@ jobs:
     # and does not block a merge until it has proved steady (the app is a universal one and iPad was never run).
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 40
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
