@@ -1451,9 +1451,7 @@ final class AppModel: ObservableObject {
         let held = Dictionary(grouping: (try? await database.blobs(scope: scope)) ?? [], by: \.collectionId).map { id, rows in
             CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + $1.sizeBytes })
         }
-        var report = StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, queued: queued, blobs: held, packageFiles: files)
-        if let dir = try? FieldDatabase.supportDirectory() { report.leftover = await LeftoverFiles.scan(db: database, supportDir: dir) }
-        return report
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, queued: queued, blobs: held, packageFiles: files)
     }
 
     /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the

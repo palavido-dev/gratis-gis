@@ -76,9 +76,6 @@ object StorageReader {
     val db = environment.db
     val account = environment.accountScope()
     val owned = if (account == null) emptyList() else db.collections().all().filter { account.ownsCollection(it) }
-    val leftover = environment.photoFolder?.let { photos ->
-      environment.packageFolder?.let { packages -> LeftoverFiles.scan(db, photos, packages) }
-    }
     StorageModel.build(
       owned = owned,
       packages = db.storage().packageBytes(),
@@ -87,7 +84,7 @@ object StorageReader {
       schema = db.storage().schemaBytes(),
       queued = account.ownWork(db.storage().queuedBytesByOwner()),
       blobs = account.ownWork(db.storage().blobBytesByOwner()),
-    ).copy(leftover = leftover)
+    )
   }
 
   /** How many of this account's queued rows are not yet sent, plus sent records whose photos still wait, for the sign-out hint. */
@@ -382,7 +379,12 @@ private sealed interface DiagnosticsState {
   data class Failed(val message: String) : DiagnosticsState
 }
 
-private suspend fun buildDiagnostics(environment: OfflineEnvironment, storage: StorageReport): String {
+private suspend fun buildDiagnostics(environment: OfflineEnvironment, shown: StorageReport): String {
+  // The leftover-files count looks at every file, so it runs only here, when the diagnostics are made, not on each refresh.
+  val leftover = withContext(Dispatchers.IO) {
+    environment.photoFolder?.let { photos -> environment.packageFolder?.let { packages -> LeftoverFiles.scan(environment.db, photos, packages) } }
+  }
+  val storage = shown.copy(leftover = leftover)
   val info = environment.diagnosticsInfo()
   val log = environment.recentLog(300)
   val account = environment.accountScope()
