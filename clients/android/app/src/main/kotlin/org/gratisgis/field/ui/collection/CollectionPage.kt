@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Banner
 import org.gratisgis.field.core.design.Contour
@@ -108,9 +110,13 @@ internal fun CollectionPageContent(
       // A few lines of it, with a way to read the rest.
       var open by rememberSaveable { mutableStateOf(false) }
       Column {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = if (open) Int.MAX_VALUE else 3)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         if (text.length > 140) {
-          TextButton(onClick = { open = !open }, modifier = Modifier.testTag("collection.description.toggle")) {
+          TextButton(
+            onClick = { open = !open },
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.testTag("collection.description.toggle"),
+          ) {
             Text(stringResource(if (open) R.string.collection_description_less else R.string.collection_description_more))
           }
         }
@@ -286,7 +292,8 @@ internal fun CollectionPageContent(
       text = stringResource(if (p.downloaded) R.string.collection_update else R.string.collection_download),
       onClick = a.download,
       enabled = !p.busy && p.online,
-      icon = FieldIcons.download,
+      icon = FieldIcons.cloudDownload,
+      contentColor = Contour.colors.accent,
       modifier = Modifier.fillMaxWidth().testTag("collection.download"),
     )
     if (!p.online && !p.busy) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)

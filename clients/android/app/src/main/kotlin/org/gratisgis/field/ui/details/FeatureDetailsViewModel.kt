@@ -33,6 +33,8 @@ data class FeatureDetailsState(
   val loading: Boolean = true,
   /** The feature is not on this device (any more). */
   val missing: Boolean = false,
+  /** The portal answered that the record is not there: deleted, or no longer visible to this person. Also sets [missing]. */
+  val goneOnPortal: Boolean = false,
   /** The portal could not be asked or did not answer: not "gone", so the sheet offers Try again. */
   val unreachable: Boolean = false,
   val layerLabel: String = "",
@@ -108,7 +110,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
 
   /** Ask again after the portal could not be reached. */
   fun retry() {
-    _state.update { it.copy(loading = true, unreachable = false, missing = false) }
+    _state.update { it.copy(loading = true, unreachable = false, missing = false, goneOnPortal = false) }
     viewModelScope.launch { load() }
   }
 
@@ -122,6 +124,10 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         }
         FeatureResult.Gone -> {
           _state.update { it.copy(loading = false, missing = true) }
+          return
+        }
+        FeatureResult.Deleted -> {
+          _state.update { it.copy(loading = false, missing = true, goneOnPortal = true) }
           return
         }
       }

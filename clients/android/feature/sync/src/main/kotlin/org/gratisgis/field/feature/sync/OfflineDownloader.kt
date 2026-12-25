@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.sync
 
-import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -32,6 +31,7 @@ import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
+import org.gratisgis.field.core.database.replaceLayers
 import org.gratisgis.field.core.database.SharedPackages
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
@@ -180,7 +180,8 @@ class OfflineDownloader(
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
     val layerRules = HashMap<String, JsonElement>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules).map { layer ->
+    val accessRows = mutableListOf<FormEntity>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules, accessRows).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
@@ -196,13 +197,12 @@ class OfflineDownloader(
         portal = scope.portal,
       ),
     )
-    // One step, so a form opened during an update never finds the layers missing.
-    db.withTransaction {
-      db.layers().deleteForCollection(collection.id)
-      db.layers().upsertAll(layers)
-    }
-    storeLinks(collection.id, links, Instant.now().toString())
-    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
+    // The layers and what goes with them (links, rules) in one step: a stop part way leaves the old set whole.
+    db.replaceLayers(
+      collection.id,
+      layers,
+      accessRows + listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
+    )
     report(progress.copy(phase = "features", layers = layers.size))
 
     val now = Instant.now().toString()
@@ -356,7 +356,8 @@ class OfflineDownloader(
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
     val layerRules = HashMap<String, JsonElement>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules).map { layer ->
+    val accessRows = mutableListOf<FormEntity>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules, accessRows).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
@@ -373,13 +374,12 @@ class OfflineDownloader(
         portal = scope.portal,
       ),
     )
-    // One step, so a form opened during an update never finds the layers missing.
-    db.withTransaction {
-      db.layers().deleteForCollection(collection.id)
-      db.layers().upsertAll(layers)
-    }
-    storeLinks(collection.id, links, Instant.now().toString())
-    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
+    // The layers and what goes with them (links, rules) in one step: a stop part way leaves the old set whole.
+    db.replaceLayers(
+      collection.id,
+      layers,
+      accessRows + listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
+    )
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
     fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
@@ -860,6 +860,8 @@ class OfflineDownloader(
     priorLinks: List<RelatedLink>,
     links: MutableList<RelatedLink>,
     rules: MutableMap<String, JsonElement> = HashMap(),
+    /** Rows saved together with the layers (see [replaceLayers]); the access answer goes in here, not to the database. */
+    alongside: MutableList<FormEntity> = mutableListOf(),
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
@@ -947,9 +949,7 @@ class OfflineDownloader(
     // What this account may do on each layer through the collection. An answer replaces what was kept; none leaves it.
     val access = portal.getFieldAccess(collection.id)?.let { CollectionFieldAccess.decode(it) }
     if (access != null) {
-      db.forms().upsert(
-        FormEntity(id = CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
-      )
+      alongside += FormEntity(id = CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString())
       for (i in out.indices) {
         val a = access.entry(out[i].dataLayerId, out[i].layerKey) ?: continue
         out[i] = out[i].copy(addable = out[i].addable && a.canAdd)
@@ -992,9 +992,8 @@ class OfflineDownloader(
   }
 
   /** Keep the collection's related links where the details sheet and the add flow read them. */
-  private suspend fun storeLinks(collectionId: String, links: List<RelatedLink>, now: String) {
-    db.forms().upsert(FormEntity(id = RelatedLinks.key(collectionId), schemaJson = RelatedLinks.encode(links), requiredEngineVersion = null, cachedAt = now))
-  }
+  private fun linksEntity(collectionId: String, links: List<RelatedLink>, now: String): FormEntity =
+    FormEntity(id = RelatedLinks.key(collectionId), schemaJson = RelatedLinks.encode(links), requiredEngineVersion = null, cachedAt = now)
 
   /** Same FNV-1a fallback key as offline-download.ts `stableId`. */
   private fun stableId(f: JsonObject): String {

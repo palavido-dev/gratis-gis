@@ -29,6 +29,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.ui.details.EditDrafts
+import org.gratisgis.field.ui.details.FeatureLoader
+import org.gratisgis.field.ui.details.FeatureRef
+import org.gratisgis.field.ui.details.FeatureResult
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.testing.FixturePortal
 import org.gratisgis.field.core.testing.FixtureTokens
@@ -178,6 +182,180 @@ class FeatureEditTest {
     val row = queue().single { it.op == "update" }
     assertEquals("obs-feat-point-1", row.baseObservationId)
     assertTrue(row.propertiesJson!!.contains("clay") && row.propertiesJson!!.contains("Pool A renamed"))
+  }
+
+  private fun drafts() = runBlocking(Dispatchers.IO) { app.db.forms().withPrefix("editdraft/") }
+
+  @Test
+  fun anUnfinishedEditIsStillThereAfterTheAppClosesAndSavesAgainstTheVersionItBeganOn() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A half done")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+
+    // The app closes with the edit unfinished, and opens again.
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A half done")
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    assertEquals("obs-feat-point-1", row.baseObservationId)
+    assertTrue(row.propertiesJson!!.contains("Pool A half done"))
+    flow.waitFor(what = "the draft gone once saved") { drafts().isEmpty() }
+  }
+
+  @Test
+  fun aPhotoTakenInAnUnfinishedEditIsStillThereAfterTheAppClosesAndGoesWhenSaved() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    // The app closes with the edit unfinished, and opens again: the photo is still held for it.
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the photo released to be sent") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state != BlobStates.HELD }
+    flow.waitFor(what = "the draft gone once saved") { drafts().isEmpty() }
+  }
+
+  /** Makes an unfinished edit with one photo, closes the app, and returns the record's reference. */
+  private fun leaveAnEditWithAPhoto(): FeatureRef {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    scenario?.close()
+    scenario = null
+    return FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", drafts().single().id.substringAfterLast('/'))
+  }
+
+  private fun reopenTheEditOfAnUnreadableDraft(brokenAs: (String) -> String = { "not an edit, but it names $it" }): Pair<org.gratisgis.field.core.database.BlobEntity, String> {
+    leaveAnEditWithAPhoto()
+    val photo = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    val row = drafts().single()
+    val broken = brokenAs(photo.id)
+    runBlocking(Dispatchers.IO) { app.db.forms().upsert(row.copy(schemaJson = broken)) }
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.message")
+    return photo to broken
+  }
+
+  @Test
+  fun aSaveLeavesTheFilesOfAKeptEditThatCannotBeReadHeldAndUnsent() = saveBesideAnUnreadableEdit { "not an edit, but it names $it" }
+
+  @Test
+  fun aSaveBesideAnEmptyKeptEditLeavesItsFilesHeld() = saveBesideAnUnreadableEdit { "" }
+
+  @Test
+  fun aSaveBesideAKeptEditCutOffInsideAFileIdLeavesItsFilesHeld() = saveBesideAnUnreadableEdit { """{"edit":"{\"photos\":{\"_attachments\":[\"${it.dropLast(6)}""" }
+
+  private fun saveBesideAnUnreadableEdit(brokenAs: (String) -> String) {
+    val (photo, broken) = reopenTheEditOfAnUnreadableDraft(brokenAs)
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(photo.id) }?.state)
+    assertEquals("the unreadable row is untouched by a save", broken, drafts().single().schemaJson)
+  }
+
+  @Test
+  fun aConfirmedDiscardRemovesAKeptEditThatCannotBeReadAndItsFiles() {
+    val (photo, _) = reopenTheEditOfAnUnreadableDraft()
+    // Back asks first, and a cancel changes nothing.
+    compose.onNodeWithTag("form.back").performClick()
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.cancel")
+    assertEquals(1, drafts().size)
+    compose.onNodeWithTag("form.back").performClick()
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
+    flow.waitFor(what = "the kept edit removed") { drafts().isEmpty() }
+    assertEquals(null, runBlocking(Dispatchers.IO) { app.db.blobs().get(photo.id) })
+  }
+
+  @Test
+  fun aRecordThatDoesNotLoadKeepsItsKeptEditUnlessThePortalSaysItIsGone() {
+    val ref = leaveAnEditWithAPhoto()
+    val loader = FeatureLoader(app)
+
+    // The download was removed: the phone has no such record, which is not the same as the portal deleting it.
+    val layers = runBlocking(Dispatchers.IO) { app.db.layers().forCollection(ids.COLLECTION) }
+    runBlocking(Dispatchers.IO) { app.db.layers().deleteForCollection(ids.COLLECTION) }
+    assertEquals(FeatureResult.Gone, runBlocking { loader.loadResult(ref) })
+    assertEquals(1, drafts().size)
+    runBlocking(Dispatchers.IO) { app.db.layers().upsertAll(layers) }
+
+    // A collection drawn live: no answer is no answer, and only the portal's own "not there" is a deletion.
+    val collection = runBlocking(Dispatchers.IO) { app.db.collections().get(ids.COLLECTION) }!!
+    runBlocking(Dispatchers.IO) {
+      app.db.features().deleteForCollection(ids.COLLECTION)
+      app.db.collections().upsert(collection.copy(downloadedAt = null))
+    }
+    app.connectivity.setOverride(true)
+    portal.networkDown = true
+    assertEquals(FeatureResult.Unreachable, runBlocking { loader.loadResult(ref) })
+    portal.networkDown = false
+    assertEquals(FeatureResult.Deleted, runBlocking { loader.loadResult(ref) })
+    assertEquals("none of that removes the kept edit", 1, drafts().size)
+  }
+
+  @Test
+  fun anotherPersonOnTheSamePhoneHasTheirOwnKeptEdit() {
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "g1")
+    assertTrue(EditDrafts.key(scope, ref) != EditDrafts.key(AccountScope("someone-else", scope.portal), ref))
+    assertTrue(EditDrafts.key(scope, ref) != EditDrafts.key(AccountScope(scope.userId, AccountScope.portalKey("https://other.example/api")), ref))
+    assertTrue(EditDrafts.key(scope, ref).startsWith(org.gratisgis.field.core.database.EditDraftKeys.prefix(scope, ids.COLLECTION)))
+  }
+
+  @Test
+  fun anEditThatIsDiscardedLeavesNoDraft() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A thrown away")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    flow.tap("form.back")
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
+    flow.waitFor(what = "the draft removed") { drafts().isEmpty() }
   }
 
   @Test
