@@ -9,7 +9,7 @@ public sealed record ProbeField(string Name, string Type);
 public sealed record ProbeLayer(string Name, string? GeometryType, IReadOnlyList<ProbeField> Fields, long FeatureCount);
 public sealed record StageResult(string StagingId, IReadOnlyList<ProbeLayer> Layers);
 
-public sealed record ImportJob(string Id, string Status, long? TotalFeatures, long ProcessedFeatures, string? ErrorMessage, bool CancelRequested = false, string? LastHeartbeat = null)
+public sealed record ImportJob(string Id, string Status, long? TotalFeatures, long ProcessedFeatures, string? ErrorMessage, bool CancelRequested = false, string? LastHeartbeat = null, string? Warning = null)
 {
     public bool IsTerminal => Status is "succeeded" or "failed" or "cancelled";
     public double? Fraction => TotalFeatures is > 0 ? Math.Clamp((double)ProcessedFeatures / TotalFeatures.Value, 0, 1) : null;
@@ -19,7 +19,7 @@ public sealed record ImportJob(string Id, string Status, long? TotalFeatures, lo
         string? S(string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         long? L(string n) => e.TryGetProperty(n, out var v) && v.TryGetInt64(out var l) ? l : null;
         return new ImportJob(S("id") ?? throw new FormatException("Import job had no id."), S("status") ?? "queued", L("totalFeatures"), L("processedFeatures") ?? 0, S("errorMessage"),
-            e.TryGetProperty("cancelRequested", out var cr) && cr.ValueKind == JsonValueKind.True, S("lastHeartbeatAt"));
+            e.TryGetProperty("cancelRequested", out var cr) && cr.ValueKind == JsonValueKind.True, S("lastHeartbeatAt"), S("warning"));
     }
 }
 

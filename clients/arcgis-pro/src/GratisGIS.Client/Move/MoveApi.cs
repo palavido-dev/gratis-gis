@@ -133,12 +133,20 @@ public sealed class MoveApi
     /// Begin a copy run with an id of the add-in's own. The portal keeps the proposed id, so an answer that carries a
     /// different one means someone else's run is on the layer: that is a <see cref="MoveForeignRunException"/> and the add-in goes no further.
     /// </summary>
-    public async Task<(MoveStateAnswer Answer, string RunId)> StartRunAsync(string itemId, string layerId, MoveState? from, string? note = null, CancellationToken ct = default)
+    public async Task<(MoveStateAnswer Answer, string RunId)> StartRunAsync(string itemId, string layerId, MoveState? from, string? note = null, CancellationToken ct = default, string? currentRunId = null)
     {
-        var runId = Guid.NewGuid().ToString();
+        // A repeat from copied or verified has to name the run the layer is in; the portal then starts a new run
+        // of its own. A fresh start proposes the add-in's own id and checks that the portal kept it.
+        var repeat = !string.IsNullOrEmpty(currentRunId);
+        var runId = repeat ? currentRunId! : Guid.NewGuid().ToString();
         MoveStateAnswer a;
         try { a = await StepAsync(itemId, layerId, MoveState.Copying, from, runId, false, note, null, ct).ConfigureAwait(false); }
         catch (PortalException ex) when (PortalTooOldException.IsUnknownField(ex)) { throw new PortalTooOldException(ex); }
+        if (repeat)
+        {
+            if (string.IsNullOrEmpty(a.RunId)) throw new FormatException("The portal did not name the new copy run.");
+            return (a, a.RunId!);
+        }
         if (a.RunId != runId)
         {
             var who = a.History.LastOrDefault(h => h.State == MoveState.Copying);
