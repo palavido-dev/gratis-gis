@@ -93,6 +93,9 @@ export interface MoveFacts {
   attachmentEdits: number;
   /** The layer's copy point job, when it has one. */
   copyJobId?: string;
+  /** The syncVersion and attachmentEdits the last copy stamped at its commit. Copied is refused when the layer has moved on from them. */
+  copyPointSyncVersion?: number;
+  copyPointAttachmentEdits?: number;
   /** That job, when found on this layer. */
   job?: { status: string; startedAt: string } | null;
 }
@@ -171,7 +174,11 @@ export function stepMoveState(
   }
 
   const note = req.note?.trim() ?? '';
-  const sourcePoint = req.sourcePoint?.trim().slice(0, SOURCE_POINT_LIMIT) ?? '';
+  const sourcePoint = req.sourcePoint?.trim() ?? '';
+  // A cut point is a wrong point, so a long one is refused, not shortened.
+  if (sourcePoint.length > SOURCE_POINT_LIMIT) {
+    throw new MoveTransitionError(`The source point is longer than ${SOURCE_POINT_LIMIT} characters. Send a shorter one.`);
+  }
   if (sourcePoint && req.to !== 'copied') {
     throw new MoveTransitionError('A source point is recorded with the copied step only.');
   }
@@ -204,6 +211,16 @@ export function stepMoveState(
     }
     if (started && new Date(facts.job.startedAt).getTime() < new Date(started.at).getTime()) {
       throw new MoveTransitionError('The last finished copy started before this copy was begun. Run the copy again, then mark it copied.');
+    }
+    // Anything edited after the copy committed (a row, or a photo of a person's own) is not part of the copy. The
+    // copy's own photos are not counted as edits, so the layer must still stand exactly where the copy left it.
+    if (
+      facts.copyPointSyncVersion === undefined ||
+      facts.copyPointAttachmentEdits === undefined ||
+      facts.syncVersion !== facts.copyPointSyncVersion ||
+      facts.attachmentEdits !== facts.copyPointAttachmentEdits
+    ) {
+      throw new MoveTransitionError('The layer was edited after the copy (a row or a photo). Copy it again, then mark it copied.');
     }
     evidence = nowEvidence;
   } else if (req.to === 'verified') {

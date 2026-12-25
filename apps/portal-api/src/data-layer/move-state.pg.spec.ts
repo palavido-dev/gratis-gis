@@ -134,6 +134,13 @@ d('move state route', () => {
       [ITEM],
     );
 
+  /** A new copy commit stamps the copy point with where the layer stands. */
+  const restamp = () =>
+    pool.query(
+      `UPDATE item SET data_json = jsonb_set(jsonb_set(data_json, '{layers,0,copyPoint,syncVersion}', data_json #> '{layers,0,syncVersion}'), '{layers,0,copyPoint,attachmentEdits}', COALESCE(data_json #> '{layers,0,attachmentEdits}', '0'::jsonb)) WHERE id = $1`,
+      [ITEM],
+    );
+
   it('starts with no state, and only copying may begin', async () => {
     expect(await controller.get(user, ITEM, 'one')).toEqual({ moveState: null, incomplete: false, next: ['copying'] });
     await expect(set('one', 'switched', 'none')).rejects.toBeInstanceOf(ConflictException);
@@ -162,8 +169,11 @@ d('move state route', () => {
     await expect(set('one', 'verified', 'copied', { summary: { ...summary, rowsCompared: 4 } })).rejects.toThrow(/covered 4 rows, but the layer has 3/);
     await bump('syncVersion');
     await expect(set('one', 'verified', 'copied', { summary })).rejects.toThrow(/changed since it was copied/);
-    // Copying again after the edit, then a fresh copied, verified.
+    // Copying again after the edit, then a fresh copied, verified. A copied step is refused while the layer is
+    // edited after the copy point, and accepted once a new copy has stamped it.
     await set('one', 'copying', 'copied');
+    await expect(set('one', 'copied', 'copying')).rejects.toThrow(/edited after the copy/);
+    await restamp();
     await set('one', 'copied', 'copying');
     await set('one', 'verified', 'copied', { summary });
     await bump('attachmentEdits');

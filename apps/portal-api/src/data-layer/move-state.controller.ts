@@ -69,7 +69,7 @@ interface LayerJson {
   editingPolicy?: unknown;
   syncVersion?: number;
   attachmentEdits?: number;
-  copyPoint?: { copyJobId?: string };
+  copyPoint?: { copyJobId?: string; syncVersion?: number; attachmentEdits?: number };
   moveRepeat?: DataLayerMoveRepeat;
 }
 
@@ -190,6 +190,8 @@ export class MoveStateController {
             syncVersion: cur.syncVersion ?? 0,
             attachmentEdits: cur.attachmentEdits ?? 0,
             ...(copyJobId ? { copyJobId } : {}),
+            ...(typeof cur.copyPoint?.syncVersion === 'number' ? { copyPointSyncVersion: cur.copyPoint.syncVersion } : {}),
+            ...(typeof cur.copyPoint?.attachmentEdits === 'number' ? { copyPointAttachmentEdits: cur.copyPoint.attachmentEdits } : {}),
             job: job ? { status: job.status, startedAt: job.createdAt.toISOString() } : null,
           },
         );
