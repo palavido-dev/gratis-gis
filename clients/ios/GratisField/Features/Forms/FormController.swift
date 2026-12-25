@@ -62,6 +62,12 @@ final class FormController: ObservableObject {
         }
     }
 
+    /// Open again on answers kept from an earlier, unsaved edit: they count as changed, so they are kept again as they change.
+    func reopen(_ answers: JSONObject, requiredEngineVersion: Int? = nil) async {
+        await open(answers, requiredEngineVersion: requiredEngineVersion)
+        touched = true
+    }
+
     /// Store one answer (nil clears it). `raw` is the text as typed, when there is one.
     func answer(_ path: String, _ value: JSONValue?, raw: String? = nil) {
         touched = true

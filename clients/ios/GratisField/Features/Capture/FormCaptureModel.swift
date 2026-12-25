@@ -100,6 +100,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway (flagged).
     @Published private(set) var accuracyWarning: AccuracyWarning?
     private var persistTask: Task<Void, Never>?
+    /// An edit of this record that an earlier visit left unsaved: offered when the form opens, taken or dropped by the person.
+    @Published private(set) var resumable: EditDraft?
+    /// The engine version the form opened under, for opening it again on a kept edit.
+    private var openVersion: Int?
     /// A placed record whose parent its location does not decide: the sheet asks which one.
     @Published private(set) var parentAsk: ParentAsk?
     private var parentAnswer: CheckedContinuation<ParentCandidate?, Never>?
@@ -250,9 +254,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
         await controller.open(openAnswers ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
-        // An edit keeps no draft: Back leaves the record as it was.
         if setup.editing == nil {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
+            model.watch()
+        } else {
+            // An edit left unsaved is offered again: the form opens as the record is, and the person takes it or starts over.
+            model.openVersion = requiredVersion
+            if controller.ready, let kept = EditDraft.decode(try? await db.form(id: model.editDraftKey)?.schemaJson) { model.resumable = kept }
             model.watch()
         }
         return model
@@ -435,8 +443,44 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if let qid = locationQuestionId { controller.answer(qid, nil) }
     }
 
+    /// Where this record's unsaved edit is kept.
+    private var editDraftKey: String {
+        EditDraft.key(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                      layerKey: setup.layer.layerKey, globalId: setup.featureId)
+    }
+
+    /// Keep the edit in progress, so it is still there after the app closes. Files taken in the edit are held only until it
+    /// ends, so a kept edit names none of them; one that has new files in an entry of a repeating group is not kept.
+    private func persistEdit() async {
+        guard !closed, controller.ready, resumable == nil, let editing = setup.editing, controller.touched else { return }
+        var response = controller.snapshot.response
+        for q in controller.session.blobIds {
+            guard case .array(let items)? = response[q] else { continue }
+            let kept = items.filter { if case .string(let id) = $0 { return sentFileIds.contains(id) } else { return true } }
+            if kept.isEmpty { response.removeValue(forKey: q) } else { response[q] = .array(kept) }
+        }
+        if PendingFiles.all(.object(response)).contains(where: { !sentFileIds.contains($0) }) { return }
+        let draft = EditDraft(answers: response, original: editing.original, base: editing.baseObservationId)
+        try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
+    }
+
+    /// Take the edit an earlier visit left: the form opens on its answers, still based on the version it began on.
+    func resumeEdit() async {
+        guard let kept = resumable else { return }
+        resumable = nil
+        setup.editing = FormEditContext(original: kept.original, baseObservationId: kept.base)
+        await controller.reopen(kept.answers, requiredEngineVersion: openVersion)
+    }
+
+    /// Drop the edit an earlier visit left; the form stays as the record is now.
+    func startOver() async {
+        resumable = nil
+        try? await db.deleteForm(id: editDraftKey)
+    }
+
     func persist() async {
-        guard !closed, controller.ready, setup.editing == nil else { return }
+        if setup.editing != nil { await persistEdit(); return }
+        guard !closed, controller.ready else { return }
         let account = setup.scope
         let snap = controller.snapshot
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
@@ -506,6 +550,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
             if !submitted { await attachmentSupport?.deleteHeld() }
+            // What was typed in the last moments is kept with the rest, so the edit can be offered again.
+            if !submitted {
+                sub?.cancel()
+                await persistTask?.value
+                await persist()
+            }
             closed = true
             return
         }
@@ -730,6 +780,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true
+            try? await db.deleteForm(id: editDraftKey)
             return true
         } catch {
             message = error.localizedDescription

@@ -140,6 +140,10 @@
     <string name="edit_title">Editar %1$s</string>
     <string name="edit_no_changes">No se cambió nada.</string>
     <string name="edit_resumed">Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo.</string>
+    <string name="edit_resume_title">Cambios sin guardar</string>
+    <string name="edit_resume_body">Tienes cambios sin guardar de este registro. ¿Quieres seguir editándolos o empezar de nuevo desde el registro tal como está ahora?</string>
+    <string name="edit_resume_continue">Seguir editando</string>
+    <string name="edit_resume_start_over">Empezar de nuevo</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
         <item quantity="other">%1$d fotos</item>
