@@ -63,7 +63,7 @@ internal sealed class ProShapeReader : IShapeReader
                 if (sr is not null && from is not null && to is not null && sr.Wkid != 0 && from.Wkid == sr.Wkid && to.Wkid == 4326)
                 {
                     system = "EPSG:4326";
-                    name = string.IsNullOrWhiteSpace(transformation.Name) ? null : transformation.Name;
+                    name = Identify(transformation);
                 }
             }
             string gid = "";
@@ -72,6 +72,18 @@ internal sealed class ProShapeReader : IShapeReader
             if (!System.Text.RegularExpressions.Regex.IsMatch(gid, "^[A-Za-z_][A-Za-z0-9_]*$")) gid = "";
             return new ProShapeReader(featureClass, transformation, gid, def.HasZ(), def.HasM(), new ShapeReaderFacts(def.HasZ(), def.HasM(), system, name));
         });
+
+    /// <summary>
+    /// A transformation by what it really is, since Pro gives it no name: the datum step's own JSON (which holds the WKID of a single step and every step
+    /// of a composite one), whether it runs forward or reversed, or, when no datum step is used, the two coordinate systems it joins. The export has to
+    /// record its transformation with this same text, or the shapes are refused as "cannot compare": two texts that differ are never taken as the same.
+    /// </summary>
+    internal static string Identify(ProjectionTransformation transformation)
+    {
+        var step = transformation.Transformation;
+        if (step is null) return $"no datum step, {transformation.InputSpatialReference?.Wkid} to {transformation.OutputSpatialReference?.Wkid}";
+        return (step.Forward ? "forward " : "reversed ") + step.ToJson();
+    }
 
     public ShapeReaderFacts Facts { get; }
 
