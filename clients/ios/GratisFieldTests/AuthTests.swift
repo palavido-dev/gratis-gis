@@ -348,8 +348,9 @@ final class AuthTests: XCTestCase {
         release.continuation.yield()
         _ = try await download.value
         await first.value
-        let gone = (try? await model.database.collection(id: "a1")) == nil && (try? await model.database.collection(id: "b1")) == nil
-        XCTAssertTrue(gone, "both accounts' collections are cleared")
+        let aGone = (try? await model.database.collection(id: "a1")) == nil
+        let bGone = (try? await model.database.collection(id: "b1")) == nil
+        XCTAssertTrue(aGone && bGone, "both accounts' collections are cleared")
         XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
     }
 
