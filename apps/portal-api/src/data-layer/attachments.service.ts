@@ -645,8 +645,9 @@ export class DataLayerAttachmentsService {
   async moveVerifyStored(
     itemId: string,
     layerId: string,
-    opts: { after?: string; limit: number },
+    opts: { after?: string; limit: number; byteCap?: number },
   ): Promise<{ files: StoredFileCheck[]; nextCursor: string | null; bytesRead: number }> {
+    const byteCap = opts.byteCap ?? VERIFY_BYTES_PER_CALL;
     const limit = Math.min(Math.max(Math.floor(opts.limit), 1), 50);
     const rows = await this.prisma.featureAttachment.findMany({
       where: { itemId, layerId, ...(opts.after ? { id: { gt: opts.after } } : {}) },
@@ -696,8 +697,9 @@ export class DataLayerAttachmentsService {
       }
       const result = r.sha256 === null ? 'no-recorded-hash' : actual === r.sha256 ? 'ok' : 'mismatch';
       files.push({ ...base, actualSizeBytes: size, actualSha256: actual, result, readAt: at() });
-      // Enough read for one call: stop here and let the caller continue from this file.
-      if (bytesRead >= VERIFY_BYTES_PER_CALL && r !== rows[rows.length - 1]) {
+      // Enough read for one call: stop here and let the caller continue from this file. The cap is checked after a file is read, so a single
+      // large file alone in a call is always read in full, and the call just ends after it.
+      if (bytesRead >= byteCap && r !== rows[rows.length - 1]) {
         cut = true;
         break;
       }
