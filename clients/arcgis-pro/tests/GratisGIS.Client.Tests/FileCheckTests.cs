@@ -28,6 +28,31 @@ public class FileCheckTests
     }
 
     [Fact]
+    public void Record_keys_are_matched_the_way_rows_are()
+    {
+        var r = FileComparer.Compare(new[] { S("{ABC-1}", 1, "x.jpg", H('1')) }, new[] { P("p1", "abc-1", "x.jpg", H('1')) }, Copy);
+        Assert.True(r.Matches);
+        Assert.Empty(r.Differences);
+    }
+
+    [Fact]
+    public void Recorded_hashes_are_not_confirmed_unless_the_stored_files_were_re_read()
+    {
+        var src = new[] { S("a", 1, "x.jpg", H('1')) };
+        var por = new[] { P("p1", "a", "x.jpg", H('1')) };
+        var recorded = FileComparer.Compare(src, por, Copy);
+        Assert.True(recorded.Matches);
+        Assert.False(recorded.PortalFilesReread);
+        Assert.False(recorded.Confirmed);
+        var reread = FileComparer.Compare(src, por, Copy, portalFilesReread: true);
+        Assert.True(reread.Confirmed);
+        var none = FileComparer.Compare(Array.Empty<SourceAttachment>(), Array.Empty<LedgerEntry>(), Copy);
+        Assert.True(none.Confirmed);
+        var differ = FileComparer.Compare(src, Array.Empty<LedgerEntry>(), Copy, portalFilesReread: true);
+        Assert.False(differ.Confirmed);
+    }
+
+    [Fact]
     public void A_layer_with_no_files_on_either_side_is_zero_and_zero_and_matches()
     {
         var r = FileComparer.Compare(Array.Empty<SourceAttachment>(), Array.Empty<LedgerEntry>(), Copy);
@@ -110,10 +135,11 @@ public class FileCheckTests
         public Task<IReadOnlySet<string>> LiveFeatureKeysAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private static AttachmentApi Api(string filesJson)
+    private static AttachmentApi Api(string filesJson, string? secondRead = null)
     {
         var h = new FakeHandler();
-        h.On(HttpMethod.Get, "/move-attachments", _ => FakeHandler.Json("{\"files\":[" + filesJson + "],\"nextCursor\":null}"));
+        var reads = 0;
+        h.On(HttpMethod.Get, "/move-attachments", _ => FakeHandler.Json("{\"files\":[" + (reads++ > 0 && secondRead is not null ? secondRead : filesJson) + "],\"nextCursor\":null}"));
         var c = new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
         return new AttachmentApi(c, new NoPut());
     }
@@ -134,6 +160,7 @@ public class FileCheckTests
         var outcome = await new FileCheck(Api(Entry("p1", "a", "x.jpg", H('1')))).RunAsync(src, "item-1", "main", Copy);
         Assert.Null(outcome.DidNotFinish);
         Assert.True(outcome.Comparison!.Matches);
+        Assert.False(outcome.Comparison.Confirmed);   // the ledger is what was recorded at upload; nothing re-read the stored files
         Assert.Equal("run1", outcome.Comparison.RunId);
     }
 
@@ -156,6 +183,18 @@ public class FileCheckTests
         src.Lists.Enqueue(new[] { S("a", 1, "x.jpg", H('2')) });
         var outcome = await new FileCheck(Api(Entry("p1", "a", "x.jpg", H('1')))).RunAsync(src, "item-1", "main", Copy);
         Assert.Null(outcome.Comparison);
+    }
+
+    [Fact]
+    public async Task A_portal_file_added_or_replaced_while_comparing_means_the_check_did_not_finish()
+    {
+        var src = new Source();
+        src.Lists.Enqueue(new[] { S("a", 1, "x.jpg", H('1')) });
+        var added = await new FileCheck(Api(Entry("p1", "a", "x.jpg", H('1')), Entry("p1", "a", "x.jpg", H('1')) + "," + Entry("p2", "a", "y.jpg", H('2')))).RunAsync(src, "item-1", "main", Copy);
+        Assert.Null(added.Comparison);
+        Assert.Contains("in GratisGIS changed while they were being compared", added.DidNotFinish);
+        var replaced = await new FileCheck(Api(Entry("p1", "a", "x.jpg", H('1')), Entry("p1", "a", "x.jpg", H('9')))).RunAsync(src, "item-1", "main", Copy);
+        Assert.Null(replaced.Comparison);
     }
 
     [Fact]

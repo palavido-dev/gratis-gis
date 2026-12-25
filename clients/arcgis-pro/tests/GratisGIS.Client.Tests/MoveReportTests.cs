@@ -24,7 +24,7 @@ public class MoveReportTests
             Enumerable.Range(0, orphans).Select(n => new LedgerEntry("f" + n, "key" + n, $"p{n}.jpg", 10, null, null)).ToList())
         { RunId = run, CopyJobId = job };
 
-    private static FileComparison Files(long source = 5, long portal = 5, bool matches = true, string run = "run1", string job = "job1") => new(source, portal, matches, run, job);
+    private static FileComparison Files(long source = 5, long portal = 5, bool matches = true, string run = "run1", string job = "job1", bool reread = true) => new(source, portal, matches, run, job, null, reread);
 
     private static CheckOutcome Check(ComparisonReport? r = null, string run = "run1", string job = "job1") =>
         new(r ?? Matching(), null) { RunId = run, CopyJobId = job };
@@ -129,6 +129,20 @@ public class MoveReportTests
         Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = Files(job: "jobX") }));
         Assert.Equal(MoveVerdict.ProvenEqual, MoveReport.Verdict(Good() with { Files = Files(0, 0) }));
         Assert.Contains("0 in the source, 0 in GratisGIS", Text(Good() with { Files = Files(0, 0) }));
+    }
+
+    [Fact]
+    public void Recorded_hashes_alone_never_prove_the_files_only_a_re_read_does()
+    {
+        var recorded = Good() with { Files = Files(reread: false) };
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(recorded));
+        var text = Text(recorded);
+        Assert.Contains("stored files were not re-read", text);
+        Assert.Contains("their recorded hashes match; the stored files were not re-read", text);
+        Assert.DoesNotContain("Kept Parcels", text);
+        Assert.Contains("the stored files were re-read", Text(Good()));
+        // A layer without files has nothing to re-read.
+        Assert.Equal(MoveVerdict.ProvenEqual, MoveReport.Verdict(Good() with { Files = Files(0, 0, reread: false) }));
     }
 
     [Fact]
