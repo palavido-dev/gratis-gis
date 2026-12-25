@@ -734,6 +734,67 @@ final class FieldDatabase {
         }
     }
 
+    /// Which of one account's items in a collection would be lost by removing it: queued rows, photo deletes, drafts (with their
+    /// saved time), kept edits and photos. Counts can stay equal while the items change, so a recount compares these.
+    /// A second edit of a queued record is folded into its row (same id and queued time), so its content is part of its identity.
+    private static func contentHash(_ parts: String?...) -> UInt64 {
+        var h: UInt64 = 14695981039346656037
+        for byte in parts.map({ $0 ?? "" }).joined(separator: "\u{1F}").utf8 { h = (h ^ UInt64(byte)) &* 1099511628211 }
+        return h
+    }
+
+    static func unsentIds(_ db: Database, scope: AccountScope, collectionId: String, editDraftPrefix: String) throws -> Set<String> {
+        func owns(_ owner: String?, _ portal: String?) -> Bool { owner == scope.userId && portal == scope.portal }
+        var ids = Set<String>()
+        for r in try QueueRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where owns(r.ownerUserId, r.portal) { ids.insert("q:\(r.id):\(r.queuedAt):\(Self.contentHash(r.op, r.geometryJson, r.propertiesJson))") }
+        for r in try AttachmentDeleteRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where owns(r.ownerUserId, r.portal) { ids.insert("a:\(r.id)") }
+        for r in try DraftRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where scope.ownsDraft(r) { ids.insert("d:\(r.id):\(r.updatedAt)") }
+        for r in try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, ?) = ?", arguments: [editDraftPrefix.count, editDraftPrefix]) { ids.insert("e:\(r.id):\(r.cachedAt)") }
+        for r in try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where owns(r.ownerUserId, r.portal) { ids.insert("b:\(r.id)") }
+        return ids
+    }
+
+    func unsentIds(scope: AccountScope, collectionId: String, editDraftPrefix: String) async throws -> Set<String> {
+        try await queue.read { db in try Self.unsentIds(db, scope: scope, collectionId: collectionId, editDraftPrefix: editDraftPrefix) }
+    }
+
+    enum UnsentDiscard: Equatable {
+        /// Everything of the account's own unsent work is gone; the ids are the photo files to delete now.
+        case discarded(blobIds: [String])
+        /// An item that was not in the confirmed list exists now: nothing was touched.
+        case moreToLose
+        /// A send claimed a row or a photo: nothing was touched.
+        case sending
+    }
+
+    /// The recount and the delete of every unsent item of this account in the collection, in ONE write: a save lands either
+    /// before it (and is counted) or after it (and is kept). A send that claimed a row or photo rolls it all back.
+    func discardUnsentWork(scope: AccountScope, collectionId: String, confirmedIds: Set<String>?, editDraftPrefix: String) async throws -> UnsentDiscard {
+        try await queue.write { db in
+            if let confirmedIds {
+                let now = try Self.unsentIds(db, scope: scope, collectionId: collectionId, editDraftPrefix: editDraftPrefix)
+                if !now.isSubset(of: confirmedIds) { return .moreToLose }
+            }
+            func owns(_ owner: String?, _ portal: String?) -> Bool { owner == scope.userId && portal == scope.portal }
+            let rows = try QueueRecord.filter(Column("collectionId") == collectionId).fetchAll(db).filter { owns($0.ownerUserId, $0.portal) }
+            if rows.contains(where: { $0.syncStatus == "syncing" }) { return .sending }
+            let files = try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db).filter { owns($0.ownerUserId, $0.portal) }
+            if files.contains(where: { $0.state == BlobStates.uploading }) { return .sending }
+            let deletes = try AttachmentDeleteRecord.filter(Column("collectionId") == collectionId).fetchAll(db).filter { owns($0.ownerUserId, $0.portal) }
+            if deletes.contains(where: { $0.state == BlobStates.uploading }) { return .sending }
+            for r in rows {
+                try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [r.id])
+                // What never left the phone must not be listed as sent if the collection comes back today.
+                try db.execute(sql: "DELETE FROM submission WHERE id = ?", arguments: [SubmissionRecord.idOf(r.collectionId, r.dataLayerId, r.layerKey, r.globalId)])
+            }
+            for f in files { try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [f.id]) }
+            for d in try DraftRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where scope.ownsDraft(d) { _ = try DraftRecord.deleteOne(db, key: d.id) }
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [editDraftPrefix.count, editDraftPrefix])
+            for d in deletes { try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [d.id]) }
+            return .discarded(blobIds: files.map(\.id))
+        }
+    }
+
     /// The records of one related table that belong to a parent: the cached ones whose key column names it, and this
     /// account's unsent inserts into the table. A cached record with an unsent edit shows the edit.
     func relatedRows(collectionId: String, link: RelatedLink, parentId: String, ownQueued: [QueueRecord]) async throws -> [RelatedRow] {

@@ -32,6 +32,10 @@ private struct CollectionContent: View {
     @State private var showDrafts = false
     @State private var preparing = false
     @State private var startError: String?
+    /// A tapped draft whose collection is no longer on the phone: say why, and offer the download. The draft stays.
+    @State private var draftIssue: DraftIssue?
+    /// The draft picked in the drafts sheet, opened when the sheet is gone.
+    @State private var draftToResume: String?
     /// Remove from device: the first question, then (only when unsent work would be lost) a sharper second one.
     @State private var removeAsk: RemovalPreview?
     @State private var removeFinal = false
@@ -101,12 +105,33 @@ private struct CollectionContent: View {
                 }
             }
         }
-        .sheet(isPresented: $showDrafts, onDismiss: { Task { await loadStart() } }) {
+        .alert(Text(draftIssue == .layerGone ? "draft_layer_gone_title" : "draft_needs_download_title"),
+               isPresented: Binding(get: { draftIssue != nil }, set: { if !$0 { draftIssue = nil } })) {
+            // Offline there is nothing to offer but the reason, and a removed layer does not come back by downloading; the draft stays.
+            if draftIssue == .needsDownload, connectivity.online { Button("draft_needs_download_action") { pageActions(list.collection(id: collectionId)).download() } }
+            Button("dialog_cancel", role: .cancel) {}
+        } message: {
+            if draftIssue == .layerGone { Text("draft_layer_gone_body") }
+            else if connectivity.online { Text("draft_needs_download_body") } else { Text("draft_needs_download_offline") }
+        }
+        .sheet(isPresented: $showDrafts, onDismiss: {
+            Task { await loadStart() }
+            if let id = draftToResume, let support {
+                draftToResume = nil
+                Task {
+                    do { form = try await support.resumeDraft(id) }
+                    catch is DraftNeedsDownload { draftIssue = .needsDownload }
+                    catch is DraftLayerGone { draftIssue = .layerGone }
+                    catch { startError = AppModel.describe(error) }
+                }
+            }
+        }) {
             if let support {
                 DraftsSheet(drafts: drafts,
                             open: { draft in
+                                // Opened once the sheet has finished leaving: an alert asked for while it animates away can be dropped.
+                                draftToResume = draft.id
                                 showDrafts = false
-                                Task { form = try? await support.resumeDraft(draft.id) }
                             },
                             discard: { id in Task { await support.discardDraft(id); await loadStart() } })
                     .presentationDetents([.medium, .large])
@@ -206,8 +231,13 @@ private struct CollectionContent: View {
         removeBusy = true
         Task {
             do {
-                if try await app.removeCollection(collectionId: collectionId, alsoNetwork: alsoNetwork) == false {
-                    removeError = String(localized: "collection_remove_sending")
+                switch try await app.removeCollection(collectionId: collectionId, alsoNetwork: alsoNetwork, confirmed: preview) {
+                case .sending: removeError = String(localized: "collection_remove_sending")
+                case .moreToLose:
+                    // Work was saved while the removal waited for a running download: it was not in what the person agreed to lose.
+                    removeFinal = false
+                    removeAsk = await app.removalPreview(collectionId: collectionId)
+                case .removed: break
                 }
             } catch { removeError = AppModel.describe(error) }
             removeBusy = false

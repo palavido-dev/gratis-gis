@@ -230,6 +230,181 @@ final class AuthTests: XCTestCase {
         XCTAssertTrue(model.isSignedIn, model.error ?? "")
     }
 
+    private final class WatchMem: RevocationStore { var sighting: Sighting? }
+    private final class TestClock { var now = Date() }
+
+    @MainActor
+    private func signedInModel(revocation: RevocationWatch? = nil) async throws -> (AppModel, AccountScope, AuthSession) {
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+            }
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return self.tokenReply() }
+            return .init(status: 404)
+        }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session, revocation: revocation)
+        let model = AppModel(auth: auth, web: FakeWeb(),
+                             defaults: UserDefaults(suiteName: "test.\(UUID().uuidString)")!, session: session)
+        model.setPortalUrl("https://portal.example.org")
+        await model.signIn()
+        await model.confirmSignIn()
+        let found = await model.accountScope()
+        let scope = try XCTUnwrap(found)
+        // AppModel.init sets the revocation handler inside a Task: let it run before a refusal is noted.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        return (model, scope, auth)
+    }
+
+    @MainActor
+    private func waitUntil(_ what: String, timeout: TimeInterval = 5, _ condition: () async -> Bool) async {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if await condition() { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    /// A download holds its collection's lock while it calls the portal, and that call can be the second refusal that
+    /// ends the account. The revocation must return at once (the clear goes on apart from it), or the call, the clear and
+    /// the sign-out after it would wait on each other forever. Once the lock is released, the clear finishes: the
+    /// collection and the marker are gone.
+    @MainActor
+    func testARevocationSeenDuringALockedDownloadDoesNotWaitForItAndFinishesAfterwards() async throws {
+        let (model, scope, _) = try await signedInModel()
+        try await model.database.upsert(CollectionRecord(id: "c1", title: "c1", mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                         ownerUserId: scope.userId, portal: scope.portal))
+        let held = expectation(description: "download holds the lock")
+        let release = AsyncStream<Void>.makeStream()
+        let download = Task { try await model.collectionLocks.withLock("c1") { held.fulfill(); for await _ in release.stream { break } } }
+        await fulfillment(of: [held], timeout: 5)
+
+        let returned = expectation(description: "accountRevoked returned while the lock is held")
+        Task { await model.accountRevoked(); returned.fulfill() }
+        await fulfillment(of: [returned], timeout: 2)
+        XCTAssertFalse(ClearingMarker.loadAll(model.defaults).isEmpty, "the marker is saved before the clear")
+
+        release.continuation.yield()
+        _ = try await download.value
+        await waitUntil("the collection to be cleared") { (try? await model.database.collection(id: "c1")) == nil }
+        await waitUntil("the marker to go") { ClearingMarker.loadAll(model.defaults).isEmpty }
+    }
+
+    /// The real path: two refusals naming the account, noted by the session while a download holds the collection's lock.
+    /// The second must return, the person must be signed out, and the clear must finish once the download lets go.
+    @MainActor
+    func testTwoRefusalsDuringALockedDownloadSignTheAccountOutAndTheClearFinishes() async throws {
+        let clock = TestClock()
+        let watch = RevocationWatch(store: WatchMem(), clock: { clock.now })
+        let (model, scope, auth) = try await signedInModel(revocation: watch)
+        try await model.database.upsert(CollectionRecord(id: "c1", title: "c1", mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                         ownerUserId: scope.userId, portal: scope.portal))
+        let held = expectation(description: "download holds the lock")
+        let release = AsyncStream<Void>.makeStream()
+        let download = Task { try await model.collectionLocks.withLock("c1") { held.fulfill(); for await _ in release.stream { break } } }
+        await fulfillment(of: [held], timeout: 5)
+
+        await auth.noteResponse(status: 401, code: "account_disabled")
+        clock.now = clock.now.addingTimeInterval(11 * 60)
+        let second = expectation(description: "the second refusal returns while the lock is held")
+        Task { await auth.noteResponse(status: 401, code: "account_disabled"); second.fulfill() }
+        await fulfillment(of: [second], timeout: 2)
+        let tokens = await auth.currentTokens
+        XCTAssertNil(tokens, "the person is signed out")
+
+        release.continuation.yield()
+        _ = try await download.value
+        await waitUntil("the collection to be cleared") { (try? await model.database.collection(id: "c1")) == nil }
+        await waitUntil("the marker to go") { ClearingMarker.loadAll(model.defaults).isEmpty }
+    }
+
+    /// Account A's clear is waiting on a download when account B is revoked too: B's marker is added to A's, not written
+    /// over it, and both accounts end up cleared.
+    @MainActor
+    func testASecondAccountRevokedWhileTheFirstClearWaitsIsClearedToo() async throws {
+        let (model, scope, _) = try await signedInModel()
+        let other = AccountScope(userId: "other-user", portal: scope.portal)
+        for (id, owner) in [("a1", scope.userId), ("b1", other.userId)] {
+            try await model.database.upsert(CollectionRecord(id: id, title: id, mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                             ownerUserId: owner, portal: scope.portal))
+        }
+        let held = expectation(description: "download holds the lock")
+        let release = AsyncStream<Void>.makeStream()
+        let download = Task { try await model.collectionLocks.withLock("a1") { held.fulfill(); for await _ in release.stream { break } } }
+        await fulfillment(of: [held], timeout: 5)
+
+        let a = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll(ClearingMarker.adding(ClearingMarker.loadAll(model.defaults), a), model.defaults)
+        let first = Task { await model.resumeClearing() }
+        await waitUntil("the first clear to be running") { model.clearRunning }
+        // B is revoked now: its marker is added, and its own resume stops at the one-clear-at-a-time guard.
+        let b = ClearingMarker(userId: other.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll(ClearingMarker.adding(ClearingMarker.loadAll(model.defaults), b), model.defaults)
+        await model.resumeClearing()
+        XCTAssertEqual(ClearingMarker.loadAll(model.defaults).count, 2, "both accounts are still to clear")
+
+        release.continuation.yield()
+        _ = try await download.value
+        await first.value
+        let gone = (try? await model.database.collection(id: "a1")) == nil && (try? await model.database.collection(id: "b1")) == nil
+        XCTAssertTrue(gone, "both accounts' collections are cleared")
+        XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
+    }
+
+    /// The collections cannot be read: nothing is cleared, and the marker must stay so the next start tries again.
+    @MainActor
+    func testAClearThatCannotReadTheCollectionsKeepsItsMarkerAndFinishesAtTheNextStart() async throws {
+        let (model, scope, _) = try await signedInModel()
+        try await model.database.upsert(CollectionRecord(id: "c1", title: "c1", mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                         ownerUserId: scope.userId, portal: scope.portal))
+        let a = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll([a], model.defaults)
+        try await model.database.queue.write { try $0.execute(sql: "ALTER TABLE collection RENAME TO collection_away") }
+        await model.resumeClearing()
+        XCTAssertEqual(ClearingMarker.loadAll(model.defaults), [a], "the marker stays when the clear could not run")
+
+        try await model.database.queue.write { try $0.execute(sql: "ALTER TABLE collection_away RENAME TO collection") }
+        await model.resumeClearing()
+        let gone = (try? await model.database.collection(id: "c1")) == nil
+        XCTAssertTrue(gone, "the next start clears it")
+        XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
+    }
+
+    /// An account whose clear always fails must not hold up the account behind it. It is tried once per start, keeps its
+    /// marker, and is cleared at a later start.
+    @MainActor
+    func testAnAccountWhoseClearFailsDoesNotBlockTheNextOne() async throws {
+        let (model, scope, _) = try await signedInModel()
+        let other = AccountScope(userId: "other-user", portal: scope.portal)
+        for (id, owner) in [("a1", scope.userId), ("b1", other.userId)] {
+            try await model.database.upsert(CollectionRecord(id: id, title: id, mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                             ownerUserId: owner, portal: scope.portal))
+            try await model.database.insertFeatures([FeatureRecord(collectionId: id, dataLayerId: "dl", layerKey: "points", globalId: "g1",
+                                                                   featureJson: "{}", cachedAt: "2026-12-25T10:00:00Z")])
+        }
+        // Deleting a1's records fails, as a database error would.
+        try await model.database.queue.write {
+            try $0.execute(sql: "CREATE TRIGGER block_a1 BEFORE DELETE ON feature WHEN old.collectionId = 'a1' BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+        }
+        let a = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        let b = ClearingMarker(userId: other.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll([a, b], model.defaults)
+        await model.resumeClearing()
+        let bGone = (try? await model.database.collection(id: "b1")) == nil
+        let aLeft = (try? await model.database.collection(id: "a1")) != nil
+        XCTAssertTrue(bGone, "the second account is cleared although the first failed")
+        XCTAssertTrue(aLeft, "the first account's data is still there")
+        XCTAssertEqual(ClearingMarker.loadAll(model.defaults), [a], "only the failed account keeps its marker")
+
+        try await model.database.queue.write { try $0.execute(sql: "DROP TRIGGER block_a1") }
+        await model.resumeClearing()
+        let aGone = (try? await model.database.collection(id: "a1")) == nil
+        XCTAssertTrue(aGone, "the next start clears it")
+        XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
+    }
+
     func testDiscoveryErrorsAreNotCached() async throws {
         var up = false
         let session = StubURLProtocol.makeSession { _ in up ? .json(self.oidc) : .init(status: 503) }
