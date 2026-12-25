@@ -47,7 +47,7 @@ public class SwitchExecutorTests
             _ => { Calls.Add("export"); return Task.FromResult(Export); });
     }
 
-    private static SwitchPlan SwitchPlanOk() => SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0));
+    private static SwitchPlan SwitchPlanOk() => SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, DefinitionQueryRead: true));
     private static SwitchPlan BackPlan(EditsSinceMove e) => SwitchPlans.ForSwitchBack("Parcels", MoveState.Switched, e, true, null, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
     private static EditsSinceMove Three() => EditsSinceMove.FromHistory(false, 3, 0, 0, 0, 0);
 
@@ -96,7 +96,7 @@ public class SwitchExecutorTests
     public async Task A_plan_that_is_not_allowed_runs_nothing()
     {
         var log = new Log();
-        var blocked = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, true, SourceRecheck.Unchanged, 0));
+        var blocked = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, true, SourceRecheck.Unchanged, 0, DefinitionQueryRead: true));
         await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RunSwitchAsync(blocked, log.Actions()));
         Assert.Empty(log.Calls);
     }
@@ -403,5 +403,32 @@ public class SwitchExecutorTests
         Assert.DoesNotContain("nothing was recorded", ex3.Message);
         Assert.Contains("did not say whether", ex3.Message);
         Assert.Equal(new[] { MoveState.SwitchedBack, MoveState.SwitchedBack, MoveState.SwitchedBack }, unknown.AskTargets);
+    }
+
+    [Fact]
+    public async Task The_definition_query_is_set_after_the_repoint_and_before_the_record_and_a_failure_undoes_the_switch()
+    {
+        var plan = SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 'Open'", new QueryRowCounts(5, 9, 5, 9)));
+        var h = new Log();
+        QueryFilter? applied = null;
+        await SwitchExecutor.RunSwitchAsync(plan, h.Actions() with { ApplyDefinitionQuery = (f, _) => { applied = f; h.Calls.Add("filter"); return Task.CompletedTask; } });
+        Assert.Equal("STATUS", Assert.Single(applied!.Clauses).Field);
+        Assert.True(h.Calls.IndexOf("repoint") < h.Calls.IndexOf("filter") && h.Calls.IndexOf("filter") < h.Calls.IndexOf("record"));
+
+        var failing = new Log();
+        var ex = await Assert.ThrowsAsync<SwitchFailedException>(() => SwitchExecutor.RunSwitchAsync(plan,
+            failing.Actions() with { ApplyDefinitionQuery = (_, _) => Task.FromException(new InvalidOperationException("no")) }));
+        Assert.Equal(WhereThingsStand.RestoredToOriginal, ex.Stands);
+        Assert.Contains("undo", failing.Calls);
+        Assert.DoesNotContain("record", failing.Calls);
+    }
+
+    [Fact]
+    public async Task A_plan_with_a_query_to_carry_is_refused_before_anything_changes_when_the_add_in_cannot_set_it()
+    {
+        var plan = SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 'Open'", new QueryRowCounts(5, 9, 5, 9)));
+        var h = new Log();
+        await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RunSwitchAsync(plan, h.Actions()));
+        Assert.Empty(h.Calls);
     }
 }

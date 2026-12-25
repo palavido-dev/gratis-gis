@@ -38,12 +38,18 @@ public sealed record SwitchInputs(
     MoveState? State,
     bool DbaConfirmedReadOnly,
     SourceRecheck Recheck,
-    int OtherMapsWithTheSameLayer);
+    int OtherMapsWithTheSameLayer,
+    /// <summary>True once the definition query was read from the layer itself. False blocks the switch: the map may show only some rows.</summary>
+    bool DefinitionQueryRead = false,
+    /// <summary>The layer's active definition query. Empty or null means none (only when <see cref="DefinitionQueryRead"/> is true).</summary>
+    string? DefinitionQuery = null,
+    /// <summary>Row counts with and without the query on both sides. Needed when there is a query; null blocks.</summary>
+    QueryRowCounts? QueryCounts = null);
 
 /// <summary>Whether a plan is for switching to GratisGIS or for switching back to SDE.</summary>
 public enum SwitchDirection { Switch, SwitchBack }
 
-public enum SwitchStepKind { RecordOldConnection, Repoint, RecordSwitched, ShowRetirementChecklist, ExportChanges, TypedConfirmation }
+public enum SwitchStepKind { RecordOldConnection, Repoint, ApplyDefinitionQuery, RecordSwitched, ShowRetirementChecklist, ExportChanges, TypedConfirmation }
 
 public sealed record SwitchStep(SwitchStepKind Kind, string Text);
 
@@ -57,7 +63,9 @@ public sealed record SwitchPlan(
     string? TypedConfirmationPhrase = null,
     bool ExportChangesFirst = false,
     bool OfferCopyAgain = false,
-    SwitchDirection Direction = SwitchDirection.Switch)
+    SwitchDirection Direction = SwitchDirection.Switch,
+    /// <summary>The filter to set on the GratisGIS layer after the repoint, when the old layer had a definition query.</summary>
+    QueryFilter? ApplyFilter = null)
 {
     /// <summary>True when the typed words match the phrase the plan asks for (spaces at the ends and letter case do not matter).</summary>
     public bool TypedConfirmationOk(string? typed) =>
@@ -101,6 +109,25 @@ public static class SwitchPlans
                 offerCopyAgain = true;
                 break;
         }
+        // The copy holds every row of the feature class. A definition query the map applied has to come across, or the map shows more rows after the switch.
+        QueryFilter? applyFilter = null;
+        if (!i.DefinitionQueryRead)
+            blocks.Add("The layer's definition query was not read, so it is not known whether the map shows all of its rows. Check the layer again from the map.");
+        else if (!string.IsNullOrWhiteSpace(i.DefinitionQuery))
+        {
+            var t = DefinitionQueryTranslator.Translate(i.DefinitionQuery);
+            if (!t.Ok)
+                blocks.Add($"{i.LayerName} has the definition query {ReportText.Clean(i.DefinitionQuery, 120)}. {t.Why}");
+            else if (i.QueryCounts is null)
+                blocks.Add($"{i.LayerName} has a definition query. The rows it shows have not been counted on both sides yet, so it is not known that GratisGIS would show the same rows.");
+            else if (!i.QueryCounts.Equal)
+            {
+                var q = i.QueryCounts;
+                blocks.Add($"With the definition query SDE shows {q.SourceWith:N0} rows and GratisGIS would show {q.PortalWith:N0}; without it SDE has {q.SourceWithout:N0} and GratisGIS {q.PortalWithout:N0}. The query is not carried over until the counts agree.");
+            }
+            else
+                applyFilter = t.Filter;
+        }
         // The old connection is saved by the first step of the plan, so it is not a reason to refuse. The executor
         // runs no later step until it has been saved and read back (see SwitchExecutor).
 
@@ -117,11 +144,18 @@ public static class SwitchPlans
             new(SwitchStepKind.ShowRetirementChecklist, "Show the retirement checklist for your database administrator."),
         };
 
+        if (applyFilter is not null)
+        {
+            var q = i.QueryCounts!;
+            steps.Insert(2, new(SwitchStepKind.ApplyDefinitionQuery,
+                $"Show only the rows that match the layer's definition query on the GratisGIS layer. Both sides showed {q.SourceWith:N0} rows with it and {q.SourceWithout:N0} without it."));
+        }
+
         var allowed = blocks.Count == 0;
         var summary = allowed
             ? $"Use the GratisGIS copy of {i.LayerName} in this map. Your SDE data has not been changed."
             : $"{i.LayerName} cannot be switched yet.";
-        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, OfferCopyAgain: offerCopyAgain);
+        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, OfferCopyAgain: offerCopyAgain, ApplyFilter: allowed ? applyFilter : null);
     }
 
     /// <summary>

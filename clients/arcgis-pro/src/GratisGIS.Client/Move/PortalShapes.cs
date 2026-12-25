@@ -18,9 +18,15 @@ public sealed class PortalShapeReader : IShapeReader, IPreparesShapes
     private readonly Dictionary<string, ShapeRead> _cache = new(StringComparer.Ordinal);
 
     private readonly string? _asOf;
+    private readonly Func<TimeSpan, CancellationToken, Task> _wait;
+    /// <summary>How many times a busy portal (429) is asked again for one call, and the pause before each try.</summary>
+    public const int BusyTries = 6;
+    public static readonly TimeSpan BusyPause = TimeSpan.FromSeconds(5);
 
     /// <param name="asOf">The moment the row hashes were read at (<see cref="PortalRowHashes.AsOf"/>). It is sent with every shape read, so a row edited between the two reads is not reported as a shape difference. Null reads the layer as it is now.</param>
-    public PortalShapeReader(PortalClient client, string itemId, string layerId, string? asOf = null) { _c = client; _itemId = itemId; _layerId = layerId; _asOf = asOf; }
+    /// <param name="wait">The pause between tries when the portal is busy. Tests pass one that does not wait.</param>
+    public PortalShapeReader(PortalClient client, string itemId, string layerId, string? asOf = null, Func<TimeSpan, CancellationToken, Task>? wait = null)
+    { _c = client; _itemId = itemId; _layerId = layerId; _asOf = asOf; _wait = wait ?? ((d, ct) => Task.Delay(d, ct)); }
 
     public ShapeReaderFacts Facts => ShapeGeoJson.PortalFacts;
 
@@ -41,17 +47,34 @@ public sealed class PortalShapeReader : IShapeReader, IPreparesShapes
             }
             var query = new List<KeyValuePair<string, string>> { new("ids", string.Join(",", batch)) };
             if (_asOf is not null) query.Add(new("asOf", _asOf));
-            JsonElement e;
-            try
+            JsonElement e = default;
+            var done = false;
+            var busy = 0;
+            while (!done)
             {
-                e = await _c.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(_itemId)}/layers/{Uri.EscapeDataString(_layerId)}/row-shapes", null, query, ct).ConfigureAwait(false);
+                try
+                {
+                    e = await _c.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(_itemId)}/layers/{Uri.EscapeDataString(_layerId)}/row-shapes", null, query, ct).ConfigureAwait(false);
+                    done = true;
+                }
+                catch (PortalException ex) when (ex.StatusCode == 404)
+                {
+                    // An older portal has no such route: every row of the batch has no shape, with that reason.
+                    foreach (var id in batch) _cache[id] = new ShapeRead(null, "this portal cannot give shapes yet. Update the portal");
+                    break;
+                }
+                catch (PortalException ex) when (ex.StatusCode == 429)
+                {
+                    // The portal reads only a few shapes at a time and says to come back: wait and ask again, a few times, never for ever.
+                    if (++busy >= BusyTries)
+                    {
+                        foreach (var id in batch) _cache[id] = new ShapeRead(null, "GratisGIS was too busy to give the shape, so it was not compared. Try again later");
+                        break;
+                    }
+                    await _wait(BusyPause, ct).ConfigureAwait(false);
+                }
             }
-            catch (PortalException ex) when (ex.StatusCode == 404)
-            {
-                // An older portal has no such route: every row of the batch has no shape, with that reason.
-                foreach (var id in batch) _cache[id] = new ShapeRead(null, "this portal cannot give shapes yet. Update the portal");
-                continue;
-            }
+            if (!done) continue;
             var again = Fill(batch, e);
             if (again.Count == 0) continue;
             if (batch.Count == 1)
