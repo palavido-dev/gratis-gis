@@ -63,6 +63,11 @@ class CardEntryTest {
     compose.onNodeWithText(formTitle).performClick()
     flow.waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Crew A")
+    // The form lifts itself clear of the keyboard while it slides in, which moves the Submit button; a tap that lands
+    // mid slide misses it and nothing happens. Close the keyboard and settle first, so the button is where it stays.
+    flow.settle()
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    flow.settle()
     flow.tap("form.submit")
     // Submitting closes the form and lands back on the list.
     flow.waitForTag("collections.list")
