@@ -257,14 +257,12 @@ class FeatureEditTest {
     return FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", drafts().single().id.substringAfterLast('/'))
   }
 
-  @Test
-  fun aKeptEditThatCannotBeReadIsLeftAloneWithItsPhotos() {
+  private fun reopenTheEditOfAnUnreadableDraft(): Pair<org.gratisgis.field.core.database.BlobEntity, String> {
     leaveAnEditWithAPhoto()
     val photo = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     val row = drafts().single()
     val broken = "not an edit, but it names ${photo.id}"
     runBlocking(Dispatchers.IO) { app.db.forms().upsert(row.copy(schemaJson = broken)) }
-
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
     flow.openOnMap()
@@ -273,11 +271,34 @@ class FeatureEditTest {
     flow.tap("feature.edit")
     flow.waitForTag("feature.edit.form")
     flow.waitForTag("form.message")
-    // Leaving without a change touches neither the row nor the photo.
-    compose.onNodeWithTag("form.back").performClick()
+    return photo to broken
+  }
+
+  @Test
+  fun aSaveLeavesTheFilesOfAKeptEditThatCannotBeReadHeldAndUnsent() {
+    val (photo, broken) = reopenTheEditOfAnUnreadableDraft()
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
+    compose.onNodeWithTag("form.submit").performClick()
     flow.settle()
-    assertEquals(broken, drafts().single().schemaJson)
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
     assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(photo.id) }?.state)
+    assertEquals("the unreadable row is untouched by a save", broken, drafts().single().schemaJson)
+  }
+
+  @Test
+  fun aConfirmedDiscardRemovesAKeptEditThatCannotBeReadAndItsFiles() {
+    val (photo, _) = reopenTheEditOfAnUnreadableDraft()
+    // Back asks first, and a cancel changes nothing.
+    compose.onNodeWithTag("form.back").performClick()
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.cancel")
+    assertEquals(1, drafts().size)
+    compose.onNodeWithTag("form.back").performClick()
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
+    flow.waitFor(what = "the kept edit removed") { drafts().isEmpty() }
+    assertEquals(null, runBlocking(Dispatchers.IO) { app.db.blobs().get(photo.id) })
   }
 
   @Test

@@ -12830,31 +12830,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This record was deleted on the portal. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them."
+            "value": "This record is no longer on the portal, or you can no longer see it. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet enregistrement a été supprimé sur le portail. Vos modifications non enregistrées sont toujours sur ce téléphone. Appuyez sur Retour et abandonnez-les quand vous n'en avez plus besoin."
+            "value": "Cet enregistrement n'est plus sur le portail, ou vous ne pouvez plus le voir. Vos modifications non enregistrées sont toujours sur ce téléphone. Appuyez sur Retour et abandonnez-les quand vous n'en avez plus besoin."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este registro se eliminó en el portal. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites."
+            "value": "Este registro ya no está en el portal, o ya no puedes verlo. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Datensatz wurde im Portal gelöscht. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen."
+            "value": "Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este registro foi excluído no portal. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas."
+            "value": "Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas."
           }
         }
       }
@@ -12970,31 +12970,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched."
+            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone."
+            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone. Appuyez sur Retour et abandonnez-la pour la supprimer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar."
+            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon."
+            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas."
+            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las."
           }
         }
       }

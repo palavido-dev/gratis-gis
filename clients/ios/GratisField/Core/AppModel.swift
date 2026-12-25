@@ -1092,7 +1092,12 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_edit")) }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
                       let collection = try await db.collection(id: collectionId) else {
-                    throw FormEngineError(message: String(localized: "msg_feature_gone"))
+                    // A record that is not here does not take the person's unsaved edit with it: it stays until they discard it.
+                    var dataLayerId = layerId, layerKey = ""
+                    if let slash = layerId.lastIndex(of: "/") { dataLayerId = String(layerId[..<slash]); layerKey = String(layerId[layerId.index(after: slash)...]) }
+                    let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+                    if case .none = await EditDraft.read(db: db, key: key) { throw FormEngineError(message: String(localized: "msg_feature_gone")) }
+                    throw FormEngineError(message: String(localized: "edit_deleted_with_draft"))
                 }
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }

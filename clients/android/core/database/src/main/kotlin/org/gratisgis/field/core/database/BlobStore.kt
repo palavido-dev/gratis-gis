@@ -52,6 +52,18 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   suspend fun release(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String): Int =
     db.blobs().release(collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal)
 
+  /**
+   * [release], except the held files whose id appears in [leaveAlone] (the text of a kept edit that could not be read): those
+   * were not taken in this edit, were never shown in it, and stay held.
+   */
+  suspend fun releaseExcept(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String, leaveAlone: String): Int {
+    var n = 0
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.state == BlobStates.HELD && scope.ownsBlob(row) && !leaveAlone.contains(row.id)) n += db.blobs().releaseOne(row.id)
+    }
+    return n
+  }
+
   /** Remove the photos of one feature, for a discarded insert. Only this account's own. */
   suspend fun deleteForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {

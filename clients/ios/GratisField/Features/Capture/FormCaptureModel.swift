@@ -104,6 +104,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var editDiscarded = false
     /// A kept edit is there but could not be read: it, its row and its files are never changed or removed.
     private(set) var draftUnreadable = false
+    /// The raw text of the kept edit that could not be read: the files it names are not released by a save.
+    private(set) var unreadableText: String?
     /// The save has started: the kept edit is not written again.
     private var saving = false
     /// The form's version when the kept edit began.
@@ -138,11 +140,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // the person's changes against that version, so a record changed meanwhile is caught when it is saved).
         var resumed: EditDraft?
         var unreadable = false
+        var unreadableRaw = ""
         if setup.editing != nil, draft == nil {
             let key = EditDraft.key(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId)
             switch await EditDraft.read(db: db, key: key) {
             case .none: break
-            case .unreadable: unreadable = true
+            case .unreadable(let raw): unreadable = true; unreadableRaw = raw
             case .readable(let kept):
                 resumed = kept
                 setup.editing = FormEditContext(original: kept.original, baseObservationId: kept.base)
@@ -279,6 +282,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             model.watch()
         } else {
             model.draftUnreadable = unreadable
+            if unreadable {
+                model.unreadableText = unreadableRaw
+                // Back asks before leaving, and only a confirmed discard removes the kept edit and its files.
+                controller.markTouched()
+            }
             model.draftHash = resumed?.schemaHash ?? setup.layer.schemaHash
             if unreadable { model.message = String(localized: "edit_draft_unreadable") }
             if let kept = resumed {
@@ -568,7 +576,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             if submitted {
                 // Saved: nothing is kept.
             } else if draftUnreadable {
-                // Unreadable: nothing of it is touched.
+                // Unreadable: nothing of it is touched, unless the person confirmed the discard.
+                if editDiscarded {
+                    await attachmentSupport?.deleteHeld()
+                    try? await db.deleteForm(id: editDraftKey)
+                }
             } else if editDiscarded || !controller.touched {
                 // Thrown away, or never changed: the files taken for it go, and so does anything it kept.
                 await attachmentSupport?.deleteHeld()
@@ -782,12 +794,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
             await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
-            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos)
+            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos, leaveAlone: unreadableText)
             if changed.isEmpty && !addedAnswerPhotos {
                 // Photos alone queue no update; they go up as attachments of the record.
                 if addedPhotos {
                     try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope)
+                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope,
+                                                    leaveAlone: unreadableText)
                 }
                 if !draftUnreadable { try? await db.deleteForm(id: editDraftKey) }
                 closed = true

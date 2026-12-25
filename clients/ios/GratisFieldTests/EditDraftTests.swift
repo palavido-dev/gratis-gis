@@ -224,4 +224,52 @@ final class EditDraftTests: XCTestCase {
         let left = await db.editDraftCount(prefix: EditDraft.prefix(scope: scope))
         XCTAssertEqual(left, 0)
     }
+
+    func testASaveLeavesTheFilesOfAnUnreadableKeptEditHeld() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let old = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [old.record.id], facts: [old.record.id: old.facts])
+        await first.leave()
+        let broken = "not an edit, but it names \(old.record.id)"
+        try await db.upsert(FormRecord(id: key(scope), schemaJson: broken, requiredEngineVersion: nil, cachedAt: "t"))
+
+        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let fresh = try await XCTUnwrap(second.photos).add(questionKey: "pics", image: try png())
+        second.controller.setBlobs("pics", ids: [fresh.record.id], facts: [fresh.record.id: fresh.facts])
+        second.controller.answer("name", .string("B"))
+        let saved = await second.submit()
+        XCTAssertTrue(saved)
+        let oldRow = try await db.blob(id: old.record.id)
+        XCTAssertEqual(oldRow?.state, BlobStates.held, "not this edit's file: not sent")
+        let freshRow = try await db.blob(id: fresh.record.id)
+        XCTAssertNotEqual(freshRow?.state, BlobStates.held, "the file taken in this edit goes with it")
+        let row = try await db.form(id: key(scope))
+        XCTAssertEqual(row?.schemaJson, broken)
+    }
+
+    func testAConfirmedDiscardRemovesAnUnreadableKeptEditAndItsFiles() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let old = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [old.record.id], facts: [old.record.id: old.facts])
+        await first.leave()
+        try await db.upsert(FormRecord(id: key(scope), schemaJson: "garbage \(old.record.id)", requiredEngineVersion: nil, cachedAt: "t"))
+
+        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertTrue(second.controller.touched, "Back asks before leaving")
+        await second.leave()
+        let stillThere = try await db.form(id: key(scope))
+        XCTAssertNotNil(stillThere, "leaving without confirming removes nothing")
+
+        let third = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        third.discardEdit()
+        await third.leave()
+        let gone = try await db.form(id: key(scope))
+        XCTAssertNil(gone)
+        let file = try await db.blob(id: old.record.id)
+        XCTAssertNil(file)
+    }
 }

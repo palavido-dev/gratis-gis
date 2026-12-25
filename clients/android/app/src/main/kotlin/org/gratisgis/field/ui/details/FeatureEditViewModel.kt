@@ -120,6 +120,10 @@ class FeatureEditViewModel(
   /** A kept edit is there but could not be read: it and its files are left exactly as they are. */
   private var draftUnreadable = false
 
+  /** The raw text of the unreadable kept edit and its key: the files it names are not released by a save, and a confirmed discard removes it. */
+  private var unreadableText: String? = null
+  private var unreadableKey: String? = null
+
   /** The portal confirmed the record is deleted and the person's unsaved edit is still held: it goes only when they say so. */
   private var deletedDraft: Pair<AccountScope, String>? = null
 
@@ -184,6 +188,10 @@ class FeatureEditViewModel(
       val key = EditDrafts.key(current.account, ref)
       val found = if (restored == null) EditDrafts.find(app.db, key) else EditDrafts.Found.None
       draftUnreadable = found is EditDrafts.Found.Unreadable
+      if (draftUnreadable) {
+        unreadableKey = key
+        unreadableText = app.db.forms().get(key)?.schemaJson.orEmpty()
+      }
       // A kept edit that cannot be read is never overwritten or removed.
       if (!draftUnreadable) draftKey = key
       val kept = (found as? EditDrafts.Found.Readable)?.draft
@@ -368,6 +376,8 @@ class FeatureEditViewModel(
   fun isDirty(): Boolean = !closed && (
     // A kept edit for a record the portal deleted: Back asks before it is thrown away.
     deletedDraft != null ||
+    // An unreadable kept edit goes only after the person confirms.
+    draftUnreadable ||
     touched ||
       _state.value.snapshot.response != baseline ||
       _state.value.attachments.isNotEmpty() ||
@@ -674,8 +684,14 @@ class FeatureEditViewModel(
         }
       }
       val feature = loaded
-      // An edit kept but unreadable keeps its files too.
-      if (feature != null && !draftUnreadable) {
+      // An unreadable kept edit reaches here only after Back asked and the person confirmed: it goes with its files.
+      unreadableKey?.let { key ->
+        runCatching {
+          EditDrafts.keep(app.db, key, null)
+          EditDrafts.settle()
+        }
+      }
+      if (feature != null) {
         runCatching {
           app.blobStore.deleteHeldFormPhotos(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
           app.blobStore.deleteHeldAttachments(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
@@ -725,7 +741,13 @@ class FeatureEditViewModel(
             // update without them; and not apart from it, or a failed queue write
             // would leave the photos going up for a save that showed an error.
             val release: suspend () -> Unit = {
-              app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+              // Files held for a kept edit that could not be read are not this edit's: they stay held.
+              val untouched = unreadableText
+              if (untouched == null) {
+                app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+              } else {
+                app.blobStore.releaseExcept(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId, untouched)
+              }
             }
             // Photos alone change no property: they go up as attachments, with no update to queue.
             // A question that gets new photos carries the descriptors the form opened with, so what the portal holds

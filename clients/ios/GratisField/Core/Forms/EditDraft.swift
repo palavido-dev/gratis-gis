@@ -20,7 +20,8 @@ struct EditDraft: Equatable {
         case none
         case readable(EditDraft)
         /// The row is there but cannot be read (or the database could not be asked). It and its files stay exactly as they are.
-        case unreadable
+        /// The row's raw text ("" when the database itself could not be read), to know which files it names.
+        case unreadable(String)
     }
 
     static func key(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) -> String {
@@ -46,10 +47,10 @@ struct EditDraft: Equatable {
     static func read(db: FieldDatabase, key: String) async -> Read {
         do {
             guard let row = try await db.form(id: key) else { return .none }
-            guard let draft = decode(row.schemaJson) else { return .unreadable }
+            guard let draft = decode(row.schemaJson) else { return .unreadable(row.schemaJson) }
             return .readable(draft)
         } catch {
-            return .unreadable
+            return .unreadable("")
         }
     }
 
