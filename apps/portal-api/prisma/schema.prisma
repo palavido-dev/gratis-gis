@@ -466,7 +466,7 @@ model StorageUploadGrant {
   /// Bytes the upload was issued for (0 for kinds that are not capped by size).
   sizeBytes BigInt   @default(0) @map("size_bytes")
   /// When the signed URL or upload handle stops being usable; an upload past this no longer counts as open.
-  expiresAt DateTime @default(dbgenerated("(now() + interval '10 minutes')")) @map("expires_at") @db.Timestamptz(6)
+  expiresAt DateTime @default(dbgenerated("(now() + '00:10:00'::interval)")) @map("expires_at") @db.Timestamptz(6)
 
   @@index([createdAt])
   @@map("storage_upload_grant")
