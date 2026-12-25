@@ -381,7 +381,11 @@ final class OutboxViewModel: ObservableObject {
         do {
             if let gone = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) {
                 // The files that were waiting to go with the record go too.
-                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId, keepingEntryFiles: true)
+                // Held files belong to an unfinished edit of the record, never to the write that was thrown away: an update
+                // leaves them; a refused insert takes the record, and the edit kept for it, with it.
+                let account = await scope()
+                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId,
+                                       keepingEntryFiles: true, keepingHeld: gone.op != "insert", forgettingEditOf: gone.op == "insert" ? account : nil)
                 // A file only that write named has no place left: set it aside now, with no network.
                 if let account = await scope() { await EntryFileSweep.local(db: db, blobs: blobs, collectionId: gone.collectionId, scope: account) }
             }

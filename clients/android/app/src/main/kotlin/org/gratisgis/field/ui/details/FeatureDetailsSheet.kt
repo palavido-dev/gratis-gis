@@ -214,7 +214,7 @@ fun FeatureDetailsSheet(
         )
       }
       s.missing -> Text(
-        stringResource(R.string.details_missing),
+        stringResource(if (s.goneOnPortal) R.string.details_gone_on_portal else R.string.details_missing),
         modifier = Modifier.padding(Spacing.gutter).testTag("feature.details.missing"),
       )
       else -> {

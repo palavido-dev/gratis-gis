@@ -52,11 +52,25 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   suspend fun release(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String): Int =
     db.blobs().release(collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal)
 
+  /**
+   * [release], but only for [ids]: the files this edit took. Used when a kept edit that could not be read still holds files of
+   * the record that this edit did not take and must not send; nothing about them is read from the broken text.
+   */
+  suspend fun releaseOnly(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String, ids: Collection<String>): Int {
+    var n = 0
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.id in ids && row.state == BlobStates.HELD && scope.ownsBlob(row)) n += db.blobs().releaseOne(row.id)
+    }
+    return n
+  }
+
   /** Remove the photos of one feature, for a discarded insert. Only this account's own. */
   suspend fun deleteForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
       if (scope.ownsBlob(row)) delete(row.id)
     }
+    // The record is gone, so an unfinished edit kept for it goes with its files: it must not count as unsent work forever.
+    db.forms().delete(EditDraftKeys.record(scope, collectionId, dataLayerId, layerKey, globalId))
   }
 
   /**
@@ -100,7 +114,15 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
    * again. The age keeps a restored edit's files safe. Returns how many went.
    */
   suspend fun sweepOrphanedHeld(olderThan: java.time.Instant): Int {
-    val rows = db.blobs().staleHeld(olderThan.toString())
+    // Every held file of a record that has a kept unsaved edit stays with it, whether or not the edit's text can be read or
+    // names the file: a miss here keeps a file longer, never deletes one.
+    val kept = db.forms().withPrefix(EditDraftKeys.ROOT)
+    val keptText = kept.map { it.schemaJson }
+    val keptKeys = kept.map { it.id }.toSet()
+    val rows = db.blobs().staleHeld(olderThan.toString()).filter { row ->
+      row.ownerUserId == null || row.portal == null ||
+        EditDraftKeys.record(AccountScope(row.ownerUserId!!, row.portal!!), row.collectionId, row.dataLayerId, row.layerKey, row.globalId) !in keptKeys
+    }.filter { row -> keptText.none { it.contains(row.id) } }
     for (row in rows) delete(row.id)
     return rows.size
   }
@@ -112,13 +134,15 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
    */
   suspend fun deleteFormPhotosForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
-      if (row.fieldKey != null && scope.ownsBlob(row)) delete(row.id)
+      // A held file belongs to an unfinished edit, never to a queued write: it is left alone.
+      if (row.fieldKey != null && row.state != BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
     }
   }
 
   /** Remove everything one account captured: for removing that account's data from the device. */
   suspend fun deleteForAccount(scope: AccountScope) {
     for (row in db.blobs().forAccount(scope.userId, scope.portal)) delete(row.id)
+    db.forms().deleteWithPrefix(EditDraftKeys.prefix(scope))
     for (row in db.attachmentDeletes().forAccount(scope.userId, scope.portal)) db.attachmentDeletes().delete(row.id)
   }
 

@@ -61,6 +61,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.gratisgis.field.feature.map.RecordsInView
@@ -426,7 +427,13 @@ fun FieldApp(viewModel: HomeViewModel) {
         val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
         // Drafts not finished stay on the phone under the account too: the notice says so, so nobody hands the phone on thinking all was sent.
         val unfinishedDrafts by remember(app) {
-          app.db.drafts().observeAll().map { rows -> app.accountScope()?.let { s -> rows.count { s.ownsDraft(it) } } ?: 0 }
+          // Edits left unfinished on a record count with them.
+          app.db.drafts().observeAll().combine(app.db.forms().observeCountWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.ROOT)) { rows, _ ->
+            app.accountScope()?.let { s ->
+              rows.count { s.ownsDraft(it) } +
+                app.db.forms().countWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.prefix(s))
+            } ?: 0
+          }
         }.collectAsStateWithLifecycle(initialValue = 0)
         if (confirmSignOut) {
           SignOutDialog(

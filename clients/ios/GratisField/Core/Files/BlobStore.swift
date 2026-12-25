@@ -35,10 +35,17 @@ final class BlobStore {
     /// Remove every file kept for one feature (it was discarded, or its record was thrown away).
     /// `keepingEntryFiles`: a file of an entry in a repeating group may still be named by another unsent write of the
     /// record, so it is left for the sweep, which deletes it once no write names it.
-    func deleteAll(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, keepingEntryFiles: Bool = false) async {
+    /// `keepingHeld`: a held file belongs to an unfinished edit, never to a queued write, so discarding a write leaves it.
+    /// `forgettingEditOf`: the record itself is gone, so the unfinished edit kept for this person goes with its files.
+    func deleteAll(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, keepingEntryFiles: Bool = false,
+                   keepingHeld: Bool = false, forgettingEditOf scope: AccountScope? = nil) async {
         for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)) ?? [] {
             if keepingEntryFiles, (b.fieldKey ?? "").contains("[") { continue }
+            if keepingHeld, b.state == BlobStates.held { continue }
             await delete(b.id)
+        }
+        if let scope, !keepingHeld {
+            try? await db.deleteForm(id: EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId))
         }
     }
 
