@@ -2,11 +2,15 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.EditDraftKeys
 import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.testing.FixtureTokens
@@ -97,6 +101,28 @@ class DraftAfterRemovalTest {
     flow.openDraft("the draft's form") { flow.hasTag("capture.form") }
     Screenshots.captureScreen("draft-after-removal-redownloaded")
     assertTrue(flow.hasTag("capture.form"))
+  }
+
+  /** A draft on a table has no place, and used to be hidden once the layers were gone: it is listed and says why it cannot open. */
+  @Test
+  fun aTableDraftOfARemovedCollectionIsListedAndSaysWhy() {
+    saveDraftWhileRemoved()
+    runBlocking(Dispatchers.IO) {
+      app.db.drafts().upsert(
+        DraftEntity(
+          id = "table-draft", collectionId = collectionId, formId = "points", layerKey = "points", dataLayerId = flow.ids.DATA_LAYER,
+          responseJson = "{}", updatedAt = Instant.now().plusSeconds(60).toString(), ownerUserId = FixtureTokens.SUBJECT, portal = scope.portal,
+        ),
+      )
+    }
+    flow.reopenCollectionPage()
+    flow.waitFor(what = "both drafts listed") { compose.onAllNodesWithTag("collection.draft").fetchSemanticsNodes().size == 2 }
+    // The newest first: the table draft.
+    compose.onAllNodesWithTag("collection.draft")[0].performScrollTo().performClick()
+    flow.waitForTag("draft.download.dialog")
+    assertFalse(flow.hasTag("draft.download.confirm"))
+    flow.tap("draft.download.dismiss")
+    assertEquals(2, drafts().size)
   }
 
   /** A kept edit (an unfinished edit of a record) written after the removal: counted and kept, and counted again after downloading. */

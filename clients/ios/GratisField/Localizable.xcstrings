@@ -13584,6 +13584,76 @@
         }
       }
     },
+    "draft_layer_gone_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft is kept, with its answers and place, but its layer was removed from the collection. It can no longer be continued here; discard it from its card when you are done with it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce brouillon est conservé, avec ses réponses et son emplacement, mais sa couche a été retirée de la collection. Il ne peut plus être poursuivi ici ; supprimez-le depuis sa carte quand vous n'en avez plus besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este borrador se conserva, con sus respuestas y su ubicación, pero su capa se quitó de la colección. Ya no se puede continuar aquí; descártelo desde su tarjeta cuando ya no lo necesite."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf bleibt mit seinen Antworten und seinem Ort erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn über seine Karte, wenn Sie ihn nicht mehr brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este rascunho foi mantido, com suas respostas e o local, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o pelo cartão quando não precisar mais dele."
+          }
+        }
+      }
+    },
+    "draft_layer_gone_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft cannot be opened"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce brouillon ne peut pas être ouvert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede abrir este borrador"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf kann nicht geöffnet werden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este rascunho não pode ser aberto"
+          }
+        }
+      }
+    },
     "draft_needs_download_action": {
       "extractionState": "manual",
       "localizations": {

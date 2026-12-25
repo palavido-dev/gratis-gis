@@ -858,6 +858,7 @@ private fun MapTab(
   var discardAsk by remember { mutableStateOf<Pair<DraftEntity, Int>?>(null) }
   // A draft whose collection was taken off the phone: its form cannot open until the collection is downloaded again.
   var draftNeedsDownload by remember { mutableStateOf<DraftEntity?>(null) }
+  var draftLayerGone by remember { mutableStateOf(false) }
   // This collection's drafts, for the drafts button in the header: re-read when a form closes or a preview does.
   var draftsOpen by remember { mutableStateOf(false) }
   var mapDrafts by remember { mutableStateOf<List<org.gratisgis.field.ui.draftpreview.DraftPreviewModel>>(emptyList()) }
@@ -1093,6 +1094,7 @@ private fun MapTab(
     draftNeedsDownload?.let {
       DraftNeedsDownloadDialog(
         online = online,
+        layerGone = draftLayerGone,
         onDownload = { draftNeedsDownload = null; downloadOpen = true },
         onDismiss = { draftNeedsDownload = null },
       )
@@ -1106,8 +1108,9 @@ private fun MapTab(
             val placement = PendingPlacement.fromDraft(m.draft)
             closePreview()
             scope.launch {
-              if (draftLayerOnPhone(app, m.draft)) { if (placement != null) onPending(placement.toJson()) }
-              else draftNeedsDownload = m.draft
+              val reach = draftReach(app, m.draft)
+              if (reach == DraftReach.Here) { if (placement != null) onPending(placement.toJson()) }
+              else { draftLayerGone = reach == DraftReach.LayerGone; draftNeedsDownload = m.draft }
             }
           },
           onDiscard = {
@@ -1129,8 +1132,9 @@ private fun MapTab(
           if (m.draft.geometryJson == null && tableKey != null) {
             // A record on a table has no place: its form opens full screen, not over the map.
             scope.launch {
-              if (draftLayerOnPhone(app, m.draft)) open(FormEntryDestination(m.draft.collectionId, tableKey.first, tableKey.second, m.draft.id))
-              else draftNeedsDownload = m.draft
+              val reach = draftReach(app, m.draft)
+              if (reach == DraftReach.Here) open(FormEntryDestination(m.draft.collectionId, tableKey.first, tableKey.second, m.draft.id))
+              else { draftLayerGone = reach == DraftReach.LayerGone; draftNeedsDownload = m.draft }
             }
           } else {
             org.gratisgis.field.ui.draftpreview.DraftPreviewRequest.id.value = m.draft.id
@@ -1485,9 +1489,20 @@ private suspend fun provisionLive(app: FieldApplication, collectionId: String): 
   false
 }
 
-/** Whether the layer a draft was started on is on this phone (it is not once its collection is removed from the device). */
-private suspend fun draftLayerOnPhone(app: FieldApplication, draft: DraftEntity): Boolean {
-  val dataLayerId = draft.dataLayerId ?: return true
-  val layerKey = draft.layerKey ?: return true
-  return withContext(Dispatchers.IO) { app.db.layers().get(draft.collectionId, dataLayerId, layerKey) } != null
+private enum class DraftReach { Here, NeedsDownload, LayerGone }
+
+/**
+ * Whether the layer a draft was started on is on this phone. It is not once its collection is removed from the device
+ * (download it again); with other layers of the collection stored it is a layer the owner removed (downloading will not help).
+ */
+private suspend fun draftReach(app: FieldApplication, draft: DraftEntity): DraftReach {
+  val dataLayerId = draft.dataLayerId ?: return DraftReach.Here
+  val layerKey = draft.layerKey ?: return DraftReach.Here
+  return withContext(Dispatchers.IO) {
+    when {
+      app.db.layers().get(draft.collectionId, dataLayerId, layerKey) != null -> DraftReach.Here
+      app.db.layers().forCollection(draft.collectionId).isEmpty() -> DraftReach.NeedsDownload
+      else -> DraftReach.LayerGone
+    }
+  }
 }

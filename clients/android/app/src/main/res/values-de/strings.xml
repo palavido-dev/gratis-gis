@@ -495,4 +495,6 @@
     <string name="draft_needs_download_body">Dieser Entwurf bleibt mit seinen Antworten und seinem Ort erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen.</string>
     <string name="draft_needs_download_offline">Dieser Entwurf bleibt mit seinen Antworten und seinem Ort erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Verbinden Sie sich mit dem Internet und laden Sie sie erneut herunter, um fortzufahren.</string>
     <string name="draft_needs_download_action">Herunterladen</string>
+    <string name="draft_layer_gone_title">Dieser Entwurf kann nicht geöffnet werden</string>
+    <string name="draft_layer_gone_body">Dieser Entwurf bleibt mit seinen Antworten und seinem Ort erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn über seine Karte, wenn Sie ihn nicht mehr brauchen.</string>
 </resources>

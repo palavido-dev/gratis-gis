@@ -143,6 +143,8 @@ fun CollectionScreen(
   draftToDownload?.let {
     org.gratisgis.field.ui.DraftNeedsDownloadDialog(
       online = online,
+      // Layers on the phone but not this draft's: the owner removed it, and downloading again will not bring it back.
+      layerGone = s.layers.isNotEmpty(),
       onDownload = { draftToDownload = null; actions.download() },
       onDismiss = { draftToDownload = null },
     )
