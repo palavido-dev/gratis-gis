@@ -27,10 +27,13 @@ public sealed record FileComparison
     /// <summary>The copy this comparison was made for.</summary>
     public string RunId { get; }
     public string CopyJobId { get; }
+    /// <summary>What differs, by record, in plain words (at most the first ten, then a count of the rest). Empty when the files match.</summary>
+    public IReadOnlyList<string> Differences { get; }
 
-    internal FileComparison(long sourceFiles, long portalFiles, bool matches, string runId, string copyJobId)
+    internal FileComparison(long sourceFiles, long portalFiles, bool matches, string runId, string copyJobId, IReadOnlyList<string>? differences = null)
     {
         SourceFiles = sourceFiles; PortalFiles = portalFiles; Matches = matches; RunId = runId; CopyJobId = copyJobId;
+        Differences = differences ?? Array.Empty<string>();
     }
 }
 
@@ -48,7 +51,8 @@ public sealed record MoveReportInput(
     IReadOnlyList<string> NumberFields,
     FileComparison? Files,
     long? PortalVersionAfterCopy,
-    string? TimeZoneChoice = null);
+    string? TimeZoneChoice = null,
+    string? FilesDidNotFinish = null);
 
 public enum MoveVerdict
 {
@@ -112,7 +116,8 @@ public static class MoveReport
         }
 
         // The files themselves are compared, not only reported by the step that sent them.
-        if (i.Files is null) p.Add("The files were not compared with the files in GratisGIS. Uploading them is not a comparison.");
+        if (i.Files is null)
+            p.Add("The files were not compared with the files in GratisGIS. Uploading them is not a comparison." + (string.IsNullOrWhiteSpace(i.FilesDidNotFinish) ? "" : " The file check did not finish: " + i.FilesDidNotFinish.Trim()));
         else
         {
             if (copy is not null && !Ties(i.Files.RunId, i.Files.CopyJobId)) p.Add("The file comparison is not tied to this copy (it names another run or job, or none).");
@@ -201,6 +206,7 @@ public static class MoveReport
         l.Add(i.Files is null
             ? "  Files compared with the source: not done."
             : $"  Files compared with the source: {i.Files.SourceFiles:N0} in the source, {i.Files.PortalFiles:N0} in GratisGIS, {(i.Files.Matches ? "all match by record and hash" : "they do NOT match")}.");
+        if (i.Files is not null) l.AddRange(i.Files.Differences.Select(d => "    " + d));
 
         l.Add("");
         l.Add("The check");
