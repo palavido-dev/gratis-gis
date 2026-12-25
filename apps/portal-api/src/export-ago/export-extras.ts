@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { exportAgoMessage, scopedExportAgoMessage, type ExportAgoMessage } from '@gratis-gis/shared-types';
 import { AgoTokenError, type AgoWriteClient } from './ago-write-client.js';
 import { buildWebMap, type SentLayer, type WebMapContext } from './esri-webmap.js';
 import { sha, statusFor } from './export-status.js';
@@ -18,14 +19,14 @@ export interface WebMapEntry {
   title: string;
   layers: number;
   status: EntryStatus;
-  notes: string[];
+  notes: ExportAgoMessage[];
 }
 
 export interface GroupEntry {
   groupId: string;
   title: string;
   status: EntryStatus;
-  notes: string[];
+  notes: ExportAgoMessage[];
 }
 
 export interface SharingPlan {
@@ -33,7 +34,7 @@ export interface SharingPlan {
   org: number;
   /** Item and group pairs that will be shared. */
   groupShares: number;
-  notes: string[];
+  notes: ExportAgoMessage[];
 }
 
 export function fieldsOf(plan: LayerPlan): SentLayer['fields'] {
@@ -141,11 +142,11 @@ export async function planExtras(args: {
   planned: PlannedFields;
   /** Layer items this run will send. */
   layerItemIds: Set<string>;
-}): Promise<{ webMaps: WebMapEntry[]; groups: GroupEntry[]; sharing: SharingPlan | null; warnings: string[] }> {
+}): Promise<{ webMaps: WebMapEntry[]; groups: GroupEntry[]; sharing: SharingPlan | null; warnings: ExportAgoMessage[] }> {
   const { source, selection, store, client } = args;
   const webMaps: WebMapEntry[] = [];
   const groups: GroupEntry[] = [];
-  const warnings: string[] = [];
+  const warnings: ExportAgoMessage[] = [];
 
   if (selection.categories.includes('web_maps')) {
     const maps = source.items.filter((i) => i.type === 'map' && inSelection(selection, i.id));
@@ -160,11 +161,11 @@ export async function planExtras(args: {
       const there = existing ? await client.itemExists(existing.targetId) : false;
       const status: EntryStatus = built.layerCount === 0 ? 'blocked' : statusFor(existing, sha([JSON.stringify(built.webMap), m.title, m.description]), selection.onChanged, there);
       const notes = [...built.notes];
-      if (built.layerCount === 0) notes.push('None of its layers could be sent, so the web map would be empty and is not made.');
-      if (status === 'changed_skip') notes.push('Sent before and changed since. It is left as it is in ArcGIS; choose "replace" to send the changes.');
+      if (built.layerCount === 0) notes.push(exportAgoMessage('webMapNoLayers'));
+      if (status === 'changed_skip') notes.push(exportAgoMessage('changedLeftAlone'));
       webMaps.push({ itemId: m.id, title: m.title, layers: built.layerCount, status, notes });
     }
-    if (webMaps.length > 0) warnings.push('A web map is built from what is stored here. ArcGIS draws it with its own styling engine, so colours and sizes can look a little different.');
+    if (webMaps.length > 0) warnings.push(exportAgoMessage('webMapStyling'));
   }
 
   if (selection.categories.includes('groups')) {
@@ -172,12 +173,12 @@ export async function planExtras(args: {
       const existing = await store.get('group', g.id);
       const there = existing ? await client.groupExists(existing.targetId) : false;
       const status = statusFor(existing, groupFingerprint(g), selection.onChanged, there);
-      const notes: string[] = [];
-      if (g.access === 'public') notes.push('Public here, made an organization group in ArcGIS. Nothing is made public.');
-      if (status === 'changed_skip') notes.push('Sent before and changed since. It is left as it is in ArcGIS; choose "replace" to send the changes.');
+      const notes: ExportAgoMessage[] = [];
+      if (g.access === 'public') notes.push(exportAgoMessage('groupPublicMadeOrg'));
+      if (status === 'changed_skip') notes.push(exportAgoMessage('changedLeftAlone'));
       groups.push({ groupId: g.id, title: g.title, status, notes });
     }
-    if (groups.length > 0) warnings.push('Groups are created with only you as a member. People are not sent, so nobody else is added.');
+    if (groups.length > 0) warnings.push(exportAgoMessage('groupsOnlyYou'));
   }
 
   let sharing: SharingPlan | null = null;
@@ -186,21 +187,21 @@ export async function planExtras(args: {
     const groupIds = new Set(source.groups.map((g) => g.id));
     let org = 0;
     let groupShares = 0;
-    const notes: string[] = [];
+    const notes: ExportAgoMessage[] = [];
     let wasPublic = 0;
     for (const i of sendable) {
       if (i.access === 'org' || i.access === 'public') org++;
       if (i.access === 'public') wasPublic++;
       groupShares += i.shares.filter((s) => s.principalType === 'group' && groupIds.has(s.principalId)).length;
     }
-    if (wasPublic > 0) notes.push(`${wasPublic} item(s) are public here. They are shared with your ArcGIS organization, not with everyone.`);
+    if (wasPublic > 0) notes.push(exportAgoMessage('sharingPublicHere', { count: wasPublic }));
     let orgName = '';
     try {
       orgName = (await client.portalSelf()).name ?? '';
     } catch (e) {
       if (e instanceof AgoTokenError) throw e;
     }
-    if (org > 0) notes.push(`"The organization" means everyone in ${orgName ? `"${orgName}"` : 'your ArcGIS organization'}, which can be a larger group than this one.`);
+    if (org > 0) notes.push(orgName ? exportAgoMessage('sharingOrgNamed', { org: orgName }) : exportAgoMessage('sharingOrgUnnamed'));
     // What an earlier run shared that is wider than what is wanted now.
     let wider = 0;
     for (const i of sendable) {
@@ -211,10 +212,10 @@ export async function planExtras(args: {
       const wantGroups = new Set(i.shares.filter((s) => s.principalType === 'group').map((s) => s.principalId));
       if ((prev.org && !wantOrg) || prev.groups.some((g) => !wantGroups.has(g))) wider++;
     }
-    if (wider > 0) notes.push(`${wider} item(s) are shared in ArcGIS more widely than they are here. Groups are removed on the run. Sharing with the organization cannot be removed through the ArcGIS API as far as we know, so those items are listed in the result and need making private in ArcGIS by hand.`);
-    if (!selection.categories.includes('groups')) notes.push('Groups are not part of this send, so sharing with groups only reaches groups sent earlier.');
+    if (wider > 0) notes.push(exportAgoMessage('sharingWider', { count: wider }));
+    if (!selection.categories.includes('groups')) notes.push(exportAgoMessage('sharingGroupsNotSent'));
     sharing = { org, groupShares, notes };
-    warnings.push('Sharing never makes anything public in ArcGIS. People who can see an item there are members of your ArcGIS organization or of the groups you chose.');
+    warnings.push(exportAgoMessage('sharingNeverPublic'));
   }
   return { webMaps, groups, sharing, warnings };
 }
@@ -252,8 +253,8 @@ export async function runExtras(args: {
         const existing = await store.get('group', g.id);
         const there = existing ? await client.groupExists(existing.targetId) : false;
         const status = statusFor(existing, fp, selection.onChanged, there);
-        if (status === 'unchanged') return void result.skipped.push({ kind: 'group', sourceId: g.id, title: g.title, reason: 'Already sent and unchanged.' });
-        if (status === 'changed_skip') return void result.skipped.push({ kind: 'group', sourceId: g.id, title: g.title, reason: 'Already sent and changed since; left as it is.' });
+        if (status === 'unchanged') return void result.skipped.push({ kind: 'group', sourceId: g.id, title: g.title, reason: exportAgoMessage('skipUnchanged') });
+        if (status === 'changed_skip') return void result.skipped.push({ kind: 'group', sourceId: g.id, title: g.title, reason: exportAgoMessage('skipChangedLeft') });
         if (status === 'changed_replace' && existing) {
           await client.updateGroup(existing.targetId, { title: g.title, description: g.description, access: groupAccess(g.access) });
           await store.put({ ...existing, fingerprint: fp, state: 'done' });
@@ -265,7 +266,7 @@ export async function runExtras(args: {
         result.sent.push({ kind: 'group', sourceId: g.id, title: g.title, targetId: made.groupId, targetUrl: null });
       });
     }
-    if (source.groups.length > 0) result.notes.push('Groups were created with only you as a member. People are not sent.');
+    if (source.groups.length > 0) result.notes.push(exportAgoMessage('groupsCreatedOnlyYou'));
   }
 
   if (selection.categories.includes('web_maps')) {
@@ -280,17 +281,17 @@ export async function runExtras(args: {
           data: m.data,
           ctx: { sent, titleOf: (id) => source.items.find((i) => i.id === id)?.title ?? null, basemap: basemapFor(source, m.data) },
         });
-        for (const n of built.notes) result.notes.push(`${m.title}: ${n}`);
+        for (const n of built.notes) result.notes.push(scopedExportAgoMessage(n, m.title));
         if (built.layerCount === 0) {
-          result.skipped.push({ kind: 'web_map', sourceId: m.id, title: m.title, reason: 'None of its layers were sent, so there is nothing to show.' });
+          result.skipped.push({ kind: 'web_map', sourceId: m.id, title: m.title, reason: exportAgoMessage('skipWebMapEmpty') });
           return;
         }
         const fp = sha([JSON.stringify(built.webMap), m.title, m.description]);
         const existing = await store.get('web_map', m.id);
         const there = existing ? await client.itemExists(existing.targetId) : false;
         const status = statusFor(existing, fp, selection.onChanged, there);
-        if (status === 'unchanged') return void result.skipped.push({ kind: 'web_map', sourceId: m.id, title: m.title, reason: 'Already sent and unchanged.' });
-        if (status === 'changed_skip') return void result.skipped.push({ kind: 'web_map', sourceId: m.id, title: m.title, reason: 'Already sent and changed since; left as it is.' });
+        if (status === 'unchanged') return void result.skipped.push({ kind: 'web_map', sourceId: m.id, title: m.title, reason: exportAgoMessage('skipUnchanged') });
+        if (status === 'changed_skip') return void result.skipped.push({ kind: 'web_map', sourceId: m.id, title: m.title, reason: exportAgoMessage('skipChangedLeft') });
         const text = JSON.stringify(built.webMap);
         if (status === 'changed_replace' && existing) {
           await client.updateItemDescription({ username, itemId: existing.targetId, params: { title: m.title, description: m.description ?? '', tags: (m.tags ?? []).join(','), text } });
@@ -348,7 +349,7 @@ async function runSharing(
         if (org || groupTargets.length > 0) {
           const r = await client.shareItem({ username, itemId: row.targetId, org, groups: [...new Set(groupTargets.map((g) => g.theirs))] });
           if (r.notSharedWith.length > 0) {
-            result.notes.push(`${item.title}: ArcGIS did not share it with ${r.notSharedWith.length} group(s).`);
+            result.notes.push(scopedExportAgoMessage(exportAgoMessage('groupNotShared', { count: r.notSharedWith.length }), item.title));
           }
         }
         // The organization share cannot be taken back here; keep saying so until someone does.
@@ -361,9 +362,12 @@ async function runSharing(
     }
   }
   if (wider.length > 0) {
-    result.notes.push(`Still shared with your ArcGIS organization, though not any more here (make them private in ArcGIS): ${wider.slice(0, 20).join(', ')}${wider.length > 20 ? `, and ${wider.length - 20} more` : ''}.`);
+    const names = wider.slice(0, 20).join(', ');
+    result.notes.push(
+      wider.length > 20 ? exportAgoMessage('stillSharedWiderMore', { names, more: wider.length - 20 }) : exportAgoMessage('stillSharedWider', { names }),
+    );
   }
-  result.notes.push(`Shared ${shared} item(s) in ArcGIS.`);
-  if (publicHere > 0) result.notes.push(`${publicHere} item(s) are public here. They are shared with your ArcGIS organization, not with everyone.`);
+  result.notes.push(exportAgoMessage('sharedCount', { count: shared }));
+  if (publicHere > 0) result.notes.push(exportAgoMessage('sharingPublicHere', { count: publicHere }));
 }
 

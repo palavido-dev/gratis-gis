@@ -6131,6 +6131,204 @@ export const es: Partial<CatalogShape> = {
       cancelled:
         'Cancelado',
     },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'las capas de entidades',
+      files: 'los archivos',
+      web_maps: 'los mapas web',
+      groups: 'los grupos',
+      sharing: 'el uso compartido',
+    },
+    msg: {
+      layerNoDefinition:
+        'Esta capa no tiene una definición de capa guardada, así que no hay nada que enviar.',
+      attachmentsTooBig:
+        '{count} archivo(s) adjunto(s) superan los {mb} MB y no se enviarán.',
+      changedLeftAlone:
+        'Se envió antes y ha cambiado desde entonces. Se deja como está en ArcGIS; elija "reemplazar" para enviar los cambios.',
+      resumeRebuilt:
+        'Una ejecución anterior se detuvo a medias. La copia en ArcGIS se reconstruye desde cero.',
+      unsafeMarkup:
+        'ArcGIS elimina el marcado inseguro (como las etiquetas script) de los valores de texto al añadirlos. Los valores que lo contengan llegarán modificados.',
+      fileNotFound:
+        'No se encontró el archivo guardado de este elemento.',
+      fileNoItemType:
+        'ArcGIS no tiene un tipo de elemento equivalente para este tipo de archivo.',
+      fileTooBig:
+        'Supera los {mb} MB, que esta versión no sube. Envíelo a mano desde ArcGIS Pro o la página web.',
+      fileSkippedNotOurs:
+        'Se omitió un archivo de "{title}" porque no está guardado donde se guardan los archivos.',
+      notSentMaps:
+        'No se seleccionaron los mapas para enviar.',
+      notSentNoEquivalent:
+        'ArcGIS no tiene un equivalente que acepte el archivo guardado tal cual.',
+      notSentGeneric:
+        'Esta versión no lo envía.',
+      notSentGroups:
+        'No se seleccionaron los grupos para enviar.',
+      notSentPeople:
+        'No se envían personas; los elementos van al usuario de ArcGIS que inició sesión.',
+      webMapNoLayers:
+        'No se pudo enviar ninguna de sus capas, así que el mapa web quedaría vacío y no se crea.',
+      webMapStyling:
+        'Un mapa web se construye a partir de lo guardado aquí. ArcGIS lo dibuja con su propio motor de estilos, así que los colores y tamaños pueden verse algo distintos.',
+      groupPublicMadeOrg:
+        'Público aquí, se crea como grupo de la organización en ArcGIS. No se hace público nada.',
+      groupsOnlyYou:
+        'Los grupos se crean solo con usted como miembro. No se envían personas, así que no se añade a nadie más.',
+      sharingPublicHere:
+        '{count} elemento(s) son públicos aquí. Se comparten con su organización de ArcGIS, no con todo el mundo.',
+      sharingOrgNamed:
+        '"La organización" significa todas las personas de "{org}", que puede ser un grupo más grande que este.',
+      sharingOrgUnnamed:
+        '"La organización" significa todas las personas de su organización de ArcGIS, que puede ser un grupo más grande que este.',
+      sharingWider:
+        '{count} elemento(s) se comparten en ArcGIS más ampliamente que aquí. Los grupos se quitan durante la ejecución. Que sepamos, el uso compartido con la organización no se puede quitar mediante la API de ArcGIS, así que esos elementos aparecen en el resultado y hay que hacerlos privados a mano en ArcGIS.',
+      sharingGroupsNotSent:
+        'Los grupos no forman parte de este envío, así que compartir con grupos solo llega a los grupos enviados antes.',
+      sharingNeverPublic:
+        'Compartir nunca hace nada público en ArcGIS. Quienes pueden ver un elemento allí son miembros de su organización de ArcGIS o de los grupos que eligió.',
+      privilegeMissing:
+        'Al usuario de ArcGIS "{user}" le falta el privilegio {privilege}, que se necesita para enviar {what}. Pida a un administrador de ArcGIS un rol que lo incluya.',
+      privilegesUnlisted:
+        'ArcGIS no listó los privilegios de este usuario, así que no se comprobaron. Una ejecución puede detenerse en lo primero que el usuario no pueda hacer.',
+      serversUnlisted:
+        'ArcGIS no listó los servidores que usa, así que una ejecución puede rechazar un servicio que crea en otro servidor. Es habitual en portales Enterprise con un servidor de hospedaje aparte; la ejecución lo indica si ocurre.',
+      throttled:
+        'ArcGIS nos pidió ir más despacio durante la comprobación.',
+      addedAfterDryRun:
+        '"{title}" se añadió después de la simulación y no se envió. Ejecute la simulación de nuevo para incluirlo.',
+      stoppedCancelled:
+        'Se detuvo porque se canceló.',
+      skipNoDefinition:
+        'No hay definición de capa guardada.',
+      skipUnchanged:
+        'Ya enviado y sin cambios.',
+      skipChangedLeft:
+        'Ya enviado y cambiado desde entonces; se deja como está.',
+      skipFieldsChanged:
+        'Los campos cambiaron desde que se envió. Elimine la copia en ArcGIS y ejecute de nuevo para enviar los campos nuevos.',
+      skipNoStoredFile:
+        'No hay archivo guardado o no hay un tipo de elemento de ArcGIS equivalente.',
+      skipTooLarge:
+        'Demasiado grande para esta versión.',
+      skipWebMapEmpty:
+        'No se envió ninguna de sus capas, así que no hay nada que mostrar.',
+      attachmentTooBig:
+        'El archivo adjunto "{file}" supera los {mb} MB y no se envió.',
+      attachmentFailed:
+        'El archivo adjunto "{file}" no se envió: {reason}',
+      groupsCreatedOnlyYou:
+        'Los grupos se crearon solo con usted como miembro. No se envían personas.',
+      groupNotShared:
+        'ArcGIS no lo compartió con {count} grupo(s).',
+      stillSharedWider:
+        'Sigue compartido con su organización de ArcGIS, aunque aquí ya no lo esté (hágalos privados en ArcGIS): {names}.',
+      stillSharedWiderMore:
+        'Sigue compartido con su organización de ArcGIS, aunque aquí ya no lo esté (hágalos privados en ArcGIS): {names} y {more} más.',
+      sharedCount:
+        'Se compartieron {count} elemento(s) en ArcGIS.',
+      jobCouldNotRun:
+        'No se pudo ejecutar la exportación.',
+      jobStale:
+        'La exportación se detuvo antes de terminar (se interrumpió el servidor). Inicie sesión de nuevo y ejecútela otra vez: lo que ya se envió queda registrado.',
+      jobCancelled:
+        'Cancelado.',
+      jobSignInExpiredPartway:
+        'El inicio de sesión de ArcGIS caducó a mitad de camino. Inicie sesión de nuevo y ejecútelo otra vez: lo que ya se envió queda registrado y no se envía dos veces.',
+      jobSignInExpired:
+        'El inicio de sesión de ArcGIS ha caducado. Inicie sesión de nuevo.',
+      jobDryRunFailed:
+        'La simulación falló.',
+      jobFailed:
+        'La exportación falló.',
+      fieldRenamed:
+        'El campo "{field}" se llama allí "{target}" (los nombres son letras, dígitos y guion bajo).',
+      fieldMultiText:
+        'El campo "{field}" guarda varias opciones; se envían como un solo texto separado por comas.',
+      pickListMultiNotSent:
+        'La lista de opciones de "{field}" no se envió: el campo guarda varias opciones en un solo texto. Sus opciones aparecen en la descripción del campo.',
+      pickListCodesNotNumbers:
+        'La lista de opciones de "{field}" tiene códigos que no son números, así que no se envió.',
+      pickListCodesNotWhole:
+        'La lista de opciones de "{field}" tiene códigos que no son números enteros y el campo guarda números enteros, así que no se envió.',
+      pickListLong:
+        'La lista de opciones de "{field}" tiene {count} entradas. ArcGIS puede rechazar una lista tan larga o volverse lento.',
+      pickListShared:
+        'La lista de opciones de "{field}" es un elemento de lista compartido; no se envió como dominio.',
+      rangeNotSent:
+        'El rango de "{field}" no se envió (no es una columna numérica).',
+      valuesCut:
+        '{count} valor(es) de "{field}" eran más largos que el ancho del campo y se recortaron.',
+      valuesOutOfRange:
+        '{count} valor(es) de "{field}" no son números enteros dentro del rango y se dejaron vacíos.',
+      valuesNotInList:
+        '{count} valor(es) de "{field}" no están en su lista de opciones. Se envían tal cual y ArcGIS puede mostrarlos como no válidos.',
+      featuresNoLocation:
+        '{count} entidad(es) no tienen una ubicación utilizable y se enviaron sin ella.',
+      geometryPoint:
+        'Una entidad de una capa de puntos que no es un solo punto se dejó sin ubicación.',
+      geometryLine:
+        'Una entidad de una capa de líneas que no es una línea se dejó sin ubicación.',
+      geometryPolygon:
+        'Una entidad de una capa de polígonos que no es un polígono se dejó sin ubicación.',
+      filterFieldNotSent:
+        'El filtro usa "{field}", que no se envió, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterNumberVsText:
+        'Un filtro compara el campo numérico "{field}" con "{value}", que no es un número, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterTextAsNumber:
+        'Un filtro compara el campo de texto "{field}" como un número, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterValueNotNumber:
+        'Un filtro compara con "{value}", que no es un número, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterOperator:
+        'El operador de filtro "{op}" no tiene forma en ArcGIS, así que la capa no tiene filtro allí y muestra más de lo que muestra aquí.',
+      colourFieldNotSent:
+        'Los colores dependen de "{field}", que no se envió, así que se usa un solo color.',
+      colourClassesNumbers:
+        'Las clases de color no se pueden usar (los valores de corte y los colores no coinciden), así que se usa un solo color.',
+      colourClassesNotNumber:
+        'Las clases de color no se pueden usar (el campo no es un número), así que se usa un solo color.',
+      colourDateRanges:
+        'Los colores por rangos de fechas no tienen forma en ArcGIS aquí, así que se usa un solo color.',
+      popupCustom:
+        'La ventana emergente es una plantilla propia, que no se traslada; ArcGIS muestra todos los campos en su lugar.',
+      layerDataNotSent:
+        'Su capa de datos "{name}" no se envió, así que esta capa se deja fuera del mapa web.',
+      layerSentBeforeFields:
+        'Esta capa se envió antes de que se guardaran los nombres de sus campos. Envíela de nuevo con "reemplazar" para llevar su filtro, colores y campos de la ventana emergente.',
+      layerUrlCredential:
+        'Se quitó una credencial de la dirección web de la capa. Añádala en ArcGIS si el servicio la necesita.',
+      layerKindUnsupported:
+        'Una capa de tipo {kind} no tiene equivalente en ArcGIS aquí y se deja fuera.',
+      notCarriedLabels:
+        'Las etiquetas no se trasladan.',
+      notCarriedExpressions:
+        'Los campos de expresión no se trasladan.',
+      notCarriedTimeFilter:
+        'El filtro de tiempo no se traslada.',
+      notCarriedBoundaryFilter:
+        'El filtro de límite no se traslada.',
+      notCarriedScaledSymbols:
+        'Los símbolos que cambian con el zoom no se trasladan.',
+      notCarriedAccessRules:
+        'Sus propias reglas de acceso no se trasladan.',
+      notCarriedIcon:
+        'El icono no se traslada (se dibuja como un círculo).',
+      mapTerrain:
+        'El terreno 3D no se traslada.',
+      mapDrawings:
+        'Los dibujos del mapa no se trasladan.',
+      mapViewScope:
+        'El ámbito de vista predeterminado no se traslada.',
+      basemapFallback:
+        'El mapa base propio del mapa no es uno de los mapas base de esta organización, así que se usa "{title}" en su lugar.',
+      basemapKey:
+        'El mapa base "{title}" usa la clave propia de esta instalación, que nunca se envía. Elija un mapa base en ArcGIS.',
+      basemapCredential:
+        'Se quitó una credencial de la dirección web del mapa base. Puede que el mapa base necesite una en ArcGIS.',
+      basemapNone:
+        'El mapa web no tiene mapa base propio; se usa el mapa base Topographic de ArcGIS.',
+    },
   },
 
   /** Form designer + runtime (#162). */
