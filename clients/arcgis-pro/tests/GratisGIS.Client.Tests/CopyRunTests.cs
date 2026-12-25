@@ -511,7 +511,8 @@ public class CopyRunTests
                 var h = first.TryLock(Key);
                 Assert.NotNull(h);
                 Assert.Null(second.TryLock(Key));
-                Assert.NotNull(second.TryLock("other layer"));
+                // Every lock taken is let go, so a lock file is never left open (Windows cannot delete a folder with one open).
+                using (var other = second.TryLock("other layer")) Assert.NotNull(other);
                 h!.Dispose();
                 using var again = second.TryLock(Key);
                 Assert.NotNull(again);
