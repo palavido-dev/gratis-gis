@@ -9,7 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
-import { LOOSE_FROM, LOOSE_TO, filterDateDay, looseText } from '@gratis-gis/shared-types';
+import { filterDateDay, looseSqlExpr, looseText } from '@gratis-gis/shared-types';
 import type {
   MapLayerFilter,
   MapLayerFilterClause,
@@ -88,6 +88,8 @@ export class PostgisLiveService_ {
    * next request on every replica instead of after a restart.
    */
   private readonly pools = new Map<string, { key: string; pool: Pool }>();
+  /** Whether each pool's database is UTF8, read once. */
+  private readonly encodings = new WeakMap<Pool, boolean>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -316,7 +318,7 @@ export class PostgisLiveService_ {
     // don't know about.
     if (args.filter) {
       const allowed = new Set(layer.columns.map((c) => c.name));
-      const compiled = compileFilter(args.filter, allowed, params.length);
+      const compiled = compileFilter(args.filter, allowed, params.length, await this.serverIsUtf8(serviceItemId, data));
       if (compiled) {
         where.push(`(${compiled.sql})`);
         params.push(...compiled.params);
@@ -539,6 +541,23 @@ export class PostgisLiveService_ {
       }
       throw err;
     }
+  }
+
+  /** Whether the database's own encoding is UTF8, read once per pool. */
+  private async serverIsUtf8(itemId: string, data: PostgisLiveService): Promise<boolean> {
+    const pool = await this.getPool(itemId, data);
+    const known = this.encodings.get(pool);
+    if (known !== undefined) return known;
+    let utf8 = true;
+    try {
+      const res = await pool.query<{ server_encoding: string }>('SHOW server_encoding');
+      utf8 = (res.rows[0]?.server_encoding ?? 'UTF8').toUpperCase() === 'UTF8';
+    } catch {
+      // If it cannot be read, assume the safe, shorter list.
+      utf8 = false;
+    }
+    this.encodings.set(pool, utf8);
+    return utf8;
   }
 
   private async getPool(itemId: string, data: PostgisLiveService): Promise<Pool> {
@@ -802,6 +821,8 @@ export function compileFilter(
   filter: MapLayerFilter,
   allowed: Set<string>,
   paramOffset: number,
+  /** False for a database whose encoding is not UTF8: accent-insensitive equals keeps the shorter letter list. */
+  utf8 = true,
 ): { sql: string; params: unknown[] } | null {
   if (!filter || !Array.isArray(filter.clauses) || filter.clauses.length === 0) {
     return null;
@@ -809,7 +830,7 @@ export function compileFilter(
   const params: unknown[] = [];
   const fragments: string[] = [];
   for (const clause of filter.clauses) {
-    const compiled = compileFilterClause(clause, allowed, paramOffset + params.length);
+    const compiled = compileFilterClause(clause, allowed, paramOffset + params.length, utf8);
     if (!compiled) continue;
     fragments.push(`(${compiled.sql})`);
     params.push(...compiled.params);
@@ -823,6 +844,7 @@ function compileFilterClause(
   clause: MapLayerFilterClause,
   allowed: Set<string>,
   paramOffset: number,
+  utf8 = true,
 ): { sql: string; params: unknown[] } | null {
   if (!clause || typeof clause !== 'object') {
     throw new BadRequestException('Each filter clause must be an object');
@@ -895,7 +917,7 @@ function compileFilterClause(
       params.push(looseText(String(clause.value)));
       const ph = `$${paramOffset + params.length}`;
       return {
-        sql: `(lower(translate((${col})::text, '${LOOSE_FROM}', '${LOOSE_TO}')) = ${ph})`,
+        sql: `(${looseSqlExpr(`(${col})::text`, { utf8 })} = ${ph})`,
         params,
       };
     }
