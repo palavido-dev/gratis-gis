@@ -142,7 +142,9 @@ class FeatureEditTest {
     flow.waitForTag("feature.edit.form")
     flow.waitForTag("form.choice.soil.clay")
     flow.waitForTag("form.choice.soil.sand")
-    editName("Pool A renamed")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
     flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
     val sent = Json.parseToJsonElement(queue().single { it.op == "update" }.propertiesJson!!).jsonObject
     assertEquals("Pool A renamed", sent["name"]!!.jsonPrimitive.content)
@@ -166,12 +168,12 @@ class FeatureEditTest {
     flow.waitForTag("form.message")
     portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
     app.connectivity.setOverride(null)
-    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    compose.onNodeWithTag("form.submit").performClick()
     flow.waitForTag("form.choice.soil.clay")
     // The record is not read again: what was typed is still there and the edit still begins on its first version.
     compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A renamed")
     flow.tap("form.choice.soil.clay")
-    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    compose.onNodeWithTag("form.submit").performClick()
     flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
     val row = queue().single { it.op == "update" }
     assertEquals("obs-feat-point-1", row.baseObservationId)
