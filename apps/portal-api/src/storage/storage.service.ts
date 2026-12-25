@@ -1223,6 +1223,7 @@ export class StorageService implements OnModuleInit {
     key: string,
     owner: ObjectOwner,
     range?: string,
+    signal?: AbortSignal,
   ): Promise<{
     statusCode: number;
     contentType: string | undefined;
@@ -1238,7 +1239,7 @@ export class StorageService implements OnModuleInit {
       Key: key,
       ...(range ? { Range: range } : {}),
     });
-    const res = await this.client.send(cmd);
+    const res = await this.client.send(cmd, signal ? { abortSignal: signal } : undefined);
     // The SDK returns the body as a Node Readable when running on
     // Node; cast accordingly.
     const body = res.Body as Readable;
@@ -1311,11 +1312,11 @@ export class StorageService implements OnModuleInit {
    * other failure (a timeout, a refused connection, a denied request)
    * throws, so a caller that acts on "gone" never acts on a hiccup.
    */
-  async headObjectSizeStrict(key: string, owner: ObjectOwner): Promise<number | null> {
+  async headObjectSizeStrict(key: string, owner: ObjectOwner, signal?: AbortSignal): Promise<number | null> {
     await this.assertKeyOwner(key, owner);
     const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
     try {
-      const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }), signal ? { abortSignal: signal } : undefined);
       const n = res.ContentLength;
       return typeof n === 'number' && Number.isFinite(n) ? n : 0;
     } catch (err) {

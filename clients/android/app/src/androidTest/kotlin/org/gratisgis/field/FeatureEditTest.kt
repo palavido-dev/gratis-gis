@@ -77,8 +77,13 @@ class FeatureEditTest {
 
   @After
   fun tearDown() {
-    portal.existingAttachments = 0
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    // Closing the screen can queue a last write: close it first, then wait for every queued write, then empty the
+    // app-wide photo list, which the next test's models would watch.
     scenario?.close()
+    runBlocking { EditDrafts.settle() }
+    app.photoResults.photos.value.keys.toList().forEach { app.photoResults.clear(it) }
+    portal.existingAttachments = 0
     app.useLocationSource(null)
     app.connectivity.setOverride(null)
   }
@@ -254,6 +259,8 @@ class FeatureEditTest {
     flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
     scenario?.close()
     scenario = null
+    // The first screen's last writes are still queued: wait for them, so none lands after a test changes the row.
+    runBlocking { EditDrafts.settle() }
     return FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", drafts().single().id.substringAfterLast('/'))
   }
 
@@ -271,6 +278,8 @@ class FeatureEditTest {
     flow.tap("feature.edit")
     flow.waitForTag("feature.edit.form")
     flow.waitForTag("form.message")
+    // A setup that went wrong fails here, plainly, and does not look like a save that damaged the row.
+    assertEquals("the broken row is there before anything is typed", broken, drafts().single().schemaJson)
     return photo to broken
   }
 
@@ -745,14 +754,25 @@ class FeatureEditTest {
     id
   }
 
+  /**
+   * Edit models made by these tests live in a store that is cleared after each test. One that stayed alive would go on
+   * watching the app-wide photo list and write its own kept edit for the same record when a later test adds a photo.
+   */
+  private val modelStore = androidx.lifecycle.ViewModelStore()
+
   private fun openEditModel(restored: String?): org.gratisgis.field.ui.details.FeatureEditViewModel {
     lateinit var vm: org.gratisgis.field.ui.details.FeatureEditViewModel
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
-      vm = org.gratisgis.field.ui.details.FeatureEditViewModel(
-        app,
-        org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
-        restored,
-      )
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.details.FeatureEditViewModel(
+            app,
+            org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
+            restored,
+          ) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.details.FeatureEditViewModel::class.java]
     }
     flow.waitFor(what = "the edit form to load") { !vm.state.value.busy && vm.state.value.model != null }
     return vm
@@ -770,6 +790,25 @@ class FeatureEditTest {
     assertTrue("a restored edit counts as touched", vm.isDirty())
     assertEquals(listOf(held), vm.state.value.attachments)
     assertTrue("the photo taken in the edit is kept", runBlocking(Dispatchers.IO) { app.db.blobs().get(held) } != null)
+  }
+
+  @Test
+  fun anEditRestoredAfterAKillNeverTakesOverAKeptEditThatCannotBeRead() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")
+    val key = EditDrafts.key(scope, ref)
+    val held = heldAttachment()
+    val broken = "not an edit, but it names $held"
+    runBlocking(Dispatchers.IO) { app.db.forms().upsert(org.gratisgis.field.core.database.FormEntity(key, broken, null, "t")) }
+    val saved = """{"answers":{"name":"Typed before the kill"},"photos":{},"attachments":["$held"]}"""
+
+    val vm = openEditModel(saved)
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Typed again"), "Typed again")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Typed again" }
+    runBlocking { EditDrafts.settle() }
+
+    assertEquals("the unreadable row is not overwritten", broken, runBlocking(Dispatchers.IO) { app.db.forms().get(key) }?.schemaJson)
+    assertEquals("and the photo it names is still held", BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(held) }?.state)
   }
 
   @Test

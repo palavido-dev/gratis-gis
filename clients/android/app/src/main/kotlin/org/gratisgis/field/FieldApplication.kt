@@ -371,25 +371,37 @@ class FieldApplication : Application() {
     val scope = accountScope() ?: return
     val cfg = managedConfig()
     val host = runCatching { java.net.URI(settings.portalUrl).host }.getOrNull() ?: settings.portalUrl
-    settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker(
-      scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent,
-    ).encode()
+    // Added to the accounts still to clear, not written over them: another account's clear may be waiting on a download.
+    val marker = org.gratisgis.field.feature.offline.ClearingMarker(scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent)
+    changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.add(it, marker) }
     appScope.launch { resumeClearing() }
+  }
+
+  private val markerLock = Any()
+
+  /** Read, change and write the list of accounts to clear as one step, so two writers cannot lose each other's change. */
+  private fun changeMarkers(change: (List<org.gratisgis.field.feature.offline.ClearingMarker>) -> List<org.gratisgis.field.feature.offline.ClearingMarker>) {
+    synchronized(markerLock) {
+      settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker.encodeAll(change(org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson)))
+    }
   }
 
   /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
   private suspend fun resumeClearing() { clearMutex.withLock {
-    val marker = org.gratisgis.field.feature.offline.ClearingMarker.decode(settings.clearingJson) ?: return@withLock
-    val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
-    clearSessionCaches()
-    org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
-    org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
-    org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
-    var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
-    if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
-    saveHeld(list)
-    // The held record is saved before the marker goes, so a kill in between only repeats the clear.
-    settings.clearingJson = null
+    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass.
+    while (true) {
+      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull() ?: break
+      val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
+      clearSessionCaches()
+      org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+      org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+      org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+      var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
+      if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
+      saveHeld(list)
+      // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+      changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+    }
   } }
 
   private fun saveHeld(list: List<org.gratisgis.field.feature.offline.HeldWork>) {
@@ -644,8 +656,9 @@ class FieldApplication : Application() {
 class PortalSettings(context: Context) {
   private val prefs = context.getSharedPreferences("gratisgis.field.settings", Context.MODE_PRIVATE)
 
+  /** The portal this phone signs in to. Blank on a new install: the sign-in screen asks, and offers the public demo by name. */
   var portalUrl: String
-    get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
+    get() = prefs.getString("portalUrl", "") ?: ""
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
   /** Unsent work held after the portal removed accounts (see HeldWork), as a JSON list. */
@@ -812,8 +825,4 @@ class PortalSettings(context: Context) {
       prefs.edit().putInt("sendMinutes", v).apply()
       _sendMinutes.value = v
     }
-
-  companion object {
-    const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
-  }
 }
