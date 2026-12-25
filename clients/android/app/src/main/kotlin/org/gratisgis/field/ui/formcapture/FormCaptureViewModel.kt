@@ -429,7 +429,11 @@ class FormCaptureViewModel(
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, heldAttachments)
       // From now this record's form is the one photos are added to.
       openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
-        .also { app.photoResults.openRecord(it) }
+        .also {
+          app.photoResults.openRecord(it)
+          // Which opening of the record this is, for a delayed save or close after the screen is gone.
+          openedGeneration = app.photoResults.generation(it)
+        }
       _state.update { it.copy(attachments = heldAttachments) }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
@@ -648,6 +652,9 @@ class FormCaptureViewModel(
 
   /** The record whose form this is, once it has opened. */
   private var openedRecord: String? = null
+
+  /** The number of this form's opening of its record (see `PhotoResultHolder.generation`). */
+  private var openedGeneration: Long? = null
 
   private fun clearHolder(closeRecord: Boolean = true) {
     if (closeRecord) openedRecord?.let { app.photoResults.closeRecord(it) }
@@ -1104,23 +1111,20 @@ class FormCaptureViewModel(
     val write = !submitted && !closed && session != null
     val holder = app.photoResults
     // Which opening of the record this form is: the record may be reopened before the delayed save below runs.
-    val opening = record?.let { holder.openGeneration(it) }
+    val opening = openedGeneration
+    // What the form already saw is in its answers; only files arriving during the final wait are new.
+    if (record != null && opening != null) org.gratisgis.field.feature.camera.TearDownHandOver.discardEarlier(holder, record, opening)
     clearHolder(closeRecord = false)
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       if (record == null || opening == null) return@launch
-      if (write) holder.awaitShots(record, PHOTO_WAIT_MS)
-      // Files that reached the holder for this opening, including those that arrived during the wait.
-      val arrivals = holder.drainArrived(record, opening)
-      if (holder.openGeneration(record) != opening) {
+      when (val outcome = org.gratisgis.field.feature.camera.TearDownHandOver.decide(holder, record, opening, write, PHOTO_WAIT_MS)) {
         // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
-        arrivals.forEach { holder.add(it.questionKey, it.blobId) }
-        return@launch
+        is org.gratisgis.field.feature.camera.TearDownHandOver.Outcome.HandOver -> outcome.files.forEach { holder.add(it.questionKey, it.blobId) }
+        is org.gratisgis.field.feature.camera.TearDownHandOver.Outcome.Save -> {
+          if (write) runCatching { persist(outcome.arrived) }
+          holder.closeRecord(record, opening)
+        }
       }
-      if (write) {
-        val arrived = arrivals.filter { it.questionKey != LAYER_ATTACHMENTS_KEY }.groupBy({ it.questionKey }, { it.blobId })
-        runCatching { persist(arrived) }
-      }
-      holder.closeRecord(record, opening)
     }
     super.onCleared()
   }

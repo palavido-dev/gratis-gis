@@ -198,4 +198,47 @@ class PhotoResultHolderTest {
     h.closeRecord(a.recordKey, first)
     assertTrue("the newer form is still the open one", h.openGeneration(a.recordKey) != null)
   }
+
+  @Test
+  fun aPhotoTheFormAlreadySawAndThePersonRemovedIsNotPutBackWhenItIsTornDown() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val opening = checkNotNull(h.openGeneration(a.recordKey))
+    h.addIfOpen(h.shotStarted(a.recordKey), a.recordKey, "pics", "removed-later")
+    h.remove("pics", "removed-later")
+    TearDownHandOver.discardEarlier(h, a.recordKey, opening)
+    val late = h.shotStarted(a.recordKey)
+    h.addIfOpen(late, a.recordKey, "pics", "during-wait")
+    h.shotEnded(a.recordKey, late)
+    val outcome = TearDownHandOver.decide(h, a.recordKey, opening, true, 50)
+    assertEquals(TearDownHandOver.Outcome.Save(mapOf("pics" to listOf("during-wait"))), outcome)
+  }
+
+  @Test
+  fun anotherRecordBeingOpenGetsNothingFromATornDownForm() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    val b = target("record-b")
+    h.openRecord(a.recordKey)
+    val opening = checkNotNull(h.openGeneration(a.recordKey))
+    h.addIfOpen(h.shotStarted(a.recordKey), a.recordKey, "pics", "clip-a")
+    h.openRecord(b.recordKey) // a different record is the open one now; record-a was not reopened
+    val outcome = TearDownHandOver.decide(h, a.recordKey, opening, false, 50)
+    assertEquals(TearDownHandOver.Outcome.Save(mapOf("pics" to listOf("clip-a"))), outcome)
+  }
+
+  @Test
+  fun theSameRecordReopenedGetsOnlyWhatArrivedDuringTheWait() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val opening = checkNotNull(h.openGeneration(a.recordKey))
+    h.addIfOpen(h.shotStarted(a.recordKey), a.recordKey, "pics", "seen-before")
+    TearDownHandOver.discardEarlier(h, a.recordKey, opening)
+    h.addIfOpen(h.shotStarted(a.recordKey), a.recordKey, "pics", "during-wait")
+    h.openRecord(a.recordKey) // reopened
+    val outcome = TearDownHandOver.decide(h, a.recordKey, opening, false, 50)
+    assertEquals(listOf("during-wait"), (outcome as TearDownHandOver.Outcome.HandOver).files.map { it.blobId })
+  }
 }
