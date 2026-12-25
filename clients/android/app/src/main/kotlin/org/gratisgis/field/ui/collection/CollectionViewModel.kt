@@ -272,9 +272,14 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     _state.update { it.copy(removeAsk = null, busy = true) }
     viewModelScope.launch {
       try {
-        val done = CollectionRemoval(app.db, app.blobStore).remove(scope, _state.value.collection.id)
-        if (!done) fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
-        else if (ask.alsoNetwork) ask.network?.let { runCatching { app.networks.removeCopy(it.id) } }
+        val removal = CollectionRemoval(app.db, app.blobStore)
+        val id = _state.value.collection.id
+        when (removal.removeConfirmed(scope, id, confirmed = ask.preview)) {
+          CollectionRemoval.Result.Sending -> fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
+          // The wait for a running download can be long; work saved meanwhile was not in what the person agreed to lose.
+          CollectionRemoval.Result.MoreToLose -> _state.update { it.copy(removeAsk = ask.copy(preview = removal.preview(scope, id), final = false)) }
+          CollectionRemoval.Result.Removed -> if (ask.alsoNetwork) ask.network?.let { runCatching { app.networks.removeCopy(it.id) } }
+        }
       } catch (t: Throwable) {
         fail(t.message ?: t.toString())
       } finally {

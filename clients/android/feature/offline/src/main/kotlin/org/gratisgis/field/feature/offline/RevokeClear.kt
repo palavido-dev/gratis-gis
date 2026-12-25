@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.feature.sync.OfflineDownloader
 
 /**
  * Work that was not sent when the portal removed an account, kept on the phone and counted for the person.
@@ -84,16 +85,23 @@ class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
     var photos = 0
     for (c in db.collections().all()) {
       if (!scope.ownsCollection(c)) continue
-      val preview = removal.preview(scope, c.id)
-      if (!preview.losesWork) {
-        removal.remove(scope, c.id)
-        continue
+      // Under the collection's download lock, so a download still running cannot write this account's data back after
+      // the clear. The count is taken inside it, and work that appeared during the wait is held, not deleted.
+      OfflineDownloader.withCollectionLock(c.id) {
+        val preview = removal.preview(scope, c.id)
+        if (!preview.losesWork) {
+          when (removal.removeWhileLocked(scope, c.id, confirmed = preview)) {
+            CollectionRemoval.Result.Removed, CollectionRemoval.Result.Sending -> return@withCollectionLock
+            CollectionRemoval.Result.MoreToLose -> Unit
+          }
+        }
+        val counted = removal.preview(scope, c.id)
+        edits += counted.unsentEdits
+        drafts += counted.drafts
+        photos += counted.photos
+        db.features().deleteForCollection(c.id)
+        for (pkg in db.offlinePackages().forCollection(c.id)) OfflineAreaStore.delete(db, c.id, pkg.areaId)
       }
-      edits += preview.unsentEdits
-      drafts += preview.drafts
-      photos += preview.photos
-      db.features().deleteForCollection(c.id)
-      for (pkg in db.offlinePackages().forCollection(c.id)) OfflineAreaStore.delete(db, c.id, pkg.areaId)
     }
     val held = HeldWork(scope.userId, scope.portal, portalHost, now, edits, drafts, photos, clearUnsent)
     return held.takeIf { it.any }
