@@ -119,7 +119,8 @@ struct QuestionBody: View {
         case .signature, .audio, .file:
             if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
-                                       fileKey: fileKey, storedCount: AnswerCodec.storedCount(value)) { ids, facts in
+                                       fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,
+                                       response: { controller.snapshot.response }) { ids, facts in
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             } else {

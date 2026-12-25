@@ -16,12 +16,17 @@ struct AttachmentQuestionView: View {
     var fileKey: String?
     /// How many files the record already holds on the portal (an edit); they are listed under the question.
     var storedCount = 0
+    /// Where the answer lives in the response, and the response now: a recording that ends after the form was left needs both.
+    var path = ""
+    var response: () -> JSONObject = { [:] }
     let onChange: ([String], [String: BlobFacts]) -> Void
 
     @State private var facts: [String: BlobFacts] = [:]
     @State private var message: String?
     @State private var showPicker = false
     @State private var showRecorder = false
+    /// How many entries each repeating group held when the recording started.
+    @State private var startCounts: [String: Int] = [:]
     @State private var showPad = false
     @State private var confirmClear = false
 
@@ -90,7 +95,7 @@ struct AttachmentQuestionView: View {
             }
             .buttonStyle(.bordered)
         case .audio:
-            Button { showRecorder = true } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }.buttonStyle(.bordered)
+            Button { startCounts = LateClips.entryCounts(response(), path: path); showRecorder = true } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }.buttonStyle(.bordered)
         default:
             Button { showPicker = true } label: { Label(String(localized: "form_add_file"), systemImage: "doc.badge.plus") }.buttonStyle(.bordered)
         }
@@ -117,6 +122,12 @@ struct AttachmentQuestionView: View {
         message = nil
         do {
             let added = try await photos.addFile(questionKey: fileKey ?? question.id, data: data, fileName: name, mimeType: mime, limit: question.maxBytes)
+            // The form was left while the clip was saving: it goes to the same record's open form, its stored draft or kept edit.
+            let formOpen = await photos.formIsOpen()
+            if question.kind == .audio, !formOpen {
+                _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, counts: startCounts)
+                return
+            }
             onChange(ids + [added.record.id], [added.record.id: added.facts])
         } catch { message = error.localizedDescription }
     }

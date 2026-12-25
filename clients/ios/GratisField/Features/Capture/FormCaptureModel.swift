@@ -91,6 +91,24 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var capturedHash: String?
     private var sub: AnyCancellable?
     private var closed = false
+    /// Whether this form is still the one on screen (a recording that ends later asks).
+    var isOpen: Bool { !closed }
+
+    /// The key this form's record is found under while it is open (see `OpenRecords`).
+    var openKey: String {
+        OpenRecords.key(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId)
+    }
+
+    /// A recording of this record that finished while the form was reopened: it goes into the open form, never the stored
+    /// draft behind it, where this form's next save would overwrite it. False when the form is closed or the entry the
+    /// clip was recorded for is no longer the same one.
+    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) -> Bool {
+        guard !closed, controller.ready,
+              LateClips.withClip(controller.snapshot.response, path: path, counts: counts, blobId: blobId) != nil else { return false }
+        let ids = AnswerCodec.toBlobIds(ResponsePath.get(controller.snapshot.response, path))
+        controller.setBlobs(path, ids: ids.contains(blobId) ? ids : ids + [blobId], facts: facts.map { [blobId: $0] } ?? [:])
+        return true
+    }
     /// Set when the form's location question places the record (see `FormPlacement`); its answer is the geometry.
     private(set) var locationQuestionId: String?
     /// The receiver fix last handed to the form's Location question by "Use my location".

@@ -52,6 +52,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncGeneration = 0
     /// The record saved last, for the Undo bar. Cleared when the bar goes away.
     @Published var lastCapture: LastCapture?
+    /// A short notice about something that happened after its form was left (a recording that could not be added).
+    @Published var lateNotice: String?
     /// The record Undo took back last, so a screen that lists what was just captured can drop it.
     @Published var undoneGlobalId: String?
     var drainRunning = false
@@ -1227,7 +1229,13 @@ final class AppModel: ObservableObject {
                 location.requestPermission()
                 return location.hold()
             },
-            copyToGallery: { [settings] in settings.saveToGallery })
+            copyToGallery: { [settings] in settings.saveToGallery },
+            currentScope: { [weak self] in await self?.accountScope() },
+            notify: { [weak self] text in self?.lateNotice = text })
+        // A recording that ends after its form was left finds the form again here, or its stored draft.
+        OpenRecords.shared.register(model.openKey, model)
+        model.photos?.formIsOpen = { [weak model] in model?.isOpen ?? false }
+        model.attachments?.photos.formIsOpen = { [weak model] in model?.isOpen ?? false }
         model.photos?.environment = environment
         model.onInserted = { [weak self] row, leftBlank in
             self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
