@@ -145,8 +145,9 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
 
   override fun openGeneration(recordKey: String): Long? = opened.value?.takeIf { it.record == recordKey }?.generation
 
+  // The block answers true itself: the value that ends the wait is null when the form simply closed, which is not a timeout.
   override suspend fun awaitOpeningChange(recordKey: String, generation: Long, timeoutMs: Long): Boolean =
-    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { opened.first { it?.record != recordKey || it.generation != generation } } != null
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { opened.first { it?.record != recordKey || it.generation != generation }; true } == true
 
   override fun drainArrived(recordKey: String, generation: Long): List<PhotoResultHolder.Arrival> {
     val all = arrivals[recordKey] ?: return emptyList()
