@@ -9,6 +9,7 @@
 //
 // Test hooks, for the XCUITest runner (not part of the portal):
 //   GET  /__fixture/requests   every portal request so far, as JSON
+//   A POST hook may carry &callid=<id>; a call whose id was already applied answers {} and changes nothing.
 //   POST /__fixture/reset      clear that log
 //   POST /__fixture/fail?path=<fragment>&status=500&times=1   refuse the next matching requests
 //   POST /__fixture/set?attachments=<n>   how many attachments every feature reports having
@@ -43,6 +44,8 @@ const bytes = (name) => readFileSync(join(fixtures, name));
 
 let log = [];
 let failures = [];
+// Ids of the hook calls already applied (see /__fixture below), newest last, capped.
+const seenCalls = new Set();
 let attachments = 0;
 // How many files the one record already holds for its document question (/__fixture/set?storedfiles=<n>).
 let storedFiles = 0;
@@ -304,6 +307,14 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
     const url = new URL(req.url, base);
     const body = Buffer.concat(chunks).toString('utf8');
     if (url.pathname.startsWith('/__fixture/')) {
+      // The test runner tries a hook again when it got no answer, with the same callid. A try that did arrive
+      // the first time must not be applied twice (a "fail" rule would refuse twice as many requests).
+      const callId = url.searchParams.get('callid');
+      if (callId && req.method === 'POST') {
+        if (seenCalls.has(callId)) return ok(res, '{}');
+        seenCalls.add(callId);
+        if (seenCalls.size > 500) seenCalls.delete(seenCalls.values().next().value);
+      }
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
       if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {

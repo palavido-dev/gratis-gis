@@ -257,22 +257,56 @@ enum FixtureHooks {
 
     private static let session = URLSession(configuration: .ephemeral, delegate: TrustLocalhost(), delegateQueue: nil)
 
+    /// The result of one try, written by the response (on a delegate queue) and read by the caller after the wait.
+    private final class Outcome: @unchecked Sendable {
+        private let lock = NSLock()
+        private var closed = false
+        private(set) var data: Data?
+        private(set) var status: Int?
+        private(set) var error: String?
+        /// Records the answer unless the caller already gave up on this try, so a late answer cannot be taken for the next one.
+        func finish(data: Data?, status: Int?, error: String?) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if closed { return false }
+            closed = true
+            self.data = data; self.status = status; self.error = error
+            return true
+        }
+        func abandon(_ reason: String) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if closed { return false }
+            closed = true
+            error = reason
+            return true
+        }
+    }
+
     /// One try at a hook: the body, the HTTP status, and the error when there was none, with how long it took.
-    private static func attempt(_ hook: String, query: String, post: Bool) -> (data: Data?, status: Int?, error: String?, seconds: Double) {
-        guard let url = URL(string: "\(FieldUITestCase.portal)/__fixture/\(hook)\(query.isEmpty ? "" : "?" + query)") else {
+    /// `callID` is the same on every try of one call: the fixture portal applies a call it has seen only once.
+    private static func attempt(_ hook: String, query: String, post: Bool, callID: String) -> (data: Data?, status: Int?, error: String?, seconds: Double) {
+        let full = (query.isEmpty ? "" : query + "&") + "callid=\(callID)"
+        guard let url = URL(string: "\(FieldUITestCase.portal)/__fixture/\(hook)?\(full)") else {
             return (nil, nil, "the hook address is not valid", 0)
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = post ? "POST" : "GET"
         let started = Date()
         let done = DispatchSemaphore(value: 0)
-        var out: (Data?, Int?, String?) = (nil, nil, nil)
-        session.dataTask(with: request) { data, response, error in
-            out = (data, (response as? HTTPURLResponse)?.statusCode, error.map { "\($0.localizedDescription) (\(($0 as NSError).code))" })
+        let outcome = Outcome()
+        let task = session.dataTask(with: request) { data, response, error in
+            _ = outcome.finish(
+                data: data,
+                status: (response as? HTTPURLResponse)?.statusCode,
+                error: error.map { "\($0.localizedDescription) (\(($0 as NSError).code))" }
+            )
             done.signal()
-        }.resume()
-        if done.wait(timeout: .now() + 18) == .timedOut { out = (nil, nil, "no answer in 18 s") }
-        return (out.0, out.1, out.2, Date().timeIntervalSince(started))
+        }
+        task.resume()
+        if done.wait(timeout: .now() + 18) == .timedOut {
+            // Give up on this try for good, so it cannot arrive after the next one has been sent.
+            if outcome.abandon("no answer in 18 s") { task.cancel() }
+        }
+        return (outcome.data, outcome.status, outcome.error, Date().timeIntervalSince(started))
     }
 
     /// Calls a hook, and again when the fixture portal does not answer (a busy runner can drop a TLS handshake or a
@@ -282,8 +316,9 @@ enum FixtureHooks {
     @discardableResult
     static func call(_ hook: String, query: String = "", post: Bool = true, file: StaticString = #filePath, line: UInt = #line) -> Data? {
         var last = "no try was made"
+        let callID = UUID().uuidString
         for tryNumber in 1...4 {
-            let result = attempt(hook, query: query, post: post)
+            let result = attempt(hook, query: query, post: post, callID: callID)
             if let status = result.status, (200..<300).contains(status) {
                 if tryNumber > 1 || result.seconds > 3 {
                     let note = "fixture hook \(hook): answered on try \(tryNumber) after \(String(format: "%.1f", result.seconds)) s"
