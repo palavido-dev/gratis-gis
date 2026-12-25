@@ -89,6 +89,9 @@ describe('theme contrast (#1550)', () => {
     it(`${name}: accent ink is readable on the accent`, () => {
       expect(ratio(t['accent-ink']!, t['accent']!)).toBeGreaterThanOrEqual(4.5);
     });
+    it(`${name}: text on a solid danger button reads`, () => {
+      expect(ratio(t['danger-ink']!, t['danger']!)).toBeGreaterThanOrEqual(4.5);
+    });
     it(`${name}: semantic text reads on every surface`, () => {
       expect(lowPairs(t, SURFACES, [1])).toEqual([]);
     });

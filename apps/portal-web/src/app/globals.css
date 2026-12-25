@@ -31,6 +31,7 @@
   --color-success: hsl(var(--success));
   --color-warn: hsl(var(--warn));
   --color-danger: hsl(var(--danger));
+  --color-danger-foreground: hsl(var(--danger-ink));
   --color-info: hsl(var(--info));
   --color-border: hsl(var(--border));
 
@@ -150,6 +151,7 @@
     --success: 158 52% 26%;
     --warn: 32 78% 32%;
     --danger: 355 64% 38%;
+    --danger-ink: 0 0% 100%;
     --info: 201 68% 30%;
     --focus-ring: 177 82% 24%;
     --border: 214 12% 82%;
@@ -176,6 +178,7 @@
     --success: 156 38% 62%;
     --warn: 36 74% 64%;
     --danger: 356 62% 72%;
+    --danger-ink: 216 20% 10%;     /* dark ink on solid red buttons */
     --info: 201 64% 68%;
     --focus-ring: 175 49% 66%;
     --border: 216 8% 22%;
@@ -191,7 +194,7 @@
      (13/15/17), neutral greys with no blue cast, pure black behind
      dark content, and one saturated accent for everything tappable.
      Dark accent #14b8a6 takes dark ink (8.4:1 on it, 6.9:1 as text on
-     #1c1c1e); light accent #0b7a70 takes white ink (5.2:1). */
+     #1c1c1e); light accent (175 84% 24%, #0a7168) takes white ink (5.9:1). */
   .field-theme {
     --font-sans:
       -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI',
