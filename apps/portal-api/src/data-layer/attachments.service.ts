@@ -284,7 +284,8 @@ export class DataLayerAttachmentsService {
       if (opts.sha256 === undefined) {
         throw new BadRequestException('A file that is part of a copy must come with its sha256.');
       }
-      await this.assertCopyJob(itemId, layerId, userId, opts.copyJobId);
+      // A file is marked as part of a copy only while the layer is being copied: after that it is an edit like any other.
+      await this.assertCopyJob(itemId, layerId, userId, opts.copyJobId, true);
     }
     // The prefix alone does not make the key this caller's: attachment
     // URLs carry the key to every download-tier reader, and remove()
@@ -1006,7 +1007,7 @@ export class DataLayerAttachmentsService {
    * Accept a copy job's id only when it is the guarded replace import of the caller's own that wrote this
    * layer's current copy point, and it has succeeded.
    */
-  private async assertCopyJob(itemId: string, layerId: string, userId: string, copyJobId: string): Promise<void> {
+  private async assertCopyJob(itemId: string, layerId: string, userId: string, copyJobId: string, onlyWhileCopying = false): Promise<void> {
     const refuse = (): never => {
       throw new BadRequestException(
         'copyJobId is not the finished copy of this layer that you ran, so these attachments cannot be marked as part of a copy.',
@@ -1018,9 +1019,14 @@ export class DataLayerAttachmentsService {
     });
     if (!job) return refuse();
     const item = await this.prisma.item.findFirst({ where: { id: itemId }, select: { data: true } });
-    const layers = (item?.data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string } }> } | null)?.layers;
-    const point = layers?.find((l) => l.id === layerId)?.copyPoint;
-    if (point?.copyJobId !== copyJobId) return refuse();
+    const layers = (item?.data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string }; moveState?: { state?: string } }> } | null)?.layers;
+    const layer = layers?.find((l) => l.id === layerId);
+    if (layer?.copyPoint?.copyJobId !== copyJobId) return refuse();
+    if (onlyWhileCopying && layer?.moveState?.state !== 'copying') {
+      throw new BadRequestException(
+        'A file is marked as part of a copy only while the layer is being copied. Once the copy is recorded, a new file counts as an edit.',
+      );
+    }
   }
 
   /**
