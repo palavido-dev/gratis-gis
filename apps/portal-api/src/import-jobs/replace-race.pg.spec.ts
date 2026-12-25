@@ -25,6 +25,7 @@ import type { ImportJobsService } from './import-jobs.service.js';
 import type { IngestService } from '../ingest/ingest.service.js';
 import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
 import type { DataLayerTablesService } from '../data-layer/tables.service.js';
+import { ensureImportJobRow } from '../testing/ensure-import-job-row.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -67,6 +68,11 @@ d('replace import racing an online edit', () => {
 
   const point = (x: number) => ({ type: 'Point', coordinates: [x, 2] });
 
+  const row = async (j: ImportJob): Promise<ImportJob> => {
+    await ensureImportJobRow(pool, j);
+    return j;
+  };
+
   function job(mode: 'append' | 'replace'): ImportJob {
     return {
       id: '31000000-0000-4000-8000-000000000010',
@@ -79,6 +85,10 @@ d('replace import racing an online edit', () => {
       idColumn: null,
       guardEdits: false,
       runId: null,
+      cancelRequestedAt: null,
+      copyCommittedAt: null,
+      commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
@@ -133,6 +143,7 @@ d('replace import racing an online edit', () => {
         updateProgress: async () => undefined,
         markSucceeded: async () => undefined,
         markFailed: async () => undefined,
+        markCancelled: async () => undefined,
         zeroInsertedForCancelled: async () => undefined,
         zeroInsertedForFailed: async () => undefined,
       } as unknown as ImportJobsService,
@@ -213,14 +224,14 @@ d('replace import racing an online edit', () => {
   });
 
   it('tombstones a feature edited online while the replace was copying', async () => {
-    await worker([{ properties: { name: 'old' } }]).runJob(job('append'));
+    await worker([{ properties: { name: 'old' } }]).runJob(await row(job('append')));
     const [edited] = [...(await heads()).keys()];
     expect(edited).toBeDefined();
 
     await worker([{ properties: { name: 'new' } }], async () => {
       // Commits on its own connection while the COPY transaction is open.
       await service.updateFeature(ITEM, LAYER, edited!, { properties: { name: 'edited' } }, user);
-    }).runJob(job('replace'));
+    }).runJob(await row(job('replace')));
 
     const after = await heads();
     // The edited feature is gone; only the new file's feature is live.
@@ -240,7 +251,7 @@ d('replace import racing an online edit', () => {
     cancelled = true;
     batchesRead = 0;
     try {
-      await worker([{ properties: { name: 'never' } }], undefined, 50).runJob(job('replace'));
+      await worker([{ properties: { name: 'never' } }], undefined, 50).runJob(await row(job('replace')));
     } finally {
       cancelled = false;
     }

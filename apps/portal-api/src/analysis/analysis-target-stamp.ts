@@ -109,15 +109,21 @@ export async function cancelLinkedImport(
   prisma: {
     importJob: {
       updateMany(args: {
-        where: { id: string; status: { in: Array<'queued' | 'running'> } };
-        data: { status: 'cancelled'; finishedAt: Date };
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
       }): Promise<unknown>;
     };
   },
   importJobId: string,
 ): Promise<void> {
+  // A queued import is cancelled at once; a running one gets a cancel request and ends cancelled only when
+  // its worker has really stopped (the copy may still commit until then).
   await prisma.importJob.updateMany({
-    where: { id: importJobId, status: { in: ['queued', 'running'] } },
+    where: { id: importJobId, status: 'queued' },
     data: { status: 'cancelled', finishedAt: new Date() },
+  });
+  await prisma.importJob.updateMany({
+    where: { id: importJobId, status: 'running', copyCommittedAt: null, cancelRequestedAt: null },
+    data: { cancelRequestedAt: new Date() },
   });
 }
