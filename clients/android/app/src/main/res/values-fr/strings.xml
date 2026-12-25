@@ -140,10 +140,6 @@
     <string name="edit_title">Modifier %1$s</string>
     <string name="edit_no_changes">Rien n\'a été modifié.</string>
     <string name="edit_resumed">Vos modifications non enregistrées de tout à l\'heure sont de retour. Appuyez sur Retour et abandonnez-les pour recommencer.</string>
-    <string name="edit_resume_title">Modifications non enregistrées</string>
-    <string name="edit_resume_body">Vous avez des modifications non enregistrées de ce relevé. Les reprendre, ou recommencer à partir du relevé tel qu\'il est maintenant ?</string>
-    <string name="edit_resume_continue">Reprendre</string>
-    <string name="edit_resume_start_over">Recommencer</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>

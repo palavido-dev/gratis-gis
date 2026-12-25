@@ -1,41 +1,58 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import UIKit
 import XCTest
 @testable import GratisField
 
-/// An edit left unsaved is kept on the phone and offered again when the record's edit is reopened, still based on the
-/// version of the record it began on. Saving or starting over clears it.
+/// An edit left unsaved is kept on the phone, files included, and comes back by itself when the record's edit is opened
+/// again, still based on the version of the record it began on. Saving or a confirmed discard clears it.
 @MainActor
 final class EditDraftTests: XCTestCase {
     private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+    private var tmp: URL!
+
+    override func setUp() async throws {
+        tmp = FileManager.default.temporaryDirectory.appendingPathComponent("editdraft-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    }
 
     private func engine() throws -> FieldEngine { try FieldEngine.load(from: Bundle(for: FieldEngine.self)) }
 
-    private func world() async throws -> (FieldDatabase, FormCaptureSetup) {
+    private let form = #"""
+    {"schemaVersion":1,"id":"f1","title":"T","questions":[
+      {"id":"name","type":"text","label":"Name"},
+      {"id":"pics","type":"photo","label":"Pics"},
+      {"id":"visits","type":"group","label":"Visits","repeat":{"min":0},"children":[{"id":"photo","type":"photo","label":"Photo"}]}]}
+    """#
+
+    private func world() async throws -> (FieldDatabase, FormCaptureSetup, BlobStore) {
         let db = try FieldDatabase()
         let collection = CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal)
         let layer = LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
                                 fieldsJson: "[]", schemaHash: "h1", editingPolicy: "open", addable: true, boundFormItemId: "f1")
         try await db.upsert(collection)
         try await db.upsert(layer)
-        let form = #"{"schemaVersion":1,"id":"f1","title":"T","questions":[{"id":"name","type":"text","label":"Name"}]}"#
         try await db.upsert(FormRecord(id: "f1", schemaJson: form, requiredEngineVersion: nil, cachedAt: "t"))
-        var setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: "feat1",
-                                     geometry: nil, fix: nil)
+        var setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: "feat1", geometry: nil, fix: nil)
         setup.editing = FormEditContext(original: ["name": .string("A")], baseObservationId: "obs1")
-        return (db, setup)
+        return (db, setup, BlobStore(supportDir: tmp, db: db))
     }
 
-    private var key: String {
+    private func png() throws -> Data {
+        try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { c in
+            UIColor.blue.setFill(); c.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }.pngData())
+    }
+
+    private func key(_ scope: AccountScope) -> String {
         EditDraft.key(scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "feat1")
     }
 
-    func testAnEditLeftUnsavedIsOfferedAgainOnTheVersionItBeganOn() async throws {
-        let (db, setup) = try await world()
-        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine())
-        XCTAssertNil(first.resumable, "nothing was left before")
+    func testAnEditLeftUnsavedComesBackOnTheVersionItBeganOn() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertNil(first.message, "nothing was left before")
         first.controller.answer("name", .string("B"))
         await first.leave()
-        let stored = try await db.form(id: key)
+        let stored = try await db.form(id: key(scope))
         let kept = try XCTUnwrap(EditDraft.decode(stored?.schemaJson))
         XCTAssertEqual(kept.answers["name"], .string("B"))
         XCTAssertEqual(kept.original["name"], .string("A"))
@@ -44,36 +61,94 @@ final class EditDraftTests: XCTestCase {
         // The record changed on the portal meanwhile: the screen is opened on the newer version.
         var newer = setup
         newer.editing = FormEditContext(original: ["name": .string("C")], baseObservationId: "obs2")
-        let second = try await FormCaptureModel.prepare(newer, db: db, engine: try engine())
-        XCTAssertNotNil(second.resumable, "the earlier edit is offered")
-        XCTAssertEqual(second.controller.snapshot.response["name"], .string("C"), "the form opens as the record is")
-        await second.resumeEdit()
+        let second = try await FormCaptureModel.prepare(newer, db: db, engine: try engine(), blobs: store)
+        XCTAssertEqual(second.message, String(localized: "edit_resumed"))
         XCTAssertEqual(second.controller.snapshot.response["name"], .string("B"), "the person's answer is back")
         XCTAssertEqual(second.setup.editing?.baseObservationId, "obs1", "still based on the version it began on")
         XCTAssertEqual(second.setup.editing?.original["name"], .string("A"))
-        XCTAssertNil(second.resumable)
-    }
-
-    func testStartingOverClearsTheKeptEdit() async throws {
-        let (db, setup) = try await world()
-        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine())
-        first.controller.answer("name", .string("B"))
-        await first.leave()
-        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine())
-        XCTAssertNotNil(second.resumable)
-        await second.startOver()
-        XCTAssertNil(second.resumable)
-        let gone = try await db.form(id: key)
-        XCTAssertNil(gone)
-        let third = try await FormCaptureModel.prepare(setup, db: db, engine: try engine())
-        XCTAssertNil(third.resumable)
     }
 
     func testAnEditThatWasNotTouchedKeepsNothing() async throws {
-        let (db, setup) = try await world()
-        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine())
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
         await first.leave()
-        let stored = try await db.form(id: key)
+        let stored = try await db.form(id: key(scope))
         XCTAssertNil(stored)
+    }
+
+    func testAnotherPersonOnTheSamePhoneSeesNothingOfIt() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        first.controller.answer("name", .string("B"))
+        await first.leave()
+        var other = setup
+        other.scope = AccountScope(userId: "u2", portal: scope.portal)
+        let second = try await FormCaptureModel.prepare(other, db: db, engine: try engine(), blobs: store)
+        XCTAssertNil(second.message)
+        XCTAssertEqual(second.controller.snapshot.response["name"], .string("A"), "the record as it is")
+        let theirs = try await db.form(id: key(other.scope))
+        XCTAssertNil(theirs)
+    }
+
+    func testNewFilesAtTheTopLevelAndInAnEntryAreKeptAndBothGoWhenTheEditIsSaved() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let top = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [top.record.id], facts: [top.record.id: top.facts])
+        first.controller.answer("visits", .array([.object([:])]))
+        let inEntry = try await support.add(questionKey: "visits[0].photo", image: try png())
+        first.controller.setBlobs("visits[0].photo", ids: [inEntry.record.id], facts: [inEntry.record.id: inEntry.facts])
+        await first.leave()
+
+        for id in [top.record.id, inEntry.record.id] {
+            let row = try await db.blob(id: id)
+            XCTAssertEqual(row?.state, BlobStates.held, "the file stays on the phone with the edit")
+        }
+        // A launch sweep far in the future still leaves them: a kept edit names them.
+        let far = ISO8601DateFormatter().string(from: Date().addingTimeInterval(30 * 24 * 3600))
+        let swept = try await db.orphanedFormBlobIds(before: far)
+        XCTAssertFalse(swept.contains(top.record.id) || swept.contains(inEntry.record.id))
+
+        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertEqual(second.message, String(localized: "edit_resumed"))
+        XCTAssertTrue(second.controller.snapshot.response["pics"]?.jsonString.contains(top.record.id) == true)
+        XCTAssertTrue(second.controller.snapshot.response["visits"]?.jsonString.contains(inEntry.record.id) == true)
+        let stillThere = try await db.blob(id: top.record.id)
+        XCTAssertNotNil(stillThere, "opening it again does not clear its files")
+
+        let saved = await second.submit()
+        XCTAssertTrue(saved, "saved on the version it began on")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.count, 1)
+        XCTAssertEqual(queued.first?.baseObservationId, "obs1")
+        for id in [top.record.id, inEntry.record.id] {
+            let row = try await db.blob(id: id)
+            XCTAssertNotNil(row, "both files are still there for the drain")
+            XCTAssertNotEqual(row?.state, BlobStates.held, "and released to be sent with the edit")
+        }
+        let gone = try await db.form(id: key(scope))
+        XCTAssertNil(gone, "saved: nothing is kept")
+    }
+
+    func testAConfirmedDiscardRemovesTheEditAndItsFiles() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let top = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [top.record.id], facts: [top.record.id: top.facts])
+        await first.leave()
+        let kept = try await db.form(id: key(scope))
+        XCTAssertNotNil(kept)
+
+        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        second.discardEdit()
+        await second.leave()
+        let gone = try await db.form(id: key(scope))
+        XCTAssertNil(gone)
+        let file = try await db.blob(id: top.record.id)
+        XCTAssertNil(file, "its files go with it")
+        let third = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertNil(third.message)
     }
 }

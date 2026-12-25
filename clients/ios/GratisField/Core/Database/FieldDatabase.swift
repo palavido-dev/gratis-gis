@@ -861,6 +861,7 @@ final class FieldDatabase {
         try String.fetchAll(db, sql: """
             SELECT id FROM blob WHERE fieldKey IS NOT NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft) AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue)
+            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/' AND instr(form.schemaJson, blob.id) > 0)
             """, arguments: [before])
     }
 
@@ -874,6 +875,7 @@ final class FieldDatabase {
         try String.fetchAll(db, sql: """
             SELECT id FROM blob WHERE fieldKey IS NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft)
+            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/' AND instr(form.schemaJson, blob.id) > 0)
             """, arguments: [before])
     }
 

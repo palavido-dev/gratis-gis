@@ -100,7 +100,9 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
    * again. The age keeps a restored edit's files safe. Returns how many went.
    */
   suspend fun sweepOrphanedHeld(olderThan: java.time.Instant): Int {
-    val rows = db.blobs().staleHeld(olderThan.toString())
+    // A file an unsaved edit that was kept on the phone names stays with it.
+    val kept = db.forms().withPrefix("editdraft/").map { it.schemaJson }
+    val rows = db.blobs().staleHeld(olderThan.toString()).filter { row -> kept.none { it.contains(row.id) } }
     for (row in rows) delete(row.id)
     return rows.size
   }

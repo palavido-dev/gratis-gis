@@ -148,10 +148,6 @@
     <string name="edit_title">Edit %1$s</string>
     <string name="edit_no_changes">Nothing was changed.</string>
     <string name="edit_resumed">Your earlier unsaved changes to this record are back. Press Back and discard them to start over.</string>
-    <string name="edit_resume_title">Unsaved changes</string>
-    <string name="edit_resume_body">You have unsaved changes to this record from earlier. Keep editing them, or start over from the record as it is now?</string>
-    <string name="edit_resume_continue">Keep editing</string>
-    <string name="edit_resume_start_over">Start over</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>

@@ -214,6 +214,33 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aPhotoTakenInAnUnfinishedEditIsStillThereAfterTheAppClosesAndGoesWhenSaved() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    // The app closes with the edit unfinished, and opens again: the photo is still held for it.
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the photo released to be sent") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state != BlobStates.HELD }
+    flow.waitFor(what = "the draft gone once saved") { drafts().isEmpty() }
+  }
+
+  @Test
   fun anEditThatIsDiscardedLeavesNoDraft() {
     openMap()
     tapFirstPoint()

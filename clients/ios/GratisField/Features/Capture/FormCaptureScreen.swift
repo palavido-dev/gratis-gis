@@ -54,8 +54,10 @@ struct FormCaptureScreen: View {
                     submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
                     onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
                     onClose: onDone,
-                    // An edit keeps no draft, so it has nothing to discard: Back asks before leaving a changed form.
+                    
                     onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,
+                    // An edit is kept when the screen is left; Back asks, and a confirmed discard throws it away.
+                    onDiscardEdit: model.setup.editing == nil ? nil : { model.discardEdit() },
                     voiceSession: voiceSession, onNextPoint: onNextPoint,
                     voiceStopped: voiceStopped, onStopShown: onStopShown)
             }
@@ -85,13 +87,6 @@ struct FormCaptureScreen: View {
             if let w = model.accuracyWarning {
                 Text(String(format: String(localized: "capture_accuracy_body"), CaptureOverlay.metres(w.fix.accuracyM), CaptureOverlay.metres(w.requiredM)))
             }
-        }
-        // An edit an earlier visit left unsaved: keep editing it, or start over from the record as it is.
-        .alert(String(localized: "edit_resume_title"), isPresented: Binding(get: { model.resumable != nil }, set: { _ in })) {
-            Button(String(localized: "edit_resume_continue")) { Task { await model.resumeEdit() } }
-            Button(String(localized: "edit_resume_start_over"), role: .destructive) { Task { await model.startOver() } }
-        } message: {
-            Text(String(localized: "edit_resume_body"))
         }
         // A placed record whose location does not decide its parent: which one is it?
         .sheet(item: Binding(get: { model.parentAsk }, set: { if $0 == nil { model.chooseParent(nil) } })) { ask in

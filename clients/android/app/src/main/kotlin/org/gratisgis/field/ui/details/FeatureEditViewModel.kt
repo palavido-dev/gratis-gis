@@ -149,7 +149,11 @@ class FeatureEditViewModel(
 
   private suspend fun load() {
     try {
-      val current = loader.load(ref) ?: error(app.getString(R.string.details_missing))
+      val current = loader.load(ref) ?: run {
+        // A record that is gone has no use for an edit kept for it.
+        app.accountScope()?.let { EditDrafts.keep(app.db, EditDrafts.key(it, ref), null) }
+        error(app.getString(R.string.details_missing))
+      }
       // An edit left unsaved when the screen or the app closed comes back, with the version of the record it began on.
       val key = EditDrafts.key(current.account, ref)
       draftKey = key

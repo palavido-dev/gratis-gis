@@ -140,10 +140,6 @@
     <string name="edit_title">%1$s bearbeiten</string>
     <string name="edit_no_changes">Es wurde nichts geändert.</string>
     <string name="edit_resumed">Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen.</string>
-    <string name="edit_resume_title">Nicht gespeicherte Änderungen</string>
-    <string name="edit_resume_body">Sie haben nicht gespeicherte Änderungen an diesem Datensatz. Weiterbearbeiten oder mit dem Datensatz in seinem jetzigen Stand neu beginnen?</string>
-    <string name="edit_resume_continue">Weiterbearbeiten</string>
-    <string name="edit_resume_start_over">Neu beginnen</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d Foto</item>
         <item quantity="other">%1$d Fotos</item>

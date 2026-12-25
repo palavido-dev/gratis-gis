@@ -100,10 +100,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway (flagged).
     @Published private(set) var accuracyWarning: AccuracyWarning?
     private var persistTask: Task<Void, Never>?
-    /// An edit of this record that an earlier visit left unsaved: offered when the form opens, taken or dropped by the person.
-    @Published private(set) var resumable: EditDraft?
-    /// The engine version the form opened under, for opening it again on a kept edit.
-    private var openVersion: Int?
+    /// The person confirmed throwing the edit away: leaving then removes what it kept, files included.
+    private var editDiscarded = false
     /// A placed record whose parent its location does not decide: the sheet asks which one.
     @Published private(set) var parentAsk: ParentAsk?
     private var parentAnswer: CheckedContinuation<ParentCandidate?, Never>?
@@ -130,6 +128,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                         deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
                         classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
         var setup = setup
+        // An edit left unsaved comes back by itself, on the version of the record it began on (the form then judges
+        // the person's changes against that version, so a record changed meanwhile is caught when it is saved).
+        var resumed: EditDraft?
+        if setup.editing != nil, draft == nil,
+           let kept = EditDraft.decode(try? await db.form(id: EditDraft.key(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId))?.schemaJson) {
+            resumed = kept
+            setup.editing = FormEditContext(original: kept.original, baseObservationId: kept.base)
+        }
         // The class tapped in the Collect list rides in the setup, so the early draft below keeps it too.
         if setup.editing == nil, setup.classPreset == nil { setup.classPreset = classPreset }
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
@@ -177,12 +183,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
         }
         // Files a queued record still holds on this phone (not in its answers until it is sent) show in its edit form.
-        var openAnswers = setup.editing?.original
+        var openAnswers = resumed?.answers ?? setup.editing?.original
         if blobs != nil, setup.editing != nil, !session.blobIds.isEmpty || !session.entryBlobQuestionIds.isEmpty {
             let held = await HeldFiles.load(db: db, scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                                             layerKey: setup.layer.layerKey, globalId: setup.featureId, includeHeld: false)
             if !held.isEmpty {
-                openAnswers = held.merged(into: setup.editing?.original ?? [:])
+                if resumed == nil { openAnswers = held.merged(into: setup.editing?.original ?? [:]) }
                 model.sentFileIds = held.allIds
                 for (id, name) in held.names {
                     if let row = try? await db.blob(id: id) { session.blobFacts[id] = BlobFacts(fileName: name, mimeType: row.mimeType, sizeBytes: row.sizeBytes) }
@@ -202,7 +208,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // never saved are not this one's.
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
-            await support.deleteHeld()
+            // A kept edit's files stay with it; any held from an edit nobody kept are not this one's.
+            if resumed == nil { await support.deleteHeld() }
             model.attachmentSupport = support
             if hasFileQuestions { model.photos = support }
             // An entry removed from the form takes the files held for it in this edit with it.
@@ -258,9 +265,17 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
             model.watch()
         } else {
-            // An edit left unsaved is offered again: the form opens as the record is, and the person takes it or starts over.
-            model.openVersion = requiredVersion
-            if controller.ready, let kept = EditDraft.decode(try? await db.form(id: model.editDraftKey)?.schemaJson) { model.resumable = kept }
+            if resumed != nil {
+                controller.markTouched()
+                model.message = String(localized: "edit_resumed")
+                // The engine checks a file's size and type from what the device knows, so the kept edit's files are read in.
+                if let support = model.attachmentSupport, let answers = resumed?.answers {
+                    for slot in session.blobSlots(answers) {
+                        let ids = AnswerCodec.toBlobIds(ResponsePath.get(answers, slot.path))
+                        if !ids.isEmpty { for (k, v) in await support.facts(ids) { session.blobFacts[k] = v } }
+                    }
+                }
+            }
             model.watch()
         }
         return model
@@ -449,34 +464,15 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                       layerKey: setup.layer.layerKey, globalId: setup.featureId)
     }
 
-    /// Keep the edit in progress, so it is still there after the app closes. Files taken in the edit are held only until it
-    /// ends, so a kept edit names none of them; one that has new files in an entry of a repeating group is not kept.
+    /// Keep the edit in progress, so it is still there after the app closes. The files taken in it stay held with it.
     private func persistEdit() async {
-        guard !closed, controller.ready, resumable == nil, let editing = setup.editing, controller.touched else { return }
-        var response = controller.snapshot.response
-        for q in controller.session.blobIds {
-            guard case .array(let items)? = response[q] else { continue }
-            let kept = items.filter { if case .string(let id) = $0 { return sentFileIds.contains(id) } else { return true } }
-            if kept.isEmpty { response.removeValue(forKey: q) } else { response[q] = .array(kept) }
-        }
-        if PendingFiles.all(.object(response)).contains(where: { !sentFileIds.contains($0) }) { return }
-        let draft = EditDraft(answers: response, original: editing.original, base: editing.baseObservationId)
+        guard !closed, controller.ready, let editing = setup.editing, controller.touched else { return }
+        let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId)
         try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
     }
 
-    /// Take the edit an earlier visit left: the form opens on its answers, still based on the version it began on.
-    func resumeEdit() async {
-        guard let kept = resumable else { return }
-        resumable = nil
-        setup.editing = FormEditContext(original: kept.original, baseObservationId: kept.base)
-        await controller.reopen(kept.answers, requiredEngineVersion: openVersion)
-    }
-
-    /// Drop the edit an earlier visit left; the form stays as the record is now.
-    func startOver() async {
-        resumable = nil
-        try? await db.deleteForm(id: editDraftKey)
-    }
+    /// The person confirmed leaving without saving: what the edit kept goes with it when the screen closes.
+    func discardEdit() { editDiscarded = true }
 
     func persist() async {
         if setup.editing != nil { await persistEdit(); return }
@@ -549,11 +545,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         chooseParent(nil)
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
-            if !submitted { await attachmentSupport?.deleteHeld() }
-            // What was typed in the last moments is kept with the rest, so the edit can be offered again.
-            if !submitted {
-                sub?.cancel()
-                await persistTask?.value
+            sub?.cancel()
+            await persistTask?.value
+            if submitted {
+                // Saved: nothing is kept.
+            } else if editDiscarded || !controller.touched {
+                // Thrown away, or never changed: the files taken for it go, and so does anything it kept.
+                await attachmentSupport?.deleteHeld()
+                try? await db.deleteForm(id: editDraftKey)
+            } else {
+                // Left unsaved: the edit and its files stay, and come back when the record's edit is opened again.
                 await persist()
             }
             closed = true
