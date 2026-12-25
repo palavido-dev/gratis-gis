@@ -369,21 +369,29 @@ final class FieldDatabase {
     /// pick list waits for it. nil when none is running (tests), which reads as done.
     var pickListsMigrated: Task<Bool, Never>?
 
+    /// What became of a clip put into a record's stored state.
+    enum ClipPlace: Equatable {
+        case added
+        /// The record has no draft and no kept edit (or its kept edit cannot be read, or the entry changed): the clip has no home.
+        case nowhere
+        /// The record may well exist but could not be judged (its draft cannot be read): the file stays.
+        case keep
+    }
+
     /// Put a clip's id into the stored draft (a new record) or kept edit (an edit) of its record, in ONE write, so it cannot
-    /// race another writer. False when there is nowhere to put it, or the entry it was recorded for is no longer the same one.
-    /// A kept edit that cannot be read is left exactly as it is. Android `LateClips`.
+    /// race another writer. A database error is thrown: the caller keeps the file then. Android `LateClips`.
     func addClipToStored(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
-                         path: String, counts: [String: Int], blobId: String) async throws -> Bool {
+                         path: String, counts: [String: Int], blobId: String) async throws -> ClipPlace {
         try await queue.write { db in
             let now = QueueDrain.stamp(Date())
             if var draft = try DraftRecord.fetchOne(db, key: globalId), scope.ownsDraft(draft), draft.collectionId == collectionId,
-               draft.dataLayerId == dataLayerId, draft.layerKey == layerKey,
-               case .object(let answers)? = JSONValue.parse(draft.responseJson),
-               let next = LateClips.withClip(answers, path: path, counts: counts, blobId: blobId) {
+               draft.dataLayerId == dataLayerId, draft.layerKey == layerKey {
+                guard case .object(let answers)? = JSONValue.parse(draft.responseJson) else { return .keep }
+                guard let next = LateClips.withClip(answers, path: path, counts: counts, blobId: blobId) else { return .nowhere }
                 draft.responseJson = JSONValue.object(next).jsonString
                 draft.updatedAt = now
                 try draft.save(db)
-                return true
+                return .added
             }
             let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
             if var row = try FormRecord.fetchOne(db, key: key), var kept = EditDraft.decode(row.schemaJson),
@@ -392,9 +400,9 @@ final class FieldDatabase {
                 row.schemaJson = kept.json
                 row.cachedAt = now
                 try row.save(db)
-                return true
+                return .added
             }
-            return false
+            return .nowhere
         }
     }
 

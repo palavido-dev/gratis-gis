@@ -3,6 +3,7 @@ import XCTest
 @testable import GratisField
 
 /// A recording that finishes after its form was left (Android `LateClipsTest`).
+@MainActor
 final class LateClipTests: XCTestCase {
     private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
 
@@ -13,8 +14,12 @@ final class LateClipTests: XCTestCase {
                     updatedAt: "2026-12-25T10:00:00Z", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil)
     }
 
-    private func add(_ db: FieldDatabase, path: String = "memo", counts: [String: Int] = [:], id: String = "clip") async throws -> Bool {
+    private func place(_ db: FieldDatabase, path: String = "memo", counts: [String: Int] = [:], id: String = "clip") async throws -> FieldDatabase.ClipPlace {
         try await db.addClipToStored(scope: scope, collectionId: "c", dataLayerId: "dl", layerKey: "pts", globalId: "g1", path: path, counts: counts, blobId: id)
+    }
+
+    private func add(_ db: FieldDatabase, path: String = "memo", counts: [String: Int] = [:], id: String = "clip") async throws -> Bool {
+        try await place(db, path: path, counts: counts, id: id) == .added
     }
 
     func testAClipGoesIntoTheStoredDraftOfItsRecord() async throws {
@@ -89,5 +94,106 @@ final class LateClipTests: XCTestCase {
         let response = answers(#"{"visits":[{"a":1},{"a":2}],"top":"x"}"#)
         XCTAssertEqual(LateClips.entryCounts(response, path: "visits[1].memo"), ["visits": 2])
         XCTAssertEqual(LateClips.entryCounts(response, path: "top"), [:])
+    }
+
+    func testADraftThatCannotBeReadIsNotNowhereToPutIt() async throws {
+        let db = try FieldDatabase()
+        try await db.saveDraft(draft("not json"))
+        let placed = try await place(db)
+        XCTAssertEqual(placed, .keep, "the record exists: the recording must not be thrown away")
+    }
+
+    func testAnEntryThatChangedIsNowhereToPutIt() async throws {
+        let db = try FieldDatabase()
+        try await db.saveDraft(draft(#"{"visits":[{"note":"a"}]}"#))
+        let placed = try await place(db, path: "visits[0].memo", counts: ["visits": 2])
+        XCTAssertEqual(placed, .nowhere)
+    }
+
+    // MARK: with a form model
+
+    private let formText = """
+    {"schemaVersion":1,"id":"f1","title":"T","questions":[
+      {"id":"name","type":"text","label":"Name"},
+      {"id":"memo","type":"audio","label":"Memo"}]}
+    """
+
+    private func open(_ db: FieldDatabase) async throws -> (FormCaptureModel, PhotoSupport) {
+        let collection = CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal)
+        let layer = LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                fieldsJson: "[]", schemaHash: "h1", editingPolicy: "open", addable: true, boundFormItemId: "f1")
+        try await db.upsert(collection)
+        try await db.upsert(layer)
+        try await db.upsert(FormRecord(id: "f1", schemaJson: formText, requiredEngineVersion: nil, cachedAt: "t"))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("late-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let store = BlobStore(supportDir: dir, db: db)
+        let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: "g1",
+                                     geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
+        let m = try await FormCaptureModel.prepare(setup, db: db, engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self)), blobs: store)
+        let support = try XCTUnwrap(m.photos)
+        support.environment.currentScope = { self.scope }
+        support.formIsOpen = { [weak m] in m?.isOpen ?? false }
+        OpenRecords.shared.register(m.openKey, m)
+        return (m, support)
+    }
+
+    private func clip(_ support: PhotoSupport) async throws -> (String, BlobFacts) {
+        let added = try await support.addFile(questionKey: "memo", data: Data([1, 2, 3]), fileName: "a.m4a", mimeType: "audio/mp4")
+        return (added.record.id, added.facts)
+    }
+
+    func testAReopenedFormTakesTheClipIntoItsOwnAnswersNotTheStoredDraft() async throws {
+        let db = try FieldDatabase()
+        let (m, support) = try await open(db)
+        let (id, facts) = try await clip(support)
+        // The recording was started in an earlier form of this record, which is gone: this one is open now.
+        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        XCTAssertTrue(added)
+        XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(m.controller.snapshot.response, "memo")), [id])
+        let stored = try await db.draft(id: "g1")
+        XCTAssertFalse(stored?.responseJson.contains(id) ?? false, "not into the draft behind the open form, where its next save would overwrite it")
+    }
+
+    func testAClipThatEndsAfterTheFormClosedGoesToTheStoredDraft() async throws {
+        let db = try FieldDatabase()
+        let (m, support) = try await open(db)
+        let (id, facts) = try await clip(support)
+        await m.leave()
+        XCTAssertFalse(m.isOpen)
+        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        XCTAssertTrue(added)
+        let stored = try await db.draft(id: "g1")
+        XCTAssertTrue(stored?.responseJson.contains(id) ?? false)
+    }
+
+    func testLeavingWaitsForAClipStillBeingSaved() async throws {
+        let db = try FieldDatabase()
+        let (m, _) = try await open(db)
+        OpenRecords.shared.clipStarted(m.openKey)
+        var ended = false
+        Task { try? await Task.sleep(nanoseconds: 300_000_000); ended = true; OpenRecords.shared.clipEnded(m.openKey) }
+        await m.leave()
+        XCTAssertTrue(ended, "leave waits for the clip, so it arrives in an open form")
+    }
+
+    func testAClipWithNowhereToGoIsRemovedAndTheUserToldButAnUnreadableDraftKeepsIt() async throws {
+        let db = try FieldDatabase()
+        let (m, support) = try await open(db)
+        let (id, facts) = try await clip(support)
+        await m.leave()
+        // The record is gone (sent or discarded).
+        try await db.deleteDraft(id: "g1")
+        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        XCTAssertFalse(added)
+        let gone = try await db.blob(id: id)
+        XCTAssertNil(gone)
+
+        let (id2, facts2) = try await clip(support)
+        try await db.saveDraft(draft("not json"))
+        let kept = await support.addLateClip(id2, facts: facts2, path: "memo", counts: [:])
+        XCTAssertFalse(kept)
+        let still = try await db.blob(id: id2)
+        XCTAssertNotNil(still, "an unreadable draft is not proof the record is gone")
     }
 }

@@ -58,4 +58,23 @@ final class OpenRecords {
     }
 
     func model(for key: String) -> FormCaptureModel? { open[key]?.model }
+
+    // MARK: clips still being saved
+
+    private var saving: [String: Int] = [:]
+
+    /// A recording of this record has stopped and is being saved. Every start is paired with an end.
+    func clipStarted(_ key: String) { saving[key, default: 0] += 1 }
+
+    func clipEnded(_ key: String) {
+        let left = (saving[key] ?? 1) - 1
+        saving[key] = left > 0 ? left : nil
+    }
+
+    /// Wait until no clip of this record is being saved, for at most `seconds`. A form calls this before it leaves or
+    /// submits, so a clip just recorded arrives in an open form (Android `awaitShots`).
+    func awaitClips(_ key: String, seconds: Double = 10) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while (saving[key] ?? 0) > 0, Date() < deadline { try? await Task.sleep(nanoseconds: 50_000_000) }
+    }
 }

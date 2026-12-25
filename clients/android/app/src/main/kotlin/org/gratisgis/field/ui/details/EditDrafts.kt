@@ -49,21 +49,50 @@ object EditDrafts {
 
   /** Write [draft], or remove the row when it is null. Writes go one after another, so the last one wins. */
   fun keep(db: FieldDatabase, key: String, draft: Draft?) {
+    scope.launch { runCatching { write(db, key, draft) } }
+  }
+
+  private suspend fun write(db: FieldDatabase, key: String, draft: Draft?) {
+    if (draft == null) {
+      db.forms().delete(key)
+    } else {
+      val text = buildJsonObject {
+        put("edit", JsonPrimitive(draft.edit))
+        put("base", draft.base?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+        put("properties", draft.properties)
+        put("schemaHash", draft.schemaHash?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+      }.toString()
+      db.forms().upsert(FormEntity(id = key, schemaJson = text, requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+    }
+  }
+
+  /** What [update] came to. */
+  enum class Update { Changed, Missing, Unreadable, Refused }
+
+  /**
+   * Read the kept edit, let [change] make the new one, and write it, all inside ONE job of the single writer queue, so no
+   * other write to this edit can come between the read and the write. [change] returns null to refuse. A database error
+   * is thrown to the caller; nothing is written then.
+   */
+  suspend fun update(db: FieldDatabase, key: String, change: (Draft) -> Draft?): Update {
+    val done = kotlinx.coroutines.CompletableDeferred<Update>()
     scope.launch {
-      runCatching {
-        if (draft == null) {
-          db.forms().delete(key)
-        } else {
-          val text = buildJsonObject {
-            put("edit", JsonPrimitive(draft.edit))
-            put("base", draft.base?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
-            put("properties", draft.properties)
-            put("schemaHash", draft.schemaHash?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
-          }.toString()
-          db.forms().upsert(FormEntity(id = key, schemaJson = text, requiredEngineVersion = null, cachedAt = Instant.now().toString()))
-        }
+      try {
+        done.complete(
+          when (val found = find(db, key)) {
+            Found.None -> Update.Missing
+            Found.Unreadable -> Update.Unreadable
+            is Found.Readable -> {
+              val next = change(found.draft)
+              if (next == null) Update.Refused else { write(db, key, next); Update.Changed }
+            }
+          },
+        )
+      } catch (t: Throwable) {
+        done.completeExceptionally(t)
       }
     }
+    return done.await()
   }
 
   suspend fun find(db: FieldDatabase, key: String): Found {

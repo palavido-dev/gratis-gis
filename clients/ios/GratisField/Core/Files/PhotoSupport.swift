@@ -126,23 +126,34 @@ final class PhotoSupport {
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 
-    /// A recording that finished after its form was left: into the same record's form if it was reopened meanwhile,
-    /// otherwise into its stored draft or kept edit. With nowhere to put it the clip is removed (after a sign-out it stays
-    /// with its account) and the person is told. Returns whether the clip was added.
+    /// The key of this form's record in `OpenRecords`.
+    var recordKey: String { OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId) }
+
+    /// A recording that finished after its form was left: into the same record's form if it was reopened meanwhile (waiting
+    /// for that form to finish loading), otherwise into its stored draft or kept edit. With nowhere to put it the clip is
+    /// removed, and the person is told. A clip is removed ONLY when its record is known to have nowhere to put it: after an
+    /// error, or after a sign-out, the file stays (with its account) and the person is told. Returns whether it was added.
     @MainActor
     func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, counts: [String: Int]) async -> Bool {
-        let key = OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)
-        if let open = OpenRecords.shared.model(for: key), open.takeLateClip(path: path, blobId: blobId, facts: facts, counts: counts) { return true }
+        if let open = OpenRecords.shared.model(for: recordKey), open.isOpen {
+            if await open.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) { return true }
+            // The reopened form is a different state (another entry now): not the stored draft behind it either.
+            await removeFiles([blobId])
+            environment.notify(String(localized: "audio_not_added"))
+            return false
+        }
         // Signed out, or someone else signed in: the clip stays with its account.
         let current = await environment.currentScope()
-        var added = false
         if current == scope {
-            added = (try? await db.addClipToStored(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
-                                                    globalId: featureId, path: path, counts: counts, blobId: blobId)) ?? false
-            if !added { await removeFiles([blobId]) }
+            switch try? await db.addClipToStored(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
+                                                 globalId: featureId, path: path, counts: counts, blobId: blobId) {
+            case .added?: return true
+            case .nowhere?: await removeFiles([blobId])
+            case .keep?, nil: break
+            }
         }
-        if !added { environment.notify(String(localized: "audio_not_added")) }
-        return added
+        environment.notify(String(localized: "audio_not_added"))
+        return false
     }
 
     /// Not while the drain is sending it: a file mid-upload is left to the send.

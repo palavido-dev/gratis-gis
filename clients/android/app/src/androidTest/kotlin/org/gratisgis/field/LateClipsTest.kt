@@ -135,4 +135,33 @@ class LateClipsTest {
     assertEquals(listOf(row.id), visits[1].jsonObject["voice"]!!.jsonArray.map { (it as JsonPrimitive).content })
     assertNull("the other entry has none", visits[0].jsonObject["voice"])
   }
+
+  @Test
+  fun aDraftThatCannotBeReadKeepsTheClipAndItsRow() = runBlocking(Dispatchers.IO) {
+    app.db.drafts().upsert(draft("rec-5", "not json"))
+    val t = target("rec-5")
+    val row = clip(t)
+    // Not "nowhere to put it": the record exists, so the recording must not be thrown away.
+    assertFalse(late.add(t, row.id))
+    assertNotNull(app.db.blobs().get(row.id))
+    assertEquals("not json", app.db.drafts().get("rec-5")?.responseJson)
+  }
+
+  @Test
+  fun aKeptEditIsReadAndWrittenInOneStepOfItsQueue() = runBlocking(Dispatchers.IO) {
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-9")
+    val key = EditDrafts.key(me, ref)
+    val first = EditDrafts.Draft("""{"answers":{"name":"a"}}""", "obs", JsonObject(emptyMap()))
+    EditDrafts.keep(app.db, key, first)
+    // A newer save queued before the late write is what the late write starts from, never an older copy.
+    EditDrafts.keep(app.db, key, first.copy(edit = """{"answers":{"name":"newer"}}"""))
+    val result = EditDrafts.update(app.db, key) { it.copy(edit = it.edit.replace("}}", ",\"x\":\"y\"}}")) }
+    assertEquals(EditDrafts.Update.Changed, result)
+    val now = (EditDrafts.find(app.db, key) as EditDrafts.Found.Readable).draft
+    assertTrue(now.edit, now.edit.contains("newer") && now.edit.contains("\"x\""))
+    assertEquals(EditDrafts.Update.Refused, EditDrafts.update(app.db, key) { null })
+    EditDrafts.keep(app.db, key, null)
+    EditDrafts.settle()
+    assertEquals(EditDrafts.Update.Missing, EditDrafts.update(app.db, key) { it })
+  }
 }

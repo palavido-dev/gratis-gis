@@ -115,6 +115,8 @@ fun AudioRecorderScreen(
         added = AudioDelivery.deliver(results, shot, target, row.id, late)
       } catch (t: Throwable) {
         problem = R.string.audio_save_failed
+        // The person is told even if this screen is gone (the Toast below).
+        added = false
       } finally {
         results.shotEnded(target.recordKey, shot)
       }
@@ -230,6 +232,12 @@ object AudioDelivery {
    * reopened meanwhile), otherwise through [late]. Never into another record's form: the holder is shared, and a
    * clip is only added when the open record is the one it started on.
    */
-  suspend fun deliver(results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink): Boolean =
-    results.addIfOpen(shot, target.recordKey, target.questionKey, blobId) || late.add(target, blobId)
+  suspend fun deliver(results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink): Boolean {
+    if (results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)) return true
+    if (!late.add(target, blobId)) return false
+    // The record's form may have been reopened (and read its stored state) while the clip was being written there:
+    // it takes the clip too. The same id twice is a no-op.
+    results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)
+    return true
+  }
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.formcapture
 
+import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,50 +30,67 @@ import java.time.Instant
  */
 class LateClips(private val app: FieldApplication) : AudioLateSink {
 
+  /** What became of one clip. Only [Nowhere] removes the file: an error, or a signed-out owner, never does. */
+  private enum class Placed { Added, Nowhere, Keep }
+
   override suspend fun add(target: PhotoTarget, blobId: String): Boolean = withContext(Dispatchers.IO) {
     lock.withLock {
-      val row = app.db.blobs().get(blobId) ?: return@withLock false
-      val owner = AccountScope(row.ownerUserId ?: return@withLock false, row.portal ?: return@withLock false)
-      // Signed out, or someone else signed in: the clip stays with its account and the person is told.
-      if (app.accountScope() != owner) return@withLock false
-      val added = runCatching { intoDraft(owner, target, blobId) || intoKeptEdit(owner, target, blobId) }.getOrDefault(false)
-      if (!added) app.blobStore.delete(blobId)
-      added
+      val placed = try {
+        place(target, blobId)
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Throwable) {
+        // The record may well still exist: the file and its row stay, and the person is told.
+        Placed.Keep
+      }
+      if (placed == Placed.Nowhere) app.blobStore.delete(blobId)
+      placed == Placed.Added
     }
   }
 
-  /** A new record's draft: the draft row's id is the record's id. */
-  private suspend fun intoDraft(owner: AccountScope, target: PhotoTarget, blobId: String): Boolean {
-    val draft = app.db.drafts().get(target.globalId)
-      ?.takeIf { owner.ownsDraft(it) && it.collectionId == target.collectionId && it.dataLayerId == target.dataLayerId && it.layerKey == target.layerKey }
-      ?: return false
-    val answers = Json.parseToJsonElement(draft.responseJson) as? JsonObject ?: return false
-    val next = withClip(answers, target, blobId) ?: return false
+  private suspend fun place(target: PhotoTarget, blobId: String): Placed {
+    val row = app.db.blobs().get(blobId) ?: return Placed.Keep
+    val owner = AccountScope(row.ownerUserId ?: return Placed.Keep, row.portal ?: return Placed.Keep)
+    // Signed out, or someone else signed in: the clip stays with its account and the person is told.
+    if (app.accountScope() != owner) return Placed.Keep
+    return when (intoDraft(owner, target, blobId)) {
+      EditDrafts.Update.Changed -> Placed.Added
+      EditDrafts.Update.Missing -> if (intoKeptEdit(owner, target, blobId) == EditDrafts.Update.Changed) Placed.Added else Placed.Nowhere
+      EditDrafts.Update.Unreadable -> Placed.Keep
+      EditDrafts.Update.Refused -> Placed.Nowhere
+    }
+  }
+
+  /** A new record's draft: the draft row's id is the record's id. Read and written in one transaction. */
+  private suspend fun intoDraft(owner: AccountScope, target: PhotoTarget, blobId: String): EditDrafts.Update = app.db.withTransaction {
+    val draft = app.db.drafts().get(target.globalId) ?: return@withTransaction EditDrafts.Update.Missing
+    if (!(owner.ownsDraft(draft) && draft.collectionId == target.collectionId && draft.dataLayerId == target.dataLayerId && draft.layerKey == target.layerKey)) {
+      return@withTransaction EditDrafts.Update.Missing
+    }
+    val answers = Json.parseToJsonElement(draft.responseJson) as? JsonObject ?: return@withTransaction EditDrafts.Update.Unreadable
+    val next = withClip(answers, target, blobId) ?: return@withTransaction EditDrafts.Update.Refused
     app.db.drafts().upsert(draft.copy(responseJson = next.toString(), updatedAt = Instant.now().toString()))
-    return true
+    EditDrafts.Update.Changed
   }
 
-  /** An edit's kept copy, written through the same single queue the form uses. A kept edit that cannot be read is left alone. */
-  private suspend fun intoKeptEdit(owner: AccountScope, target: PhotoTarget, blobId: String): Boolean {
+  /** An edit's kept copy, read and written in one job of the queue the form uses. A kept edit that cannot be read is left alone. */
+  private suspend fun intoKeptEdit(owner: AccountScope, target: PhotoTarget, blobId: String): EditDrafts.Update {
     val key = EditDrafts.key(owner, FeatureRef(target.collectionId, target.dataLayerId, target.layerKey, target.globalId))
-    EditDrafts.settle()
-    val kept = (EditDrafts.find(app.db, key) as? EditDrafts.Found.Readable)?.draft ?: return false
-    val edit = Json.parseToJsonElement(kept.edit) as? JsonObject ?: return false
-    val answers = edit["answers"] as? JsonObject ?: JsonObject(emptyMap())
-    val inEntry = target.questionKey.contains('[')
-    val next: JsonObject = if (inEntry) {
-      // An entry's files are named by the entry's own answer.
-      val changed = withClip(answers, target, blobId) ?: return false
-      JsonObject(edit + ("answers" to changed))
-    } else {
-      val photos = edit["photos"] as? JsonObject ?: JsonObject(emptyMap())
-      val have = (photos[target.questionKey] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
-      if (blobId in have) return true
-      JsonObject(edit + ("photos" to JsonObject(photos + (target.questionKey to JsonArray((have + blobId).map { JsonPrimitive(it) })))))
+    return EditDrafts.update(app.db, key) { kept ->
+      val edit = Json.parseToJsonElement(kept.edit) as? JsonObject ?: return@update null
+      val answers = edit["answers"] as? JsonObject ?: JsonObject(emptyMap())
+      val next: JsonObject = if (target.questionKey.contains('[')) {
+        // An entry's files are named by the entry's own answer.
+        val changed = withClip(answers, target, blobId) ?: return@update null
+        JsonObject(edit + ("answers" to changed))
+      } else {
+        val photos = edit["photos"] as? JsonObject ?: JsonObject(emptyMap())
+        val have = (photos[target.questionKey] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+        if (blobId in have) edit
+        else JsonObject(edit + ("photos" to JsonObject(photos + (target.questionKey to JsonArray((have + blobId).map { JsonPrimitive(it) })))))
+      }
+      kept.copy(edit = next.toString())
     }
-    EditDrafts.keep(app.db, key, kept.copy(edit = next.toString()))
-    EditDrafts.settle()
-    return true
   }
 
   companion object {

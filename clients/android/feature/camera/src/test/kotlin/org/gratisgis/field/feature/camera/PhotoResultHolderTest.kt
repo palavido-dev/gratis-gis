@@ -104,4 +104,15 @@ class PhotoResultHolderTest {
     assertEquals(false, AudioDelivery.deliver(h, shot, a, "clip-1") { _, _ -> false })
     assertTrue(h.photos.value["voice"].isNullOrEmpty())
   }
+
+  @Test
+  fun aFormReopenedWhileTheClipWasBeingStoredTakesItToo() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    val shot = h.shotStarted(a.recordKey)
+    // The record's form is not open when the clip arrives, and is open again by the time the store write is done.
+    val added = AudioDelivery.deliver(h, shot, a, "clip-1") { _, _ -> h.openRecord(a.recordKey); true }
+    assertEquals(true, added)
+    assertEquals(listOf("clip-1"), h.photos.value["voice"])
+  }
 }
