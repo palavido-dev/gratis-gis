@@ -22,7 +22,7 @@ import { choosePartSize, formatSize, partCountFor, UPLOAD_HANDLE_TTL_MS } from '
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { recordUploadGrant } from '../storage/key-ownership.js';
+import { recordUploadGrant, releaseUploadGrant } from '../storage/key-ownership.js';
 import { orgOwner, storageKey } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { tileLayerMaxBytes } from '../storage/tile-layer-limits.js';
@@ -253,7 +253,7 @@ export class TileImportService {
       }
       await this.storage.reserveForUpload(KIND, user.orgId, key, size, UPLOAD_HANDLE_TTL_MS);
       uploadId = await this.storage.createMultipartUpload(key, owner);
-      await recordUploadGrant(this.prisma, KIND, key, user.id);
+      await recordUploadGrant(this.prisma, KIND, key, user.id, { sizeBytes: size, ttlMs: UPLOAD_HANDLE_TTL_MS });
       const partSize = choosePartSize(size);
       const count = partCountFor(size, partSize);
       const parts: Array<{ partNumber: number; etag: string }> = [];
@@ -274,6 +274,7 @@ export class TileImportService {
       }
       await this.storage.completeMultipartUpload(key, owner, uploadId, parts);
       uploadId = null;
+      await releaseUploadGrant(this.prisma, key);
       job.state = 'finalizing';
 
       let itemId = job.itemId;
@@ -299,7 +300,9 @@ export class TileImportService {
       job.state = 'failed';
       job.error = err instanceof Error ? err.message : String(err);
       this.log.warn(`Import of ${job.fileName} failed: ${job.error}`);
-      if (uploadId) await this.storage.abortMultipartUpload(key, owner, uploadId).catch(() => undefined);
+      if (uploadId) {
+        await this.storage.abortMultipartUpload(key, owner, uploadId).then(() => releaseUploadGrant(this.prisma, key)).catch(() => undefined);
+      }
       // The uploaded object (if it completed) and a half-made item are removed.
       await this.storage.deleteObject(key, owner).catch(() => false);
       if (createdItem) await this.items.remove(user, createdItem).catch(() => undefined);

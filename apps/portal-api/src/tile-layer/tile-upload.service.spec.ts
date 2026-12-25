@@ -37,14 +37,19 @@ function build(
     abortMultipartUpload: jest.fn(async () => undefined),
     deleteObject: jest.fn(async () => true),
   };
-  const prisma = {
+  const prisma: Record<string, unknown> = {
     storageUploadGrant: {
       count: jest.fn(async () => 0),
+      aggregate: jest.fn(async () => ({ _sum: { sizeBytes: null } })),
+      findFirst: jest.fn(async () => null),
       create: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
       deleteMany: jest.fn(async () => ({})),
     },
     $queryRaw: jest.fn(async () => [{ n: 0 }]),
+    $executeRaw: jest.fn(async () => 0),
   };
+  prisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
   const items = { get: jest.fn(async () => ({ type: 'tile_layer', orgId: ORG })) };
   const sharing = { canAdmin: jest.fn(() => true) };
   const tileLayer = {
@@ -109,7 +114,7 @@ describe('TileUploadService', () => {
     const { svc, created, prisma } = build();
     await svc.startFor(USER, 'a.pmtiles', 50 * 1024 * 1024);
     expect(created[0]).toMatch(new RegExp(`^item-tile-layer/o/${ORG}/`));
-    expect(prisma.storageUploadGrant.create).toHaveBeenCalled();
+    expect((prisma.storageUploadGrant as { create: jest.Mock }).create).toHaveBeenCalled();
   });
 
   it('binds a handle to the user who started it', async () => {
@@ -136,10 +141,15 @@ describe('TileUploadService', () => {
   });
 
   it('completes a whole upload and returns what finalize needs', async () => {
-    const { svc, storage } = build([{ partNumber: 1, etag: 'e1', size: 1000 }]);
+    const { svc, storage, prisma: h } = build([{ partNumber: 1, etag: 'e1', size: 1000 }]);
     const { handle } = await svc.startFor(USER, 'a.pmtiles', 1000);
     const out = await svc.complete(USER, handle);
     expect(storage.completeMultipartUpload).toHaveBeenCalled();
+    // The finished upload stops counting toward the person's open-upload limit.
+    expect((h.storageUploadGrant as { updateMany: jest.Mock }).updateMany).toHaveBeenCalledWith({
+      where: { key: out.storageKey },
+      data: { sizeBytes: 0n },
+    });
     expect(out.fileName).toBe('a.pmtiles');
     expect(out.sizeBytes).toBe(1000);
     expect(out.storageKey).toMatch(/^item-tile-layer\/o\//);
