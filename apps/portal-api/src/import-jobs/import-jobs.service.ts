@@ -57,6 +57,29 @@ export class ImportJobsService {
   ) {}
 
   /** Enqueue a new ingest job. Worker will pick it up on the next poll. */
+  /** The queued, running or succeeded job already made for this run, layer and staged file by this user, or null. A failed or cancelled one does not count: trying again queues a new job. */
+  async findByRun(q: {
+    itemId: string;
+    layerId: string;
+    stagingId: string;
+    runId: string;
+    userId: string;
+    orgId: string;
+  }): Promise<ImportJob | null> {
+    return this.prisma.importJob.findFirst({
+      where: {
+        itemId: q.itemId,
+        layerId: q.layerId,
+        stagingId: q.stagingId,
+        runId: q.runId,
+        createdBy: q.userId,
+        orgId: q.orgId,
+        status: { in: ['queued', 'running', 'succeeded'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async enqueue(input: {
     itemId: string;
     layerId: string;
@@ -68,6 +91,8 @@ export class ImportJobsService {
     idColumn?: string;
     /** Refuse a replace when the layer was edited since the last copy. */
     guardEdits?: boolean;
+    /** The move's run id; makes a repeated request return this job. */
+    runId?: string;
     totalFeatures: number | null;
     userId: string;
     orgId: string;
@@ -94,6 +119,7 @@ export class ImportJobsService {
           mode: input.mode,
           ...(input.idColumn ? { idColumn: input.idColumn } : {}),
           ...(input.guardEdits ? { guardEdits: true } : {}),
+          ...(input.runId ? { runId: input.runId } : {}),
           createdBy: input.userId,
           orgId: input.orgId,
           totalFeatures: input.totalFeatures,

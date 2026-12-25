@@ -1979,6 +1979,10 @@ model ImportJob {
   idColumn          String?         @map("id_column")
   /// A replace that refuses to run when the layer was edited since the last copy (see the worker).
   guardEdits        Boolean         @default(false) @map("guard_edits")
+  /// A move's run id, when the request carried one. A repeated request for the same layer, staged file and run
+  /// returns this job instead of queuing a second replace. A partial unique index in the migration
+  /// (import_job_run_live_idx, queued, running and succeeded rows) makes that hold under concurrent requests.
+  runId             String?         @map("run_id") @db.Uuid
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
   createdBy         String          @map("created_by") @db.Uuid

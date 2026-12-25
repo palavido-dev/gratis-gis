@@ -77,6 +77,7 @@ d('row hashes on a real layer', () => {
       mode,
       idColumn: null,
       guardEdits: false,
+      runId: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
