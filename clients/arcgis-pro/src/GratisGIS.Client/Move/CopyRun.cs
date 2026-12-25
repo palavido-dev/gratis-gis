@@ -99,6 +99,7 @@ public sealed class CopyRunner
         Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default,
         Func<CancellationToken, Task>? beforeCopy = null)
     {
+        progress = SafeProgress<(double Fraction, string Message)>.Wrap(progress);
         if (string.IsNullOrWhiteSpace(req.SourcePoint))
             throw new ArgumentException("The copy needs the source point, taken before the export read anything.", nameof(req));
         if (req.SourceCount < 0) throw new ArgumentException("The copy needs the source's row count.", nameof(req));

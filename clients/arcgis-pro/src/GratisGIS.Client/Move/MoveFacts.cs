@@ -108,6 +108,10 @@ public sealed record LayerFacts
     public bool PortalListsCompared { get; init; }
     /// <summary>The person's right to create org-wide pick lists, when the portal says. Null: not known.</summary>
     public bool? MayCreatePickLists { get; init; }
+    /// <summary>The definition query the map applies to this layer (read from the layer itself, not from its saved definition). Empty or null means none, but only when <see cref="DefinitionQueryRead"/> is true.</summary>
+    public string? DefinitionQuery { get; init; }
+    /// <summary>True once the definition query was read from the layer. False is not "none": the map may show fewer rows than the copy would hold.</summary>
+    public bool DefinitionQueryRead { get; init; }
     /// <summary>Things the reader tried to read and could not.</summary>
     public IReadOnlyList<ReadFailure> Failures { get; init; } = Array.Empty<ReadFailure>();
 }

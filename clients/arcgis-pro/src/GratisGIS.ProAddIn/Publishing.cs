@@ -195,7 +195,7 @@ internal static class PublishDialog
             Lock(false);
             running = true;
             msg.Foreground = B("Text2");
-            var progress = new Progress<(double Percent, string Message)>(p => { if (!closed) { bar.Value = p.Percent; msg.Text = p.Message; } });
+            var progress = new Progress<(double Percent, string Message)>(p => { try { if (!closed) { bar.Value = p.Percent; msg.Text = p.Message; } } catch (Exception) { /* a closed window must never take Pro down: the UI thread has no one above it to catch */ } });
             var choice = new PublishChoices(title.Text.Trim(), new[] { "private", "org", "public" }[Array.FindIndex(accessRadios, r => r.IsChecked == true)], selectedCount > 0 && onlySelected.IsChecked == true,
                 reuseBoxes.Select((box, i) => box.SelectedIndex >= 0 && box.SelectedIndex < offers![i].Options.Count ? offers[i].Options[box.SelectedIndex] : null).ToList());
             try

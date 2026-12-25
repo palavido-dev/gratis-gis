@@ -210,6 +210,8 @@ public static class CimStyle
         public bool NonSolidFill;
         public int FillLayers, StrokeLayers;
         public bool MarkerNotCircle;
+        /// <summary>A line symbol that also draws markers (an arrow, ticks) along or at the end of the line. They are not drawn on the portal.</summary>
+        public bool LineMarkers;
         public bool StrokeTransparent;
         public List<string> Notes = new();
         public List<string> ColorNotes = new();
@@ -251,6 +253,9 @@ public static class CimStyle
                 case "CIMPictureFill":
                 case "CIMProcedural":
                     sym.NonSolidFill = true;
+                    break;
+                case "CIMPictureMarker" or "CIMVectorMarker" when sym.Kind == "line":
+                    sym.LineMarkers = true;
                     break;
                 case "CIMPictureMarker":
                     sym.Picture = true;
@@ -371,6 +376,8 @@ public static class CimStyle
             ctx.Add(area, Fit.Approximated, "A picture marker is drawn as a plain circle. Picture markers are not carried yet.");
         if (sym.MarkerNotCircle)
             ctx.Add(area, Fit.Approximated, "A marker shape other than a circle is drawn as a circle.");
+        if (sym.LineMarkers)
+            ctx.Add(area, Fit.Approximated, "Markers along a line, such as an arrow at its end, are not drawn. The line is drawn without them.");
         if (sym.NonSolidFill)
             ctx.Add(area, Fit.Approximated, "A hatch, gradient or picture fill is drawn as a plain fill in its main color.");
         if (sym.FillLayers > 1 || sym.StrokeLayers > 1)
@@ -611,8 +618,12 @@ public static class CimStyle
                 else labels["haloWidth"] = 0.0; // no halo symbol: Pro draws none
             }
         }
+        // Pro writes a line position into every label class, whatever the layer holds. Only a line layer's labels follow the line: the
+        // label class says which kind of feature it is for (Point, Line or Polygon). A class that does not say keeps the older reading.
+        var forFeature = cls.TryGetProperty("maplexLabelPlacementProperties", out var mf) && mf.ValueKind == JsonValueKind.Object
+            && mf.TryGetProperty("featureType", out var ft2) && ft2.ValueKind == JsonValueKind.String ? ft2.GetString() : null;
         if (cls.TryGetProperty("standardLabelPlacementProperties", out var sp) && sp.ValueKind == JsonValueKind.Object
-            && sp.TryGetProperty("lineLabelPosition", out _))
+            && sp.TryGetProperty("lineLabelPosition", out _) && (forFeature is null || string.Equals(forFeature, "Line", StringComparison.OrdinalIgnoreCase)))
             labels["placement"] = "line";
         else if (cls.TryGetProperty("maplexLabelPlacementProperties", out var mp) && mp.ValueKind == JsonValueKind.Object)
             ctx.Add("Labels", Fit.Approximated, "Maplex placement rules are not carried. Labels use the portal's automatic placement.");
@@ -862,8 +873,10 @@ public static class CimStyle
                     var cells = TableCell.Matches(row.Groups["r"].Value).Select(c => Regex.Replace(c.Groups["c"].Value, @"<[^>]+>", "").Trim()).Where(c => c.Length > 0).ToList();
                     if (cells.Count > 0) lines.Add(string.Join(": ", cells));
                 }
-                return string.Join("<br>", lines) + (lines.Count > 0 ? "<br>" : "");
+                // A table is a block: its lines start on a new line, so text just before it does not run into the first row.
+                return lines.Count > 0 ? "<br>" + string.Join("<br>", lines) + "<br>" : "";
             });
+            text = Regex.Replace(text, @"^(\s*<br>)+", "", RegexOptions.IgnoreCase);
             changes.Add("tables became one line per row");
         }
 

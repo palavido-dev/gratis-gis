@@ -29,6 +29,12 @@ public interface IShapeReader
     Task<ShapeRead> ReadAsync(string id, CancellationToken ct);
 }
 
+/// <summary>A reader that can fetch many rows in one go. The fallback tells it which rows it is about to read, so a portal is asked in batches and not row by row.</summary>
+public interface IPreparesShapes
+{
+    Task PrepareAsync(IReadOnlyList<string> ids, CancellationToken ct);
+}
+
 /// <summary>
 /// The shapes of a GeoJSON geometry as <see cref="ShapeParts"/>, for the portal's side of the shape fallback. A point is one part with one vertex, a
 /// multipoint has one part per point, a line is one part with one path, a multiline one part per line, a polygon one part with its rings (outer ring
@@ -138,7 +144,21 @@ public sealed class ShapeFallback : IShapeChecker
                 results[id] = new ShapeResult(ShapeOutcome.CannotCompare, null, "shapes were not compared because " + problem);
             return results;
         }
-        foreach (var id in ids.OrderBy(i => i, StringComparer.Ordinal).Take(Math.Max(MaxRows, 0)))
+        var chosen = ids.OrderBy(i => i, StringComparer.Ordinal).Take(Math.Max(MaxRows, 0)).ToList();
+        // A reader that can fetch in batches is told which rows come, once. If that fails, no row is read one by one against the same failure.
+        foreach (var reader in new[] { _source, _portal })
+        {
+            if (reader is not IPreparesShapes prep) continue;
+            try { await prep.PrepareAsync(chosen, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception e)
+            {
+                var why = "shapes could not be read: " + (ReportText.Clean(e.Message) is { Length: > 0 } m ? m : "no reason was given");
+                foreach (var id in chosen) results[id] = new ShapeResult(ShapeOutcome.CannotCompare, null, why);
+                return results;
+            }
+        }
+        foreach (var id in chosen)
         {
             ct.ThrowIfCancellationRequested();
             ShapeRead s, p;

@@ -314,6 +314,18 @@ public class ResumableUploadTests : IDisposable
         Assert.DoesNotContain(seen.Skip(firstUpload), p => p.Checking);
     }
 
+    [Fact]
+    public async Task A_progress_handler_that_throws_does_not_stop_the_upload()
+    {
+        var up = await new ResumableUploader(C(Portal(3)), new Putter(), new InMemoryUploadMemory(), concurrency: 1, delay: NoWait).UploadAsync(File10(), new ThrowingUploadProgress());
+        Assert.NotNull(up);
+    }
+
+    private sealed class ThrowingUploadProgress : IProgress<UploadProgress>
+    {
+        public void Report(UploadProgress value) => throw new InvalidOperationException("the window is closed");
+    }
+
     private sealed class SyncProgress : IProgress<UploadProgress>
     {
         private readonly Action<UploadProgress> _a;
@@ -474,6 +486,20 @@ public class CopyJobTests
         var job = await new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("queued", 0)).RootElement), TimeSpan.FromSeconds(2), new SyncProgress<(double, string)>(p => fractions.Add(p.Item1)));
         Assert.Equal("succeeded", job.Status);
         Assert.Equal(1.0, fractions.Max());
+    }
+
+    [Fact]
+    public async Task A_progress_handler_that_throws_does_not_stop_the_wait()
+    {
+        var answers = new Queue<string>(new[] { Job("running", 10), Job("succeeded", 100) });
+        var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", _ => FakeHandler.Json(answers.Dequeue()));
+        var job = await new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("queued", 0)).RootElement), TimeSpan.FromSeconds(2), new ThrowingProgress<(double, string)>());
+        Assert.Equal("succeeded", job.Status);
+    }
+
+    private sealed class ThrowingProgress<T> : IProgress<T>
+    {
+        public void Report(T value) => throw new InvalidOperationException("the window is closed");
     }
 
     [Fact]
