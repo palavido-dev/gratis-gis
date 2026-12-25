@@ -935,6 +935,16 @@ final class FieldDatabase {
         try await queue.write { db in try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [id]) }
     }
 
+    /// Every stored text that can name a file by id: kept edits (not the cached form definitions), drafts and queued rows.
+    func keptTexts() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT schemaJson FROM form WHERE substr(id, 1, 10) = 'editdraft/'
+                UNION ALL SELECT responseJson FROM draft UNION ALL SELECT COALESCE(propertiesJson, '') FROM queue
+                """)
+        }
+    }
+
     func allBlobIds() async throws -> [String] {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
     }
