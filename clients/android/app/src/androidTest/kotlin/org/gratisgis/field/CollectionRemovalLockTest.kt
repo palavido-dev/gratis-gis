@@ -151,4 +151,37 @@ class CollectionRemovalLockTest {
     assertEquals("the records are cleared once the download is done", 0, db.features().forLayer("c1", "dl1", "points").size)
     assertNotNull("the collection stays, with its unsent work", db.collections().get("c1"))
   }
+
+  @Test
+  fun aDifferentDraftWithTheSameCountIsAskedAbout() = runBlocking {
+    db.collections().upsert(collection())
+    db.drafts().upsert(draft())
+    val confirmed = removal.preview(scope, "c1")
+    assertEquals(1, confirmed.drafts)
+    // The confirmed draft is sent (gone) and another one is saved: one draft before, one after.
+    db.drafts().delete("d1")
+    db.drafts().upsert(draft().copy(id = "d2"))
+    assertEquals(CollectionRemoval.Result.MoreToLose, removal.removeConfirmed(scope, "c1", confirmed))
+    assertNotNull(db.collections().get("c1"))
+    assertEquals(listOf("d2"), db.drafts().forCollection("c1").map { it.id })
+  }
+
+  @Test
+  fun aDraftSavedBetweenTheChecksAndTheDeleteIsKept() = runBlocking {
+    db.collections().upsert(collection())
+    val confirmed = removal.preview(scope, "c1")
+    val result = removal.removeConfirmed(scope, "c1", confirmed) { db.drafts().upsert(draft()) }
+    assertEquals(CollectionRemoval.Result.MoreToLose, result)
+    assertNotNull("nothing was removed", db.collections().get("c1"))
+    assertEquals(listOf("d1"), db.drafts().forCollection("c1").map { it.id })
+  }
+
+  @Test
+  fun workSavedJustAfterTheRemovalIsStillThere() = runBlocking {
+    db.collections().upsert(collection())
+    assertEquals(CollectionRemoval.Result.Removed, removal.removeConfirmed(scope, "c1", removal.preview(scope, "c1")))
+    // A form that was open on the collection saves after the removal committed: its draft is kept, not deleted behind it.
+    db.drafts().upsert(draft())
+    assertEquals(listOf("d1"), db.drafts().forCollection("c1").map { it.id })
+  }
 }

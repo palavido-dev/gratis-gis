@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.EditDraftKeys
@@ -25,6 +26,11 @@ data class RemovalPreview(
   val photos: Int,
   /** Offline basemap packages and captured files, in bytes. The cached features are not counted. */
   val bytes: Long,
+  /**
+   * Which items would be lost (queued rows, photo deletes, drafts with their saved time, kept edits, photos). The count can stay
+   * the same while the items change, so the recount under the lock compares these, not the totals.
+   */
+  val ids: Set<String> = emptySet(),
 ) {
   /** True when removing would lose work that exists nowhere else. */
   val losesWork: Boolean get() = unsentEdits > 0 || drafts > 0 || photos > 0
@@ -44,20 +50,29 @@ private class RowBeingSent : RuntimeException()
  */
 class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobStore) {
 
-  suspend fun preview(scope: AccountScope, collectionId: String): RemovalPreview = withContext(Dispatchers.IO) {
+  suspend fun preview(scope: AccountScope, collectionId: String): RemovalPreview = withContext(Dispatchers.IO) { snapshot(scope, collectionId) }
+
+  private suspend fun snapshot(scope: AccountScope, collectionId: String): RemovalPreview {
+    val ids = HashSet<String>()
     // A photo delete not yet sent is unsent work too: removing the collection drops it, and the photo stays on the portal.
-    val edits = db.queue().forCollection(collectionId).count { scope.ownsQueueRow(it) } +
-      db.attachmentDeletes().forCollection(collectionId).count { scope.ownsAttachmentDelete(it) }
+    val queued = db.queue().forCollection(collectionId).filter { scope.ownsQueueRow(it) }
+    val photoDeletes = db.attachmentDeletes().forCollection(collectionId).filter { scope.ownsAttachmentDelete(it) }
+    queued.forEach { ids += "q:${it.id}:${it.queuedAt}" }
+    photoDeletes.forEach { ids += "a:${it.id}" }
+    val edits = queued.size + photoDeletes.size
     // An edit left unfinished on a record counts with the drafts: it is unsent work too.
-    val drafts = db.drafts().forCollection(collectionId).count { scope.ownsDraft(it) } +
-      db.forms().countWithPrefix(EditDraftKeys.prefix(scope, collectionId))
+    val drafts = db.drafts().forCollection(collectionId).filter { scope.ownsDraft(it) }
+    val kept = db.forms().withPrefix(EditDraftKeys.prefix(scope, collectionId))
+    drafts.forEach { ids += "d:${it.id}:${it.updatedAt}" }
+    kept.forEach { ids += "e:${it.id}:${it.cachedAt}" }
     val files = db.blobs().forCollection(collectionId).filter { scope.ownsBlob(it) }
+    files.forEach { ids += "b:${it.id}" }
     // A map another collection still uses stays on the phone, so it is not part of what removing would free.
     val packages = db.offlinePackages().forCollection(collectionId)
       .filter { p -> SharedPackages.otherUsers(db, p).all { it.collectionId == collectionId } }
       .distinctBy { it.filePath }
       .sumOf { p -> File(p.filePath).takeIf { it.isFile }?.length() ?: 0L }
-    RemovalPreview(edits, drafts, files.size, packages + files.sumOf { it.sizeBytes })
+    return RemovalPreview(edits, drafts.size + kept.size, files.size, packages + files.sumOf { it.sizeBytes }, ids)
   }
 
   /** What [removeConfirmed] did. */
@@ -106,42 +121,45 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return Result.Sending
     if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return Result.Sending
     if (db.attachmentDeletes().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsAttachmentDelete(it) }) return Result.Sending
-    if (confirmed != null) {
-      val now = preview(scope, collectionId)
-      if (now.unsentEdits > confirmed.unsentEdits || now.drafts > confirmed.drafts || now.photos > confirmed.photos) return Result.MoreToLose
-    }
-
     afterChecks()
     // Once deleting starts it runs to the end, even if the screen that asked is left: a stop between two steps would
     // leave part of the copy behind.
-    return withContext(NonCancellable) { deleteAll(scope, collectionId) }
+    return withContext(NonCancellable) { deleteAll(scope, collectionId, confirmed) }
   }
 
-  private suspend fun deleteAll(scope: AccountScope, collectionId: String): Result {
-    // The queued rows go first, all in one transaction: if a drain claimed one since the checks above, none of them is
-    // deleted. Its photos must stay too (the record is still going out), so this returns false before any file is
-    // deleted, and a retry finishes the rest.
-    val rowsGone = try {
+  private suspend fun deleteAll(scope: AccountScope, collectionId: String, confirmed: RemovalPreview?): Result {
+    // The recount and every delete of the person's own work happen in ONE transaction. A save (draft, queued edit, photo)
+    // lands either before it, and is counted, or after it, and is kept: none can slip in between. If a drain claimed a row
+    // or a photo since the checks above, the whole transaction rolls back and nothing is touched.
+    val removedFiles = ArrayList<BlobEntity>()
+    val outcome = try {
       db.withTransaction {
+        // More than was confirmed (anything not in the confirmed list, even when the total is the same) is asked about again.
+        if (confirmed != null && !confirmed.ids.containsAll(snapshot(scope, collectionId).ids)) return@withTransaction Result.MoreToLose
         for (row in db.queue().forCollection(collectionId)) {
           if (!scope.ownsQueueRow(row)) continue
           if (db.queue().deleteUnlessSending(collectionId, row.id) != 1) throw RowBeingSent()
           // What never left the phone must not be listed as sent if the collection comes back today.
           db.submissions().delete(SubmissionEntity.idOf(collectionId, row.dataLayerId, row.layerKey, row.globalId))
         }
+        for (row in db.blobs().forCollection(collectionId)) {
+          if (!scope.ownsBlob(row)) continue
+          if (db.blobs().deleteUnlessSending(row.id) == 1) removedFiles += row
+          else if (db.blobs().get(row.id) != null) throw RowBeingSent()
+        }
+        for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
+        // The unfinished edits of its records go with it, after the same confirmation.
+        db.forms().deleteWithPrefix(EditDraftKeys.prefix(scope, collectionId))
+        for (d in db.attachmentDeletes().forCollection(collectionId)) if (scope.ownsAttachmentDelete(d)) db.attachmentDeletes().delete(d.id)
+        Result.Removed
       }
-      true
     } catch (_: RowBeingSent) {
-      false
+      Result.Sending
     }
-    if (!rowsGone) return Result.Sending
-    // Then the files. A photo a drain claimed in the meantime is kept with its file, and the removal stops here.
-    if (!blobs.deleteForCollection(scope, collectionId)) return Result.Sending
+    if (outcome != Result.Removed) return outcome
+    // The files go only after the rows are gone for good.
+    blobs.removeFiles(removedFiles)
     for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
-    for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
-    // The unfinished edits of its records go with it, after the same confirmation (their held files went just above).
-    db.forms().deleteWithPrefix(EditDraftKeys.prefix(scope, collectionId))
-    for (d in db.attachmentDeletes().forCollection(collectionId)) if (scope.ownsAttachmentDelete(d)) db.attachmentDeletes().delete(d.id)
     db.features().deleteForCollection(collectionId)
     val held = db.layers().forCollection(collectionId)
     db.layers().deleteForCollection(collectionId)

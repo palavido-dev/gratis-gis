@@ -162,6 +162,9 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     return allGone
   }
 
+  /** Delete the files of rows that were removed in a transaction of the caller's own (never a file outside our folder). */
+  fun removeFiles(rows: List<BlobEntity>) { rows.forEach(::removeFile) }
+
   private fun removeFile(row: BlobEntity) {
     val file = File(row.filePath)
     // A row that points outside our folder is never followed.
