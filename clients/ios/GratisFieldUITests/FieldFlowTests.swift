@@ -439,7 +439,7 @@ final class FieldFlowTests: FieldUITestCase {
         for _ in 0..<6 where !remove.exists { app.swipeUp() }
         XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
         // Listed with their Remove, but their names can still be on their way on a slow runner: wait for each.
-        XCTAssertTrue(waitForSheet(app.staticTexts["survey-1.pdf"], 15) && waitFor(app.staticTexts["survey-2.pdf"], "the stored files are not listed by name"), "the stored files are not listed by name")
+        XCTAssertTrue(waitForSheet(app.staticTexts["survey-1.pdf"], "the stored files are not listed by name") && waitForSheet(app.staticTexts["survey-2.pdf"], "the stored files are not listed by name"), "the stored files are not listed by name")
         shot("stored-files-listed")
         // Keep leaves the file where it is.
         remove.tap()
