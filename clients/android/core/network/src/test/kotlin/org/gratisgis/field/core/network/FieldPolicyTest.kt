@@ -16,6 +16,15 @@ class FieldPolicyTest {
   )
 
   @Test
+  fun theProviderRequirementIsReadAndAnOlderPortalHasNone() {
+    assertEquals(null, info("").auth.providerOnly)
+    val raw = """{"name":"P","version":"1","api":{"baseUrl":"https://p/api"},"auth":{"type":"oidc","issuer":"https://p/realms/r","providerOnly":"entra"}}"""
+    assertEquals("entra", json.decodeFromString(PortalInfo.serializer(), raw).auth.providerOnly)
+    val none = """{"name":"P","version":"1","api":{"baseUrl":"https://p/api"},"auth":{"type":"oidc","issuer":"https://p/realms/r","providerOnly":null}}"""
+    assertEquals(null, json.decodeFromString(PortalInfo.serializer(), none).auth.providerOnly)
+  }
+
+  @Test
   fun anOlderPortalKeepsTodaysBehaviour() {
     val policy = FieldPolicy.fromPortal(info("").fieldPolicy)
     assertEquals(FieldPolicy.DEFAULT, policy)

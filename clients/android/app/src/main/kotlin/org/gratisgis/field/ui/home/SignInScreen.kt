@@ -89,6 +89,14 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     if (!state.portalLocked) OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
       Text(stringResource(R.string.signin_scan))
     }
+    // Shown once this phone has seen a portal that requires its identity provider: the way in for the emergency local admin.
+    if (state.portal?.auth?.providerOnly != null) {
+      androidx.compose.material3.TextButton(
+        onClick = { viewModel.signIn(local = true) },
+        enabled = !state.busy,
+        modifier = Modifier.testTag("signin.local"),
+      ) { Text(stringResource(R.string.signin_local)) }
+    }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     state.confirmIssuer?.let { c ->
       androidx.compose.material3.AlertDialog(

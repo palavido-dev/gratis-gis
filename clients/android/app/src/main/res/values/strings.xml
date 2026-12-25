@@ -357,6 +357,7 @@
     <string name="about_acknowledgements">Open-source acknowledgements</string>
     <string name="about_field_app">Field app</string>
     <string name="signin_scan">Scan a QR code</string>
+    <string name="signin_local">Emergency admin sign-in</string>
     <string name="link_bad_code">That QR code is not a GratisGIS collection link.</string>
     <string name="undo_capture_saved">Saved</string>
     <string name="undo_capture_action">Undo</string>
@@ -435,6 +436,7 @@
     <string name="related_show_fewer">Show fewer</string>
     <string name="signin_see_collections">Sign in to see this device\'s collections</string>
     <string name="error_session_expired">Your sign-in has expired. Sign in again.</string>
+    <string name="error_provider_only">Your organization requires signing in through its identity provider, not with a password. Sign out and sign in again. Your unsent work stays on this phone.</string>
     <string name="error_not_allowed">You do not have access to that.</string>
     <string name="error_not_found">The portal could not find that.</string>
     <string name="error_server_busy">The portal is busy or unavailable. Try again in a moment.</string>
