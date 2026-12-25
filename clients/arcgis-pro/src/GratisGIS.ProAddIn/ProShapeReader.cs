@@ -75,14 +75,15 @@ internal sealed class ProShapeReader : IShapeReader
 
     /// <summary>
     /// A transformation by what it really is, since Pro gives it no name: the datum step's own JSON (which holds the WKID of a single step and every step
-    /// of a composite one), whether it runs forward or reversed, or, when no datum step is used, the two coordinate systems it joins. The export has to
+    /// of a composite one), the coordinate systems it runs from and to (which give its direction), or, when no datum step is used, the two coordinate systems it joins. The export has to
     /// record its transformation with this same text, or the shapes are refused as "cannot compare": two texts that differ are never taken as the same.
     /// </summary>
     internal static string Identify(ProjectionTransformation transformation)
     {
+        var join = $"{transformation.InputSpatialReference?.Wkid} to {transformation.OutputSpatialReference?.Wkid}";
         var step = transformation.Transformation;
-        if (step is null) return $"no datum step, {transformation.InputSpatialReference?.Wkid} to {transformation.OutputSpatialReference?.Wkid}";
-        return (step.Forward ? "forward " : "reversed ") + step.ToJson();
+        // The direction is carried by the two coordinate systems (from, to); DatumTransformation itself has no Forward in the 3.8 SDK.
+        return step is null ? $"no datum step, {join}" : $"{join}, {step.ToJson()}";
     }
 
     public ShapeReaderFacts Facts { get; }
