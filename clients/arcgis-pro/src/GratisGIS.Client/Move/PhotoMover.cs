@@ -6,7 +6,7 @@ namespace GratisGIS.Client.Move;
 /// <summary>What the Pro add-in supplies: the source layer's attachment table. Everything else here is plain code, so it is tested without Pro.</summary>
 public interface IAttachmentSource
 {
-    /// <summary>Every file in the source's attachment table, each with its sha256 (null when the file could not be read).</summary>
+    /// <summary>Every file in the source's attachment table, each with its sha256 (null when the file could not be read). Every call must hash the bytes it reads now, never a value kept from an earlier call: the check lists twice and compares the two lists, which means nothing if the second only repeats the first.</summary>
     Task<IReadOnlyList<SourceAttachment>> ListAsync(CancellationToken ct);
     /// <summary>The bytes of one file.</summary>
     Task<byte[]> ReadAsync(SourceAttachment file, CancellationToken ct);
