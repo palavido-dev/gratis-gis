@@ -7,6 +7,7 @@ using ArcGIS.Desktop.Framework.Controls;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
 using GratisGIS.Client.Move;
+using WpfGrid = System.Windows.Controls.Grid;
 using ProButton = ArcGIS.Desktop.Framework.Contracts.Button;
 using ProMessageBox = ArcGIS.Desktop.Framework.Dialogs.MessageBox;
 
@@ -94,11 +95,11 @@ internal sealed class MoveCheckWindow : ProWindow
         close.Click += (_, _) => w.Close();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(save); buttons.Children.Add(close);
-        var grid = new Grid { Margin = new Thickness(12) };
+        var grid = new WpfGrid { Margin = new Thickness(12) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(head, 0); Grid.SetRow(box, 1); Grid.SetRow(buttons, 2);
+        WpfGrid.SetRow(head, 0); WpfGrid.SetRow(box, 1); WpfGrid.SetRow(buttons, 2);
         grid.Children.Add(head); grid.Children.Add(box); grid.Children.Add(buttons);
         w.Content = grid;
         w.ShowDialog();
