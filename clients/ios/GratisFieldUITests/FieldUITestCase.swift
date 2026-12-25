@@ -132,7 +132,8 @@ class FieldUITestCase: XCTestCase {
             if shown != Self.portal && shown != Self.portal.replacingOccurrences(of: "https://", with: "") {
                 // Another address left there by an earlier step is cleared first, so the typing does not land on the end of it.
                 if let old = shown, !old.isEmpty, old != "portal.example.org" {
-                    field.tap()
+                    // Tap near the right edge so the cursor lands at the end of the old address.
+                    field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
                     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
                 }
                 enter(Self.portal, into: field)
