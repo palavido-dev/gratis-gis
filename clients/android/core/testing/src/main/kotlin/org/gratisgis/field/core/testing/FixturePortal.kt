@@ -72,6 +72,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   @Volatile
   var formFirstCollection: Boolean = false
 
+  /** Pick list items the portal serves, by item id: the `data` JSON of each. Cleared by [reset]. */
+  val pickLists: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+
   /** While true every request fails like a dead connection (airplane mode). */
   @Volatile
   var networkDown: Boolean = false
@@ -110,6 +113,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     onEntityLookup = null
     networkDown = false
     formFirstCollection = false
+    pickLists.clear()
   }
 
   /**
@@ -205,7 +209,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
         Ids.FORM -> ok(resource("item-form.json"))
         Ids.FORM_COLLECTION -> ok(resource("item-formfirst-collection.json"))
         Ids.FORM_DATA_LAYER -> ok(resource("item-formfirst-datalayer.json"))
-        else -> refuse(404, "No item $id")
+        else -> pickLists[id]?.let { ok("""{"id":"$id","title":"Pick list","type":"pick_list","data":$it}""") } ?: refuse(404, "No item $id")
       }
     }
     if (method == "GET" && parts.size == 2 && parts[1] == "offline-areas" && id == Ids.COLLECTION) {

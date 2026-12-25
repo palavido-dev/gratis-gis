@@ -52,6 +52,7 @@ function service(opts: {
     get: jest.fn(async () => item),
     sharing: { canAdmin: () => opts.canAdmin ?? true, canEdit: () => true, canConfigure: () => true },
     prisma: {
+      $queryRaw: async () => [],
       itemShare: {
         upsert,
         findMany: jest.fn(async () => []),

@@ -84,6 +84,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     var ruleLists: RuleListAPI?
     private let db: FieldDatabase
     private let engine: FieldEngine
+    /// Asks the portal for a pick list the phone does not hold; nil with no portal.
+    private var fetchPickList: ((String) async -> PickListRefs.Fetched?)?
     private let gps: GpsRuling
     private let userRequiredM: () -> Double?
     private var capturedHash: String?
@@ -119,6 +121,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
+                        fetchPickList: ((String) async -> PickListRefs.Fetched?)? = nil,
                         existingAttachments: (() async -> ExistingAttachments?)? = nil,
                         deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
                         classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
@@ -129,7 +132,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
         let (rawSchema, requiredVersion) = try await schema(for: setup.layer, db: db, engine: engine)
-        var schema = try await resolvePickLists(rawSchema, db: db)
+        var schema = try await resolvePickLists(rawSchema, db: db, fetch: fetchPickList)
         // A record on a point layer opened from the start screen has no map to be placed on: the form's own location
         // question places it (one is added when the form has none), and its answer becomes the geometry.
         // A related record is for its parent and takes no place of its own (a resumed one says so in its draft).
@@ -164,6 +167,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
+        model.fetchPickList = fetchPickList
         if placedByForm {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
@@ -304,15 +308,55 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// A select question's choices come from its pick list: put them in before the engine or the screen sees the form.
-    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase) async throws -> JSONObject {
+    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase, fetch: ((String) async -> PickListRefs.Fetched?)? = nil) async throws -> JSONObject {
         let ids = PickListResolver.referencedIds(schema)
         if ids.isEmpty { return schema }
+        // A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now.
+        if let fetch {
+            await PickListRefs.healMissing(ids: Set(ids), have: { (try? await db.form(id: PickListRefs.key($0))) != nil }, fetch: fetch,
+                                           store: { id, data in
+                try? await db.upsert(FormRecord(id: PickListRefs.key(id), schemaJson: data.jsonString, requiredEngineVersion: nil,
+                                                cachedAt: ISO8601DateFormatter().string(from: Date())))
+            })
+        }
         var lists: [String: [FormChoice]] = [:]
         for id in ids {
             guard let row = try await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
             lists[id] = PickListResolver.choicesOf(data)
         }
         return PickListResolver.resolve(schema, lists: lists)
+    }
+
+    /// The engine refused the form and a required choice question waits only for a pick list the phone lacks. Ask for those
+    /// lists: if they all arrived the form takes their choices (the answers so far kept; a new record is saved as a draft
+    /// first) and the person answers as usual. If not, a new record is kept as a draft and the person is told so, in plain
+    /// words; an edit has no draft, so it is told the change is not saved yet. The engine's own messages stay on the form.
+    /// Android `FormCaptureViewModel.healAfterRefusal`.
+    private func healAfterRefusal() async {
+        let ids = WebOnlyQuestions.listsWaitedFor(WebOnlyQuestions.of(controller.model, controller.snapshot))
+        if ids.isEmpty { return }
+        let db = self.db
+        if let fetch = fetchPickList {
+            await PickListRefs.healMissing(ids: ids, have: { (try? await db.form(id: PickListRefs.key($0))) != nil },
+                                           fetch: fetch, store: { id, data in
+                try? await db.upsert(FormRecord(id: PickListRefs.key(id), schemaJson: data.jsonString, requiredEngineVersion: nil,
+                                                cachedAt: ISO8601DateFormatter().string(from: Date())))
+            })
+        }
+        await persist()
+        var arrived = true
+        for id in ids where (try? await db.form(id: PickListRefs.key(id))) == nil { arrived = false }
+        if arrived {
+            var lists: [String: [FormChoice]] = [:]
+            for id in controller.session.pendingPickListIds {
+                guard let row = try? await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+                lists[id] = PickListResolver.choicesOf(data)
+            }
+            controller.session.fillPickLists(lists)
+            controller.choicesChanged()
+            return
+        }
+        message = String(localized: setup.editing == nil ? "form_saved_draft_list" : "form_edit_list_missing")
     }
 
     // MARK: the draft
@@ -490,7 +534,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         message = nil
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
-        guard case .valid(_, var properties, var blobs) = outcome else { return false }
+        guard case .valid(_, var properties, var blobs) = outcome else {
+            await healAfterRefusal()
+            return false
+        }
         if let editing = setup.editing {
             // The files the record already held when the form opened are not new: drop them from what the update carries.
             if !sentFileIds.isEmpty {

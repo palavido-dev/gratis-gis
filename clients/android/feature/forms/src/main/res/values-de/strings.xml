@@ -16,6 +16,9 @@
     <string name="form_pick_time">Uhrzeit wählen</string>
     <string name="form_required">Erforderlich</string>
     <string name="form_web_only">Diese Frage im Web beantworten</string>
+    <string name="form_list_missing">Diese Liste ist nicht auf dem Telefon. Stellen Sie eine Verbindung her und öffnen Sie das Formular erneut. Wenn sie weiterhin fehlt, fragen Sie den Eigentümer des Formulars.</string>
+    <string name="form_saved_draft_list">Als Entwurf gespeichert. Diese Frage braucht eine Liste, die nicht auf diesem Telefon ist. Stellen Sie eine Verbindung her und öffnen Sie den Entwurf, um fertig zu werden. Wenn sie weiterhin fehlt, fragen Sie den Eigentümer des Formulars.</string>
+    <string name="form_edit_list_missing">Diese Frage braucht eine Liste, die nicht auf diesem Telefon ist, deshalb ist die Änderung noch nicht gespeichert. Stellen Sie eine Verbindung her und tippen Sie erneut auf Speichern. Wenn Sie vorher diesen Bildschirm verlassen, kann die Änderung verloren gehen. Wenn die Liste weiterhin fehlt, fragen Sie den Eigentümer des Formulars.</string>
     <string name="form_add_photo">Foto hinzufügen</string>
     <string name="form_photo_unreadable">Dieses Bild konnte nicht gelesen werden. Versuche ein anderes Foto.</string>
     <string name="form_add_photo_gallery">Aus der Galerie</string>
