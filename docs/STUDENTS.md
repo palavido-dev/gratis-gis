@@ -84,7 +84,8 @@ Writing style, since it comes up in reviews: plain, direct sentences,
 and no em dashes.
 
 By contributing you agree your work is licensed under the same AGPL
-terms as the rest of the project. There is no CLA to sign.
+terms as the rest of the project. You only need to sign a CLA if your
+change touches [protected paths](../CONTRIBUTING.md#licensing).
 
 ## 5. Giving feedback without writing any code
 
