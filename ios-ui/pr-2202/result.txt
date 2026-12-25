@@ -1,4 +1,4 @@
-iOS UI tests, 2026-12-25T12:19:34Z, commit 0e1f45c9857981956da8348fc0626228c7f17576
+iOS UI tests, 2026-12-25T12:47:18Z, commit fd1205579802d93c3fb61e22705b9aa0ee632fb2
 
 Notes from the tests (a green run can still carry warnings):
 (none)
