@@ -26,6 +26,10 @@ const WRITE_SITES: Record<string, { count: number; why: string }> = {
     count: 3,
     why: 'sets one key on the stored data with jsonb_set (the rules author); stored pins pass through',
   },
+  'data-layer/move-repeat-db.ts': {
+    count: 1,
+    why: 'only ever turns the repeat flag off on a layer, and takes the item lock; the rest of the stored data, pins included, is copied as it is',
+  },
   'data-layer/features.service.ts': { count: 2, why: STORED },
   'data-layer/move-state.controller.ts': { count: 2, why: STORED },
   'data-layer/stamp-layer-source.ts': { count: 1, why: STORED },
