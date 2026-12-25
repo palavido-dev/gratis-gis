@@ -9,10 +9,26 @@ namespace GratisGIS.Client.Move;
 public sealed record CopyRunRequest(string ItemId, string LayerId, string FilePath, string SourceLayerName, string IdColumn, long SourceCount, string SourcePoint)
 {
     public string? Note { get; init; }
+    /// <summary>Begin the copy again inside the same run: earlier jobs and staged files of the run are left alone and a new one is made from this export. For after a count mismatch, or a new export.</summary>
+    public bool StartOver { get; init; }
+    /// <summary>The export's SHA-256 (64 lowercase hex digits) when the caller already has it. Otherwise the runner reads the file.</summary>
+    public string? FileSha256 { get; init; }
 }
 
 /// <summary>How the run ended. <see cref="Warning"/> is the portal's own text when the data is in but a later step did not finish.</summary>
-public sealed record CopyRunResult(string RunId, string? JobId, bool WasRepeat, string? Warning, long Inserted, bool Resumed);
+/// <param name="ContinuedEarlierExport">True when the run was continued on the export it began with: the recorded source point and count are the earlier ones, not the request's.</param>
+public sealed record CopyRunResult(string RunId, string? JobId, bool WasRepeat, string? Warning, long Inserted, bool Resumed, bool ContinuedEarlierExport = false);
+
+/// <summary>The layer is in "copying" and this computer has no record of that run. It may be this person's own, from a lost file, or someone else's.</summary>
+public sealed class CopyNoRecordException : Exception
+{
+    public string? ByName { get; }
+    public string? At { get; }
+    public CopyNoRecordException(string? byName, string? at) : base(MessageFor(byName, at)) { ByName = byName; At = at; }
+    private static string MessageFor(string? by, string? at) =>
+        "A copy was started earlier and this computer has no record of it" + (by is { Length: > 0 } ? $" (started by {by}" + (at is { Length: > 0 } ? $" at {at})" : ")") : at is { Length: > 0 } ? $" (started at {at})" : "")
+        + ". Nothing was changed. If it is yours, take it over; if not, ask who started it.";
+}
 
 /// <summary>The copy cannot start from where the layer is. The text says why in plain words and nothing was changed.</summary>
 public sealed class CopyNotAllowedException : Exception
@@ -42,14 +58,23 @@ public sealed class CopyRunner
     private readonly PortalClient _client;
     private readonly Func<string, IProgress<UploadProgress>?, CancellationToken, Task<StageResult>> _upload;
     private readonly ICopyRunMemory _memory;
-    private readonly string _portalKey;
+    private readonly string _userKey;
     private readonly TimeSpan _pollEvery;
 
+    /// <param name="userId">The portal account's id. Two accounts on one Windows profile never share a run.</param>
     public CopyRunner(PortalClient client, MoveApi move, CopyJobs jobs, Func<string, IProgress<UploadProgress>?, CancellationToken, Task<StageResult>> upload,
-        ICopyRunMemory memory, string portalKey, TimeSpan? pollEvery = null)
+        ICopyRunMemory memory, string userId, TimeSpan? pollEvery = null)
     {
-        _client = client; _move = move; _jobs = jobs; _upload = upload; _memory = memory; _portalKey = portalKey;
+        _client = client; _move = move; _jobs = jobs; _upload = upload; _memory = memory;
+        _userKey = NormalizePortal(client.PortalUrl) + "|" + userId;
         _pollEvery = pollEvery ?? TimeSpan.FromSeconds(2);
+    }
+
+    /// <summary>The portal's address in one spelling: scheme and host in lower case, no trailing slash. A different spelling of the same portal must not read as another portal.</summary>
+    public static string NormalizePortal(string url)
+    {
+        var u = new Uri(url.Trim(), UriKind.Absolute);
+        return (u.Scheme + "://" + u.Authority + u.AbsolutePath.TrimEnd('/')).ToLowerInvariant();
     }
 
     /// <summary>What is wrong with the counts, in plain words, or null when they agree. Anything not known is not a match.</summary>
@@ -74,21 +99,37 @@ public sealed class CopyRunner
             throw new ArgumentException("The copy needs the source point, taken before the export read anything.", nameof(req));
         if (req.SourceCount < 0) throw new ArgumentException("The copy needs the source's row count.", nameof(req));
 
-        var key = $"{_portalKey}|{req.ItemId}|{req.LayerId}";
-        var saved = _memory.Load(key);
+        var key = $"{_userKey}|{req.ItemId}|{req.LayerId}";
+        // One holder per layer for the whole run, across windows.
+        using var held = _memory.TryLock(key) ?? throw new CopyAlreadyRunningException();
+        var saved = _memory.Load(key); // throws when the notes are there but unreadable: the run stops
         var state = await _move.GetAsync(req.ItemId, req.LayerId, ct).ConfigureAwait(false);
 
+        var sha = req.FileSha256 ?? await ReadShaAsync(req.FilePath, progress, ct).ConfigureAwait(false);
+
         SavedRun run;
-        bool repeat, resumed = false;
+        bool repeat, resumed = false, continued = false;
         if (state.State == MoveState.Copying)
         {
-            // An unfinished run: only the computer that began it (it saved the id) may carry on with it.
-            if (saved is null || saved.RunId != state.RunId)
-            {
-                var who = state.History.LastOrDefault(h => h.State == MoveState.Copying);
-                throw new MoveForeignRunException(who?.ByName, who?.At);
-            }
+            var who = state.History.LastOrDefault(h => h.State == MoveState.Copying);
+            if (saved is null) throw new CopyNoRecordException(who?.ByName, who?.At);
+            if (saved.RunId != state.RunId) throw new MoveForeignRunException(who?.ByName, who?.At);
             run = saved; repeat = saved.IsRepeat; resumed = true;
+            if (req.StartOver || !string.Equals(saved.Sha256, sha, StringComparison.Ordinal))
+            {
+                // A new export, or a deliberate start again: the run keeps its id, but nothing the run made from the
+                // earlier file (staged file, finished or running job) is taken over.
+                var stale = new List<string>(saved.StaleJobIds ?? Array.Empty<string>());
+                if (saved.JobId is not null) stale.Add(saved.JobId);
+                foreach (var j in await ListJobsAsync(req, saved.RunId, ct).ConfigureAwait(false)) stale.Add(j.Id);
+                run = saved with
+                {
+                    SourcePoint = req.SourcePoint, SourceCount = req.SourceCount, Sha256 = sha,
+                    StagingId = null, StagedCount = null, JobId = null, StaleJobIds = stale.Distinct().ToList(),
+                };
+                _memory.Save(key, run);
+            }
+            else continued = true;
         }
         else
         {
@@ -96,7 +137,7 @@ public sealed class CopyRunner
             {
                 // The copy was recorded and the add-in died before it let go of its notes.
                 _memory.Clear(key);
-                return new CopyRunResult(saved.RunId, saved.JobId, saved.IsRepeat, null, saved.StagedCount ?? req.SourceCount, true);
+                return new CopyRunResult(saved.RunId, saved.JobId, saved.IsRepeat, null, saved.SourceCount ?? req.SourceCount, true, true);
             }
             if (saved is not null) _memory.Clear(key); // an earlier try that never began its run
             var facts = await _move.FactsAsync(req.ItemId, req.LayerId, ct).ConfigureAwait(false);
@@ -108,8 +149,8 @@ public sealed class CopyRunner
                     ? r
                     : "This copy cannot be repeated into the same layer. Copy into a new layer instead.");
             progress?.Report((0, repeat ? "Starting the copy again" : "Starting the copy"));
-            // The id is saved before the request that uses it.
-            run = new SavedRun(Guid.NewGuid().ToString(), repeat, repeat ? state.RunId : null);
+            // The id and the export's facts are saved before the request that uses the id.
+            run = new SavedRun(Guid.NewGuid().ToString(), repeat, repeat ? state.RunId : null, req.SourcePoint, req.SourceCount, sha);
             _memory.Save(key, run);
             try
             {
@@ -128,24 +169,36 @@ public sealed class CopyRunner
 
         try
         {
-            return await ContinueAsync(req, key, run, repeat, resumed, progress, afterCopy, ct).ConfigureAwait(false);
+            return await ContinueAsync(req, key, run, repeat, resumed, continued, progress, afterCopy, ct).ConfigureAwait(false);
         }
         catch (CopyInterruptedException) { throw; }
         catch (Exception ex) { throw new CopyInterruptedException(run.RunId, Plain(ex), ex); }
     }
 
-    private async Task<CopyRunResult> ContinueAsync(CopyRunRequest req, string key, SavedRun run, bool repeat, bool resumed,
+    private static async Task<string> ReadShaAsync(string path, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
+    {
+        progress?.Report((0, "Checking the file"));
+        return await ResumableUploader.Sha256Async(path, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<ImportJob>> ListJobsAsync(CopyRunRequest req, string runId, CancellationToken ct)
+    {
+        try { return await PublishApi.ListRunJobsAsync(_client, req.ItemId, req.LayerId, runId, ct).ConfigureAwait(false); }
+        catch (PortalException ex) when (ex.StatusCode is 404 or 400) { return Array.Empty<ImportJob>(); } // an older portal has no run listing
+    }
+
+    private async Task<CopyRunResult> ContinueAsync(CopyRunRequest req, string key, SavedRun run, bool repeat, bool resumed, bool continued,
         IProgress<(double Fraction, string Message)>? progress, Func<string, CancellationToken, Task>? afterCopy, CancellationToken ct)
     {
-        // A copy this run already made (queued, running or finished) is picked up, never made twice.
-        ImportJob? job = null;
-        try
-        {
-            var made = await PublishApi.ListRunJobsAsync(_client, req.ItemId, req.LayerId, run.RunId, ct).ConfigureAwait(false);
-            job = made.FirstOrDefault(j => j.Status == "succeeded") ?? made.FirstOrDefault();
-        }
-        catch (PortalException ex) when (ex.StatusCode is 404 or 400) { /* an older portal has no run listing: the saved job id below is the next best */ }
-        if (job is null && run.JobId is not null)
+        // From here on only the run's own saved facts count: on a continued export they are the earlier ones.
+        var count = run.SourceCount ?? req.SourceCount;
+        var point = run.SourcePoint ?? req.SourcePoint;
+        var stale = new HashSet<string>(run.StaleJobIds ?? Array.Empty<string>());
+
+        // A copy this run already made from this very file (queued, running or finished) is picked up, never made twice.
+        var made = (await ListJobsAsync(req, run.RunId, ct).ConfigureAwait(false)).Where(j => !stale.Contains(j.Id)).ToList();
+        var job = made.FirstOrDefault(j => j.Id == run.JobId) ?? made.FirstOrDefault(j => j.Status == "succeeded") ?? made.FirstOrDefault();
+        if (job is null && run.JobId is not null && !stale.Contains(run.JobId))
         {
             try { job = await PublishApi.GetJobAsync(_client, run.JobId, ct).ConfigureAwait(false); if (job.Status is "failed" or "cancelled") job = null; }
             catch (PortalException ex) when (ex.StatusCode == 404) { job = null; }
@@ -153,13 +206,13 @@ public sealed class CopyRunner
 
         if (job is null)
         {
-            var reuse = run.StagingId is not null && run.StagedCount == req.SourceCount;
-            if (!reuse) run = await StageAsync(req, key, run, progress, ct).ConfigureAwait(false);
+            var reuse = run.StagingId is not null && run.StagedCount == count;
+            if (!reuse) run = await StageAsync(req, key, run, count, progress, ct).ConfigureAwait(false);
             try { job = await _jobs.StartAsync(req.ItemId, req.LayerId, run.StagingId!, req.SourceLayerName, req.IdColumn, run.RunId, ct).ConfigureAwait(false); }
             catch (PortalException ex) when (reuse && ex.StatusCode is 400 or 404 or 410)
             {
                 // The saved file is gone from the portal (it keeps staged files for a while only): send it again.
-                run = await StageAsync(req, key, run with { StagingId = null, StagedCount = null }, progress, ct).ConfigureAwait(false);
+                run = await StageAsync(req, key, run with { StagingId = null, StagedCount = null }, count, progress, ct).ConfigureAwait(false);
                 job = await _jobs.StartAsync(req.ItemId, req.LayerId, run.StagingId!, req.SourceLayerName, req.IdColumn, run.RunId, ct).ConfigureAwait(false);
             }
             run = run with { JobId = job.Id };
@@ -169,18 +222,18 @@ public sealed class CopyRunner
         var wait = new Progress<(double Fraction, string Message)>(p => progress?.Report((0.4 + 0.5 * p.Fraction, p.Message)));
         job = await _jobs.WaitAsync(job, _pollEvery, wait, ct).ConfigureAwait(false);
 
-        // The counts must agree before anything is recorded. If not, the layer stays in copying.
-        if (CountProblem(req.SourceCount, run.StagedCount, job.InsertedFeatures) is { } problem)
-            throw new CopyInterruptedException(run.RunId, problem);
+        // The counts must agree before anything is recorded. If not, the layer stays in copying; starting the copy again is possible.
+        if (CountProblem(count, run.StagedCount, job.InsertedFeatures) is { } problem)
+            throw new CopyInterruptedException(run.RunId, problem + " Start the copy again to try once more.");
 
         if (afterCopy is not null) await afterCopy(run.RunId, ct).ConfigureAwait(false);
-        await _move.StepAsync(req.ItemId, req.LayerId, MoveState.Copied, MoveState.Copying, run.RunId, sourcePoint: req.SourcePoint, ct: CancellationToken.None).ConfigureAwait(false);
+        await _move.StepAsync(req.ItemId, req.LayerId, MoveState.Copied, MoveState.Copying, run.RunId, sourcePoint: point, ct: CancellationToken.None).ConfigureAwait(false);
         _memory.Clear(key);
         progress?.Report((1, "Copied"));
-        return new CopyRunResult(run.RunId, job.Id, repeat, job.Warning, job.InsertedFeatures ?? 0, resumed);
+        return new CopyRunResult(run.RunId, job.Id, repeat, job.Warning, job.InsertedFeatures ?? 0, resumed, continued);
     }
 
-    private async Task<SavedRun> StageAsync(CopyRunRequest req, string key, SavedRun run, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
+    private async Task<SavedRun> StageAsync(CopyRunRequest req, string key, SavedRun run, long count, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
     {
         var up = new Progress<UploadProgress>(u => progress?.Report((u.TotalBytes > 0 ? 0.4 * u.BytesUploaded / u.TotalBytes : 0, u.Checking ? "Checking the file" : "Sending the file")));
         var staged = await _upload(req.FilePath, up, ct).ConfigureAwait(false);
@@ -190,8 +243,8 @@ public sealed class CopyRunner
         run = run with { StagingId = staged.StagingId, StagedCount = layer.FeatureCount };
         _memory.Save(key, run);
         // Checked before the replace, so a short file never reaches the layer.
-        if (layer.FeatureCount != req.SourceCount)
-            throw new CopyInterruptedException(run.RunId, CountProblem(req.SourceCount, layer.FeatureCount, null)!);
+        if (layer.FeatureCount != count)
+            throw new CopyInterruptedException(run.RunId, CountProblem(count, layer.FeatureCount, null)! + " Start the copy again once the export is fixed.");
         return run;
     }
 

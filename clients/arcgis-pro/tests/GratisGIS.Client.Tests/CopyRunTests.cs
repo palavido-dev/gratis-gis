@@ -12,6 +12,9 @@ public class CopyRunTests
 {
     private const string Item = "item-1";
     private const string Point = "SDE state 4711";
+    private const string Key = "https://portal.test|u1|item-1|main";
+    private const string Sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string Sha2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     private static PortalClient C(FakeHandler h) => new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
     private static Task NoWait(TimeSpan d, CancellationToken ct) => Task.CompletedTask;
@@ -99,6 +102,7 @@ public class CopyRunTests
     {
         public readonly Portal P;
         public readonly ICopyRunMemory Memory;
+        public string User = "u1";
         public long StagedCount = 10;
         public int Uploads;
         public Func<Task>? UploadHook;
@@ -112,11 +116,11 @@ public class CopyRunTests
                 P.Order.Add("upload"); Uploads++;
                 if (UploadHook is not null) await UploadHook();
                 return new StageResult("stg-" + Uploads, new[] { new ProbeLayer("Parcels", null, Array.Empty<ProbeField>(), StagedCount) });
-            }, Memory, "https://portal.test", TimeSpan.Zero);
+            }, Memory, User, TimeSpan.Zero);
         }
     }
 
-    private static CopyRunRequest Req(long count = 10, string point = Point) => new(Item, "main", "layer.gdb.zip", "Parcels", "GlobalID", count, point);
+    private static CopyRunRequest Req(long count = 10, string point = Point, string sha = Sha) => new(Item, "main", "layer.gdb.zip", "Parcels", "GlobalID", count, point) { FileSha256 = sha };
     private static readonly string[] Full = { "step:copying", "upload", "copy", "step:copied" };
 
     private static IEnumerable<string> Steps(Portal p) => p.Order.Where(o => o != "list");
@@ -134,7 +138,7 @@ public class CopyRunTests
         Assert.Equal(r.RunId, body.GetProperty("runId").GetString());
         Assert.True(body.GetProperty("replaceOnlyIfUnedited").GetBoolean());
         Assert.Equal(Point, JsonDocument.Parse(p.CopiedBody!).RootElement.GetProperty("sourcePoint").GetString());
-        Assert.Null(rig.Memory.Load("https://portal.test|item-1|main"));
+        Assert.Null(rig.Memory.Load(Key));
     }
 
     [Theory]
@@ -209,14 +213,15 @@ public class CopyRunTests
     }
 
     [Fact]
-    public async Task Nobody_carries_on_with_an_unfinished_run_this_computer_did_not_begin()
+    public async Task Nobody_carries_on_with_an_unfinished_run_without_the_notes_or_with_someone_elses_run_id()
     {
         var p = new Portal { State = "copying", Run = "theirs" };
-        var ex = await Assert.ThrowsAsync<MoveForeignRunException>(() => new Rig(p).Runner().RunAsync(Req()));
+        var ex = await Assert.ThrowsAsync<CopyNoRecordException>(() => new Rig(p).Runner().RunAsync(Req()));
+        Assert.Contains("no record of it", ex.Message);
         Assert.Contains("sam", ex.Message);
         Assert.Empty(p.Order);
         var rig = new Rig(p);
-        rig.Memory.Save("https://portal.test|item-1|main", new SavedRun("not-theirs"));
+        rig.Memory.Save(Key, new SavedRun("not-theirs", Sha256: Sha));
         await Assert.ThrowsAsync<MoveForeignRunException>(() => rig.Runner().RunAsync(Req()));
     }
 
@@ -235,7 +240,7 @@ public class CopyRunTests
         var p = new Portal { FailOnce = "step:copying" };
         var rig = new Rig(p);
         var ex = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
-        Assert.Equal(ex.RunId, rig.Memory.Load("https://portal.test|item-1|main")!.RunId);
+        Assert.Equal(ex.RunId, rig.Memory.Load(Key)!.RunId);
         Assert.Null(p.State);
     }
 
@@ -362,12 +367,12 @@ public class CopyRunTests
     {
         var p = new Portal(); var rig = new Rig(p);
         await rig.Runner().RunAsync(Req());
-        rig.Memory.Save("https://portal.test|item-1|main", new SavedRun(p.Run!, false, null, "stg-1", 10, "j1"));
+        rig.Memory.Save(Key, new SavedRun(p.Run!, SourcePoint: Point, SourceCount: 10, Sha256: Sha, StagingId: "stg-1", StagedCount: 10, JobId: "j1"));
         var before = p.Order.Count;
         var r = await rig.Runner().RunAsync(Req());
         Assert.True(r.Resumed);
         Assert.Equal(before, p.Order.Count);
-        Assert.Null(rig.Memory.Load("https://portal.test|item-1|main"));
+        Assert.Null(rig.Memory.Load(Key));
     }
 
     [Fact]
@@ -375,7 +380,7 @@ public class CopyRunTests
     {
         var p = new Portal { FailOnce = "copy" }; var rig = new Rig(p);
         await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
-        var c = rig.Memory.Load("https://portal.test|item-1|main")!;
+        var c = rig.Memory.Load(Key)!;
         Assert.Equal("stg-1", c.StagingId);
         // The portal forgets staged files after a while: its answer to the copy request is a 404 once.
         var h = p.Handler();
@@ -387,7 +392,7 @@ public class CopyRunTests
             return FakeHandler.Json("{\"id\":\"j9\",\"status\":\"succeeded\",\"insertedFeatures\":10}");
         });
         var cl = C(h);
-        var runner = new CopyRunner(cl, new MoveApi(cl), new CopyJobs(cl, NoWait), (path, prog, ct) => { rig.Uploads++; return Task.FromResult(new StageResult("stg-2", new[] { new ProbeLayer("Parcels", null, Array.Empty<ProbeField>(), 10) })); }, rig.Memory, "https://portal.test", TimeSpan.Zero);
+        var runner = new CopyRunner(cl, new MoveApi(cl), new CopyJobs(cl, NoWait), (path, prog, ct) => { rig.Uploads++; return Task.FromResult(new StageResult("stg-2", new[] { new ProbeLayer("Parcels", null, Array.Empty<ProbeField>(), 10) })); }, rig.Memory, "u1", TimeSpan.Zero);
         var r = await runner.RunAsync(Req());
         Assert.Equal(2, rig.Uploads);
         Assert.Equal("copied", p.State);
@@ -418,16 +423,209 @@ public class CopyRunTests
     }
 
     [Fact]
-    public void The_memory_file_keeps_a_run_and_survives_a_damaged_file()
+    public void The_memory_file_keeps_a_run()
     {
         var dir = Path.Combine(Path.GetTempPath(), "gg-" + Guid.NewGuid());
         var path = CopyRunMemoryPath.For(dir);
         var m = new FileCopyRunMemory(path);
-        m.Save("k", new SavedRun("r1", true, "r0", "stg", 5, "j1"));
-        Assert.Equal(new SavedRun("r1", true, "r0", "stg", 5, "j1"), new FileCopyRunMemory(path).Load("k"));
-        File.WriteAllText(path, "{ not json");
-        Assert.Null(m.Load("k"));
+        var run = new SavedRun("r1", true, "r0", "p", 5, Sha, "stg", 5, "j1", new[] { "j0" });
+        m.Save("k", run);
+        var back = new FileCopyRunMemory(path).Load("k")!;
+        Assert.Equal(run with { StaleJobIds = null }, back with { StaleJobIds = null });
+        Assert.Equal(new[] { "j0" }, back.StaleJobIds);
         m.Clear("k");
         Directory.Delete(dir, true);
+    }
+
+    // ===== notes: damaged, lost, per user, per layer =====
+
+    private static string TempDir() => Path.Combine(Path.GetTempPath(), "gg-" + Guid.NewGuid());
+
+    [Fact]
+    public async Task A_damaged_notes_file_stops_the_run_is_never_overwritten_and_can_be_kept_under_another_name()
+    {
+        var dir = TempDir();
+        try
+        {
+            var mem = new FileCopyRunMemory(CopyRunMemoryPath.For(dir));
+            mem.Save(Key, new SavedRun("r1", Sha256: Sha));
+            var file = Directory.GetFiles(CopyRunMemoryPath.For(dir), "*.json").Single();
+            File.WriteAllText(file, "{ not json");
+            var p = new Portal(); var rig = new Rig(p, mem);
+            var ex = await Assert.ThrowsAsync<CopyNotesUnreadableException>(() => rig.Runner().RunAsync(Req()));
+            Assert.Contains(file, ex.Message);
+            Assert.Empty(p.Order);
+            Assert.Equal("{ not json", File.ReadAllText(file));
+            Assert.Throws<CopyNotesUnreadableException>(() => mem.Save(Key, new SavedRun("r2")));
+            Assert.Equal("{ not json", File.ReadAllText(file));
+            // The person chooses to start fresh: the file is kept under another name, not deleted.
+            var kept = mem.SetAside(Key)!;
+            Assert.Equal("{ not json", File.ReadAllText(kept));
+            await rig.Runner().RunAsync(Req());
+            Assert.Equal("copied", p.State);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Each_layer_has_its_own_file_so_one_layers_notes_never_wipe_anothers_and_no_temp_files_stay()
+    {
+        var dir = TempDir();
+        try
+        {
+            var path = CopyRunMemoryPath.For(dir);
+            var a = new FileCopyRunMemory(path); var b = new FileCopyRunMemory(path);
+            a.Save("p|u|i|one", new SavedRun("r-one"));
+            b.Save("p|u|i|two", new SavedRun("r-two"));
+            File.WriteAllText(Directory.GetFiles(path, "*.json").First(f => File.ReadAllText(f).Contains("r-two")), "garbage");
+            Assert.Equal("r-one", a.Load("p|u|i|one")!.RunId);
+            Assert.Throws<CopyNotesUnreadableException>(() => a.Load("p|u|i|two"));
+            Assert.Empty(Directory.GetFiles(path, "*.tmp"));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_second_holder_of_a_layer_gets_nothing_until_the_first_lets_go_in_memory_and_in_files()
+    {
+        var dir = TempDir();
+        try
+        {
+            foreach (ICopyRunMemory first in new ICopyRunMemory[] { new InMemoryCopyRunMemory(), new FileCopyRunMemory(CopyRunMemoryPath.For(dir)) })
+            {
+                var second = first is FileCopyRunMemory ? new FileCopyRunMemory(CopyRunMemoryPath.For(dir)) : first;
+                var h = first.TryLock(Key);
+                Assert.NotNull(h);
+                Assert.Null(second.TryLock(Key));
+                Assert.NotNull(second.TryLock("other layer"));
+                h!.Dispose();
+                using var again = second.TryLock(Key);
+                Assert.NotNull(again);
+            }
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task A_second_window_on_the_same_layer_says_so_and_does_nothing()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        CopyAlreadyRunningException? second = null;
+        rig.UploadHook = async () =>
+        {
+            var before = p.Order.Count;
+            second = await Assert.ThrowsAsync<CopyAlreadyRunningException>(() => new Rig(p, rig.Memory).Runner().RunAsync(Req()));
+            Assert.Equal(before, p.Order.Count);
+        };
+        await rig.Runner().RunAsync(Req());
+        Assert.Equal("This layer is already being copied in another window.", second!.Message);
+        // After the first window is done the layer is free again.
+        using var free = rig.Memory.TryLock(Key);
+        Assert.NotNull(free);
+    }
+
+    [Fact]
+    public async Task A_lost_notes_file_with_the_layer_in_copying_says_so_and_names_who_and_when()
+    {
+        var p = new Portal { State = "copying", Run = "mine-but-lost" };
+        var ex = await Assert.ThrowsAsync<CopyNoRecordException>(() => new Rig(p).Runner().RunAsync(Req()));
+        Assert.Equal("sam", ex.ByName);
+        Assert.Equal("2026-12-24T10:00:00Z", ex.At);
+        Assert.StartsWith("A copy was started earlier and this computer has no record of it", ex.Message);
+    }
+
+    [Fact]
+    public async Task Another_account_on_the_same_computer_never_picks_up_a_run_and_a_portal_spelling_does_not_matter()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        var other = new Rig(p, rig.Memory) { User = "u2" };
+        await Assert.ThrowsAsync<CopyNoRecordException>(() => other.Runner().RunAsync(Req()));
+        Assert.Equal(CopyRunner.NormalizePortal("https://Portal.Test/"), CopyRunner.NormalizePortal("https://portal.test"));
+        Assert.NotEqual(CopyRunner.NormalizePortal("https://portal.test"), CopyRunner.NormalizePortal("https://other.test"));
+    }
+
+    // ===== the export's own facts travel with the run =====
+
+    [Fact]
+    public async Task The_runs_own_export_facts_are_saved_before_the_first_request()
+    {
+        var p = new Portal { FailOnce = "step:copying" }; var rig = new Rig(p);
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
+        var saved = rig.Memory.Load(Key)!;
+        Assert.Equal(Point, saved.SourcePoint);
+        Assert.Equal(10, saved.SourceCount);
+        Assert.Equal(Sha, saved.Sha256);
+    }
+
+    [Fact]
+    public async Task The_same_export_after_a_crash_records_the_saved_point_and_count_not_the_new_ones()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        // The caller asks again with a later point (and a different count), but the file is the same bytes.
+        var r = await rig.Runner().RunAsync(Req(11, "SDE state 4800"));
+        Assert.True(r.ContinuedEarlierExport);
+        Assert.Equal(Point, JsonDocument.Parse(p.CopiedBody!).RootElement.GetProperty("sourcePoint").GetString());
+        Assert.Single(p.Jobs);
+    }
+
+    [Fact]
+    public async Task A_new_export_in_the_same_run_never_adopts_the_old_job_or_staged_file()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        var runBefore = p.Run;
+        var r = await rig.Runner().RunAsync(Req(10, "SDE state 4800", Sha2));
+        Assert.False(r.ContinuedEarlierExport);
+        Assert.Equal(runBefore, r.RunId);
+        Assert.Equal(2, p.Jobs.Count);
+        Assert.Equal(2, rig.Uploads);
+        Assert.Equal("stg-2", p.Jobs[1].Staging);
+        Assert.Equal("SDE state 4800", JsonDocument.Parse(p.CopiedBody!).RootElement.GetProperty("sourcePoint").GetString());
+        Assert.Equal(1, Steps(p).Count(s => s == "step:copying"));
+    }
+
+    [Fact]
+    public async Task A_crash_after_switching_to_a_new_export_never_goes_back_to_the_old_job()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        p.FailOnce = "copy";
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(10, "SDE state 4800", Sha2)));
+        Assert.Single(p.Jobs); // the new copy request never landed
+        var r = await rig.Runner().RunAsync(Req(10, "SDE state 4800", Sha2));
+        Assert.Equal(2, p.Jobs.Count);
+        Assert.Equal("j2", r.JobId);
+    }
+
+    [Fact]
+    public async Task After_a_count_mismatch_starting_the_copy_again_is_possible_and_makes_a_new_job_in_the_same_run()
+    {
+        var p = new Portal { Inserted = 7 }; var rig = new Rig(p);
+        var ex = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
+        Assert.Contains("Start the copy again", ex.Message);
+        // Without starting over, the same finished job is found again and fails the same way.
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
+        Assert.Single(p.Jobs);
+        p.Inserted = 10;
+        var r = await rig.Runner().RunAsync(Req() with { StartOver = true });
+        Assert.Equal(ex.RunId, r.RunId);
+        Assert.Equal(2, p.Jobs.Count);
+        Assert.Equal("copied", p.State);
+    }
+
+    [Fact]
+    public async Task The_file_is_hashed_by_the_runner_when_the_caller_has_no_hash()
+    {
+        var dir = TempDir(); Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Path.Combine(dir, "x.gdb.zip"); File.WriteAllText(file, "abc");
+            var p = new Portal(); var rig = new Rig(p);
+            await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req() with { FilePath = file, FileSha256 = null }, null, (r, c) => throw new IOException("power")));
+            Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", rig.Memory.Load(Key)!.Sha256);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }
