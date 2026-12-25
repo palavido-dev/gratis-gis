@@ -57,7 +57,8 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     // A photo delete not yet sent is unsent work too: removing the collection drops it, and the photo stays on the portal.
     val queued = db.queue().forCollection(collectionId).filter { scope.ownsQueueRow(it) }
     val photoDeletes = db.attachmentDeletes().forCollection(collectionId).filter { scope.ownsAttachmentDelete(it) }
-    queued.forEach { ids += "q:${it.id}:${it.queuedAt}" }
+    // A second edit of a queued record is folded into its row (same id, same queued time), so what the row holds is part of its identity.
+    queued.forEach { ids += "q:${it.id}:${it.queuedAt}:${listOf(it.op, it.geometryJson, it.propertiesJson).hashCode()}" }
     photoDeletes.forEach { ids += "a:${it.id}" }
     val edits = queued.size + photoDeletes.size
     // An edit left unfinished on a record counts with the drafts: it is unsent work too.

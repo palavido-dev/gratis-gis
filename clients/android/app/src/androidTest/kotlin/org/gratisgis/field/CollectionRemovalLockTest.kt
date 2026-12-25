@@ -184,4 +184,15 @@ class CollectionRemovalLockTest {
     db.drafts().upsert(draft())
     assertEquals(listOf("d1"), db.drafts().forCollection("c1").map { it.id })
   }
+
+  @Test
+  fun aQueuedRecordEditedAgainDuringTheWaitIsAskedAbout() = runBlocking {
+    db.collections().upsert(collection())
+    db.queue().upsert(queuedRow())
+    val confirmed = removal.preview(scope, "c1")
+    // A second edit of the same record is folded into its row: same id, same queued time, new content.
+    db.queue().upsert(queuedRow().copy(propertiesJson = """{"name":"changed"}"""))
+    assertEquals(CollectionRemoval.Result.MoreToLose, removal.removeConfirmed(scope, "c1", confirmed))
+    assertEquals("""{"name":"changed"}""", db.queue().forCollection("c1").single().propertiesJson)
+  }
 }
