@@ -54,13 +54,13 @@ internal sealed class ProShapeReader : IShapeReader
             string? name = null;
             if (transformation is null)
             {
-                if (sr is not null && sr.Wkid == 4326) { system = "EPSG:4326"; name = "none"; }
+                if (sr is not null && sr.Wkid == 4326) { system = "EPSG:4326"; name = ShapeTransformation.None; }
             }
             else
             {
                 var from = transformation.InputSpatialReference;
                 var to = transformation.OutputSpatialReference;
-                if (sr is not null && from is not null && to is not null && sr.Wkid != 0 && from.Wkid == sr.Wkid && to.Wkid == 4326)
+                if (sr is not null && from is not null && to is not null && sr.Wkid != 0 && ShapeTransformation.SameWkid(from.Wkid, sr.Wkid) && to.Wkid == 4326)
                 {
                     system = "EPSG:4326";
                     name = Identify(transformation);
@@ -80,10 +80,8 @@ internal sealed class ProShapeReader : IShapeReader
     /// </summary>
     internal static string Identify(ProjectionTransformation transformation)
     {
-        var join = $"{transformation.InputSpatialReference?.Wkid} to {transformation.OutputSpatialReference?.Wkid}";
-        var step = transformation.Transformation;
         // The direction is carried by the two coordinate systems (from, to); DatumTransformation itself has no Forward in the 3.8 SDK.
-        return step is null ? $"no datum step, {join}" : $"{join}, {step.ToJson()}";
+        return ShapeTransformation.Format(transformation.InputSpatialReference?.Wkid, transformation.OutputSpatialReference?.Wkid, transformation.Transformation?.ToJson());
     }
 
     public ShapeReaderFacts Facts { get; }

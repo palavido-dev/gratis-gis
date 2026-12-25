@@ -177,6 +177,10 @@ public static class MoveCheck
                 Stop("transformation", $"No transformation is set from coordinate system {wkid} to WGS 84",
                     "A layer in this system needs a named transformation, or it can be a metre off. The portal stores WGS 84 and does not choose one itself.",
                     "Pick the transformation your organization uses and run the check again.");
+            else if (ShapeTransformation.IsNoStep(f.Transformation))
+                Warn("reproject-no-step", $"Shapes are stored in WGS 84 with no datum step (from coordinate system {wkid})",
+                    "Pro found no datum step to use. If the two coordinate systems are on different datums, shapes can shift by about a metre or more; if they share a datum, nothing shifts.",
+                    "Check that the datums are the same, or pick a datum transformation before copying.");
             else
                 Warn("reproject", $"Shapes are stored in WGS 84, one way (from coordinate system {wkid})",
                     $"Pro converts them with \"{f.Transformation}\" and the report names it. Edits made on the portal are in WGS 84 from then on.",

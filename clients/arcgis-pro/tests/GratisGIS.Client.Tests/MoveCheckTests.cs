@@ -102,6 +102,15 @@ public class MoveCheckTests
     }
 
     [Fact]
+    public void A_transformation_with_no_datum_step_is_a_warning_that_says_so()
+    {
+        var r = Ev(Clean() with { SourceWkid = 2231, Transformation = ShapeTransformation.Format(2231, 4326, null) });
+        Assert.True(r.Ready);
+        Assert.Contains("reproject-no-step", Codes(r, Severity.Warning));
+        Assert.DoesNotContain("reproject", Codes(r, Severity.Warning));
+    }
+
+    [Fact]
     public void ACoordinateSystemOtherThanWgs84NeedsANamedTransformation()
     {
         var none = Ev(Clean() with { SourceWkid = 2231 });
