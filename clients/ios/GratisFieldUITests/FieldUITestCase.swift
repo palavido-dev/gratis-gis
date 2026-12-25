@@ -91,6 +91,24 @@ class FieldUITestCase: XCTestCase {
         return found
     }
 
+    /// The one limit for a sheet, a menu or the map to open (they took more than 10 s on a loaded runner, #1799). Longer
+    /// than that is a real fault. Optional looks (a button that may not be there) keep their own short waits.
+    static let sheetWait: TimeInterval = 30
+
+    /// How long signing in took in this run, so a wait that runs out says whether the runner was slow from the start.
+    var signInSeconds: Int?
+
+    /// Wait for a sheet, menu or the map to open, up to the shared limit. When it does not, the run's notes say how long
+    /// sign-in took, which tells a slow runner from a screen that never opened.
+    func waitForSheet(_ e: XCUIElement, _ message: String = "") -> Bool {
+        let found = waitFor(e, Self.sheetWait)
+        if !found {
+            let signIn = signInSeconds.map { "sign-in took \($0) s" } ?? "no sign-in in this test"
+            note("Not found after \(Int(Self.sheetWait)) s (\(signIn)): \(message)")
+        }
+        return found
+    }
+
     // MARK: flows
 
     /// Launch fresh and sign in to the fixture portal through the real sign-in screen.
@@ -102,6 +120,8 @@ class FieldUITestCase: XCTestCase {
     /// green run still shows it. A sign-in that fails with a message of its own (anything but "timed out") still fails
     /// the test at once, because that is a real fault and not a stall.
     func launchAndSignIn() {
+        let signInStarted = Date()
+        defer { signInSeconds = Int(Date().timeIntervalSince(signInStarted)) }
         app.launch()
         let list = app.staticTexts["Fixture field survey"]
         if signInPress(waiting: 45) { shot("collections"); return }

@@ -501,4 +501,10 @@
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">You can leave this screen. Keep GratisGIS open until the download finishes.</string>
     <string name="photo_saving">Saving the photo…</string>
+    <string name="draft_needs_download_title">Download this collection to continue</string>
+    <string name="draft_needs_download_body">This draft is kept, with its answers, but the collection is no longer on this phone. Download it again to continue the draft.</string>
+    <string name="draft_needs_download_offline">This draft is kept, with its answers, but the collection is no longer on this phone. Connect to the internet, then download it again to continue.</string>
+    <string name="draft_needs_download_action">Download</string>
+    <string name="draft_layer_gone_title">This draft cannot be opened</string>
+    <string name="draft_layer_gone_body">This draft is kept, with its answers, but its layer was removed from the collection. It can no longer be continued here; discard it when you are done with it.</string>
 </resources>

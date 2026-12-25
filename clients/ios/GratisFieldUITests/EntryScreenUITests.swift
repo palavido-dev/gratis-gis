@@ -16,7 +16,7 @@ final class EntryScreenUITests: FieldUITestCase {
 
         start.tap()
         let field = element("signin.portal_url")
-        XCTAssertTrue(waitFor(field, 20), "tapping the button did not open the address field")
+        XCTAssertTrue(waitForSheet(field, "tapping the button did not open the address field"), "tapping the button did not open the address field")
         XCTAssertTrue((field.value as? String ?? "").isEmpty || (field.value as? String) == "portal.example.org",
                       "the address field started with \(field.value as? String ?? "?")")
         XCTAssertTrue(element("signin.button").exists)
@@ -30,7 +30,7 @@ final class EntryScreenUITests: FieldUITestCase {
         XCTAssertTrue(waitFor(account, 30), "the account button did not appear")
         account.tap()
         let signOut = element("account.sign_out")
-        XCTAssertTrue(waitFor(signOut, 20), "the account page did not open")
+        XCTAssertTrue(waitForSheet(signOut, "the account page did not open"), "the account page did not open")
         // The page slides in, so wait for the button to be tappable. If it never is, keep a picture and fail.
         let tappableBy = Date().addingTimeInterval(15)
         while !signOut.isHittable && Date() < tappableBy { Thread.sleep(forTimeInterval: 0.25) }
@@ -39,7 +39,7 @@ final class EntryScreenUITests: FieldUITestCase {
         signOut.tap()
         // The confirmation's own Sign out button, looked up inside the dialog.
         let confirm = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.sign_out")).firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the sign out confirmation did not open")
+        XCTAssertTrue(waitForSheet(confirm, "the sign out confirmation did not open"), "the sign out confirmation did not open")
         confirm.tap()
 
         let proceed = element("signin.continue")
@@ -50,7 +50,7 @@ final class EntryScreenUITests: FieldUITestCase {
         shot("entry-welcome-back")
 
         element("signin.other").tap()
-        XCTAssertTrue(waitFor(element("signin.portal_url"), 20), "Use a different portal did not open the address field")
+        XCTAssertTrue(waitForSheet(element("signin.portal_url"), "Use a different portal did not open the address field"), "Use a different portal did not open the address field")
         shot("entry-different-portal")
     }
 }

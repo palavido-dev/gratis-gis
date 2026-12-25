@@ -21,6 +21,22 @@ struct FormEngineError: Error, LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
+/// A draft whose collection was taken off this phone: its layers and form are gone, so it cannot open until the collection is
+/// downloaded again. The draft itself is kept. Android shows the same message (`DraftNeedsDownloadDialog`).
+struct DraftNeedsDownload: Error, LocalizedError, Equatable {
+    var errorDescription: String? { String(localized: "draft_needs_download_body") }
+}
+
+/// A draft whose layer the collection no longer has (its owner removed it): downloading again will not bring it back.
+struct DraftLayerGone: Error, LocalizedError, Equatable {
+    var errorDescription: String? { String(localized: "draft_layer_gone_body") }
+}
+
+/// Why a picked draft could not open, for the alert that says so (Android `DraftNeedsDownloadDialog`).
+enum DraftIssue: Equatable {
+    case needsDownload, layerGone
+}
+
 /// The four engine calls a form makes. Everything the form shows or saves is the answer to one of these;
 /// nothing in the forms code decides visibility, requiredness, calculations or validity itself.
 protocol FormEngine {

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -47,7 +50,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
     var attempt = 0
     while (true) {
       try {
-        compose.waitForIdle()
+        compose.fieldSettle()
         return
       } catch (e: RuntimeException) {
         val racing = generateSequence<Throwable>(e) { it.cause }
@@ -88,7 +91,20 @@ class FieldFlow(private val compose: ComposeTestRule) {
       stepClock()
       Thread.sleep(250)
     }
-    throw AssertionError("Timed out waiting for $what")
+    throw AssertionError("Timed out waiting for $what${tagsOnScreen()}")
+  }
+
+  /**
+   * What is on screen when a wait runs out: the test tags of every node, so a repeat of a rare failure shows whether
+   * the test was still on the form or somewhere else. Whatever goes wrong while collecting them is swallowed and
+   * left out, so this can never replace or hide the timeout itself.
+   */
+  private fun tagsOnScreen(): String = try {
+    val tags = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag)).fetchSemanticsNodes()
+      .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.distinct().sorted()
+    if (tags.isEmpty()) " (no tagged nodes on screen)" else " (tags on screen: ${tags.joinToString(", ")})"
+  } catch (e: Throwable) {
+    ""
   }
 
   fun hasTag(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
@@ -146,7 +162,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
         Thread.sleep(250)
       }
     }
-    throw AssertionError("Timed out waiting for $what")
+    throw AssertionError("Timed out waiting for $what${tagsOnScreen()}")
   }
 
   /**
