@@ -29,6 +29,7 @@ import {
 } from './archive-format.js';
 import { stampCollectorMapLayers } from '../data-layer/collection-provenance.js';
 import { checkImportedItem, cleanImportedItemData } from './archive-item-check.js';
+import { endRepeatForMentionsIn } from '../data-layer/move-repeat-db.js';
 import type {
   ArchiveAttachmentRow,
   ArchiveGroup,
@@ -1207,6 +1208,8 @@ export class ArchiveImportService {
           const fresh = l.items.filter((i) => !maps.skipItems.has(i.file.id));
           for (let i = 0; i < fresh.length; i += BATCH) {
             const chunk = fresh.slice(i, i + BATCH);
+            // An imported item that names a layer already here ends that layer's repeat copy flag for good.
+            for (const { file: f } of chunk) await endRepeatForMentionsIn(tx, orgId, itemIdOf(f.id), cleanData(f));
             await tx.item.createMany({
               data: chunk.map(({ file: f }) => ({
                 id: itemIdOf(f.id),

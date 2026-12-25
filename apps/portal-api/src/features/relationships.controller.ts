@@ -22,6 +22,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
+import { endRepeatForMentions } from '../data-layer/move-repeat-db.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { FeaturesService } from './features.service.js';
 import type { FeatureRelationship, ChildRelationshipRef } from '@gratis-gis/shared-types';
@@ -139,6 +140,10 @@ export class RelationshipsController {
 
     const fkColumn = dto.fkColumn ?? 'parent_global_id';
     const cardinality = dto.cardinality ?? 'one-to-many';
+
+    // Both layers now name each other, which is how a phone can get rows of one through the other: any repeat
+    // copy flag on either ends for good, even if the relationship is removed again.
+    await endRepeatForMentions(this.prisma, childItem.orgId, null, { parentItemId: id, relatedItemId: dto.relatedItemId });
 
     // Add the FK column to the child table.
     await this.features.addParentKeyColumn(dto.relatedItemId, fkColumn);
