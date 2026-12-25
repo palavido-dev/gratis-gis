@@ -54,6 +54,8 @@ export async function stampV3LayerSource(
   itemId: string,
   layerId: string,
   source: V3LayerSourceStamp,
+  /** keepNewer: leave a source that is newer than this stamp alone (a stamp repeated late must not bring an older file's name back). */
+  options: { keepNewer?: boolean } = {},
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ data: unknown }>>`
@@ -69,8 +71,11 @@ export async function stampV3LayerSource(
     let changed = false;
     const nextLayers = current.layers.map((layer) => {
       if ((layer as { id?: unknown }).id !== layerId) return layer;
+      const old = (layer as { source?: { copySyncVersion?: number; copiedAt?: string; importedAt?: string } }).source;
+      if (options.keepNewer && old?.importedAt && new Date(old.importedAt).getTime() > new Date(source.importedAt).getTime()) {
+        return layer;
+      }
       changed = true;
-      const old = (layer as { source?: { copySyncVersion?: number; copiedAt?: string } }).source;
       const keep: Partial<V3LayerSourceStamp> = {};
       if (source.copySyncVersion === undefined && old?.copySyncVersion !== undefined) {
         keep.copySyncVersion = old.copySyncVersion;

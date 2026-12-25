@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -90,6 +91,8 @@ class CaptureTest {
 
   private fun tap(tag: String) {
     waitForTag(tag)
+    // The collection page is taller than the screen, so a control can sit below the fold.
+    runCatching { compose.onNodeWithTag(tag).performScrollTo() }
     compose.onNodeWithTag(tag).performClick()
     compose.waitForIdle()
   }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { EXPORT_AGO_MESSAGES } from '@gratis-gis/shared-types';
 /**
  * #162 Phase 1: English reference catalog.
  *
@@ -292,6 +293,10 @@ export const en = {
     diagnostics: 'Diagnostics',
     jobs: 'Jobs',
     operations: 'Operations',
+  },
+  importJobs: {
+    stopping: 'Stopping. The earlier data stays as it is until the import has really stopped.',
+    committedWarning: 'The data is in. Updating the layer\'s details didn\'t finish.',
   },
   updates: {
     title: 'Updates',
@@ -3469,6 +3474,8 @@ export const en = {
     structureTitle: 'Layer structure',
     structureIntro:
       'Edit layers, fields, domains and constraints here. Saving stores the schema and starts a file import you just added. Browsing rows stays on the Data tab.',
+    ruleSourceUnmatched:
+      "'{name}' could not be matched to exactly one table that both you and the layer's owner can read. The rule that reads it will not run until it can. If two tables share this name, rename one.",
     renameNote:
       "Saving renames {names}. The values move to the new name, and the maps, forms, editors, apps and geocoders that use the old name are updated to follow. Close other open editors of those first, or a later save from them can put the old name back.",
     renameDone:
@@ -6465,6 +6472,16 @@ export const en = {
       cancelled:
         'Cancelled',
     },
+    /** The sentences the server writes for the ArcGIS export (#958): one table, shared with the server. */
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'feature layers',
+      files: 'files',
+      web_maps: 'web maps',
+      groups: 'groups',
+      sharing: 'sharing',
+    },
+    msg: EXPORT_AGO_MESSAGES,
   },
 
   /** Form designer + runtime (#162). */

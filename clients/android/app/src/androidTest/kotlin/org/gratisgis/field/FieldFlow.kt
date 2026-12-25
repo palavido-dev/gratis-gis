@@ -83,7 +83,10 @@ class FieldFlow(private val compose: ComposeTestRule) {
    */
   fun tap(tag: String) {
     waitFor(what = "tag $tag enabled") { isEnabledNow(tag) }
-    compose.onNodeWithTag(tag).performClick()
+    // The collection page is taller than the screen: bring the control into view first (a no-op where nothing scrolls).
+    val node = compose.onNodeWithTag(tag)
+    runCatching { node.performScrollTo() }
+    node.performClick()
     settle()
   }
 
@@ -93,7 +96,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
    * the draft's form is open.
    */
   fun openDraft(what: String, timeoutMs: Long = 60_000, effect: () -> Boolean) {
-    tapUntil("collection.draft", what, timeoutMs) { effect() || hasTag("draft.continue") }
+    tapUntil("collection.draft", what, timeoutMs, scroll = true) { effect() || hasTag("draft.continue") }
     if (!effect()) tapUntil("draft.continue", what, timeoutMs, effect = effect)
   }
 

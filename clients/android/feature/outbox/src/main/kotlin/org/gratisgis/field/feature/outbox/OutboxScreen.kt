@@ -53,7 +53,7 @@ import org.gratisgis.field.core.design.Spacing
  * leave the list when they reach the portal.
  */
 @Composable
-fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) {
+fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier, focusCollectionId: String? = null) {
   val controller = remember(environment) { OutboxController(environment) }
   val rows by remember(environment) { environment.observeRows() }.collectAsState(initial = emptyList())
   val ui by controller.state.collectAsState()
@@ -99,6 +99,15 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
     )
     SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
+    // Opened from a collection's page: its records and photos come first, and the page says so.
+    if (focusCollectionId != null && (rows.any { it.collectionId != focusCollectionId } || refused.any { it.collectionId != focusCollectionId })) {
+      Text(
+        stringResource(R.string.outbox_focus_note),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s4).testTag("outbox.focus_note"),
+      )
+    }
 
     if (rows.isEmpty() && refused.isEmpty()) {
       Column(
@@ -130,7 +139,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               modifier = Modifier.padding(top = Spacing.s8).testTag("outbox.section.RefusedPhotos"),
             )
           }
-          items(refused, key = { "photo.${it.id}" }) { blob ->
+          items(refused.sortedBy { if (it.collectionId == focusCollectionId) 0 else 1 }, key = { "photo.${it.id}" }) { blob ->
             RefusedPhotoCard(
               blob = blob,
               armed = ui.armedDiscard == blob.id,
@@ -144,7 +153,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         // Group explicitly so a header can never be emitted twice, whatever order the rows arrive in.
         val bySection = rows.groupBy { OutboxSection.of(it.status) }
         OutboxSection.entries.forEach { section ->
-          val group = bySection[section].orEmpty()
+          val group = bySection[section].orEmpty().sortedBy { if (it.collectionId == focusCollectionId) 0 else 1 }
           if (group.isEmpty()) return@forEach
           item(key = "section.${section.name}") { SectionHeader(section, group.size) }
           items(group, key = { it.id }) { row ->

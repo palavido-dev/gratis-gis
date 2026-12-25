@@ -146,6 +146,7 @@ comment and not a failure.
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
 | Tap mode | yes | yes | |
+| Collection page as status tiles (To send, Drafts, My submissions, Open on the map, Offline areas, Tap mode) with notices for offline, refused photos and no right to add | yes | yes | On a form collection with a map, Open on the map is a tile; on a map collection it is the main button |
 | Admin switches for voice capture and track logs, and the managed `voice` and `track_logs` keys | yes | yes | On iPhone speech is always recognized on the phone, so `on` and `on_device` are the same |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |

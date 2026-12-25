@@ -532,7 +532,10 @@ final class AppModel: ObservableObject {
             StartInfo.Waiting(id: row.id, layerLabel: layers.first { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey }?.label,
                               status: OutboxStatus(row.syncStatus), queuedAt: row.queuedAt)
         }
-        return StartInfo(targets: CollectionEntryRules.formTargets(layers, links: links), hasLayers: !layers.isEmpty, waiting: waiting)
+        let refused = ((try? await database.blobs(scope: scope)) ?? [])
+            .filter { $0.collectionId == collectionId && $0.fieldKey != nil && $0.state == BlobStates.rejected }.count
+        return StartInfo(targets: CollectionEntryRules.formTargets(layers, links: links), hasLayers: !layers.isEmpty,
+                         canAdd: layers.isEmpty || layers.contains { $0.addable }, refusedPhotos: refused, waiting: waiting)
     }
 
     /// Scan to find: the features of a collection that carry a scanned code.
@@ -1806,6 +1809,10 @@ struct StartInfo: Equatable {
     var targets: [LayerRecord] = []
     /// False when the device holds no layers of the collection yet (nothing downloaded or prepared).
     var hasLayers = false
+    /// False once the layers are on the device and none takes new records for this account.
+    var canAdd = true
+    /// Photos of this collection the portal refused: nothing else will send them, so the page says so.
+    var refusedPhotos = 0
     var waiting: [Waiting] = []
 }
 

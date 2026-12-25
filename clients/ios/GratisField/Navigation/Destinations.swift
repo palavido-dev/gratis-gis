@@ -24,6 +24,8 @@ enum Destination: Hashable {
     case account
     /// What is queued on this device.
     case outbox
+    /// The same, opened from one collection's page: that collection's records and photos are listed first.
+    case collectionOutbox(collectionId: String)
 }
 
 /// The navigation stack's path. Screens push through this so the stack can be

@@ -59,7 +59,7 @@ describe('share() and widening access on a layer being moved', () => {
     Object.assign(svc, {
       get: jest.fn(async () => ({ id: 'i', orgId: 'org', ownerId: 'o', type: 'data_layer', access: 'private', shares: [], data })),
       sharing: { canAdmin: () => true },
-      prisma: { itemShare: { upsert, findFirst: jest.fn(async () => null) } },
+      prisma: { $queryRaw: async () => [], itemShare: { upsert, findFirst: jest.fn(async () => null) } },
     });
     return { svc, upsert };
   }
@@ -166,6 +166,7 @@ describe('making a layer public while a copy starts', () => {
       sharing: { canEdit: () => true, canConfigure: () => true, canAdmin: () => true },
       snapshots: { snapshot: async () => undefined },
       prisma: {
+        $queryRaw: async () => [],
         itemShare: { findMany: async () => [] },
         item: { update: itemUpdate },
         $transaction: async (fn: (t: unknown) => Promise<unknown>) => fn(tx),

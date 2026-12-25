@@ -8,7 +8,9 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
@@ -32,6 +34,11 @@ class CreateImportJobDto {
    * history, so this is how a move's final copy avoids overwriting work done on the portal.
    */
   @IsOptional() @IsBoolean() replaceOnlyIfUnedited?: boolean;
+  /**
+   * A move's run id. It is stored on the job. Asking again for the same layer, staged file and run returns that job,
+   * finished or not, instead of queuing a second replace, so a request whose answer was lost can be repeated safely.
+   */
+  @IsOptional() @IsUUID() runId?: string;
 }
 
 /**
@@ -113,6 +120,21 @@ export class ImportJobsController {
       layer as { editingEnabled?: unknown },
     );
 
+    const existing = () =>
+      dto.runId
+        ? this.jobs.findByRun({
+            itemId,
+            layerId,
+            stagingId: dto.stagingId,
+            runId: dto.runId,
+            userId: user.id,
+            orgId: user.orgId,
+          })
+        : Promise.resolve(null);
+    // A repeated request (its answer was lost) gets the job it made, before the staged file is looked at again.
+    const already = await existing();
+    if (already) return this.jobs.toWire(already);
+
     // Pre-validate the staging so a doomed job never lands in the
     // queue. getStaging throws Forbidden if the staging belongs to
     // someone else and NotFound if it has expired.
@@ -127,20 +149,31 @@ export class ImportJobsController {
     }
     const totalFeatures = staged.layerCounts?.get(dto.sourceLayerName) ?? null;
 
-    const row = await this.jobs.enqueue({
-      itemId,
-      layerId,
-      stagingId: dto.stagingId,
-      sourceFileName: staged.originalName,
-      sourceLayerName: dto.sourceLayerName,
-      mode: dto.mode ?? 'replace',
-      ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
-      ...(dto.replaceOnlyIfUnedited ? { guardEdits: true } : {}),
-      totalFeatures,
-      userId: user.id,
-      orgId: user.orgId,
-      bytes: BigInt(staged.sizeBytes),
-    });
+    let row;
+    try {
+      row = await this.jobs.enqueue({
+        itemId,
+        layerId,
+        stagingId: dto.stagingId,
+        sourceFileName: staged.originalName,
+        sourceLayerName: dto.sourceLayerName,
+        mode: dto.mode ?? 'replace',
+        ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
+        ...(dto.replaceOnlyIfUnedited ? { guardEdits: true } : {}),
+        ...(dto.runId ? { runId: dto.runId } : {}),
+        totalFeatures,
+        userId: user.id,
+        orgId: user.orgId,
+        bytes: BigInt(staged.sizeBytes),
+      });
+    } catch (err) {
+      // Two requests for the same run at once: the unique index lets one queue a job; the other gets that job.
+      if ((err as { code?: string } | null)?.code === 'P2002' && dto.runId) {
+        const winner = await existing();
+        if (winner) return this.jobs.toWire(winner);
+      }
+      throw err;
+    }
     return this.jobs.toWire(row);
   }
 
@@ -150,6 +183,22 @@ export class ImportJobsController {
    * first so a queue with multiple pending jobs renders in
    * arrival order.
    */
+  /**
+   * The jobs one copy run made on a layer (queued, running or succeeded), newest first. A client that lost its
+   * place after a crash asks here before it uploads again, so a finished copy is recognised.
+   */
+  @Get('items/:id/layers/:layerId/import-jobs')
+  async listForRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('runId', new ParseUUIDPipe()) runId: string,
+  ) {
+    await this.items.get(user, itemId);
+    const rows = await this.jobs.listByRun({ itemId, layerId, runId, userId: user.id, orgId: user.orgId });
+    return rows.map((r) => this.jobs.toWire(r));
+  }
+
   @Get('items/:id/import-jobs/active')
   async listActive(
     @CurrentUser() user: AuthUser,
