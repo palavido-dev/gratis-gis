@@ -17,9 +17,11 @@ public static class FileComparer
     private const int ShownDifferences = 10;
 
     /// <param name="portalFilesReread">True only when the portal re-read the stored files at check time. Only FileCheck sets it, from the server's own answer, and the ledger's recorded hashes are not that.</param>
-    internal static FileComparison Compare(IReadOnlyList<SourceAttachment> source, IReadOnlyList<LedgerEntry> portal, CopyIdentity copy, bool portalFilesReread = false)
+    /// <param name="storedProblems">Stored files the portal re-read and found lost or damaged. Each is a difference, so the layer is then not the source.</param>
+    internal static FileComparison Compare(IReadOnlyList<SourceAttachment> source, IReadOnlyList<LedgerEntry> portal, CopyIdentity copy, bool portalFilesReread = false, IReadOnlyList<string>? storedProblems = null)
     {
         var diffs = new List<string>();
+        if (storedProblems is not null) diffs.AddRange(storedProblems);
         // Record keys are matched the way rows are: trimmed, no braces, lower case, on both sides.
         var bySource = source.GroupBy(f => RowComparison.NormalizeId(f.FeatureKey), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var byPortal = portal.GroupBy(f => RowComparison.NormalizeId(f.FeatureKey), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -70,17 +72,19 @@ public sealed class FileCheck
     {
         try
         {
-            // Each side is read twice, source then portal then source then portal, and the two reads of each side must agree.
+            // Each side is read twice, source then portal then source then portal, and the two reads of each side must agree. Between the two portal
+            // reads the portal re-reads the stored files, so what it says about them belongs to exactly the list that was read before and after.
             var before = await source.ListAsync(ct).ConfigureAwait(false);
             var portal = await _api.LedgerAsync(itemId, layerId, ct).ConfigureAwait(false);
+            var pages = await ReadStoredAsync(itemId, layerId, ct).ConfigureAwait(false);
             var after = await source.ListAsync(ct).ConfigureAwait(false);
             var portalAfter = await _api.LedgerAsync(itemId, layerId, ct).ConfigureAwait(false);
             if (!SameFiles(before, after))
                 return new FileCheckOutcome(null, "the source's files changed while they were being compared. Run the check again.");
             if (!SamePortalFiles(portal, portalAfter))
                 return new FileCheckOutcome(null, "the files in GratisGIS changed while they were being compared. Run the check again.");
-            // The ledger's hashes are the ones recorded at upload. Re-reading the stored files is a server check that does not exist yet, so the result says it was not done.
-            return new FileCheckOutcome(FileComparer.Compare(before, portal, copy, portalFilesReread: false), null);
+            var stored = Reread(portal, pages);
+            return new FileCheckOutcome(FileComparer.Compare(before, portal, copy, stored.Confirmed, stored.Problems), null);
         }
         catch (OperationCanceledException)
         {
@@ -90,6 +94,67 @@ public sealed class FileCheck
         {
             return new FileCheckOutcome(null, e.Message.Length > 0 ? e.Message : "something went wrong.");
         }
+    }
+
+    /// <summary>The portal's re-read, every page, or null when the portal cannot do it (an older portal without the route). Anything else that goes wrong stops the check.</summary>
+    private async Task<IReadOnlyList<StoredFilesPage>?> ReadStoredAsync(string itemId, string layerId, CancellationToken ct)
+    {
+        var pages = new List<StoredFilesPage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? after = null;
+        while (true)
+        {
+            StoredFilesPage page;
+            try { page = await _api.VerifyStoredAsync(itemId, layerId, after, PageSize, ct).ConfigureAwait(false); }
+            catch (PortalException e) when (e.StatusCode == 404) { return null; }
+            catch (PortalException e) when (e.StatusCode == 503) { throw new PortalException("the portal is busy re-reading files for someone else. Try again in a minute.", 503, e); }
+            pages.Add(page);
+            if (page.NextCursor is null) return pages;
+            // A cursor that does not move, or a list that never ends, is a portal that cannot be trusted to finish: not re-read.
+            if (!seen.Add(page.NextCursor) || pages.Count > MaxPages) return null;
+            after = page.NextCursor;
+        }
+    }
+
+    private const int PageSize = 50;
+    private const int MaxPages = 20000;
+
+    /// <summary>
+    /// What the re-read proves. Confirmed only when the last page says it is complete with the file count the ledger has, every ledger file was
+    /// answered exactly once with "ok", and each answer carries the same id, feature, recorded hash and recorded size as the ledger entry. Anything
+    /// else is "not re-read". Files the portal found missing or damaged are listed as problems, and make the files differ.
+    /// </summary>
+    internal static (bool Confirmed, IReadOnlyList<string> Problems) Reread(IReadOnlyList<LedgerEntry> ledger, IReadOnlyList<StoredFilesPage>? pages)
+    {
+        var problems = new List<string>();
+        if (pages is null || pages.Count == 0) return (false, problems);
+        var files = pages.SelectMany(p => p.Files).ToList();
+        var byId = new Dictionary<string, LedgerEntry>(StringComparer.Ordinal);
+        foreach (var l in ledger) if (!byId.TryAdd(l.Id, l)) return (false, problems);   // two entries with one id: cannot be matched
+        var answered = new HashSet<string>(StringComparer.Ordinal);
+        var ok = true;
+        foreach (var f in files)
+        {
+            if (!byId.TryGetValue(f.Id, out var l) || !answered.Add(f.Id)) { ok = false; continue; }   // an answer for a file not on the ledger, or twice
+            var same = !string.IsNullOrWhiteSpace(l.Sha256)
+                && string.Equals(l.Sha256, f.RecordedSha256, StringComparison.OrdinalIgnoreCase)
+                && l.SizeBytes == f.RecordedSizeBytes
+                && RowComparison.NormalizeId(l.FeatureKey) == RowComparison.NormalizeId(f.FeatureKey);
+            if (!same) { ok = false; continue; }   // not the file the ledger lists
+            switch (f.Result)
+            {
+                case "ok":
+                    if (f.ActualSha256 is null || !string.Equals(f.ActualSha256, l.Sha256, StringComparison.OrdinalIgnoreCase) || f.ActualSizeBytes != l.SizeBytes) ok = false;
+                    break;
+                case "missing": problems.Add($"Record {l.FeatureKey}: the stored file {l.FileName} in GratisGIS is missing."); ok = false; break;
+                case "mismatch": problems.Add($"Record {l.FeatureKey}: the stored file {l.FileName} in GratisGIS is not the file that was uploaded."); ok = false; break;
+                case "size-differs": problems.Add($"Record {l.FeatureKey}: the stored file {l.FileName} in GratisGIS has a different size from the one uploaded."); ok = false; break;
+                default: ok = false; break;   // unreadable, too-big, no-recorded-hash or anything unknown: cannot tell, so not re-read
+            }
+        }
+        var last = pages[^1];
+        var whole = last.Complete && last.FileCount == ledger.Count && files.Count == ledger.Count && answered.Count == ledger.Count;
+        return (ok && whole, problems);
     }
 
     private static bool SamePortalFiles(IReadOnlyList<LedgerEntry> a, IReadOnlyList<LedgerEntry> b)
