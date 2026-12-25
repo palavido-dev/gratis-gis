@@ -116,6 +116,70 @@ class FeatureEditTest {
     flow.settle()
   }
 
+  private fun soilForm(required: Boolean) = """
+    {"schemaVersion":1,"id":"${ids.FORM}","title":"Soil",
+     "questions":[{"id":"name","type":"text","label":"Name"},
+       {"id":"soil","type":"select-one","label":"Soil","required":$required,"pickListId":"pl1","choices":[]}]}
+  """.trimIndent()
+
+  private fun holdPickList() = runBlocking(Dispatchers.IO) {
+    app.db.forms().upsert(
+      org.gratisgis.field.core.database.FormEntity(
+        org.gratisgis.field.feature.sync.PickListRefs.key("pl1"),
+        """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
+        null,
+        java.time.Instant.now().toString(),
+      ),
+    )
+  }
+
+  @Test
+  fun anEditOfAFormWithAPickListOffersItsChoicesAndSavingWithoutTouchingItSendsNoChangeForIt() {
+    openMap(soilForm(required = false))
+    holdPickList()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.choice.soil.clay")
+    flow.waitForTag("form.choice.soil.sand")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val sent = Json.parseToJsonElement(queue().single { it.op == "update" }.propertiesJson!!).jsonObject
+    assertEquals("Pool A renamed", sent["name"]!!.jsonPrimitive.content)
+    assertTrue("a question left alone is not part of the update", "soil" !in sent)
+  }
+
+  @Test
+  fun anEditWhoseRequiredListIsMissingStaysOpenAndSaysTheChangeIsNotSaved() {
+    openMap(soilForm(required = true))
+    tapFirstPoint()
+    editName("Pool A renamed")
+    flow.waitForTag("form.message")
+    assertTrue("nothing was queued", queue().none { it.op == "update" })
+  }
+
+  @Test
+  fun aListThatArrivesWhenSavingAnEditIsFilledInPlaceAndTheSaveKeepsTheVersionTheEditBeganOn() {
+    openMap(soilForm(required = true))
+    tapFirstPoint()
+    editName("Pool A renamed")
+    flow.waitForTag("form.message")
+    portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
+    app.connectivity.setOverride(null)
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitForTag("form.choice.soil.clay")
+    // The record is not read again: what was typed is still there and the edit still begins on its first version.
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A renamed")
+    flow.tap("form.choice.soil.clay")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    assertEquals("obs-feat-point-1", row.baseObservationId)
+    assertTrue(row.propertiesJson!!.contains("clay") && row.propertiesJson!!.contains("Pool A renamed"))
+  }
+
   @Test
   fun editingAnAttributeQueuesAnUpdateAgainstTheObservationAndTheDrainSendsIt() {
     openMap()

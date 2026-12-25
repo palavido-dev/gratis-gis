@@ -41,6 +41,12 @@ final class FormController: ObservableObject {
 
     var model: FormModel { session.model }
 
+    /// Lists arrived after the form opened and the session took their choices: show them and let the engine run again.
+    func choicesChanged() {
+        objectWillChange.send()
+        recalculate()
+    }
+
     /// Start from `initial` (a restored draft, an existing record's answers, or empty).
     func open(_ initial: JSONObject, requiredEngineVersion: Int? = nil) async {
         if let message = await session.engineGate(requiredVersion: requiredEngineVersion) {
