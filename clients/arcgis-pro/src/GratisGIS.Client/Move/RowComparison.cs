@@ -80,6 +80,9 @@ public sealed record ComparisonReport(
     /// <summary>The largest distance, in metres, between paired vertices found while checking shapes. Null when no shape was measured.</summary>
     public double? LargestShapeDifferenceMeters { get; init; }
 
+    /// <summary>The digest of the source's rows as the check first read them. The move report compares it with the one taken before the copy. Null when the check did not make one.</summary>
+    public string? SourceDigest { get; init; }
+
     /// <summary>Fields the check leaves out on purpose, by name (for the "not part of this check" block).</summary>
     public IReadOnlyList<string> LeftOutFields { get; init; } = Array.Empty<string>();
 

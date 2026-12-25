@@ -57,6 +57,7 @@ public class CheckRunTests
         var src = new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } };
         var outcome = await new CheckRun(SamePortal()).RunAsync(src, Item, "l", Kinds, null, null, null); var rep = outcome.Report!;
         Assert.True(rep.AllMatch);
+        Assert.False(string.IsNullOrEmpty(rep.SourceDigest));
         Assert.Equal(2, rep.Matched);
         Assert.Equal(2, src.ReadCount);
     }
