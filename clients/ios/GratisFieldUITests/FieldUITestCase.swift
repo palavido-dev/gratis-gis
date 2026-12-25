@@ -345,7 +345,6 @@ enum FixtureHooks {
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = post ? "POST" : "GET"
-        request.setValue("close", forHTTPHeaderField: "Connection")
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let started = Date()
@@ -371,8 +370,12 @@ enum FixtureHooks {
     private final class Readiness: @unchecked Sendable {
         private let lock = NSLock()
         private var answered = false
+        private var failure: String?
         var isAnswered: Bool { lock.lock(); defer { lock.unlock() }; return answered }
+        /// The message of a wait that ran out, so every later test fails at once with it instead of waiting again.
+        var failedWith: String? { lock.lock(); defer { lock.unlock() }; return failure }
         func markAnswered() { lock.lock(); answered = true; lock.unlock() }
+        func markFailed(_ message: String) { lock.lock(); failure = message; lock.unlock() }
     }
     private static let readiness = Readiness()
 
@@ -381,9 +384,11 @@ enum FixtureHooks {
     /// tries of `call` ran out inside that stretch and failed the first test (#2231 and #2220: "did not answer reset after
     /// 4 tries: timed out"). So before the first test of the run, ask with a harmless read until the portal answers,
     /// taking as long as it needs up to `seconds`. Only a portal that never answers in that time fails, and says so.
-    /// Later tests skip this: the portal has answered once, and `call` keeps its own retries.
-    static func waitUntilReachable(seconds: TimeInterval = 300, file: StaticString = #filePath, line: UInt = #line) {
+    /// Later tests skip this: the portal has answered once, and `call` keeps its own retries. When the wait ran out, the
+    /// later tests fail at once with the same message, so a dead portal does not cost a full wait per test.
+    static func waitUntilReachable(seconds: TimeInterval = 120, file: StaticString = #filePath, line: UInt = #line) {
         if readiness.isAnswered { return }
+        if let failed = readiness.failedWith { XCTFail(failed, file: file, line: line); return }
         let started = Date()
         var tries = 0
         var last = "no try was made"
@@ -400,7 +405,9 @@ enum FixtureHooks {
             logLine("fixture portal not reachable yet (try \(tries), \(Int(Date().timeIntervalSince(started))) s in): \(last)")
             Thread.sleep(forTimeInterval: 2)
         }
-        XCTFail("the fixture portal did not answer from the test runner in \(Int(seconds)) s (\(tries) tries): \(last)", file: file, line: line)
+        let message = "the fixture portal did not answer from the test runner in \(Int(seconds)) s (\(tries) tries): \(last)"
+        readiness.markFailed(message)
+        XCTFail(message, file: file, line: line)
     }
 
     /// Calls a hook, and again when the fixture portal does not answer (a busy runner can drop a TLS handshake or a
