@@ -35,6 +35,8 @@ class PickListMigrationTest {
   fun tearDown() {
     app.pickListsMigrated = kotlinx.coroutines.CompletableDeferred(true)
     scenario?.close()
+    // The manual position these tests install must not outlive them: the next test would start with it.
+    app.useLocationSource(null)
   }
 
   @Test
