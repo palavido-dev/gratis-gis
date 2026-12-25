@@ -68,7 +68,7 @@ export async function withLockedItem<T>(
  * whole layer list from a copy the client loaded earlier, so writing its values would roll these back (an
  * attachment added since would stop counting) or let a client write a copy point of its own choosing.
  */
-const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint', 'moveState'] as const;
+const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint', 'moveState', 'moveRepeat'] as const;
 
 /**
  * A new data layer starts with none of the server-owned layer fields: whatever the request carried (the
