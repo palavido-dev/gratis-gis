@@ -1,15 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The one database write of the repeat flag outside the move-state route: a phone read ends it for good.
+// The database writes of the repeat flag outside the move-state route. All of them only ever switch it off.
+// A phone read of the change feed, sharing the layer's item, and another item beginning to mention it each end
+// it for good, so undoing the sharing or the mention later does not allow a repeat copy again.
 
 import type { Prisma } from '@prisma/client';
 import { withLockedItem } from '../items/item-data-lock.js';
-import { repeatAfterPhoneRead } from './move-repeat.js';
+import { repeatAfterExposure, repeatAfterPhoneRead } from './move-repeat.js';
 
 type Db = {
   $queryRaw<T>(q: TemplateStringsArray, ...v: unknown[]): Promise<T>;
   $transaction<R>(fn: (tx: Prisma.TransactionClient) => Promise<R>): Promise<R>;
 };
+
+type Next = typeof repeatAfterPhoneRead;
+
+async function endFlags(prisma: Db, itemId: string, layerId: string | null, next: Next): Promise<void> {
+  const on = await prisma.$queryRaw<Array<{ n: number }>>`
+    SELECT 1 AS n FROM item
+    WHERE id = ${itemId}::uuid
+      AND jsonb_path_exists(data_json, '$.layers[*] ? (@.moveRepeat.allowed == true)')`;
+  if (on.length === 0) return;
+  await withLockedItem(prisma, itemId, async (tx, locked) => {
+    if (!locked) return;
+    const data = locked.data as { layers?: Array<Record<string, unknown>> } | null;
+    if (!Array.isArray(data?.layers)) return;
+    let changed = false;
+    const layers = data!.layers!.map((l) => {
+      if (layerId !== null && l.id !== layerId) return l;
+      const flag = next(l as never);
+      if (!flag) return l;
+      changed = true;
+      return { ...l, moveRepeat: flag };
+    });
+    if (!changed) return;
+    await tx.item.update({ where: { id: itemId }, data: { data: { ...(data as object), layers } as never } });
+  });
+}
 
 /**
  * Called by the change feed route. Almost always a single cheap read that finds nothing to do (the layer was
@@ -17,20 +44,36 @@ type Db = {
  * writes, once.
  */
 export async function endRepeatOnPhoneRead(prisma: Db, itemId: string, layerId: string): Promise<void> {
-  const on = await prisma.$queryRaw<Array<{ n: number }>>`
-    SELECT 1 AS n FROM item
-    WHERE id = ${itemId}::uuid
-      AND jsonb_path_exists(data_json, '$.layers[*] ? (@.id == $id && @.moveRepeat.allowed == true)', jsonb_build_object('id', ${layerId}::text))`;
-  if (on.length === 0) return;
-  await withLockedItem(prisma, itemId, async (tx, locked) => {
-    if (!locked) return;
-    const data = locked.data as { layers?: Array<Record<string, unknown>> } | null;
-    const layers = Array.isArray(data?.layers) ? data!.layers!.slice() : [];
-    const at = layers.findIndex((l) => l.id === layerId);
-    if (at < 0) return;
-    const flag = repeatAfterPhoneRead(layers[at] as never);
-    if (!flag) return;
-    layers[at] = { ...layers[at]!, moveRepeat: flag };
-    await tx.item.update({ where: { id: itemId }, data: { data: { ...(data as object), layers } as never } });
-  });
+  await endFlags(prisma, itemId, layerId, repeatAfterPhoneRead);
+}
+
+/** Called before a share or an access change is written: every layer of the item loses the flag for good. */
+export async function endRepeatOnExposure(prisma: Db, itemId: string): Promise<void> {
+  await endFlags(prisma, itemId, null, repeatAfterExposure);
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Called before an item is created or its data is saved: any other data layer of the organization that the
+ * new data names loses the flag for good. A map, app or collection that names a layer is how a phone gets
+ * its rows, so removing the mention later must not allow a repeat copy again.
+ */
+export async function endRepeatForMentions(
+  prisma: Db,
+  orgId: string,
+  selfId: string | null,
+  data: unknown,
+): Promise<void> {
+  if (data === null || data === undefined) return;
+  const text = JSON.stringify(data);
+  const found = text ? text.match(UUID) : null;
+  if (!found) return;
+  const ids = [...new Set(found.map((f) => f.toLowerCase()))].filter((f) => f !== selfId);
+  if (ids.length === 0) return;
+  const hit = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id::text AS id FROM item
+    WHERE org_id = ${orgId}::uuid AND id::text = ANY(${ids})
+      AND jsonb_path_exists(data_json, '$.layers[*] ? (@.moveRepeat.allowed == true)')`;
+  for (const row of hit) await endRepeatOnExposure(prisma, row.id);
 }

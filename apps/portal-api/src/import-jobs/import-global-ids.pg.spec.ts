@@ -23,6 +23,7 @@ import type { ItemBboxRefreshService } from '../items/item-bbox-refresh.service.
 import type { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import type { AuthSyncService } from '../auth/auth-sync.service.js';
+import { endRepeatForMentions, endRepeatOnExposure, endRepeatOnPhoneRead } from '../data-layer/move-repeat-db.js';
 import { ImportJobsWorker } from './import-jobs.worker.js';
 import type { ImportJobsService } from './import-jobs.service.js';
 import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
@@ -228,7 +229,7 @@ d('an import that keeps the source ids', () => {
             { id: 'layer-g7', syncVersion: 0, fields: [] },
             { id: 'layer-g8', syncVersion: 0, fields: [] },
             { id: 'layer-g9', syncVersion: 0, fields: [] },
-            ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'].map((n) => ({ id: `layer-${n}`, syncVersion: 0, fields: [] })),
+            ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10'].map((n) => ({ id: `layer-${n}`, syncVersion: 0, fields: [] })),
             { id: 'm-parent', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['m-child'] },
             { id: 'm-child', syncVersion: 0, fields: [], geometryType: null, parentLayerId: 'm-parent', parentFkColumn: 'PARCEL_ID', recordName: 'Visit' },
             { id: 'parent-l', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['child-l'] },
@@ -679,6 +680,56 @@ d('an import that keeps the source ids', () => {
       await worker([{ GlobalID: braces(G3) }], undefined, () => patchLayer('m-child', { syncVersion: 7 })).runJob(job('replace', 'm-parent', 'GlobalID', true));
       expect(failures[0]).toContain('edited records related to this layer');
       expect(await live('m-parent')).toEqual([G2]);
+    });
+
+    it('ends the flag for good when the item is shared, so undoing the share does not allow a repeat again', async () => {
+      await firstThenMove('layer-m8', { allowed: true });
+      await endRepeatOnExposure(prismaClient as never, ITEM);
+      await pool.query(`UPDATE item SET access = 'org' WHERE id = $1`, [ITEM]);
+      await pool.query(`UPDATE item SET access = 'private' WHERE id = $1`, [ITEM]);
+      await repeatCopy('layer-m8');
+      expect(failures[0]).toContain('was shared, or a map, app or collection began to use it');
+      expect(await live('layer-m8')).toEqual([G1]);
+    });
+
+    it('ends the flag for good when another item begins to name the layer, even if the mention is removed again', async () => {
+      await firstThenMove('layer-m9', { allowed: true });
+      const MAP = '20000000-0000-4000-8000-0000000000ab';
+      await endRepeatForMentions(prismaClient as never, ORG, MAP, { layers: [{ itemId: ITEM }] });
+      await repeatCopy('layer-m9');
+      expect(failures[0]).toContain('was shared, or a map, app or collection began to use it');
+      expect(await live('layer-m9')).toEqual([G1]);
+      failures.length = 0;
+      // data that names nothing else leaves a flag alone
+      await firstThenMove('layer-m10', { allowed: true });
+      await endRepeatForMentions(prismaClient as never, ORG, MAP, { layers: [{ itemId: '30000000-0000-4000-8000-000000000001' }] });
+      await repeatCopy('layer-m10');
+      expect(failures).toEqual([]);
+    });
+
+    it('a reader who cannot update the item cannot end the flag, but the replace is refused while the layer is public', async () => {
+      await patchLayer('layer-m10', { moveRepeat: { allowed: true } });
+      const before = await live('layer-m10');
+      // What a reader from another organization, or an anonymous one, gets: the read sees the row, the lock does not.
+      const reader = {
+        $queryRaw: (...a: unknown[]) => (prismaClient as unknown as { $queryRaw: (...x: unknown[]) => unknown }).$queryRaw(...a),
+        $transaction: (fn: (tx: unknown) => unknown) => fn({ $queryRaw: async () => [] }),
+      };
+      await endRepeatOnPhoneRead(reader as never, ITEM, 'layer-m10');
+      const flag = await pool.query<{ on: boolean }>(
+        `SELECT jsonb_path_exists(data_json, '$.layers[*] ? (@.id == "layer-m10" && @.moveRepeat.allowed == true)') AS on FROM item WHERE id = $1`,
+        [ITEM],
+      );
+      expect(flag.rows[0]!.on).toBe(true);
+      await pool.query(`UPDATE item SET access = 'public' WHERE id = $1`, [ITEM]);
+      try {
+        failures.length = 0;
+        await repeatCopy('layer-m10');
+        expect(failures[0]).toContain('is shared, or a map, app or collection uses it');
+        expect(await live('layer-m10')).toEqual(before);
+      } finally {
+        await pool.query(`UPDATE item SET access = 'private' WHERE id = $1`, [ITEM]);
+      }
     });
 
     it('does not touch a layer that was never moved: the older rules alone apply', async () => {

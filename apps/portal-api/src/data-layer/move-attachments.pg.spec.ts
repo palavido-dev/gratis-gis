@@ -290,7 +290,7 @@ d('move attachments clean-up', () => {
     await expect(svc.moveTrashFile(ORG, ITEM, '[other layer]', file(5))).rejects.toThrow(/not in the trash/);
   });
 
-  it('counts a restored file a person added by hand as an attachment edit, and a copy\'s own as none', async () => {
+  it('counts a restored file as an attachment edit, a copy\'s own file as well', async () => {
     const edits = async () => Number((await pool.query<{ n: string | null }>(`SELECT data_json #>> '{layers,0,attachmentEdits}' AS n FROM item WHERE id = $1`, [ITEM])).rows[0]!.n ?? 0);
     const before = await edits();
     await pool.query(
@@ -302,6 +302,17 @@ d('move attachments clean-up', () => {
     expect(res.restored).toEqual([file(30)]);
     expect(await edits()).toBe(before + 1);
     await pool.query('DELETE FROM feature_attachment WHERE id = $1', [file(30)]);
+    // A copy's own file counts too: putting it back changes the layer, so a repeat copy must not run over it.
+    await pool.query(
+      `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by, copy_job_id)
+       VALUES ($1, $2, $3, $4, $5, 'copy.jpg', 'image/jpeg', 1, $6, 'u', now(), $7, $7, $8)`,
+      [file(31), ORG, ITEM, LAYER, LIVE, `feature-attachment/${ORG}/k31`, OTHER, '00000000-0000-4000-8000-0000000000c1'],
+    );
+    const mid = await edits();
+    const res2 = await svc.moveRestore(ORG, ITEM, LAYER, [file(31)]);
+    expect(res2.restored).toEqual([file(31)]);
+    expect(await edits()).toBe(mid + 1);
+    await pool.query('DELETE FROM feature_attachment WHERE id = $1', [file(31)]);
   });
 
   it('drops the trash rows with their item at once', async () => {

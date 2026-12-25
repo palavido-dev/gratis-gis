@@ -15,6 +15,7 @@ import type { DataLayerMoveRepeat } from '@gratis-gis/shared-types';
 export const REPEAT_NEVER_ON = 'This layer was not made by this move, so the copy cannot be repeated into it. Copy into a new layer instead.';
 export const REPEAT_ENDED_SWITCH = 'The move has been switched or abandoned, so the copy can no longer be repeated into this layer. Copy into a new layer instead.';
 export const REPEAT_ENDED_PHONE = 'A phone has read this layer, and may hold a copy of it or unsent work for it, so the copy can no longer be repeated into it. Copy into a new layer instead.';
+export const REPEAT_ENDED_EXPOSED = 'This layer was shared, or a map, app or collection began to use it, so a phone may have had a copy of it. The copy can no longer be repeated into it. Copy into a new layer instead.';
 export const REPEAT_CHILD_CHANGED = 'Someone has edited records related to this layer since the copy, so the copy cannot be repeated into it. Look at the edits first.';
 export const REPEAT_CHILDREN_UNKNOWN = 'A layer with records related to this one could not be read, so it cannot be told whether anyone edited them. Copy into a new layer instead.';
 
@@ -24,6 +25,7 @@ interface LayerLike {
   copyPoint?: unknown;
   attachmentEdits?: unknown;
   source?: unknown;
+  syncVersion?: unknown;
 }
 
 /**
@@ -35,6 +37,7 @@ export function repeatAtStart(layer: LayerLike, liveRows: number): DataLayerMove
   if (layer.moveRepeat) return layer.moveRepeat; // never decided twice
   const fresh =
     liveRows === 0 &&
+    (layer.syncVersion === undefined || layer.syncVersion === 0) && // rows added and deleted again still count as use
     layer.copyPoint === undefined &&
     layer.moveState === undefined &&
     (typeof layer.attachmentEdits !== 'number' || layer.attachmentEdits === 0) &&
@@ -49,6 +52,12 @@ export function repeatAfterStep(layer: LayerLike, toState: string): DataLayerMov
     return { allowed: false, reason: REPEAT_ENDED_SWITCH };
   }
   return layer.moveRepeat;
+}
+
+/** The flag after the layer was shared or another item began to mention it. Off for good, even if the sharing is undone. */
+export function repeatAfterExposure(layer: LayerLike): DataLayerMoveRepeat | undefined {
+  if (!layer.moveRepeat?.allowed) return undefined;
+  return { allowed: false, reason: REPEAT_ENDED_EXPOSED };
 }
 
 /** The flag after a phone read the layer (its change feed or an app package). Off for good. */

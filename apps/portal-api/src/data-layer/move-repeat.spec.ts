@@ -16,6 +16,7 @@ import {
 describe('the repeat flag starts off, and is on only for a layer the move made empty', () => {
   it('is on for a brand new layer', () => {
     expect(repeatAtStart({}, 0)).toEqual({ allowed: true });
+    expect(repeatAtStart({ syncVersion: 0 }, 0)).toEqual({ allowed: true });
   });
   it.each([
     ['rows', {}, 5],
@@ -23,6 +24,7 @@ describe('the repeat flag starts off, and is on only for a layer the move made e
     ['a move state', { moveState: { state: 'abandoned' } }, 0],
     ['attachment edits', { attachmentEdits: 2 }, 0],
     ['an import source', { source: { fileName: 'x' } }, 0],
+    ['a sync version above 0 (rows added and deleted again)', { syncVersion: 3 }, 0],
   ])('is off for a layer that has %s', (_n, layer, rows) => {
     expect(repeatAtStart(layer as never, rows)).toEqual({ allowed: false, reason: REPEAT_NEVER_ON });
   });

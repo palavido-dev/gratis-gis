@@ -82,7 +82,7 @@ d('move state route', () => {
           version: 3,
           layers: [
             { id: 'one', syncVersion: 4, attachmentEdits: 0, copyPoint: { copyJobId: '22000000-0000-4000-8000-0000000000a1', syncVersion: 4, copiedAt: '2026-12-24T12:00:00Z', attachmentEdits: 0 }, fields: [] },
-            { id: 'two', syncVersion: 1, fields: [] },
+            { id: 'two', syncVersion: 0, fields: [] },
           ],
         }),
       ],
@@ -150,7 +150,7 @@ d('move state route', () => {
     expect(one.moveState.history.map((h) => h.state)).toEqual(['copying', 'copied']);
     expect(one.moveState.history[0]).toMatchObject({ by: USER, byName: 'mover', from: 'none', note: 'gap rows read as the instant after' });
     expect(one.moveState.history[1]).toMatchObject({ evidence: { copyJobId: JOB, syncVersion: 4, attachmentEdits: 0 } });
-    expect(data.layers.find((l) => l.id === 'two')).toEqual({ id: 'two', syncVersion: 1, fields: [] });
+    expect(data.layers.find((l) => l.id === 'two')).toEqual({ id: 'two', syncVersion: 0, fields: [] });
   });
 
   it('answers a retried step without adding a second one', async () => {

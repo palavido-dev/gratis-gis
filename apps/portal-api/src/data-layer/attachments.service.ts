@@ -994,7 +994,8 @@ export class DataLayerAttachmentsService {
             ...(r.sha256 ? { sha256: r.sha256 } : {}),
           },
         });
-        if (!r.copyJobId) await this.attachmentEditCount(itemId, layerId, tx);
+        // A restore counts as an edit even for a copy job's own file: the layer changed, so a repeat copy must not run over it.
+        await this.attachmentEditCount(itemId, layerId, tx);
         restored.push(r.id);
       });
     }
