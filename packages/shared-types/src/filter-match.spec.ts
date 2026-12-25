@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { looseSqlExpr, looseText, matchesFilter } from './filter-match.js';
+import { LOOSE_FROM, LOOSE_FROM_BASIC, LOOSE_TO, LOOSE_TO_BASIC, looseSqlExpr, looseText, matchesFilter } from './filter-match.js';
 import type { MapLayerFilter } from './map.js';
 
 /**
@@ -238,5 +238,52 @@ describe('looseSqlExpr', () => {
     expect(sql).toContain("'\u00e6', 'ae'");
     // The letters that need UTF8 stay out of the shorter list.
     expect(sql).not.toContain('\u0142');
+  });
+});
+
+describe('loose lists cover the letters of single-byte encodings', () => {
+  const bytes = Array.from({ length: 128 }, (_, i) => 0x80 + i);
+  // The WHATWG 'iso-8859-1' label means windows-1252, so LATIN1 is its own code points.
+  const latin1 = bytes.map((b) => String.fromCharCode(b));
+  const win1252 = bytes.map((b) => new TextDecoder('windows-1252').decode(Uint8Array.of(b)));
+  const folds = (c: string): string | null => {
+    const base = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (c === '\u00d8') return 'O';
+    if (c === '\u00f8') return 'o';
+    return base !== c && /^[A-Za-z]$/.test(base) ? base : null;
+  };
+
+  it('the full list folds every accented letter that LATIN1 or WIN1252 can hold', () => {
+    const missing = [...new Set([...latin1, ...win1252])].filter((c) => {
+      const to = folds(c);
+      if (!to) return false;
+      const i = LOOSE_FROM.indexOf(c);
+      return i === -1 || LOOSE_TO[i] !== to;
+    });
+    expect(missing).toEqual([]);
+  });
+
+  it('the shorter list folds every such letter that both encodings hold', () => {
+    const both = latin1.filter((c) => win1252.includes(c));
+    const missing = both.filter((c) => {
+      const to = folds(c);
+      if (!to) return false;
+      const i = LOOSE_FROM_BASIC.indexOf(c);
+      return i === -1 || LOOSE_TO_BASIC[i] !== to;
+    });
+    expect(missing).toEqual([]);
+  });
+
+  it('the shorter list holds only letters both encodings have', () => {
+    for (const c of LOOSE_FROM_BASIC) {
+      expect(latin1).toContain(c);
+      expect(win1252).toContain(c);
+    }
+    expect(LOOSE_FROM_BASIC.length).toBe(LOOSE_TO_BASIC.length);
+  });
+
+  it('folds Soren with the o-slash on a server that is not UTF8', () => {
+    expect(LOOSE_FROM_BASIC).toContain('\u00f8');
+    expect(looseSqlExpr('c', { utf8: false })).toContain('\u00f8');
   });
 });

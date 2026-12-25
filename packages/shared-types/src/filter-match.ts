@@ -50,13 +50,23 @@ export const LOOSE_FROM =
   '\u00c1\u00c0\u00c2\u00c3\u00c4\u00c5\u00c9\u00c8\u00ca\u00cb\u00cd\u00cc\u00ce\u00cf\u00d3\u00d2\u00d4\u00d5\u00d6\u00da\u00d9\u00db\u00dc\u00c7\u00d1' +
   // l-stroke, o-slash, o-double-acute, y-acute, s-caron (#1931), so the server folds what the map's collator folds.
   '\u0142\u00f8\u0151\u00fd\u0161' +
-  '\u0141\u00d8\u0150\u00dd\u0160';
+  '\u0141\u00d8\u0150\u00dd\u0160' +
+  // y-diaeresis and z-caron, with their capitals.
+  '\u00ff\u017e\u0178\u017d';
 export const LOOSE_TO =
-  'aaaaaaeeeeiiiiooooouuuucn' + 'AAAAAAEEEEIIIIOOOOOUUUUCN' + 'looys' + 'LOOYS';
+  'aaaaaaeeeeiiiiooooouuuucn' + 'AAAAAAEEEEIIIIOOOOOUUUUCN' + 'looys' + 'LOOYS' + 'yzYZ';
 
-/** The first 50 letters of the lists above: all of them exist in LATIN1 and WIN1252 databases. */
-export const LOOSE_FROM_BASIC = LOOSE_FROM.slice(0, 50);
-export const LOOSE_TO_BASIC = LOOSE_TO.slice(0, 50);
+/**
+ * The letters of the lists above that LATIN1 and WIN1252 both hold, for a database that is not UTF8: the 50
+ * accented letters, o-slash and y-acute, y-diaeresis, and the capitals of the first three.
+ */
+const BASIC_LETTERS = new Set(
+  [...LOOSE_FROM.slice(0, 50)].concat(['\u00f8', '\u00fd', '\u00d8', '\u00dd', '\u00ff']),
+);
+export const LOOSE_FROM_BASIC = [...LOOSE_FROM].filter((c) => BASIC_LETTERS.has(c)).join('');
+export const LOOSE_TO_BASIC = [...LOOSE_FROM]
+  .map((c, i) => (BASIC_LETTERS.has(c) ? LOOSE_TO[i]! : ''))
+  .join('');
 
 /** Combining accent marks (U+0300 to U+036F), which a loose comparison drops. */
 export const LOOSE_COMBINING_MARKS = '[\u0300-\u036f]';
