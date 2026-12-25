@@ -29,6 +29,7 @@ import {
   validateObservation,
 } from '@gratis-gis/engine';
 import {
+  LOOSE_COMBINING_MARKS,
   LOOSE_FROM,
   LOOSE_TO,
   MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
@@ -36,6 +37,7 @@ import {
   looseText,
 } from '@gratis-gis/shared-types';
 
+import { childRefusal, exposureRefusal, repeatRefusal } from '../data-layer/move-repeat.js';
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import { effectiveTileCeiling } from './tile-ceiling.js';
 import {
@@ -762,7 +764,7 @@ function compileAttrFilter(
  * Carrefour with an accent are one value (#1735).
  */
 function looseSql(expr: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`lower(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}))`;
+  return Prisma.sql`lower(regexp_replace(replace(replace(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}), ${'\u00c6'}::text, ${'AE'}::text), ${'\u00e6'}::text, ${'ae'}::text), ${LOOSE_COMBINING_MARKS}::text, ${''}::text, ${'g'}::text))`;
 }
 
 /**
@@ -1203,6 +1205,9 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  * turns every layer back to the log at once. Set FEATURE_CURRENT_READS=0
  * and restart to roll back; nothing else changes, the table is derived.
  */
+/** The most shape bytes one row hash page carries before it stops and hands back a cursor. */
+const HASH_PAGE_WKB_BYTES = 32 * 1024 * 1024;
+
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
 /**
@@ -1523,6 +1528,17 @@ export class DataLayerEngine {
             'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
           );
         }
+      }
+      // A repeat copy of a move's layer: the flag and the related layers are checked again under the same lock,
+      // so a phone read, a switch, or an edit to related records made while the copy ran rolls it back.
+      const dataNow = asItemData(locked.rows[0]?.data_json);
+      const layerRepeat = dataNow?.layers?.find((l) => l.id === args.layerId);
+      if (layerRepeat && layerRepeat.moveState !== undefined && layerRepeat.copyPoint !== undefined) {
+        const refused =
+          repeatRefusal(layerRepeat as never) ??
+          (await exposureRefusal((sql, params) => writer.query(sql, params) as never, args.itemId)) ??
+          (await childRefusal((sql, params) => writer.query(sql, params) as never, dataNow, args.layerId));
+        if (refused) throw new ConflictException(`${refused} Nothing was replaced.`);
       }
     }
     // The ids this load wrote are needed only to tell a replace which old
@@ -3800,6 +3816,85 @@ export class DataLayerEngine {
       },
     ));
     return JSON.parse(hit.buf.toString()) as AggregateFeaturesResult;
+  }
+
+  /**
+   * One keyset page of what the row hash needs, for the whole layer: each live entity's latest version,
+   * the value cells of the named fields (jsonb type word and text, numbers never parsed here) and, when
+   * asked, the shape as plain two dimensional well known binary (hex). Same collapse as readFeaturePage's
+   * unfiltered shape: latest observation per entity at `asOf`, tombstones dropped after the page is cut so
+   * the cursor still moves past them. The caller has already checked that the person may read all of it.
+   */
+  async readHashPage(args: {
+    itemId: string;
+    layerId: string;
+    fieldNames: string[];
+    withGeometry: boolean;
+    after: string | null;
+    pageSize: number;
+    asOf: Date;
+    /** Stop adding rows once their shapes pass this many bytes. The first row always comes. */
+    maxWkbBytes?: number;
+  }): Promise<{
+    rows: Array<{ id: string; cells: Record<string, [string | null, string | null]>; wkbHex: string | null }>;
+    nextCursor: string | null;
+  }> {
+    const scope = this.scope(args.itemId, args.layerId);
+    const pageSize = Math.min(Math.max(Math.floor(args.pageSize), 1), 5000);
+    const cap = Math.max(1, Math.floor(args.maxWkbBytes ?? HASH_PAGE_WKB_BYTES));
+    const cursorFilter: Prisma.Sql =
+      args.after === null ? Prisma.empty : Prisma.sql`AND entity > ${args.after}::uuid`;
+    const geomSelect: Prisma.Sql = args.withGeometry
+      ? Prisma.sql`CASE WHEN geom IS NULL THEN NULL ELSE ST_AsBinary(ST_Force2D(geom)) END`
+      : Prisma.sql`NULL::bytea`;
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        entity: string;
+        kind: string;
+        cells: Record<string, [string | null, string | null]> | null;
+        wkb_hex: string | null;
+        total: number;
+      }>
+    >`
+      WITH heads AS (
+        SELECT DISTINCT ON (entity) entity, kind, attrs, ${geomSelect} AS wkb
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${args.asOf}
+          ${cursorFilter}
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+        LIMIT ${pageSize}
+      ),
+      sized AS (
+        SELECT h.*,
+               COALESCE(octet_length(h.wkb), 0) AS len,
+               SUM(COALESCE(octet_length(h.wkb), 0)) OVER (ORDER BY h.entity) AS running,
+               COUNT(*) OVER () AS total
+        FROM heads h
+      )
+      SELECT
+        s.entity::text AS entity,
+        s.kind,
+        (
+          SELECT jsonb_object_agg(e.key, jsonb_build_array(jsonb_typeof(e.value), e.value #>> '{}'))
+          FROM jsonb_each(COALESCE(s.attrs, '{}'::jsonb)) e
+          WHERE e.key = ANY(${args.fieldNames}::text[])
+        ) AS cells,
+        encode(s.wkb, 'hex') AS wkb_hex,
+        s.total::int AS total
+      FROM sized s
+      -- The first row always stays, so one shape larger than the cap still gets through.
+      WHERE s.running - s.len < ${cap}
+      ORDER BY s.entity
+    `;
+    const scanned = rows.length > 0 ? rows[0]!.total : 0;
+    const cutShort = rows.length < scanned;
+    return {
+      rows: rows
+        .filter((r) => r.kind !== 'delete')
+        .map((r) => ({ id: r.entity, cells: r.cells ?? {}, wkbHex: r.wkb_hex })),
+      nextCursor: cutShort || scanned >= pageSize ? rows[rows.length - 1]!.entity : null,
+    };
   }
 
   /**

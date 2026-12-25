@@ -147,6 +147,50 @@ enum PickListRefs {
         }
     }
 
+    /// What the portal answered for a pick list item: its type and its data.
+    struct Fetched {
+        let type: String
+        let data: JSONValue?
+        init(type: String, data: JSONValue?) { self.type = type; self.data = data }
+    }
+
+    /// True only for a pick list item with at least one choice. An emptied list, or an id that now names another kind
+    /// of item, must not be kept as a good list: it would never be asked for again and the question would stay empty.
+    /// Android `PickListRefs.usable`.
+    static func usable(_ fetched: Fetched?) -> Bool {
+        guard let fetched, fetched.type == "pick_list", case .array(let entries)? = fetched.data?["entries"] else { return false }
+        return entries.contains { $0["code"]?.stringValue != nil }
+    }
+
+    /// Fetch the lists a form needs that the phone does not hold, all at once and under one cap of `timeout` seconds for
+    /// the lot, so a weak signal holds the form up for four seconds and not four per list. Skipped when `online` says
+    /// the phone is offline. A list that cannot be had now (no signal, no access, deleted, empty, not a pick list) is
+    /// left missing: the form opens without it and says so. Returns how many were fetched and kept. Android
+    /// `PickListRefs.healMissing`.
+    @discardableResult
+    static func healMissing(ids: Set<String>, have: (String) async -> Bool, fetch: @escaping (String) async -> Fetched?,
+                            store: (String, JSONValue) async -> Void, timeout: TimeInterval = 4,
+                            online: () async -> Bool = { true }) async -> Int {
+        if !(await online()) { return 0 }
+        var wanted: [String] = []
+        for id in ids.sorted() where !(await have(id)) { wanted.append(id) }
+        if wanted.isEmpty { return 0 }
+        var healed = 0
+        await withTaskGroup(of: (String, Fetched?)?.self) { group in
+            for id in wanted { group.addTask { (id, await fetch(id)) } }
+            // The one cap: when this child finishes first, what has not answered is cancelled and left missing.
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)); return nil }
+            while let next = await group.next() {
+                guard let (id, fetched) = next else { group.cancelAll(); break }
+                if usable(fetched), let data = fetched?.data {
+                    await store(id, data)
+                    healed += 1
+                }
+            }
+        }
+        return healed
+    }
+
     /// Pick lists named by a form's questions, groups included.
     static func fromQuestions(_ questions: JSONValue?) -> [String] {
         var out: [String] = []

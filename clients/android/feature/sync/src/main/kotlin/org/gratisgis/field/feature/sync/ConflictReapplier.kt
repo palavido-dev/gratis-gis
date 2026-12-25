@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,13 +68,16 @@ class ConflictReapplier(
             val uploaded = drain.uploadFormPhotosTracked(row, scope)
             photoIds = uploaded.blobIds
             if (uploaded.answers.isNotEmpty() || uploaded.ofEntries.isNotEmpty()) {
-              val live = liveProperties(row)
               // A file an entry's answer names by a placeholder takes its descriptor's place. Keeping the server's version
               // names none, so those files stay on the phone for the sweep (they are not in the record).
               val placed = PendingFiles.resolveAll(properties, uploaded.ofEntries)
               val notPlaced = uploaded.ofEntries.filterValues { d -> !placed.toString().contains(d["key"].toString()) }.keys
               photoIds = photoIds - notPlaced
               val plain = uploaded.answers
+              // The photos the record already has are read only when a question's own photos join them. When neither the portal
+              // nor the parked version can say, nothing is sent: the row stays as it was and the next send tries again.
+              val live = if (plain.isEmpty()) null else liveProperties(row, plan.baseObservationId)
+                ?: error("The photos this record already has could not be read, so nothing was sent.")
               properties = JsonObject(
                 placed + plain.mapValues { (question, added) ->
                   PhotoDescriptors.merge(placed[question] ?: live?.get(question), added)
@@ -123,18 +127,28 @@ class ConflictReapplier(
     return ReapplyOutcome.Cleared
   }
 
-  /** The live feature's properties, else the version parked at conflict time; null when neither is readable. */
-  private suspend fun liveProperties(row: QueueEntity): JsonObject? {
+  /**
+   * The photos the record has, for the version this write is based on: the live feature's own list when it is still that
+   * version, else the version parked at conflict time when that is the very version the write is based on. A list from
+   * any other version could bring back a photo somebody removed or drop one they added, so it is null and nothing is sent.
+   */
+  private suspend fun liveProperties(row: QueueEntity, base: String?): JsonObject? {
     val fromServer = try {
       val text = portal.getFeaturesByEntity(row.dataLayerId, row.layerKey, row.globalId, row.collectionId)
-      json.parseToJsonElement(text).jsonObject["features"]?.jsonArray?.firstOrNull()
+      json.parseToJsonElement(text).jsonObject["features"]?.jsonArray?.firstOrNull() as? JsonObject
     } catch (_: PortalError) {
       null
     } catch (_: java.io.IOException) {
       null
     }
-    val feature = fromServer ?: row.conflictCurrentJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() }
-    return (feature as? JsonObject)?.get("properties") as? JsonObject
+    fun ofBase(feature: JsonObject?): JsonObject? {
+      val props = feature?.get("properties") as? JsonObject ?: return null
+      val version = (props["_observation_id"] as? JsonPrimitive)?.contentOrNull
+      return if (base == null || version == base) props else null
+    }
+    if (fromServer != null) return ofBase(fromServer)
+    val parked = row.conflictCurrentJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() } as? JsonObject
+    return ofBase(parked)
   }
 
   private suspend fun probeLiveHead(row: QueueEntity): ConflictLiveHead =

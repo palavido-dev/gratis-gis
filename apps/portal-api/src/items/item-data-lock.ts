@@ -64,11 +64,33 @@ export async function withLockedItem<T>(
 
 /**
  * The per-layer fields the server owns and a client's save must never change: the layer's syncVersion, the
- * count of attachment changes, and where the last replace import left the layer. A settings save sends the
+ * count of attachment changes, where the last replace import left the layer, and where it stands in a move. A settings save sends the
  * whole layer list from a copy the client loaded earlier, so writing its values would roll these back (an
  * attachment added since would stop counting) or let a client write a copy point of its own choosing.
  */
-const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint'] as const;
+const SERVER_OWNED_LAYER_KEYS = ['syncVersion', 'attachmentEdits', 'copyPoint', 'moveState', 'moveRepeat'] as const;
+
+/**
+ * A new data layer starts with none of the server-owned layer fields: whatever the request carried (the
+ * API, an app package, the AI build, a template) is dropped from every layer, so nobody can start a layer
+ * with a made-up move state, copy point, sync version or attachment edit count.
+ */
+export function dropServerOwnedLayerKeys(data: unknown): unknown {
+  const rec = data as { layers?: unknown } | null | undefined;
+  if (!rec || typeof rec !== 'object' || !Array.isArray(rec.layers)) return data;
+  let changed = false;
+  const layers = (rec.layers as unknown[]).map((layer) => {
+    if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return layer;
+    const has = SERVER_OWNED_LAYER_KEYS.some((key) => key in (layer as object));
+    if (!has) return layer;
+    changed = true;
+    const rest: Record<string, unknown> = { ...(layer as Record<string, unknown>) };
+    for (const key of SERVER_OWNED_LAYER_KEYS) delete rest[key];
+    return rest;
+  });
+  // Same object when there was nothing to drop: a save that changes nothing should not rebuild the blob.
+  return changed ? { ...(data as object), layers } : data;
+}
 
 /**
  * Pure half of carryLayerSyncVersions: keep the stored per-layer server-owned fields

@@ -82,6 +82,42 @@ final class AuthTests: XCTestCase {
         XCTAssertTrue(exchange.body.contains("redirect_uri=gratisgis%3A%2F%2Fauth-callback"))
     }
 
+    func testAPortalThatRequiresItsProviderSendsTheHintAndAnOlderOneDoesNot() async throws {
+        let auth = AuthSession(store: InMemoryTokenStore(), session: standardSession { _ in self.tokenReply() })
+        let config = try await auth.discover(issuer: issuer)
+        let hinted = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config, providerHint: "entra"))
+        XCTAssertEqual(hinted["kc_idp_hint"], "entra")
+        XCTAssertEqual(hinted["code_challenge_method"], "S256")
+        XCTAssertEqual(hinted["scope"], "openid offline_access")
+        // The emergency local sign-in, an older portal and a blank alias all open the page as before.
+        for hint in [nil, "  ", ""] as [String?] {
+            let q = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config, providerHint: hint))
+            XCTAssertNil(q["kc_idp_hint"])
+        }
+        let plain = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config))
+        XCTAssertNil(plain["kc_idp_hint"])
+    }
+
+    func testThePortalInfoReadsTheProviderRequirementAndAnOlderPortalHasNone() throws {
+        func info(_ auth: String) throws -> PortalInfo {
+            let json = #"{"name":"P","version":"1","api":{"baseUrl":"https://p/api"},"auth":{\#(auth)}}"#
+            return try JSONDecoder().decode(PortalInfo.self, from: Data(json.utf8))
+        }
+        XCTAssertNil(try info(#""type":"oidc","issuer":"https://p/realms/r""#).auth.providerOnly)
+        XCTAssertNil(try info(#""type":"oidc","issuer":"https://p/realms/r","providerOnly":null"#).auth.providerOnly)
+        XCTAssertEqual(try info(#""type":"oidc","issuer":"https://p/realms/r","providerOnly":"entra""#).auth.providerOnly, "entra")
+    }
+
+    func testThePortalsProviderRefusalGetsPlainWordsAndOtherRefusalsDoNot() {
+        let text = "This organization requires signing in through its identity provider. Sign out and sign in again with it."
+        XCTAssertTrue(ProviderOnly.isRefusal(status: 401, message: text))
+        XCTAssertFalse(ProviderOnly.isRefusal(status: 401, message: "Invalid token."))
+        XCTAssertFalse(ProviderOnly.isRefusal(status: 403, message: text))
+        let provider = AppModel.friendly(PortalError.auth(status: 401, message: text, code: nil))
+        let expired = AppModel.friendly(PortalError.auth(status: 401, message: "Invalid token.", code: nil))
+        XCTAssertNotEqual(provider, expired)
+    }
+
     func testRefusedRedirectsThrowAndClearThePendingRecord() async throws {
         let session = standardSession { _ in self.tokenReply() }
         let store = InMemoryTokenStore()

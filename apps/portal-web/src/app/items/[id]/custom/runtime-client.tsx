@@ -15,9 +15,10 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { safeNavigationUrl } from '@gratis-gis/shared-types';
+import { safeNavigationUrl, type FeatureFieldType } from '@gratis-gis/shared-types';
 import { isSameSitePath, safeLinkHref } from '@/lib/safe-link-href';
 import { AppHeaderBar } from './app-header';
+import { ownSelectionClauses, targetSelectionClause } from './chart-selection-target';
 import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
 import {
@@ -5176,6 +5177,30 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
     };
   }, [chartItemId, chartLayerKey]);
   const fieldName = (f: string): string => chartFields[f]?.label?.trim() || f;
+  // The type of the field a click publishes to (selectionTarget), so a text field matches every spelling the
+  // bar merged and a number, date or yes/no field keeps the exact match. Unknown until the layer's fields
+  // arrive, and if they never do the exact match is used, as before.
+  const appSources = useContext(AppSourcesContext);
+  const selTarget = cfg.selectionTarget;
+  const targetLayer = selTarget ? appSources[selTarget.sourceId]?.layer : undefined;
+  const [targetFieldType, setTargetFieldType] = useState<FeatureFieldType | undefined>(undefined);
+  const targetLayerId = targetLayer?.dataLayerId;
+  const targetLayerKey = targetLayer?.layerKey;
+  const targetFieldName = selTarget?.field;
+  useEffect(() => {
+    setTargetFieldType(undefined);
+    if (!targetLayerId || !targetFieldName) return;
+    let live = true;
+    void loadPopupCodeLabels(targetLayerId, targetLayerKey)
+      .then((info) => {
+        if (live) setTargetFieldType(info.fields[targetFieldName]?.type);
+      })
+      // Without the type the pick falls back to the typed compare, which is still correct.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [targetLayerId, targetLayerKey, targetFieldName]);
   const scope = useSourceScope(source, { ignoreSelectionFrom: widget.id });
   const [state, setState] = useState<{
     loading: boolean;
@@ -5406,13 +5431,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           value,
           label: `${xLabel || selectField}: ${name}`,
           clauses: [
-            value === null
-              ? { field: target2.field, op: 'is-null', value: '' }
-              : {
-                  field: target2.field,
-                  op: target2.op ?? '==',
-                  value,
-                },
+            targetSelectionClause(target2, value, targetFieldType),
           ],
         });
         return;
@@ -5436,17 +5455,21 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         field: selectField,
         value,
         label: `${xLabel || selectField}: ${name}`,
-        // Bars merge spellings that differ in case or accents, so the
-        // bar selects them all the same way (#1735).
+        // Text bars merge spellings that differ in case or accents, so
+        // the bar selects them all the same way (#1735). A number, date
+        // or yes/no field keeps the exact match.
         ...(row?.clauses
           ? { clauses: row.clauses }
           : !binField && value !== null
-            ? { clauses: [{ field: selectField, op: 'equals-loose' as const, value }] }
+            ? (() => {
+                const own = ownSelectionClauses(selectField, value, chartFields[selectField]?.type);
+                return own ? { clauses: own } : {};
+              })()
             : {}),
       });
     },
     [selectField, binField, toggle, widget.id, source, xLabel, state.rows,
-     target2, noValueLabel],
+     target2, targetFieldType, chartFields, noValueLabel],
   );
 
   return (

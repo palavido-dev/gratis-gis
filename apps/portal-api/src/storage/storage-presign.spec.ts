@@ -194,12 +194,133 @@ describe('unused upload grant cap (#1236)', () => {
   });
 });
 
+describe('open upload byte limit over a long import', () => {
+  it('lets 400 GB go through one file after another, because each finished upload frees its bytes', async () => {
+    const { assertLargeGrantRoom, recordUploadGrant, releaseUploadGrant } = await import('./key-ownership.js');
+    const rows = new Map<string, { sizeBytes: bigint; expiresAt: Date }>();
+    const db = {
+      storageUploadGrant: {
+        aggregate: jest.fn(async () => ({
+          _sum: { sizeBytes: [...rows.values()].reduce((n, r) => n + r.sizeBytes, 0n) },
+        })),
+        findFirst: jest.fn(async () => ({ expiresAt: [...rows.values()][0]?.expiresAt ?? new Date() })),
+        count: jest.fn(async () => 0),
+        create: jest.fn(async ({ data }: { data: { key: string; sizeBytes: bigint; expiresAt: Date } }) => {
+          rows.set(data.key, data);
+          return {};
+        }),
+        updateMany: jest.fn(async ({ where, data }: { where: { key: string }; data: { sizeBytes: bigint } }) => {
+          const r = rows.get(where.key);
+          if (r) r.sizeBytes = data.sizeBytes;
+          return { count: r ? 1 : 0 };
+        }),
+        deleteMany: jest.fn(async () => ({})),
+      },
+    };
+    const GB = 1024 ** 3;
+    for (let i = 0; i < 50; i += 1) {
+      const key = `item-tile-layer/f${i}`;
+      await assertLargeGrantRoom(db as never, 'item-tile-layer', 'u1', 8 * GB, {});
+      await recordUploadGrant(db as never, 'item-tile-layer', key, 'u1', { sizeBytes: 8 * GB, ttlMs: 24 * 3600_000 });
+      await releaseUploadGrant(db as never, key);
+    }
+    expect(rows.size).toBe(50);
+  });
+
+  it('takes the waiting time from an upload that still holds bytes, not a freed one', async () => {
+    const { assertLargeGrantRoom } = await import('./key-ownership.js');
+    const GB = 1024 ** 3;
+    const soonFreed = { sizeBytes: 0n, expiresAt: new Date(Date.now() + 3 * 60_000) };
+    const lateOpen = { sizeBytes: BigInt(96 * GB), expiresAt: new Date(Date.now() + 20 * 3600_000) };
+    const rows = [soonFreed, lateOpen];
+    const db = {
+      storageUploadGrant: {
+        aggregate: jest.fn(async () => ({ _sum: { sizeBytes: lateOpen.sizeBytes } })),
+        findFirst: jest.fn(async ({ where }: { where: { sizeBytes?: { gt: number } } }) => {
+          const live = rows.filter((r) => (where.sizeBytes ? r.sizeBytes > BigInt(where.sizeBytes.gt) : true));
+          live.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+          return live[0] ? { expiresAt: live[0].expiresAt } : null;
+        }),
+      },
+    };
+    const err = await assertLargeGrantRoom(db as never, 'item-tile-layer', 'u1', 8 * GB, {}).catch((e) => e);
+    expect(err.message).toMatch(/try again in about 20 hours/);
+    expect(err.retryAfterSeconds).toBeGreaterThan(19 * 3600);
+  });
+
+  it('refuses while uploads are open, and the message gives a real wait', async () => {
+    const { assertLargeGrantRoom } = await import('./key-ownership.js');
+    const GB = 1024 ** 3;
+    const db = {
+      storageUploadGrant: {
+        aggregate: jest.fn(async () => ({ _sum: { sizeBytes: BigInt(96 * GB) } })),
+        findFirst: jest.fn(async () => ({ expiresAt: new Date(Date.now() + 3 * 3600_000) })),
+      },
+    };
+    const err = await assertLargeGrantRoom(db as never, 'item-tile-layer', 'u1', 8 * GB, {}).catch((e) => e);
+    expect(err.message).toMatch(/try again in about 3 hours/);
+    expect(err.message).toMatch(/frees its room at once/);
+  });
+});
+
+describe('open upload byte limit', () => {
+  const GB = 1024 ** 3;
+  const dbWithOpen = (openBytes: number) => ({
+    storageUploadGrant: {
+      count: jest.fn(async () => 0),
+      aggregate: jest.fn(async () => ({ _sum: { sizeBytes: BigInt(openBytes) } })),
+      findFirst: jest.fn(async () => ({ expiresAt: new Date(Date.now() + 120_000) })),
+    },
+  });
+
+  it('defaults to 100 GB, and reads the setting, 0 and off', async () => {
+    const { maxOpenUploadBytes } = await import('./key-ownership.js');
+    expect(maxOpenUploadBytes({})).toBe(100 * GB);
+    expect(maxOpenUploadBytes({ GRATIS_MAX_OPEN_UPLOAD_GB: '250' })).toBe(250 * GB);
+    expect(maxOpenUploadBytes({ GRATIS_MAX_OPEN_UPLOAD_GB: '0' })).toBeNull();
+    expect(maxOpenUploadBytes({ GRATIS_MAX_OPEN_UPLOAD_GB: 'off' })).toBeNull();
+    expect(maxOpenUploadBytes({ GRATIS_MAX_OPEN_UPLOAD_GB: 'abc' })).toBe(100 * GB);
+  });
+
+  it('refuses an upload that would pass the limit, in plain words, with a wait', async () => {
+    const { assertLargeGrantRoom, GrantRateError } = await import('./key-ownership.js');
+    const err = await assertLargeGrantRoom(dbWithOpen(95 * GB) as never, 'item-tile-layer', 'u1', 8 * GB, {}).catch((e) => e);
+    expect(err).toBeInstanceOf(GrantRateError);
+    expect(err.message).toMatch(/Finish or cancel an upload/);
+    expect(err.message).toMatch(/try again in about 2 minutes/);
+    expect(err.message).toMatch(/limit of 100 GB/);
+    expect(err.retryAfterSeconds).toBeGreaterThan(0);
+  });
+
+  it('lets an upload that fits through, counts only open uploads, and skips when off', async () => {
+    const { assertLargeGrantRoom } = await import('./key-ownership.js');
+    const db = dbWithOpen(90 * GB);
+    await expect(assertLargeGrantRoom(db as never, 'item-tile-layer', 'u1', 8 * GB, {})).resolves.toBeUndefined();
+    const where = (db.storageUploadGrant.aggregate.mock.calls[0] as unknown as [{ where: { expiresAt: { gt: Date } } }])[0].where;
+    expect(where.expiresAt.gt).toBeInstanceOf(Date);
+    await expect(
+      assertLargeGrantRoom(dbWithOpen(500 * GB) as never, 'item-tile-layer', 'u1', 8 * GB, { GRATIS_MAX_OPEN_UPLOAD_GB: 'off' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('takes the person lock before checking, for large kinds only', async () => {
+    const { withLargeGrantLock } = await import('./key-ownership.js');
+    const tx = { storageUploadGrant: {}, $executeRaw: jest.fn(async () => 0) };
+    const prisma = { $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)) };
+    await withLargeGrantLock(prisma as never, 'item-tile-layer', 'u1', async () => 'ok');
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    await withLargeGrantLock(prisma as never, 'item-thumb', 'u1', async () => 'ok');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('large upload presign gate', () => {
   it('refuses a large upload past the per-window allowance', async () => {
     const { assertLargeGrantRoom, MAX_OPEN_LARGE_GRANTS } = await import('./key-ownership.js');
     const prisma = {
       storageUploadGrant: {
         count: jest.fn(async () => MAX_OPEN_LARGE_GRANTS),
+        aggregate: jest.fn(async () => ({ _sum: { sizeBytes: null } })),
         findFirst: jest.fn(async () => null),
       },
     };
@@ -220,6 +341,7 @@ describe('large upload presign gate', () => {
     const prisma = {
       storageUploadGrant: {
         count: jest.fn(async () => issued),
+        aggregate: jest.fn(async () => ({ _sum: { sizeBytes: null } })),
         findFirst: jest.fn(async () => ({ createdAt: oldest })),
       },
       $queryRaw: jest.fn(async () => [{ n: issued }]),

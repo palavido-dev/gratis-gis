@@ -13899,6 +13899,41 @@
         }
       }
     },
+    "error_provider_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization requires signing in through its identity provider, not with a password. Sign out and sign in again. Your unsent work stays on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation exige de se connecter avec son fournisseur d’identité, et non avec un mot de passe. Déconnectez-vous puis reconnectez-vous. Votre travail non envoyé reste sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización exige iniciar sesión con su proveedor de identidad, no con una contraseña. Cierra sesión e inicia sesión de nuevo. Tu trabajo sin enviar se queda en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation verlangt die Anmeldung über ihren Identitätsanbieter, nicht mit einem Passwort. Melden Sie sich ab und erneut an. Ihre nicht gesendete Arbeit bleibt auf diesem Telefon."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização exige entrar pelo provedor de identidade dela, não com senha. Saia e entre novamente. Seu trabalho não enviado continua neste telefone."
+          }
+        }
+      }
+    },
     "error_server_busy": {
       "extractionState": "manual",
       "localizations": {
@@ -15439,6 +15474,41 @@
         }
       }
     },
+    "form_edit_list_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This question needs a list that is not on this phone, so the change is not saved yet. Connect and press Save again. If you leave this screen first, the change may be lost. If the list still does not show, ask the form's owner."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette question a besoin d'une liste qui n'est pas sur ce téléphone, la modification n'est donc pas encore enregistrée. Connectez-vous et appuyez de nouveau sur Enregistrer. Si vous quittez cet écran avant, la modification peut être perdue. Si la liste ne s'affiche toujours pas, demandez au propriétaire du formulaire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pregunta necesita una lista que no está en este teléfono, así que el cambio aún no se ha guardado. Conéctese y pulse Guardar de nuevo. Si sale de esta pantalla antes, el cambio puede perderse. Si la lista sigue sin aparecer, pregunte al propietario del formulario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Frage braucht eine Liste, die nicht auf diesem Telefon ist, deshalb ist die Änderung noch nicht gespeichert. Stellen Sie eine Verbindung her und tippen Sie erneut auf Speichern. Wenn Sie vorher diesen Bildschirm verlassen, kann die Änderung verloren gehen. Wenn die Liste weiterhin fehlt, fragen Sie den Eigentümer des Formulars."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pergunta precisa de uma lista que não está neste telefone, então a alteração ainda não foi salva. Conecte-se e toque em Salvar novamente. Se sair desta tela antes, a alteração pode ser perdida. Se a lista ainda não aparecer, pergunte ao proprietário do formulário."
+          }
+        }
+      }
+    },
     "form_entry_remove_message": {
       "extractionState": "manual",
       "localizations": {
@@ -15645,6 +15715,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Latitude"
+          }
+        }
+      }
+    },
+    "form_list_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This list is not on the phone. Connect, then open the form again. If it still does not show, ask the form's owner."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette liste n'est pas sur le téléphone. Connectez-vous, puis rouvrez le formulaire. Si elle ne s'affiche toujours pas, demandez au propriétaire du formulaire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta lista no está en el teléfono. Conéctese y vuelva a abrir el formulario. Si sigue sin aparecer, pregunte al propietario del formulario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Liste ist nicht auf dem Telefon. Stellen Sie eine Verbindung her und öffnen Sie das Formular erneut. Wenn sie weiterhin fehlt, fragen Sie den Eigentümer des Formulars."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta lista não está no telefone. Conecte-se e abra o formulário novamente. Se ainda não aparecer, pergunte ao proprietário do formulário."
           }
         }
       }
@@ -16765,6 +16870,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salvar rascunho"
+          }
+        }
+      }
+    },
+    "form_saved_draft_list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved as a draft. This question needs a list that is not on this phone. Connect, then open the draft to finish. If it still does not show, ask the form's owner."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistré comme brouillon. Cette question a besoin d'une liste qui n'est pas sur ce téléphone. Connectez-vous, puis ouvrez le brouillon pour terminer. Si elle ne s'affiche toujours pas, demandez au propriétaire du formulaire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardado como borrador. Esta pregunta necesita una lista que no está en este teléfono. Conéctese y abra el borrador para terminar. Si sigue sin aparecer, pregunte al propietario del formulario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Entwurf gespeichert. Diese Frage braucht eine Liste, die nicht auf diesem Telefon ist. Stellen Sie eine Verbindung her und öffnen Sie den Entwurf, um fertig zu werden. Wenn sie weiterhin fehlt, fragen Sie den Eigentümer des Formulars."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvo como rascunho. Esta pergunta precisa de uma lista que não está neste telefone. Conecte-se e abra o rascunho para terminar. Se ainda não aparecer, pergunte ao proprietário do formulário."
           }
         }
       }
@@ -32989,6 +33129,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O login precisa de um endereço seguro (https)."
+          }
+        }
+      }
+    },
+    "signin_local": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency admin sign-in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion de secours pour administrateur"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceso de emergencia para administradores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notfall-Anmeldung für Administratoren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login de emergência do administrador"
           }
         }
       }

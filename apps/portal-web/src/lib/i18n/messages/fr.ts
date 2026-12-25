@@ -1349,7 +1349,7 @@ export const fr: Partial<CatalogShape> = {
       legend: 'Légende',
       legendOther: 'Autres',
       legendMore: '+ {n} autres',
-      legendMoreLayers: '+ {n} autres couches',
+      legendMoreLayers: '{n, plural, one {+ # autre couche} other {+ # autres couches}}',
       overview: 'Aperçu',
       overviewNote: 'Aperçu, hors échelle',
       indexNote: 'Les numéros de page renvoient aux pages de carte.',
@@ -3191,6 +3191,8 @@ export const fr: Partial<CatalogShape> = {
     structureTitle: 'Structure de la couche',
     structureIntro:
       'Modifiez ici les couches, les champs, les domaines et les contraintes. Enregistrer stocke le schéma et lance l’import du fichier que vous venez d’ajouter. La consultation des lignes reste dans l’onglet Données.',
+    ruleSourceUnmatched:
+      "« {name} » n'a pas pu être associé à une seule table que vous et le propriétaire de la couche pouvez lire. La règle qui la lit ne s'exécutera pas tant que ce ne sera pas possible. Si deux tables portent ce nom, renommez-en une.",
     renameNote:
       "L'enregistrement renomme {names}. Les valeurs passent au nouveau nom, et les cartes, formulaires, éditeurs, applications et géocodeurs qui utilisent l'ancien nom sont mis à jour. Fermez d'abord les autres éditeurs ouverts de ces éléments, sinon un enregistrement ultérieur peut rétablir l'ancien nom.",
     renameDone:
@@ -4793,6 +4795,8 @@ export const fr: Partial<CatalogShape> = {
     whatsNew: 'Nouveautés',
     whatsNewViewAll: 'Voir tout l’historique',
     builtOn: 'Construit avec',
+    skipToMain: 'Aller au contenu principal',
+    opensInNewTab: '(s’ouvre dans un nouvel onglet)',
     projectEyebrow: 'Portail SIG open source',
     projectHeadline: 'Un portail auto-hébergé, une PWA de terrain et QGIS',
     projectBody1:
@@ -6059,6 +6063,204 @@ export const fr: Partial<CatalogShape> = {
         'Échec',
       cancelled:
         'Annulé',
+    },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'les couches d\'entités',
+      files: 'les fichiers',
+      web_maps: 'les cartes web',
+      groups: 'les groupes',
+      sharing: 'le partage',
+    },
+    msg: {
+      layerNoDefinition:
+        'Aucune définition de couche n\'est enregistrée pour cette couche, il n\'y a donc rien à envoyer.',
+      attachmentsTooBig:
+        '{count} pièce(s) jointe(s) dépassent {mb} Mo et ne seront pas envoyées.',
+      changedLeftAlone:
+        'Déjà envoyé et modifié depuis. Il reste tel quel dans ArcGIS ; choisissez « remplacer » pour envoyer les modifications.',
+      resumeRebuilt:
+        'Une exécution précédente s\'est arrêtée en cours de route. La copie dans ArcGIS est reconstruite depuis zéro.',
+      unsafeMarkup:
+        'ArcGIS retire le balisage dangereux (comme les balises script) des valeurs de texte lors de leur ajout. Les valeurs qui en contiennent arriveront modifiées.',
+      fileNotFound:
+        'Le fichier enregistré de cet élément est introuvable.',
+      fileNoItemType:
+        'ArcGIS n\'a pas de type d\'élément correspondant à ce type de fichier.',
+      fileTooBig:
+        'Dépasse {mb} Mo, ce que cette version ne téléverse pas. Envoyez-le à la main depuis ArcGIS Pro ou la page web.',
+      fileSkippedNotOurs:
+        'Un fichier de « {title} » a été ignoré parce qu\'il n\'est pas stocké là où les fichiers sont conservés.',
+      notSentMaps:
+        'Les cartes n\'ont pas été sélectionnées pour l\'envoi.',
+      notSentNoEquivalent:
+        'ArcGIS n\'a pas d\'équivalent qui accepte le fichier enregistré tel quel.',
+      notSentGeneric:
+        'Non envoyé par cette version.',
+      notSentGroups:
+        'Les groupes n\'ont pas été sélectionnés pour l\'envoi.',
+      notSentPeople:
+        'Les personnes ne sont pas envoyées ; les éléments vont à l\'utilisateur ArcGIS connecté.',
+      webMapNoLayers:
+        'Aucune de ses couches n\'a pu être envoyée, la carte web serait donc vide et n\'est pas créée.',
+      webMapStyling:
+        'Une carte web est construite à partir de ce qui est enregistré ici. ArcGIS la dessine avec son propre moteur de style, les couleurs et les tailles peuvent donc paraître un peu différentes.',
+      groupPublicMadeOrg:
+        'Public ici, créé comme groupe d\'organisation dans ArcGIS. Rien n\'est rendu public.',
+      groupsOnlyYou:
+        'Les groupes sont créés avec vous seul comme membre. Les personnes ne sont pas envoyées, personne d\'autre n\'est donc ajouté.',
+      sharingPublicHere:
+        '{count} élément(s) sont publics ici. Ils sont partagés avec votre organisation ArcGIS, pas avec tout le monde.',
+      sharingOrgNamed:
+        '« L\'organisation » désigne toutes les personnes de « {org} », ce qui peut être un groupe plus large que celui-ci.',
+      sharingOrgUnnamed:
+        '« L\'organisation » désigne toutes les personnes de votre organisation ArcGIS, ce qui peut être un groupe plus large que celui-ci.',
+      sharingWider:
+        '{count} élément(s) sont partagés dans ArcGIS plus largement qu\'ici. Les groupes sont retirés pendant l\'exécution. À notre connaissance, le partage avec l\'organisation ne peut pas être retiré par l\'API ArcGIS ; ces éléments figurent donc dans le résultat et doivent être rendus privés à la main dans ArcGIS.',
+      sharingGroupsNotSent:
+        'Les groupes ne font pas partie de cet envoi, le partage avec des groupes n\'atteint donc que les groupes envoyés plus tôt.',
+      sharingNeverPublic:
+        'Le partage ne rend jamais rien public dans ArcGIS. Les personnes qui peuvent y voir un élément sont membres de votre organisation ArcGIS ou des groupes que vous avez choisis.',
+      privilegeMissing:
+        'L\'utilisateur ArcGIS « {user} » n\'a pas le privilège {privilege}, nécessaire pour envoyer {what}. Demandez à un administrateur ArcGIS un rôle qui l\'inclut.',
+      privilegesUnlisted:
+        'ArcGIS n\'a pas listé les privilèges de cet utilisateur, ils n\'ont donc pas été vérifiés. Une exécution peut s\'arrêter à la première action que l\'utilisateur n\'a pas le droit de faire.',
+      serversUnlisted:
+        'ArcGIS n\'a pas listé les serveurs qu\'il utilise, une exécution peut donc refuser un service qu\'elle crée sur un autre serveur. C\'est courant sur les portails Enterprise avec un serveur d\'hébergement séparé ; l\'exécution le signale si cela arrive.',
+      throttled:
+        'ArcGIS nous a demandé de ralentir pendant la vérification.',
+      addedAfterDryRun:
+        '« {title} » a été ajouté après la simulation et n\'a pas été envoyé. Relancez la simulation pour l\'inclure.',
+      stoppedCancelled:
+        'Arrêté parce qu\'il a été annulé.',
+      skipNoDefinition:
+        'Aucune définition de couche enregistrée.',
+      skipUnchanged:
+        'Déjà envoyé et inchangé.',
+      skipChangedLeft:
+        'Déjà envoyé et modifié depuis ; laissé tel quel.',
+      skipFieldsChanged:
+        'Les champs ont changé depuis l\'envoi. Supprimez la copie dans ArcGIS et relancez pour envoyer les nouveaux champs.',
+      skipNoStoredFile:
+        'Aucun fichier enregistré, ou aucun type d\'élément ArcGIS correspondant.',
+      skipTooLarge:
+        'Trop volumineux pour cette version.',
+      skipWebMapEmpty:
+        'Aucune de ses couches n\'a été envoyée, il n\'y a donc rien à afficher.',
+      attachmentTooBig:
+        'La pièce jointe « {file} » dépasse {mb} Mo et n\'a pas été envoyée.',
+      attachmentFailed:
+        'La pièce jointe « {file} » n\'a pas été envoyée : {reason}',
+      groupsCreatedOnlyYou:
+        'Les groupes ont été créés avec vous seul comme membre. Les personnes ne sont pas envoyées.',
+      groupNotShared:
+        'ArcGIS ne l\'a pas partagé avec {count} groupe(s).',
+      stillSharedWider:
+        'Toujours partagé avec votre organisation ArcGIS, bien que ce ne soit plus le cas ici (rendez-les privés dans ArcGIS) : {names}.',
+      stillSharedWiderMore:
+        'Toujours partagé avec votre organisation ArcGIS, bien que ce ne soit plus le cas ici (rendez-les privés dans ArcGIS) : {names}, et {more} de plus.',
+      sharedCount:
+        '{count} élément(s) partagé(s) dans ArcGIS.',
+      jobCouldNotRun:
+        'L\'export n\'a pas pu s\'exécuter.',
+      jobStale:
+        'L\'export s\'est arrêté avant la fin (le serveur a été interrompu). Reconnectez-vous et relancez-le : ce qui a déjà été envoyé est mémorisé.',
+      jobCancelled:
+        'Annulé.',
+      jobSignInExpiredPartway:
+        'La connexion ArcGIS a expiré en cours de route. Reconnectez-vous et relancez-le : ce qui a déjà été envoyé est mémorisé et ne sera pas envoyé deux fois.',
+      jobSignInExpired:
+        'La connexion ArcGIS a expiré. Reconnectez-vous.',
+      jobDryRunFailed:
+        'La simulation a échoué.',
+      jobFailed:
+        'L\'export a échoué.',
+      fieldRenamed:
+        'Le champ « {field} » s\'appelle « {target} » là-bas (les noms sont faits de lettres, de chiffres et de tirets bas).',
+      fieldMultiText:
+        'Le champ « {field} » contient plusieurs choix ; ils sont envoyés sous forme d\'un seul texte séparé par des virgules.',
+      pickListMultiNotSent:
+        'La liste de choix de « {field} » n\'a pas été envoyée : le champ contient plusieurs choix dans un seul texte. Ses choix figurent dans la description du champ.',
+      pickListCodesNotNumbers:
+        'La liste de choix de « {field} » contient des codes qui ne sont pas des nombres, elle n\'a donc pas été envoyée.',
+      pickListCodesNotWhole:
+        'La liste de choix de « {field} » contient des codes qui ne sont pas des nombres entiers alors que le champ contient des nombres entiers, elle n\'a donc pas été envoyée.',
+      pickListLong:
+        'La liste de choix de « {field} » compte {count} entrées. ArcGIS peut refuser une liste aussi longue ou ralentir.',
+      pickListShared:
+        'La liste de choix de « {field} » est un élément de liste partagé ; elle n\'a pas été envoyée comme domaine.',
+      rangeNotSent:
+        'La plage de « {field} » n\'a pas été envoyée (ce n\'est pas une colonne numérique).',
+      valuesCut:
+        '{count} valeur(s) de « {field} » dépassaient la largeur du champ et ont été coupées.',
+      valuesOutOfRange:
+        '{count} valeur(s) de « {field} » ne sont pas des nombres entiers dans la plage et ont été laissées vides.',
+      valuesNotInList:
+        '{count} valeur(s) de « {field} » ne sont pas dans sa liste de choix. Elles sont envoyées telles quelles et ArcGIS peut les afficher comme non valides.',
+      featuresNoLocation:
+        '{count} entité(s) n\'ont pas d\'emplacement utilisable et ont été envoyées sans.',
+      geometryPoint:
+        'Une entité d\'une couche de points qui n\'est pas un point unique a été laissée sans emplacement.',
+      geometryLine:
+        'Une entité d\'une couche de lignes qui n\'est pas une ligne a été laissée sans emplacement.',
+      geometryPolygon:
+        'Une entité d\'une couche de polygones qui n\'est pas un polygone a été laissée sans emplacement.',
+      filterFieldNotSent:
+        'Le filtre utilise « {field} », qui n\'a pas été envoyé, la couche n\'a donc pas de filtre dans ArcGIS et affiche plus qu\'ici.',
+      filterNumberVsText:
+        'Un filtre compare le champ numérique « {field} » à « {value} », qui n\'est pas un nombre, la couche n\'a donc pas de filtre dans ArcGIS et affiche plus qu\'ici.',
+      filterTextAsNumber:
+        'Un filtre compare le champ de texte « {field} » comme un nombre, la couche n\'a donc pas de filtre dans ArcGIS et affiche plus qu\'ici.',
+      filterValueNotNumber:
+        'Un filtre compare à « {value} », qui n\'est pas un nombre, la couche n\'a donc pas de filtre dans ArcGIS et affiche plus qu\'ici.',
+      filterOperator:
+        'L\'opérateur de filtre « {op} » n\'a pas d\'équivalent dans ArcGIS, la couche n\'y a donc pas de filtre et affiche plus qu\'ici.',
+      colourFieldNotSent:
+        'Les couleurs dépendent de « {field} », qui n\'a pas été envoyé ; une seule couleur est utilisée.',
+      colourClassesNumbers:
+        'Les classes de couleurs sont inutilisables (les valeurs de seuil et les couleurs ne correspondent pas) ; une seule couleur est utilisée.',
+      colourClassesNotNumber:
+        'Les classes de couleurs sont inutilisables (le champ n\'est pas un nombre) ; une seule couleur est utilisée.',
+      colourDateRanges:
+        'Les couleurs par plages de dates n\'ont pas d\'équivalent ArcGIS ici ; une seule couleur est utilisée.',
+      popupCustom:
+        'La fenêtre contextuelle est un modèle personnalisé, qui n\'est pas repris ; ArcGIS affiche tous les champs à la place.',
+      layerDataNotSent:
+        'Sa couche de données « {name} » n\'a pas été envoyée, cette couche est donc omise de la carte web.',
+      layerSentBeforeFields:
+        'Cette couche a été envoyée avant que les noms de ses champs ne soient conservés. Renvoyez-la avec « remplacer » pour reprendre son filtre, ses couleurs et les champs de la fenêtre contextuelle.',
+      layerUrlCredential:
+        'Un identifiant a été retiré de l\'adresse web de la couche. Ajoutez-le dans ArcGIS si le service en a besoin.',
+      layerKindUnsupported:
+        'Une couche de type {kind} n\'a pas d\'équivalent ArcGIS ici et est omise.',
+      notCarriedLabels:
+        'Les étiquettes ne sont pas reprises.',
+      notCarriedExpressions:
+        'Les champs d\'expression ne sont pas repris.',
+      notCarriedTimeFilter:
+        'Le filtre temporel n\'est pas repris.',
+      notCarriedBoundaryFilter:
+        'Le filtre de limite n\'est pas repris.',
+      notCarriedScaledSymbols:
+        'Les symboles qui changent avec le zoom ne sont pas repris.',
+      notCarriedAccessRules:
+        'Ses propres règles d\'accès ne sont pas reprises.',
+      notCarriedIcon:
+        'L\'icône n\'est pas reprise (elle est dessinée comme un cercle).',
+      mapTerrain:
+        'Le terrain 3D n\'est pas repris.',
+      mapDrawings:
+        'Les dessins sur la carte ne sont pas repris.',
+      mapViewScope:
+        'L\'étendue de vue par défaut n\'est pas reprise.',
+      basemapFallback:
+        'Le fond de carte propre à la carte ne fait pas partie des fonds de carte de cette organisation, « {title} » est donc utilisé à la place.',
+      basemapKey:
+        'Le fond de carte « {title} » utilise la clé propre à cette installation, qui n\'est jamais envoyée. Choisissez un fond de carte dans ArcGIS.',
+      basemapCredential:
+        'Un identifiant a été retiré de l\'adresse web du fond de carte. Il se peut que le fond de carte en ait besoin dans ArcGIS.',
+      basemapNone:
+        'La carte web n\'a pas de fond de carte propre ; le fond de carte Topographic d\'ArcGIS est utilisé.',
     },
   },
 
@@ -8116,5 +8318,269 @@ export const fr: Partial<CatalogShape> = {
     adminAllowEditNote: 'Désactivé par défaut. Chaque personne doit tout de même l\'autoriser lors de la connexion. Un assistant peut seulement planifier une modification : il n\'écrit rien tant que la personne qui l\'a connecté n\'ouvre pas le portail, ne voit pas exactement ce qui changerait et ne l\'approuve pas ; une modification approuvée peut être annulée. Il agit comme cette personne, sur les couches où elle peut modifier toutes les lignes et dont le propriétaire a activé « Laisser les assistants planifier des modifications » dans les paramètres de la couche. Chaque plan et chaque approbation sont consignés dans le journal d\'audit. La désactivation arrête la planification dès l\'appel suivant. Les plans déjà établis restent jusqu\'à ce que la personne les approuve ou les annule.',
     adminAddress: 'L\'adresse que les personnes collent dans l\'assistant :',
     adminEveryone: 'Connexions de tout le monde',
+  },
+  rules: {
+    warnSaveAgain: 'Enregistrez de nouveau pour la conserver telle quelle.',
+  },
+  rulesEditor: {
+    title: 'Règles',
+    intro: 'Les règles remplissent ou vérifient des valeurs à votre place. Par exemple, choisir une espèce peut remplir son nom commun.',
+    layer: 'Couche',
+    none: 'Cette couche n\'a pas encore de règles.',
+    remove: 'Supprimer la règle',
+    kind: {
+      calculate: 'Remplit un champ',
+      constraint: 'Vérification',
+      link: 'Lien',
+    },
+    alwaysShort: 'Toujours recalculé',
+    alwaysHint: 'Cette valeur est recalculée chaque fois que l\'enregistrement est sauvegardé. Si un formulaire calcule aussi ce champ, le formulaire affiche sa propre valeur, mais l\'enregistrement sauvegardé utilise cette règle.',
+    addFill: 'Remplir un champ à partir d\'une liste de choix',
+    fillTitle: 'Remplir un champ à partir d\'une liste de choix',
+    fieldToFill: 'Champ à remplir',
+    pickList: 'Liste de choix à lire',
+    choose: 'Choisir',
+    duplicateTitle: 'Deux listes de choix portent ce nom. Renommez-en une pour que la règle puisse les distinguer.',
+    matchField: 'Rechercher à l\'aide de ce champ',
+    matchColumn: 'Comparer à cette colonne de la liste de choix',
+    resultColumn: 'Copier cette colonne de la liste de choix',
+    always: 'Recalculer chaque fois que l\'enregistrement est sauvegardé',
+    tryIt: 'Essayer',
+    tryPlaceholder: 'Saisissez une valeur pour voir ce que la règle remplit',
+    tryNoMatch: 'Aucune correspondance, donc rien ne serait rempli.',
+    tryResult: '{field} serait rempli avec {value}.',
+    add: 'Ajouter une règle',
+    cancel: 'Annuler',
+    whenApplied: 'Les règles s\'exécutent lorsqu\'un enregistrement est sauvegardé, et le résultat sauvegardé l\'emporte toujours. Enregistrez le schéma pour conserver vos modifications.',
+  },
+  collectorAccess: {
+    title: 'Ce que les collecteurs peuvent faire',
+    switchedOff: 'La collecte via cette collection est désactivée. Enregistrez de nouveau ses paramètres pour la réactiver. Si elle reste désactivée, la personne qui l\'a configurée en dernier ne peut peut-être plus modifier les couches.',
+    intro: 'Cela s\'applique à toutes les personnes avec qui cette collection est partagée et qui n\'ont pas déjà un accès en modification à la couche elle-même. Les personnes qui ont déjà cet accès le gardent. Cela ne fonctionne que sur les couches que le propriétaire de la collection peut modifier, et seulement celles que cette collection utilise. Si quelqu\'un d\'autre que le propriétaire modifie ces paramètres, la collecte exige aussi que cette personne puisse modifier les couches. Si ce n\'est pas le cas, la collecte s\'arrête jusqu\'à ce que le propriétaire enregistre de nouveau les paramètres.',
+    actionsNone: 'Rien de plus (seules les personnes ayant un accès en modification aux couches peuvent collecter)',
+    actionsLabel: 'Les collecteurs peuvent',
+    actionsAdd: 'Ajouter des enregistrements uniquement',
+    actionsAddEdit: 'Ajouter et modifier des enregistrements',
+    actionsAddEditDelete: 'Ajouter, modifier et supprimer des enregistrements',
+    rowsLabel: 'La modification et la suppression s\'appliquent à',
+    rowsAll: 'Aux enregistrements de tous (les équipes reviennent sur les points et se corrigent entre elles)',
+    rowsOwn: 'Uniquement aux enregistrements que la personne a collectés',
+    windowLabel: 'Les enregistrements peuvent être modifiés pendant',
+    windowHint: 'Compté à partir du moment où le portail a reçu l\'enregistrement, et non selon l\'horloge du téléphone. Les propriétaires et les administrateurs ne sont pas limités.',
+    saveFailed: 'Impossible d\'enregistrer ce paramètre. Vérifiez votre connexion ou rechargez la page, puis réessayez.',
+    saved: 'Enregistré.',
+    needsEditHint: 'Utilisé seulement lorsque les collecteurs peuvent modifier des enregistrements. Choisissez « Ajouter et modifier des enregistrements » ci-dessus pour le changer.',
+  },
+  landingSignedIn: {
+    publicItemsEmpty: 'Rien n\'est encore partagé publiquement. Vos cartes et données se trouvent dans Mes éléments.',
+  },
+  welcomeDefaults: {
+    intro: 'Choisissez un point de départ. Les fonds de carte et les modèles de votre liste sont fournis avec chaque nouveau portail, prêts à l\'emploi.',
+  },
+  adminTimeZone: {
+    label: 'Fuseau horaire',
+    hint: 'Les expressions l\'utilisent pour today(), de sorte qu\'un filtre comme « échéance avant aujourd\'hui » désigne le même jour sur la carte, dans les aperçus et dans l\'application de terrain. Laissez vide pour UTC.',
+    placeholder: 'UTC',
+    useDevice: 'Utiliser cet appareil ({zone})',
+  },
+  mapLayerExpressions: {
+    tab: 'Expressions',
+    intro: 'Les champs d\'expression sont des valeurs calculées pour chaque entité. Utilisez-les comme des champs dans les étiquettes, les fenêtres contextuelles, la symbologie et les filtres, sous la forme expr.nom. Ils peuvent lire des enregistrements liés, d\'autres couches et des entités proches.',
+    dataLayerOnly: 'Les champs d\'expression sont calculés par le serveur ; ils ne fonctionnent donc que sur les couches de données.',
+    name: 'Nom',
+    label: 'Libellé',
+    remove: 'Supprimer le champ d\'expression',
+    add: 'Ajouter un champ d\'expression',
+    badName: 'Utilisez des lettres, des chiffres et des tirets bas, en commençant par une lettre.',
+    duplicateName: 'Un autre champ d\'expression porte déjà ce nom.',
+    useAs: 'Utilisez-le sous la forme {token}.',
+  },
+  adminTileDownload: {
+    title: 'Obtenir des données de carte des rues depuis Internet',
+    intro: 'Choisissez une zone et le serveur télécharge uniquement cette partie d\'une carte des rues mondiale dans le dossier d\'import. Aucune ligne de commande n\'est nécessaire.',
+    show: 'Ouvrir',
+    hide: 'Fermer',
+    off: 'Le téléchargement n\'est pas configuré.',
+    offHelp: 'Définissez PORTAL_TILE_IMPORT_DIR sur un dossier où le portail peut écrire, puis redémarrez le portail. Voir la page d\'aide de la couche de tuiles.',
+    readOnly: 'Le dossier d\'import est monté en lecture seule.',
+    readOnlyHelp: 'Montez le dossier en écriture pour que le portail puisse y enregistrer le fichier téléchargé. L\'import de fichiers que vous copiez vous-même fonctionne toujours. Voir la page d\'aide de la couche de tuiles.',
+    mapLabel: 'Carte pour choisir la zone à télécharger',
+    tabDraw: 'Dessiner une zone',
+    tabRegion: 'Choisir un pays ou un État',
+    draw: 'Dessiner une zone',
+    drawing: 'Faites glisser sur la carte...',
+    clear: 'Effacer',
+    drawHelp: 'Appuyez sur le bouton, puis faites glisser un rectangle sur la zone voulue.',
+    west: 'Ouest',
+    south: 'Sud',
+    east: 'Est',
+    north: 'Nord',
+    useRegion: 'Utiliser cette zone',
+    detail: 'Niveau de détail',
+    zoom10: 'Vue d\'ensemble (villes et autoroutes)',
+    zoom12: 'Villes et villages',
+    zoom13: 'Quartiers',
+    zoom14: 'Rues (recommandé)',
+    zoom15: 'Détail des rues et bâtiments',
+    nameLabel: 'Nom',
+    namePlaceholder: 'Par exemple, rues de Virginie-Occidentale',
+    importWhenDone: 'L\'importer comme nouvelle couche de tuiles à la fin du téléchargement',
+    check: 'Vérifier la taille',
+    checking: 'Vérification...',
+    estimate: 'Environ {size} ({tiles} tuiles de carte).',
+    free: '{free} libres sur le disque du dossier d\'import.',
+    start: 'Télécharger',
+    starting: 'Démarrage...',
+    source: 'Les données de carte proviennent de {host}.',
+    state_downloading: 'Téléchargement en cours',
+    state_done: 'Terminé',
+    state_failed: 'Échec',
+    state_cancelled: 'Annulé',
+    progress: '{percent} % d\'environ {size}. Un téléchargement annulé ou interrompu repart de zéro.',
+    cancel: 'Annuler',
+    doneImporting: 'Téléchargé. L\'import a démarré ; suivez-le plus bas, sous Imports.',
+    doneInFolder: 'Téléchargé dans le dossier d\'import. Importez-le depuis la liste ci-dessous.',
+  },
+  adminGeocoding: {
+    pageIntro: 'Choisissez les régions dans lesquelles les gens recherchent des adresses. Le portail télécharge pour elles des données OpenStreetMap, construit un index d\'adresses et le met à disposition. Rien ne quitte votre serveur.',
+    loadError: 'Impossible de charger les paramètres de géocodage',
+    unavailable: 'Cette image de serveur n\'inclut pas open-geocode ; le portail ne peut donc pas construire d\'index d\'adresses ici. La recherche d\'adresses utilise Nominatim.',
+    locked: 'Les paramètres de géocodage sont verrouillés sur ce portail. L\'opérateur définit les régions avec GEOCODER_REGIONS.',
+    overridden: 'OPEN_GEOCODE_URL est défini sur le serveur ; la recherche d\'adresses utilise donc ce géocodeur et ignore ce que vous construisez ici.',
+    statusTitle: 'État',
+    statusNone: 'Non configuré',
+    statusQueued: 'En attente de démarrage',
+    statusDownloading: 'Téléchargement en cours',
+    statusBuilding: 'Construction en cours',
+    statusReady: 'Prêt',
+    statusFailed: 'Échec de la dernière construction',
+    serving: 'Répond aux recherches',
+    yes: 'Oui',
+    no: 'Non',
+    builtAt: 'Construit',
+    indexSize: 'Taille de l\'index',
+    builtRegions: 'Régions dans l\'index',
+    log: 'Journal de construction',
+    regionsTitle: 'Régions',
+    regionsHelp: 'Recherchez un pays, un État ou une province et ajoutez-le. Plusieurs régions vont dans un même index. Les petites régions se construisent plus vite et utilisent moins de disque.',
+    remove: 'Supprimer {name}',
+    downloadSize: 'Téléchargement : {size}. La construction nécessite plusieurs fois cet espace disque libre.',
+    downloadSizeUnknown: 'Taille du téléchargement inconnue.',
+    searchPlaceholder: 'Rechercher des régions, par exemple Virginie-Occidentale',
+    pickList: 'Rechercher',
+    pickMap: 'Carte',
+    mapWorld: 'Monde',
+    mapTrail: 'Où vous êtes sur la carte',
+    mapLabel: 'Carte des régions',
+    mapHelp: 'Cliquez sur une région pour l\'ajouter, ou ouvrez-la pour voir les États ou provinces qu\'elle contient.',
+    mapAdd: 'Ajouter',
+    mapAdded: 'Ajoutée',
+    mapOpen: 'Afficher les régions contenues',
+    loadingRegions: 'Chargement de la liste des régions…',
+    sourcesTitle: 'Données',
+    sourceOsm: 'Les rues, lieux et adresses d\'OpenStreetMap sont toujours inclus.',
+    sourceTiger: 'Plages d\'adresses du recensement américain (TIGER). Place les numéros de rue le long des rues là où OpenStreetMap n\'a pas de points d\'adresse. Ajoute environ 2 Go de téléchargements à la première construction.',
+    sourceOa: 'Points OpenAddresses. Correspondances exactes pour beaucoup plus d\'adresses. Nécessite un compte OpenAddresses gratuit, que vous pouvez créer ou connecter ici même.',
+    oaTokenPlaceholder: 'Jeton OpenAddresses',
+    oaTokenHelp: 'Stocké chiffré. Les sources dont la licence interdit l\'usage commercial sont exclues.',
+    oaConnectedAs: 'Connecté à OpenAddresses en tant que {name}.',
+    oaConnected: 'Jeton OpenAddresses enregistré.',
+    oaDisconnect: 'Déconnecter OpenAddresses',
+    oaTabConnect: 'J\'ai un compte',
+    oaTabSignup: 'Créer un compte gratuit',
+    oaTabPaste: 'Coller un jeton',
+    oaCheckEmail: 'OpenAddresses a envoyé un lien de confirmation à {email}. Cliquez dessus, puis connectez-vous ici pour terminer.',
+    oaUsernameOrEmail: 'Nom d\'utilisateur ou e-mail OpenAddresses',
+    oaPassword: 'Mot de passe OpenAddresses',
+    oaNotConnected: 'Pas encore connecté. Cliquez sur Connecter pour vous identifier sur OpenAddresses. L\'enregistrement ou la construction n\'utilise pas le nom d\'utilisateur et le mot de passe saisis.',
+    oaBlockPending: 'Cliquez d\'abord sur Connecter. Le nom d\'utilisateur et le mot de passe ci-dessus n\'ont pas encore été utilisés ; OpenAddresses n\'est donc pas connecté.',
+    oaBlockNoToken: 'OpenAddresses est activé mais non connecté ; il n\'y a donc aucun jeton pour la construction. Connectez un compte ci-dessus ou désactivez la source.',
+    saving: 'Enregistrement…',
+    buildStarted: 'Démarré {time}',
+    oaConnect: 'Connecter',
+    oaEmail: 'E-mail',
+    oaUsername: 'Nom d\'utilisateur',
+    oaNewPassword: 'Mot de passe (8 caractères ou plus)',
+    oaSignupHelp: 'Crée un compte sur batch.openaddresses.io avec votre e-mail. Un lien de confirmation est envoyé avant que le compte puisse être utilisé.',
+    oaCreate: 'Créer le compte',
+    oaPasteHelp: 'Depuis batch.openaddresses.io, dans votre profil, sous Tokens.',
+    refresh: 'Reconstruire avec des données à jour',
+    refreshOff: 'Seulement quand je clique sur Reconstruire',
+    refreshMonthly: 'Chaque mois',
+    refreshQuarterly: 'Tous les trois mois',
+    build: 'Enregistrer et construire',
+    rebuild: 'Enregistrer et reconstruire',
+    saveOnly: 'Enregistrer sans construire',
+    testTitle: 'Essayer',
+    testPlaceholder: 'Saisissez une adresse',
+    testButton: 'Rechercher',
+    testNotServing: 'Construisez d\'abord un index.',
+    testNoMatch: 'Aucune correspondance.',
+  },
+  expressionBuilder: {
+    reference: 'Référence des expressions',
+    fields: 'Champs',
+    functions: 'Fonctions',
+    otherData: 'Autres données',
+    returns: 'Renvoie {type}',
+    noFields: 'Cette couche n\'a pas encore de champs.',
+    searchFunctions: 'Rechercher des fonctions',
+    useExample: 'Insérer cet exemple',
+    loadingSources: 'Chargement des tables et couches liées...',
+    dataHint: 'Lisez des enregistrements liés, d\'autres couches et des entités proches. Insérez une source, puis résumez-la, par exemple count(related(\'inspections\')).',
+    relatedTables: 'Tables liées',
+    layers: 'Couches',
+    insert: 'Insérer',
+    preview: 'Aperçu',
+    previewFailed: 'L\'aperçu n\'a pas pu s\'exécuter.',
+    moreProblems: '{count} autres à corriger après celui-ci.',
+    convertArcade: 'Cela ressemble à du Arcade : le convertir',
+    wrongType: 'Il faut {want}, mais l\'expression donne {got}.',
+    type_number: 'nombre',
+    type_string: 'texte',
+    type_boolean: 'vrai/faux',
+    type_date: 'date',
+    type_list: 'liste',
+    type_unknown: 'n\'importe quelle valeur',
+    type_null: 'vide',
+    type_feature: 'entité',
+    type_set: 'lignes',
+    type_any: 'n\'importe quelle valeur',
+    cat_all: 'Toutes',
+    cat_logic: 'Logique',
+    cat_text: 'Texte',
+    cat_math: 'Mathématiques',
+    cat_date: 'Dates',
+    cat_list: 'Listes',
+    cat_conversion: 'Conversion',
+    cat_geometry: 'Géométrie',
+    cat_data: 'Autres données',
+  },
+  reportTemplate: {
+    layer: 'Couche du rapport',
+    sublayer: 'Sous-couche',
+    pickLayer: 'Choisir une couche de données',
+    loading: 'Chargement',
+    page: 'Page',
+    portrait: 'Portrait',
+    landscape: 'Paysage',
+    fileName: 'Nom du fichier PDF',
+    template: 'Modèle',
+    save: 'Enregistrer',
+    saved: 'Enregistré.',
+    saveFailed: 'Échec de l\'enregistrement',
+    syntaxHint: 'Utilisez {{field}} pour une valeur, {{= expression }} pour tout ce que le langage d\'expressions peut calculer, y compris les enregistrements liés, et {{photos}} pour les photos jointes. Markdown fonctionne : # titres, **gras**, listes, tableaux et lignes ---. \\pagebreak commence une nouvelle page.',
+    preview: 'Aperçu',
+    refreshPreview: 'Aperçu',
+    previewEmpty: 'Choisissez une couche, puis prévisualisez le rapport rempli pour une entité.',
+    previewFailed: 'Échec de l\'aperçu',
+    previewThis: 'Aperçu',
+    generate: 'Télécharger les rapports',
+    search: 'Rechercher des entités',
+    selectAll: 'Tout sélectionner ({count})',
+    noFeatures: 'Aucune entité trouvée.',
+    downloadPdf: 'Télécharger le PDF ({count})',
+    saveFirst: 'Enregistrez le modèle avant de télécharger.',
+    pdfFailed: 'Le PDF n\'a pas pu être créé',
   },
 };

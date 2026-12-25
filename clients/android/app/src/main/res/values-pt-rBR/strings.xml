@@ -360,6 +360,7 @@
     <string name="link_not_available">Essa coleção não está disponível para esta conta. Peça a quem enviou o link que a compartilhe com você.</string>
     <string name="link_other_portal">Este link é de outro portal (%1$s). Saia primeiro e abra o link de novo.</string>
     <string name="signin_scan">Escanear um código QR</string>
+    <string name="signin_local">Login de emergência do administrador</string>
     <string name="link_bad_code">Esse código QR não é um link de coleção do GratisGIS.</string>
     <string name="tap_waiting_for_fix">Aguardando uma posição GPS…</string>
     <string name="tap_fix_accuracy">Posição GPS, %1$d m</string>
@@ -434,6 +435,7 @@
     <string name="related_show_fewer">Ver menos</string>
     <string name="signin_see_collections">Entre para ver as coleções deste dispositivo</string>
     <string name="error_session_expired">Seu login expirou. Entre novamente.</string>
+    <string name="error_provider_only">Sua organização exige entrar pelo provedor de identidade dela, não com senha. Saia e entre novamente. Seu trabalho não enviado continua neste telefone.</string>
     <string name="error_not_allowed">Você não tem acesso a isso.</string>
     <string name="error_not_found">O portal não encontrou isso.</string>
     <string name="error_server_busy">O portal está ocupado ou indisponível. Tente novamente em instantes.</string>

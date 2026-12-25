@@ -909,6 +909,81 @@ class PhotoCaptureTest {
     assertTrue(blobsLeft().isEmpty())
   }
 
+  private fun liveFeatureWith(version: String) =
+    """{"type":"Feature","id":"x","properties":{"_observation_id":"$version","pics":[$storedPhoto]}}"""
+
+  private fun reapplyRefused(globalId: String, row: org.gratisgis.field.core.database.QueueEntity = queuedRow(globalId)): Boolean =
+    try {
+      reapply(globalId, parkedPlan(globalId, """{"name":"B"}"""), row)
+      false
+    } catch (_: IllegalStateException) {
+      true
+    }
+
+  @Test
+  fun keepingMineAddsAQuestionsPhotosToTheOnesTheRecordHasAtTheVersionTheWriteIsBasedOn() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "new", fieldKey = "pics")
+    seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
+    portal.setLiveFeature(globalId, liveFeatureWith("obs-theirs"))
+
+    assertFalse(reapplyRefused(globalId))
+
+    val body = patchBodies(globalId).last()
+    assertTrue("the photo the record had stays", body.contains("old.jpg"))
+    assertTrue("the new photo joins it", body.contains("fixture/"))
+    assertTrue(blobsLeft().isEmpty())
+  }
+
+  @Test
+  fun keepingMineSendsNothingWhenThePhotosChangedOnTheServerSinceThePlan() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "new", fieldKey = "pics")
+    seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
+    portal.setLiveFeature(globalId, liveFeatureWith("obs-newer"))
+
+    assertTrue(reapplyRefused(globalId))
+
+    assertTrue("no write went out", patchBodies(globalId).isEmpty())
+    assertEquals("the row stays queued", 1, rowsOf(globalId).size)
+    assertEquals("the file stays on the phone", 1, blobsLeft().size)
+  }
+
+  @Test
+  fun keepingMineSendsNothingWhenThePhotosCannotBeReadAndNothingIsParked() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "new", fieldKey = "pics")
+    seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
+    portal.failNext("features", 500, times = 5, method = "GET")
+
+    assertTrue(reapplyRefused(globalId))
+
+    assertTrue(patchBodies(globalId).isEmpty())
+    assertEquals(1, rowsOf(globalId).size)
+    assertEquals(1, blobsLeft().size)
+  }
+
+  @Test
+  fun aParkedVersionIsUsedForThePhotosOnlyWhenItIsTheVersionTheWriteIsBasedOn() {
+    FixtureSession.install(signedIn = true)
+    val same = UUID.randomUUID().toString()
+    seedBlob(same, "new", fieldKey = "pics")
+    seedInsert(same, op = "update", properties = """{"name":"B"}""")
+    portal.failNext("features", 500, times = 5, method = "GET")
+    assertFalse(reapplyRefused(same, queuedRow(same).copy(conflictCurrentJson = liveFeatureWith("obs-theirs"))))
+    assertTrue(patchBodies(same).last().contains("old.jpg"))
+
+    val other = UUID.randomUUID().toString()
+    seedBlob(other, "new", fieldKey = "pics")
+    seedInsert(other, op = "update", properties = """{"name":"B"}""")
+    portal.failNext("features", 500, times = 5, method = "GET")
+    assertTrue(reapplyRefused(other, queuedRow(other).copy(conflictCurrentJson = liveFeatureWith("obs-older"))))
+    assertTrue(patchBodies(other).isEmpty())
+  }
+
   @Test
   fun keepingTheServersVersionWithNoOtherWriteSetsTheFileAsideForThePerson() {
     FixtureSession.install(signedIn = true)

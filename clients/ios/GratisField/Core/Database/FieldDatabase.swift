@@ -685,7 +685,7 @@ final class FieldDatabase {
     /// Returns the row that went, so the caller can delete the files that were waiting to go with it.
     func discardRefusedRow(collectionId: String, id: String) async throws -> QueueRecord? {
         try await queue.write { db in
-            let row = try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id])
+            let row = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [collectionId, id])
             try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus = 'rejected'", arguments: [collectionId, id])
             return db.changesCount == 1 ? row : nil
         }
@@ -758,7 +758,9 @@ final class FieldDatabase {
 
     func feature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> FeatureRecord? {
         try await queue.read { db in
-            try FeatureRecord.fetchOne(db, key: ["collectionId": collectionId, "dataLayerId": dataLayerId, "layerKey": layerKey, "globalId": globalId])
+            // A filter, not a key lookup: a table that is not there throws, where a key lookup stops the app.
+            try FeatureRecord.fetchOne(db, sql: "SELECT * FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ?",
+                                       arguments: [collectionId, dataLayerId, layerKey, globalId])
         }
     }
 
@@ -1000,7 +1002,7 @@ extension FieldDatabase {
                    forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil) async throws -> Bool {
         try await queue.write { db in
             for row in read {
-                guard let now = try QueueRecord.fetchOne(db, key: ["collectionId": row.collectionId, "id": row.id]),
+                guard let now = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [row.collectionId, row.id]),
                       now.syncStatus == row.syncStatus, now.lastAttemptAt == row.lastAttemptAt, now.mayHaveReachedServer == row.mayHaveReachedServer
                 else { return false }
             }

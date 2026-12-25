@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
 import { isFormSubmissionsTable } from '../data-layer/form-submissions-table.js';
 import { resolveOpenData } from './open-data.js';
@@ -53,6 +54,8 @@ import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
+import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
+import { savePins } from '../data-layer/layer-rule-pins-save.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -84,6 +87,7 @@ import {
 import { ItemBboxRefreshService } from './item-bbox-refresh.service.js';
 import {
   carryLayerSyncVersionsFrom,
+  dropServerOwnedLayerKeys,
   carryMapDrawingsFrom,
   lockItemRow,
   withLockedItem,
@@ -213,6 +217,7 @@ import {
   withoutReferences,
   type ReferenceSource,
 } from './item-references.js';
+import { hasOpenMove, MOVE_SHARE_MESSAGE } from './move-share-guard.js';
 import {
   bareUrlBasesFromEnv,
   orgOwner,
@@ -709,6 +714,8 @@ export interface ClientWriteOptions {
   /** Internal: reference ids the caller has just found readable
    *  (Save as), so create() does not look them up again. */
   checkedReferenceIds?: readonly string[];
+  /** Told about a rule source that could not be pinned to one table, so the save response can show it (#1659). */
+  onRuleWarning?: (warning: { code: 'rule-source-unmatched'; name: string }) => void;
 }
 
 /**
@@ -2049,6 +2056,7 @@ export class ItemsService {
     // here, so this one check covers them all.
     if (input.access !== undefined && input.access !== 'private') {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: input.type, data: input.data });
     }
     // An install that serves many orgs keeps every data layer in the
     // shared observation table (version 3), never in a per-item table.
@@ -2064,6 +2072,10 @@ export class ItemsService {
     );
     if (checkedData !== input.data) {
       input = { ...input, data: checkedData as Prisma.InputJsonValue };
+    }
+    // A new data layer starts without the fields only the server may set.
+    if (input.type === 'data_layer') {
+      input = { ...input, data: dropServerOwnedLayerKeys(input.data) as Prisma.InputJsonValue };
     }
 
     // For map items, resolve the empty-string basemap sentinel from
@@ -2225,13 +2237,14 @@ export class ItemsService {
           user,
           true,
         );
-        resolvedData = withoutRulesSetBy(resolvedData) as Prisma.InputJsonValue;
+        resolvedData = withoutRulePins(withoutRulesSetBy(resolvedData)) as Prisma.InputJsonValue;
         if (layerDataHasRules(resolvedData)) {
           resolvedData = stampRulesSetBy({
             editorId: user.id,
             prevData: null,
             nextData: resolvedData,
           }) as Prisma.InputJsonValue;
+          resolvedData = (await this.stampPins(user, user.id, null, resolvedData)) as Prisma.InputJsonValue;
         }
       }
       if (input.type === 'service') {
@@ -2266,6 +2279,7 @@ export class ItemsService {
       // saving), pass it through unchanged.
       const thumbnailDesign =
         input.thumbnailDesign ?? defaultThumbnailDesign(input.type);
+      await endRepeatForMentions(this.prisma, user.orgId, input.id ?? null, resolvedData);
       row = await this.prisma.item.create({
         data: {
           ...(input.id ? { id: input.id } : {}),
@@ -3256,6 +3270,8 @@ export class ItemsService {
       where: { id, type: 'data_layer', deletedAt: null, orgId: user.orgId },
     });
     if (!layer || !(layer.tags ?? []).includes('form-paired')) return null;
+    // A layer in an open move is for its owner and the org admins only, on this fallback path too.
+    if (hasOpenMove(layer.data)) return null;
     const data = layer.data as { version?: number; layers?: Array<{ id: string; editingEnabled?: boolean }> } | null;
     if (data?.version !== 3) return null;
     const table = (data.layers ?? []).find((l) => isFormSubmissionsTable(layer, l));
@@ -3498,6 +3514,41 @@ export class ItemsService {
     return stampCollectorMapLayers(data, map ? map.data : null);
   }
 
+  /** Record which table each rule source resolved to (#1659); see `savePins`. */
+  private async stampPins(
+    user: AuthUser,
+    ownerId: string | null,
+    prevData: unknown,
+    nextData: unknown,
+    onWarning?: (warning: { code: 'rule-source-unmatched'; name: string }) => void,
+  ): Promise<unknown> {
+    const owner = ownerId && this.authSync ? await this.authSync.principalForUserId(ownerId) : null;
+    const saver =
+      !owner || !this.authSync ? null : ownerId === user.id ? owner : await this.authSync.principalForUserId(user.id);
+    return savePins({
+      deps: {
+        findItems: (where: Prisma.ItemWhereInput, take: number) =>
+          this.prisma.item.findMany({
+            where,
+            select: { id: true, title: true, type: true, data: true, deletedAt: true },
+            orderBy: [{ updatedAt: 'desc' as const }, { id: 'asc' as const }],
+            take,
+          }),
+        visibleWhere: (o: AuthUser) => this.sharing.visibleWhere(o),
+        itemIdsWithSublayerLabel: (orgId: string, labels: readonly string[]) =>
+          itemIdsWithSublayerLabel(this.prisma, orgId, labels),
+      },
+      owner,
+      saver,
+      prevData,
+      nextData,
+      warn: (name) => {
+        this.log.warn(`layer rules: "${name}" could not be matched to exactly one table both the layer's owner and the person saving can read, so the rule is not pinned`);
+        onWarning?.({ code: 'rule-source-unmatched', name });
+      },
+    });
+  }
+
   private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser, creating = false): Promise<void> {
     const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
       const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
@@ -3727,6 +3778,15 @@ export class ItemsService {
       input.access !== 'private'
     ) {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: item.type, data: input.data ?? item.data });
+    }
+    // A map, app or collection that others can already open must not gain a layer that is being moved.
+    if (
+      input.data !== undefined &&
+      item.type !== 'data_layer' &&
+      (item.access !== 'private' || ((item as { shares?: unknown[] }).shares?.length ?? 0) > 0)
+    ) {
+      await this.assertNoOpenMove({ type: item.type, data: input.data });
     }
 
     // Form-paired data_layer access invariant.  A form's "submissions"
@@ -3914,6 +3974,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData,
       }) as Prisma.InputJsonValue;
+      nextData = (await this.stampPins(user, item.ownerId, item.data ?? {}, nextData, opts.onRuleWarning)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'derived_layer') {
       nextData = (await this.enrichDerivedLayerData(
@@ -4124,6 +4185,10 @@ export class ItemsService {
     // write. Only a `data` write is rebuilt on a stale read: the other
     // columns are set outright and do not depend on what was read.
     const readMs = new Date(item.updatedAt).getTime();
+    // Just before the write, after every other check: a save that is refused ends no flag. A layer whose sharing
+    // changes, or an item whose data names layers, ends their repeat flag for good.
+    if (changesSharing) await endRepeatOnExposure(this.prisma, id);
+    if (input.data !== undefined) await endRepeatForMentions(this.prisma, item.orgId, id, input.data);
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await lockItemRow(tx, id);
       if (!locked) throw new NotFoundException('Item not found');
@@ -4137,6 +4202,16 @@ export class ItemsService {
           );
         }
         if (nextData !== undefined) throw new StaleItemRead();
+      }
+      // Widening access on a layer is checked against the stored state under the lock: a copy may have
+      // started since the row was read, and a public layer in an open move would be served anonymously.
+      if (
+        item.type === 'data_layer' &&
+        input.access !== undefined &&
+        input.access !== 'private' &&
+        hasOpenMove(locked.data)
+      ) {
+        throw new ConflictException(MOVE_SHARE_MESSAGE);
       }
       if (item.type === 'data_layer' && nextData !== undefined) {
         nextData = carryLayerSyncVersionsFrom(locked.data, nextData);
@@ -5429,6 +5504,12 @@ export class ItemsService {
         'Only the current owner or an org admin can reassign ownership',
       );
     }
+    // A layer in an open move must not change hands: the new owner would get a half-made copy.
+    if (item.type === 'data_layer' && hasOpenMove(item.data)) {
+      throw new ConflictException(
+        'This layer is being moved to GratisGIS. Switch the move, or release it, before changing the owner.',
+      );
+    }
     if (input.newOwnerId === item.ownerId) {
       return item; // no-op: already owned by the target user
     }
@@ -5480,6 +5561,7 @@ export class ItemsService {
   ) {
     const id = item.id;
     const prevOwnerId = item.ownerId;
+    if (input.keepPreviousOwnerAccess) await endRepeatOnExposure(this.prisma, id);
 
     // Transaction: update ownership + optionally add a share for the
     // previous owner, in one round-trip. The share is skipped when
@@ -5608,12 +5690,32 @@ export class ItemsService {
     return { reassigned };
   }
 
+  /**
+   * Refuse to share an item that is, or opens, a layer in an open move to GratisGIS (see move-share-guard).
+   * A map, app or collection counts when it refers to such a layer, because opening it opens the layer.
+   */
+  async assertNoOpenMove(item: { type: string; data: unknown }): Promise<void> {
+    if (item.type === 'data_layer') {
+      if (hasOpenMove(item.data)) throw new ConflictException(MOVE_SHARE_MESSAGE);
+      return;
+    }
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const refs = referencedItemIds({ type: item.type as ItemType, data: item.data } as never).filter((r) => uuid.test(r));
+    if (refs.length === 0) return;
+    const layers = await this.prisma.item.findMany({
+      where: { id: { in: refs }, type: 'data_layer', deletedAt: null },
+      select: { data: true },
+    });
+    if (layers.some((l) => hasOpenMove(l.data))) throw new ConflictException(MOVE_SHARE_MESSAGE);
+  }
+
   async share(user: AuthUser, id: string, input: ShareItemInput) {
     const item = await this.get(user, id);
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can change sharing');
     }
     assertCanShare(user);
+    await this.assertNoOpenMove(item);
     if (
       input.permission === 'edit' &&
       !itemTypeTakesEditShare(item.type)
@@ -5693,6 +5795,8 @@ export class ItemsService {
     // one) so we only notify on first creation. An author tweaking
     // a permission or expiry on an existing share shouldn't spam
     // the recipient with another email.
+    // Shared for good as far as a repeat copy is concerned: undoing the share later does not undo this.
+    await endRepeatOnExposure(this.prisma, id);
     const existing = await this.prisma.itemShare.findFirst({
       where: {
         itemId: id,

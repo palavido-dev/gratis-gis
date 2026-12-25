@@ -354,6 +354,10 @@ export interface DataLayerSublayer {
    * whether anyone edited the copy since. Absent on a layer no replace import has made.
    */
   copyPoint?: DataLayerCopyPoint;
+  /** Where the layer stands in a move to GratisGIS. Server owned; absent on a layer nobody has moved. */
+  moveState?: DataLayerMoveState;
+  /** Whether the whole copy may be repeated into this layer. Server owned; see DataLayerMoveRepeat. */
+  moveRepeat?: DataLayerMoveRepeat;
   /**
    * How many times a person has added or removed an attachment on this layer. Adding or removing an
    * attachment leaves no feature edit behind, so the edit guard of a replace import compares this with the
@@ -364,6 +368,70 @@ export interface DataLayerSublayer {
    *  because different layers in one v3 item might be sourced from
    *  different files. */
   source?: DataLayerSource;
+}
+
+/** Where a layer stands in a move to GratisGIS. */
+export type DataLayerMoveStateName =
+  | 'copying'
+  | 'copied'
+  | 'verified'
+  | 'switched'
+  | 'switchedBack'
+  | 'abandoned';
+
+/**
+ * What a move step saw on the layer when it was recorded. A later step is refused when the layer no longer
+ * matches, so a "verified" label cannot outlive the data it described.
+ */
+export interface DataLayerMoveEvidence {
+  /** The copy job named by the layer's copy point. */
+  copyJobId?: string;
+  syncVersion: number;
+  attachmentEdits: number;
+}
+
+/** What the client compared when it marked a copy verified. */
+export interface DataLayerMoveSummary {
+  rowsCompared: number;
+  rowsDiffering: number;
+  /** The row hash spec the comparison used, for example "2". */
+  hashSpec: string;
+}
+
+/** One step of a move, kept so the screen can say who did what and when. */
+export interface DataLayerMoveStep {
+  state: DataLayerMoveStateName;
+  /** The state the layer was in before this step ('none' for the first). */
+  from: DataLayerMoveStateName | 'none';
+  /** True when this copying step continued another person's copy that was still active. */
+  tookOver?: boolean;
+  /** The layer as this step saw it. Recorded on copied, verified and switched. */
+  evidence?: DataLayerMoveEvidence;
+  /** What the client compared (verified only). */
+  summary?: DataLayerMoveSummary;
+  /** When the step was recorded (ISO time). */
+  at: string;
+  /** UserId of the person who moved the layer to this state. */
+  by: string;
+  /** Their username when it was recorded, so the history reads without a lookup. */
+  byName?: string;
+  /** A short note the client attached, for example how date-times in a daylight saving gap were read. */
+  note?: string;
+}
+
+/**
+ * The state of a move to GratisGIS (the ArcGIS Pro add-in). Server owned: a settings save never changes it.
+ * A layer in `copying` is incomplete and must not be offered as moved or switched to. `history` keeps the
+ * latest steps, newest last.
+ */
+export interface DataLayerMoveState {
+  state: DataLayerMoveStateName;
+  /**
+   * One id per copy run, made by the copying step. Every later step and every attachment call of the run
+   * has to send it, so one person on two computers cannot mix up two copies.
+   */
+  runId?: string;
+  history: DataLayerMoveStep[];
 }
 
 /** What a replace import recorded about the layer it just wrote. See `DataLayerSublayer.copyPoint`. */
@@ -381,6 +449,16 @@ export interface DataLayerCopyPoint {
    * as part of the copy, and only until a later copy point replaces it.
    */
   copyJobId?: string;
+}
+
+/**
+ * Whether a layer made by a move may be copied over again while the source is still changing. Server owned.
+ * Absent means no: a layer is only ever allowed when the move created it empty, and the flag never turns back on.
+ */
+export interface DataLayerMoveRepeat {
+  allowed: boolean;
+  /** Why it ended (or was never on). Plain words for the screen. */
+  reason?: string;
 }
 
 /** One losing-side edit kept after an optimistic-concurrency 409. */

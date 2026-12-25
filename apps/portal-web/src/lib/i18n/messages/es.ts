@@ -1350,7 +1350,7 @@ export const es: Partial<CatalogShape> = {
       legend: 'Leyenda',
       legendOther: 'Otros',
       legendMore: '+ {n} más',
-      legendMoreLayers: '+ {n} capas más',
+      legendMoreLayers: '{n, plural, one {+ # capa más} other {+ # capas más}}',
       overview: 'Resumen',
       overviewNote: 'Resumen, sin escala',
       indexNote: 'Los números de página son los de las páginas del mapa.',
@@ -3181,6 +3181,8 @@ export const es: Partial<CatalogShape> = {
     structureTitle: 'Estructura de la capa',
     structureIntro:
       'Edita aquí capas, campos, dominios y restricciones. Guardar almacena el esquema e inicia la importación del archivo que acabas de añadir. Explorar filas sigue en la pestaña Datos.',
+    ruleSourceUnmatched:
+      "«{name}» no se pudo asociar con una única tabla que puedan leer tanto tú como el propietario de la capa. La regla que la lee no se ejecutará hasta que sea posible. Si dos tablas comparten este nombre, cambia el nombre de una.",
     renameNote:
       "Al guardar se renombra {names}. Los valores pasan al nombre nuevo, y los mapas, formularios, editores, aplicaciones y geocodificadores que usan el nombre anterior se actualizan. Cierra antes otros editores abiertos de esos elementos, o un guardado posterior podría restaurar el nombre anterior.",
     renameDone:
@@ -4778,6 +4780,8 @@ export const es: Partial<CatalogShape> = {
     whatsNew: 'Novedades',
     whatsNewViewAll: 'Ver historial completo',
     builtOn: 'Construido sobre',
+    skipToMain: 'Ir al contenido principal',
+    opensInNewTab: '(se abre en una pestaña nueva)',
     projectEyebrow: 'Portal GIS de código abierto',
     projectHeadline: 'Un portal autoalojado, una PWA de campo y QGIS',
     projectBody1:
@@ -6128,6 +6132,204 @@ export const es: Partial<CatalogShape> = {
         'Falló',
       cancelled:
         'Cancelado',
+    },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'las capas de entidades',
+      files: 'los archivos',
+      web_maps: 'los mapas web',
+      groups: 'los grupos',
+      sharing: 'el uso compartido',
+    },
+    msg: {
+      layerNoDefinition:
+        'Esta capa no tiene una definición de capa guardada, así que no hay nada que enviar.',
+      attachmentsTooBig:
+        '{count} archivo(s) adjunto(s) superan los {mb} MB y no se enviarán.',
+      changedLeftAlone:
+        'Se envió antes y ha cambiado desde entonces. Se deja como está en ArcGIS; elija "reemplazar" para enviar los cambios.',
+      resumeRebuilt:
+        'Una ejecución anterior se detuvo a medias. La copia en ArcGIS se reconstruye desde cero.',
+      unsafeMarkup:
+        'ArcGIS elimina el marcado inseguro (como las etiquetas script) de los valores de texto al añadirlos. Los valores que lo contengan llegarán modificados.',
+      fileNotFound:
+        'No se encontró el archivo guardado de este elemento.',
+      fileNoItemType:
+        'ArcGIS no tiene un tipo de elemento equivalente para este tipo de archivo.',
+      fileTooBig:
+        'Supera los {mb} MB, que esta versión no sube. Envíelo a mano desde ArcGIS Pro o la página web.',
+      fileSkippedNotOurs:
+        'Se omitió un archivo de "{title}" porque no está guardado donde se guardan los archivos.',
+      notSentMaps:
+        'No se seleccionaron los mapas para enviar.',
+      notSentNoEquivalent:
+        'ArcGIS no tiene un equivalente que acepte el archivo guardado tal cual.',
+      notSentGeneric:
+        'Esta versión no lo envía.',
+      notSentGroups:
+        'No se seleccionaron los grupos para enviar.',
+      notSentPeople:
+        'No se envían personas; los elementos van al usuario de ArcGIS que inició sesión.',
+      webMapNoLayers:
+        'No se pudo enviar ninguna de sus capas, así que el mapa web quedaría vacío y no se crea.',
+      webMapStyling:
+        'Un mapa web se construye a partir de lo guardado aquí. ArcGIS lo dibuja con su propio motor de estilos, así que los colores y tamaños pueden verse algo distintos.',
+      groupPublicMadeOrg:
+        'Público aquí, se crea como grupo de la organización en ArcGIS. No se hace público nada.',
+      groupsOnlyYou:
+        'Los grupos se crean solo con usted como miembro. No se envían personas, así que no se añade a nadie más.',
+      sharingPublicHere:
+        '{count} elemento(s) son públicos aquí. Se comparten con su organización de ArcGIS, no con todo el mundo.',
+      sharingOrgNamed:
+        '"La organización" significa todas las personas de "{org}", que puede ser un grupo más grande que este.',
+      sharingOrgUnnamed:
+        '"La organización" significa todas las personas de su organización de ArcGIS, que puede ser un grupo más grande que este.',
+      sharingWider:
+        '{count} elemento(s) se comparten en ArcGIS más ampliamente que aquí. Los grupos se quitan durante la ejecución. Que sepamos, el uso compartido con la organización no se puede quitar mediante la API de ArcGIS, así que esos elementos aparecen en el resultado y hay que hacerlos privados a mano en ArcGIS.',
+      sharingGroupsNotSent:
+        'Los grupos no forman parte de este envío, así que compartir con grupos solo llega a los grupos enviados antes.',
+      sharingNeverPublic:
+        'Compartir nunca hace nada público en ArcGIS. Quienes pueden ver un elemento allí son miembros de su organización de ArcGIS o de los grupos que eligió.',
+      privilegeMissing:
+        'Al usuario de ArcGIS "{user}" le falta el privilegio {privilege}, que se necesita para enviar {what}. Pida a un administrador de ArcGIS un rol que lo incluya.',
+      privilegesUnlisted:
+        'ArcGIS no listó los privilegios de este usuario, así que no se comprobaron. Una ejecución puede detenerse en lo primero que el usuario no pueda hacer.',
+      serversUnlisted:
+        'ArcGIS no listó los servidores que usa, así que una ejecución puede rechazar un servicio que crea en otro servidor. Es habitual en portales Enterprise con un servidor de hospedaje aparte; la ejecución lo indica si ocurre.',
+      throttled:
+        'ArcGIS nos pidió ir más despacio durante la comprobación.',
+      addedAfterDryRun:
+        '"{title}" se añadió después de la simulación y no se envió. Ejecute la simulación de nuevo para incluirlo.',
+      stoppedCancelled:
+        'Se detuvo porque se canceló.',
+      skipNoDefinition:
+        'No hay definición de capa guardada.',
+      skipUnchanged:
+        'Ya enviado y sin cambios.',
+      skipChangedLeft:
+        'Ya enviado y cambiado desde entonces; se deja como está.',
+      skipFieldsChanged:
+        'Los campos cambiaron desde que se envió. Elimine la copia en ArcGIS y ejecute de nuevo para enviar los campos nuevos.',
+      skipNoStoredFile:
+        'No hay archivo guardado o no hay un tipo de elemento de ArcGIS equivalente.',
+      skipTooLarge:
+        'Demasiado grande para esta versión.',
+      skipWebMapEmpty:
+        'No se envió ninguna de sus capas, así que no hay nada que mostrar.',
+      attachmentTooBig:
+        'El archivo adjunto "{file}" supera los {mb} MB y no se envió.',
+      attachmentFailed:
+        'El archivo adjunto "{file}" no se envió: {reason}',
+      groupsCreatedOnlyYou:
+        'Los grupos se crearon solo con usted como miembro. No se envían personas.',
+      groupNotShared:
+        'ArcGIS no lo compartió con {count} grupo(s).',
+      stillSharedWider:
+        'Sigue compartido con su organización de ArcGIS, aunque aquí ya no lo esté (hágalos privados en ArcGIS): {names}.',
+      stillSharedWiderMore:
+        'Sigue compartido con su organización de ArcGIS, aunque aquí ya no lo esté (hágalos privados en ArcGIS): {names} y {more} más.',
+      sharedCount:
+        'Se compartieron {count} elemento(s) en ArcGIS.',
+      jobCouldNotRun:
+        'No se pudo ejecutar la exportación.',
+      jobStale:
+        'La exportación se detuvo antes de terminar (se interrumpió el servidor). Inicie sesión de nuevo y ejecútela otra vez: lo que ya se envió queda registrado.',
+      jobCancelled:
+        'Cancelado.',
+      jobSignInExpiredPartway:
+        'El inicio de sesión de ArcGIS caducó a mitad de camino. Inicie sesión de nuevo y ejecútelo otra vez: lo que ya se envió queda registrado y no se envía dos veces.',
+      jobSignInExpired:
+        'El inicio de sesión de ArcGIS ha caducado. Inicie sesión de nuevo.',
+      jobDryRunFailed:
+        'La simulación falló.',
+      jobFailed:
+        'La exportación falló.',
+      fieldRenamed:
+        'El campo "{field}" se llama allí "{target}" (los nombres son letras, dígitos y guion bajo).',
+      fieldMultiText:
+        'El campo "{field}" guarda varias opciones; se envían como un solo texto separado por comas.',
+      pickListMultiNotSent:
+        'La lista de opciones de "{field}" no se envió: el campo guarda varias opciones en un solo texto. Sus opciones aparecen en la descripción del campo.',
+      pickListCodesNotNumbers:
+        'La lista de opciones de "{field}" tiene códigos que no son números, así que no se envió.',
+      pickListCodesNotWhole:
+        'La lista de opciones de "{field}" tiene códigos que no son números enteros y el campo guarda números enteros, así que no se envió.',
+      pickListLong:
+        'La lista de opciones de "{field}" tiene {count} entradas. ArcGIS puede rechazar una lista tan larga o volverse lento.',
+      pickListShared:
+        'La lista de opciones de "{field}" es un elemento de lista compartido; no se envió como dominio.',
+      rangeNotSent:
+        'El rango de "{field}" no se envió (no es una columna numérica).',
+      valuesCut:
+        '{count} valor(es) de "{field}" eran más largos que el ancho del campo y se recortaron.',
+      valuesOutOfRange:
+        '{count} valor(es) de "{field}" no son números enteros dentro del rango y se dejaron vacíos.',
+      valuesNotInList:
+        '{count} valor(es) de "{field}" no están en su lista de opciones. Se envían tal cual y ArcGIS puede mostrarlos como no válidos.',
+      featuresNoLocation:
+        '{count} entidad(es) no tienen una ubicación utilizable y se enviaron sin ella.',
+      geometryPoint:
+        'Una entidad de una capa de puntos que no es un solo punto se dejó sin ubicación.',
+      geometryLine:
+        'Una entidad de una capa de líneas que no es una línea se dejó sin ubicación.',
+      geometryPolygon:
+        'Una entidad de una capa de polígonos que no es un polígono se dejó sin ubicación.',
+      filterFieldNotSent:
+        'El filtro usa "{field}", que no se envió, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterNumberVsText:
+        'Un filtro compara el campo numérico "{field}" con "{value}", que no es un número, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterTextAsNumber:
+        'Un filtro compara el campo de texto "{field}" como un número, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterValueNotNumber:
+        'Un filtro compara con "{value}", que no es un número, así que la capa no tiene filtro en ArcGIS y muestra más de lo que muestra aquí.',
+      filterOperator:
+        'El operador de filtro "{op}" no tiene forma en ArcGIS, así que la capa no tiene filtro allí y muestra más de lo que muestra aquí.',
+      colourFieldNotSent:
+        'Los colores dependen de "{field}", que no se envió, así que se usa un solo color.',
+      colourClassesNumbers:
+        'Las clases de color no se pueden usar (los valores de corte y los colores no coinciden), así que se usa un solo color.',
+      colourClassesNotNumber:
+        'Las clases de color no se pueden usar (el campo no es un número), así que se usa un solo color.',
+      colourDateRanges:
+        'Los colores por rangos de fechas no tienen forma en ArcGIS aquí, así que se usa un solo color.',
+      popupCustom:
+        'La ventana emergente es una plantilla propia, que no se traslada; ArcGIS muestra todos los campos en su lugar.',
+      layerDataNotSent:
+        'Su capa de datos "{name}" no se envió, así que esta capa se deja fuera del mapa web.',
+      layerSentBeforeFields:
+        'Esta capa se envió antes de que se guardaran los nombres de sus campos. Envíela de nuevo con "reemplazar" para llevar su filtro, colores y campos de la ventana emergente.',
+      layerUrlCredential:
+        'Se quitó una credencial de la dirección web de la capa. Añádala en ArcGIS si el servicio la necesita.',
+      layerKindUnsupported:
+        'Una capa de tipo {kind} no tiene equivalente en ArcGIS aquí y se deja fuera.',
+      notCarriedLabels:
+        'Las etiquetas no se trasladan.',
+      notCarriedExpressions:
+        'Los campos de expresión no se trasladan.',
+      notCarriedTimeFilter:
+        'El filtro de tiempo no se traslada.',
+      notCarriedBoundaryFilter:
+        'El filtro de límite no se traslada.',
+      notCarriedScaledSymbols:
+        'Los símbolos que cambian con el zoom no se trasladan.',
+      notCarriedAccessRules:
+        'Sus propias reglas de acceso no se trasladan.',
+      notCarriedIcon:
+        'El icono no se traslada (se dibuja como un círculo).',
+      mapTerrain:
+        'El terreno 3D no se traslada.',
+      mapDrawings:
+        'Los dibujos del mapa no se trasladan.',
+      mapViewScope:
+        'El ámbito de vista predeterminado no se traslada.',
+      basemapFallback:
+        'El mapa base propio del mapa no es uno de los mapas base de esta organización, así que se usa "{title}" en su lugar.',
+      basemapKey:
+        'El mapa base "{title}" usa la clave propia de esta instalación, que nunca se envía. Elija un mapa base en ArcGIS.',
+      basemapCredential:
+        'Se quitó una credencial de la dirección web del mapa base. Puede que el mapa base necesite una en ArcGIS.',
+      basemapNone:
+        'El mapa web no tiene mapa base propio; se usa el mapa base Topographic de ArcGIS.',
     },
   },
 
@@ -8185,5 +8387,193 @@ export const es: Partial<CatalogShape> = {
     adminAllowEditNote: 'Desactivado por defecto. Cada persona debe permitirlo al conectar. Un asistente solo puede planificar un cambio: no escribe nada hasta que la persona que lo conectó abre el portal, ve exactamente qué cambiaría y lo aprueba, y un cambio aprobado se puede deshacer. Trabaja como esa persona, en capas donde puede editar todas las filas y donde el propietario de la capa ha activado «Permitir que los asistentes planifiquen ediciones» en los ajustes de la capa. Cada plan y cada aprobación quedan registrados en el registro de auditoría. Al desactivarlo, la planificación se detiene en la siguiente llamada. Los planes ya hechos permanecen hasta que la persona los apruebe o cancele.',
     adminAddress: 'La dirección que las personas pegan en el asistente:',
     adminEveryone: 'Conexiones de todos',
+  },
+  rules: {
+    warnSaveAgain: 'Guarda de nuevo para dejarlo como está.',
+  },
+  rulesEditor: {
+    title: 'Reglas',
+    intro: 'Las reglas rellenan o comprueban valores por ti. Por ejemplo, al elegir una especie se puede rellenar su nombre común.',
+    layer: 'Capa',
+    none: 'Esta capa aún no tiene reglas.',
+    remove: 'Quitar regla',
+    kind: {
+      calculate: 'Rellena un campo',
+      constraint: 'Comprobación',
+      link: 'Vínculo',
+    },
+    alwaysShort: 'Siempre se recalcula',
+    alwaysHint: 'Este valor se recalcula cada vez que se guarda el registro. Si un formulario también calcula este campo, el formulario muestra su propio valor, pero el registro guardado usa esta regla.',
+    addFill: 'Rellenar un campo desde una lista de opciones',
+    fillTitle: 'Rellenar un campo desde una lista de opciones',
+    fieldToFill: 'Campo que se rellena',
+    pickList: 'Lista de opciones de la que leer',
+    choose: 'Elegir',
+    duplicateTitle: 'Dos listas de opciones tienen este nombre. Cambia el nombre de una para que la regla pueda distinguirlas.',
+    matchField: 'Buscar usando este campo',
+    matchColumn: 'Comparar con esta columna de la lista de opciones',
+    resultColumn: 'Copiar esta columna de la lista de opciones',
+    always: 'Recalcular cada vez que se guarde el registro',
+    tryIt: 'Probar',
+    tryPlaceholder: 'Escribe un valor para ver qué rellena la regla',
+    tryNoMatch: 'No hay coincidencia, así que no se rellenaría nada.',
+    tryResult: '{field} se rellenaría como {value}.',
+    add: 'Añadir regla',
+    cancel: 'Cancelar',
+    whenApplied: 'Las reglas se ejecutan al guardar un registro, y siempre prevalece el resultado guardado. Guarda el esquema para conservar tus cambios.',
+  },
+  collectorAccess: {
+    title: 'Qué pueden hacer los recolectores',
+    switchedOff: 'La recolección a través de esta colección está desactivada. Guarda de nuevo su configuración para volver a activarla. Si sigue desactivada, es posible que la persona que la configuró por última vez ya no pueda editar las capas.',
+    intro: 'Esto se aplica a todas las personas con las que se comparte esta colección y que aún no tienen acceso de edición a la propia capa. Quien ya tiene acceso de edición lo conserva. Solo funciona en capas que el propietario de la colección puede editar, y solo en las que usa esta colección. Si otra persona distinta del propietario cambia esta configuración, la recolección también necesita que esa persona pueda editar las capas. Si no puede, la recolección se detiene hasta que el propietario vuelva a guardar la configuración.',
+    actionsNone: 'Nada adicional (solo las personas con acceso de edición a las capas pueden recolectar)',
+    actionsLabel: 'Los recolectores pueden',
+    actionsAdd: 'Solo añadir registros',
+    actionsAddEdit: 'Añadir y editar registros',
+    actionsAddEditDelete: 'Añadir, editar y eliminar registros',
+    rowsLabel: 'Editar y eliminar se aplica a',
+    rowsAll: 'Los registros de todos (los equipos vuelven a visitar y corrigen los puntos de los demás)',
+    rowsOwn: 'Solo los registros que recolectó la propia persona',
+    windowLabel: 'Los registros se pueden cambiar durante',
+    windowHint: 'Se cuenta desde que el portal recibió el registro, no según el reloj del teléfono. Los propietarios y administradores no tienen límite.',
+    saveFailed: 'No se pudo guardar este ajuste. Comprueba tu conexión o recarga la página y vuelve a intentarlo.',
+    saved: 'Guardado.',
+    needsEditHint: 'Solo se usa cuando los recolectores pueden editar registros. Elige arriba «Añadir y editar registros» para cambiarlo.',
+  },
+  landingSignedIn: {
+    publicItemsEmpty: 'Todavía no hay nada compartido públicamente. Tus mapas y datos están en Mis elementos.',
+  },
+  welcomeDefaults: {
+    intro: 'Elige un punto de partida. Los mapas base y las plantillas de tu lista vienen con cada portal nuevo, listos para usar.',
+  },
+  adminTimeZone: {
+    label: 'Zona horaria',
+    hint: 'Las expresiones la usan para today(), de modo que un filtro como «vence antes de hoy» signifique el mismo día en el mapa, en las vistas previas y en la app de campo. Déjala vacía para UTC.',
+    placeholder: 'UTC',
+    useDevice: 'Usar este dispositivo ({zone})',
+  },
+  mapLayerExpressions: {
+    tab: 'Expresiones',
+    intro: 'Los campos de expresión son valores calculados para cada elemento geográfico. Úsalos como campos en etiquetas, ventanas emergentes, estilos y filtros, como expr.nombre. Pueden leer registros relacionados, otras capas y elementos cercanos.',
+    dataLayerOnly: 'Los campos de expresión los calcula el servidor, por lo que solo funcionan en capas de datos.',
+    name: 'Nombre',
+    label: 'Etiqueta',
+    remove: 'Quitar campo de expresión',
+    add: 'Añadir campo de expresión',
+    badName: 'Usa letras, dígitos y guiones bajos, empezando por una letra.',
+    duplicateName: 'Otro campo de expresión ya tiene este nombre.',
+    useAs: 'Úsalo como {token}.',
+  },
+  adminTileDownload: {
+    title: 'Obtener datos del mapa de calles desde internet',
+    intro: 'Elige un área y el servidor descarga solo esa parte de un mapa de calles mundial en la carpeta de importación. No hace falta línea de comandos.',
+    show: 'Abrir',
+    hide: 'Cerrar',
+    off: 'La descarga no está configurada.',
+    offHelp: 'Establece PORTAL_TILE_IMPORT_DIR en una carpeta en la que el portal pueda escribir y reinicia el portal. Consulta la página de ayuda de la capa de teselas.',
+    readOnly: 'La carpeta de importación está montada como solo lectura.',
+    readOnlyHelp: 'Monta la carpeta con permiso de escritura para que el portal pueda guardar allí el archivo descargado. Importar archivos que copies tú mismo sigue funcionando. Consulta la página de ayuda de la capa de teselas.',
+    mapLabel: 'Mapa para elegir el área que se descargará',
+    tabDraw: 'Dibujar un área',
+    tabRegion: 'Elegir un país o estado',
+    draw: 'Dibujar un área',
+    drawing: 'Arrastra sobre el mapa...',
+    clear: 'Borrar',
+    drawHelp: 'Pulsa el botón y arrastra un rectángulo sobre el área que necesitas.',
+    west: 'Oeste',
+    south: 'Sur',
+    east: 'Este',
+    north: 'Norte',
+    useRegion: 'Usar esta área',
+    detail: 'Nivel de detalle',
+    zoom10: 'Vista general (ciudades y autopistas)',
+    zoom12: 'Pueblos',
+    zoom13: 'Barrios',
+    zoom14: 'Calles (recomendado)',
+    zoom15: 'Detalle de calles y edificios',
+    nameLabel: 'Nombre',
+    namePlaceholder: 'Por ejemplo, calles de Virginia Occidental',
+    importWhenDone: 'Importarlo como una nueva capa de teselas cuando termine la descarga',
+    check: 'Comprobar el tamaño',
+    checking: 'Comprobando...',
+    estimate: 'Unos {size} ({tiles} teselas de mapa).',
+    free: '{free} libres en el disco de la carpeta de importación.',
+    start: 'Descargar',
+    starting: 'Iniciando...',
+    source: 'Los datos del mapa proceden de {host}.',
+    state_downloading: 'Descargando',
+    state_done: 'Listo',
+    state_failed: 'Con error',
+    state_cancelled: 'Cancelado',
+    progress: '{percent} % de unos {size}. Una descarga cancelada o interrumpida vuelve a empezar desde cero.',
+    cancel: 'Cancelar',
+    doneImporting: 'Descargado. La importación ha comenzado; síguela abajo, en Importaciones.',
+    doneInFolder: 'Descargado en la carpeta de importación. Impórtalo desde la lista de abajo.',
+  },
+  expressionBuilder: {
+    reference: 'Referencia de expresiones',
+    fields: 'Campos',
+    functions: 'Funciones',
+    otherData: 'Otros datos',
+    returns: 'Devuelve {type}',
+    noFields: 'Esta capa aún no tiene campos.',
+    searchFunctions: 'Buscar funciones',
+    useExample: 'Insertar este ejemplo',
+    loadingSources: 'Cargando tablas y capas relacionadas...',
+    dataHint: 'Lee registros relacionados, otras capas y elementos cercanos. Inserta una fuente y luego resúmela, por ejemplo count(related(\'inspections\')).',
+    relatedTables: 'Tablas relacionadas',
+    layers: 'Capas',
+    insert: 'Insertar',
+    preview: 'Vista previa',
+    previewFailed: 'No se pudo ejecutar la vista previa.',
+    moreProblems: 'Quedan {count} más por corregir después de este.',
+    convertArcade: 'Esto parece Arcade: convertirlo',
+    wrongType: 'Esto necesita {want}, pero la expresión da {got}.',
+    type_number: 'número',
+    type_string: 'texto',
+    type_boolean: 'verdadero/falso',
+    type_date: 'fecha',
+    type_list: 'lista',
+    type_unknown: 'cualquier valor',
+    type_null: 'vacío',
+    type_feature: 'elemento',
+    type_set: 'filas',
+    type_any: 'cualquier valor',
+    cat_all: 'Todas',
+    cat_logic: 'Lógica',
+    cat_text: 'Texto',
+    cat_math: 'Matemáticas',
+    cat_date: 'Fechas',
+    cat_list: 'Listas',
+    cat_conversion: 'Conversión',
+    cat_geometry: 'Geometría',
+    cat_data: 'Otros datos',
+  },
+  reportTemplate: {
+    layer: 'Capa del informe',
+    sublayer: 'Subcapa',
+    pickLayer: 'Elige una capa de datos',
+    loading: 'Cargando',
+    page: 'Página',
+    portrait: 'Vertical',
+    landscape: 'Horizontal',
+    fileName: 'Nombre del archivo PDF',
+    template: 'Plantilla',
+    save: 'Guardar',
+    saved: 'Guardado.',
+    saveFailed: 'Error al guardar',
+    syntaxHint: 'Usa {{field}} para un valor, {{= expression }} para cualquier cosa que el lenguaje de expresiones pueda calcular, incluidos los registros relacionados, y {{photos}} para las fotos adjuntas. Markdown funciona: # títulos, **negrita**, listas, tablas y líneas ---. \\pagebreak empieza una página nueva.',
+    preview: 'Vista previa',
+    refreshPreview: 'Vista previa',
+    previewEmpty: 'Elige una capa y previsualiza el informe rellenado para un elemento.',
+    previewFailed: 'Falló la vista previa',
+    previewThis: 'Vista previa',
+    generate: 'Descargar informes',
+    search: 'Buscar elementos',
+    selectAll: 'Seleccionar los {count}',
+    noFeatures: 'No se encontraron elementos.',
+    downloadPdf: 'Descargar PDF ({count})',
+    saveFirst: 'Guarda la plantilla antes de descargar.',
+    pdfFailed: 'No se pudo crear el PDF',
   },
 };

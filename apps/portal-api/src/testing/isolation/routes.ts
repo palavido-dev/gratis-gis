@@ -955,6 +955,20 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/expressions/sources': read(),
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
+  // The attachment side of a move to GratisGIS: ledger, clean-up plan and clean-up (all need the replace-import right).
+  'GET /api/items/:id/layers/:layerId/move-attachments': read(),
+  'POST /api/items/:id/layers/:layerId/move-attachments/plan': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
+  // Files a move's clean-up removed, kept for 7 days.
+  'GET /api/items/:id/layers/:layerId/move-attachments/trash': read(),
+  'GET /api/items/:id/layers/:layerId/move-attachments/trash/:fileId/download': read({ params: { fileId: 'trashFile' } }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/restore': write({ body: () => ({ ids: ['00000000-0000-4000-8000-000000000001'] }) }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/clean-up': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
+  // Where a layer stands in a move to GratisGIS (the ArcGIS Pro add-in).
+  'GET /api/items/:id/layers/:layerId/move-state': read(),
+  'POST /api/items/:id/layers/:layerId/move-state/release': write({ body: () => ({ confirm: true }) }),
+  'POST /api/items/:id/layers/:layerId/move-state': write({ body: () => ({ state: 'copying', from: 'none' }) }),
+  // Row hashes of a layer for the ArcGIS Pro add-in's move check. limit 0 asks for the field list alone.
+  'GET /api/items/:id/layers/:layerId/row-hashes': read({ query: { limit: '=0' } }),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
   // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
   'GET /api/items/:id/layers/:layerId/restore/available': read(),

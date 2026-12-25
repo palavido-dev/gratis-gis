@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { exportAgoMessage, scopedExportAgoMessage, type ExportAgoMessage, type ExportAgoMessageCode, type ExportAgoMessageParams } from '@gratis-gis/shared-types';
 import { scrubUrl } from '../common/scrub-url.js';
+
+/** A note about one layer: the sentence, with the layer's title in front. */
+function layerNote(title: string, code: ExportAgoMessageCode, params?: ExportAgoMessageParams): ExportAgoMessage {
+  return scopedExportAgoMessage(exportAgoMessage(code, params), title);
+}
 
 /**
  * Our map to an ArcGIS Web Map document (#870). Pure: it reads the map's
@@ -36,7 +42,7 @@ export interface WebMapResult {
   /** The document, ready to store as the item's text. */
   webMap: Record<string, unknown>;
   /** What did not carry over, in plain words. */
-  notes: string[];
+  notes: ExportAgoMessage[];
   /** Our data layer items this map needs and that were not sent. */
   missing: string[];
   layerCount: number;
@@ -150,19 +156,19 @@ const COLUMN = /^[A-Za-z][A-Za-z0-9_]*$/;
 export function definitionExpression(
   filter: LooseLayer['filter'],
   fields: SentLayer['fields'],
-  notes: string[],
+  notes: ExportAgoMessage[],
   title: string,
 ): string | null {
   const clauses = filter?.clauses ?? [];
   if (clauses.length === 0) return null;
-  const drop = (why: string): null => {
-    notes.push(`${title}: ${why}, so the layer has no filter in ArcGIS and shows more than it does here.`);
+  const drop = (code: ExportAgoMessageCode, params?: ExportAgoMessageParams): null => {
+    notes.push(layerNote(title, code, params));
     return null;
   };
   const parts: string[] = [];
   for (const c of clauses) {
     const f = fields.find((x) => x.source === c.field);
-    if (!f || !COLUMN.test(f.target)) return drop(`the filter uses "${c.field ?? ''}", which was not sent`);
+    if (!f || !COLUMN.test(f.target)) return drop('filterFieldNotSent', { field: c.field ?? '' });
     const col = f.target;
     const raw = c.value === undefined || c.value === null ? '' : String(c.value);
     const asNumber = Number(raw);
@@ -170,7 +176,7 @@ export function definitionExpression(
     switch (c.op) {
       case '==':
       case '!=': {
-        if (f.numeric && !isNumber) return drop(`a filter compares the number field "${c.field}" with "${raw}", which is not a number`);
+        if (f.numeric && !isNumber) return drop('filterNumberVsText', { field: c.field ?? '', value: raw });
         const lit = f.numeric ? String(asNumber) : sqlQuote(raw);
         // Here "is not" includes features with no value; SQL <> does not.
         parts.push(c.op === '==' ? `${col} = ${lit}` : `(${col} <> ${lit} OR ${col} IS NULL)`);
@@ -181,8 +187,8 @@ export function definitionExpression(
       case '<':
       case '<=':
         // Text is not compared as numbers in ArcGIS the way it is here.
-        if (!f.numeric) return drop(`a filter compares the text field "${c.field}" as a number`);
-        if (!isNumber) return drop(`a filter compares with "${raw}", which is not a number`);
+        if (!f.numeric) return drop('filterTextAsNumber', { field: c.field ?? '' });
+        if (!isNumber) return drop('filterValueNotNumber', { value: raw });
         parts.push(`${col} ${c.op} ${asNumber}`);
         break;
       case 'contains':
@@ -199,19 +205,19 @@ export function definitionExpression(
         parts.push(`${col} IS NOT NULL`);
         break;
       default:
-        return drop(`the filter operator "${c.op ?? ''}" has no ArcGIS form`);
+        return drop('filterOperator', { op: c.op ?? '' });
     }
   }
   const glue = filter?.combinator === 'any' ? ' OR ' : ' AND ';
   return parts.length === 1 ? parts[0]! : parts.map((p) => `(${p})`).join(glue);
 }
 
-export function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentLayer['fields'], notes: string[], title: string): Record<string, unknown> {
+export function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentLayer['fields'], notes: ExportAgoMessage[], title: string): Record<string, unknown> {
   const r = layer.renderer ?? { kind: 'simple' };
   const base = symbolFor(layer, geometry, null);
   const field = fields.find((f) => f.source === r.field);
   if ((r.kind === 'unique-values' || r.kind === 'class-breaks') && !field) {
-    notes.push(`${title}: the colours depend on "${r.field ?? ''}", which was not sent, so one colour is used.`);
+    notes.push(layerNote(title, 'colourFieldNotSent', { field: r.field ?? '' }));
     return { type: 'simple', symbol: base };
   }
   if (r.kind === 'unique-values' && field) {
@@ -231,7 +237,7 @@ export function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentL
       colors.length === stops.length + 1 &&
       stops.every((v, k) => typeof v === 'number' && Number.isFinite(v) && (k === 0 || v > stops[k - 1]!));
     if (!sane) {
-      notes.push(`${title}: the colour classes are not usable (${field.numeric ? 'the break values and colours do not match' : 'the field is not a number'}), so one colour is used.`);
+      notes.push(layerNote(title, field.numeric ? 'colourClassesNumbers' : 'colourClassesNotNumber'));
       return { type: 'simple', symbol: base };
     }
     const infos = colors.map((color, i) => ({
@@ -243,18 +249,18 @@ export function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentL
     return { type: 'classBreaks', field: field.target, minValue: -Number.MAX_VALUE, classBreakInfos: infos, defaultSymbol: base };
   }
   if (r.kind === 'time-bins') {
-    notes.push(`${title}: colours by date ranges have no ArcGIS form here, so one colour is used.`);
+    notes.push(layerNote(title, 'colourDateRanges'));
   }
   return { type: 'simple', symbol: base };
 }
 
-function popupFor(layer: LooseLayer, fields: SentLayer['fields'], notes: string[], title: string): Record<string, unknown> | null {
+function popupFor(layer: LooseLayer, fields: SentLayer['fields'], notes: ExportAgoMessage[], title: string): Record<string, unknown> | null {
   const p = layer.popup;
   if (!p || p.enabled === false) return null;
   // Fields unknown (sent before their names were kept): ArcGIS then shows every field.
   if (fields.length === 0) return null;
   if (p.mode === 'template') {
-    notes.push(`${title}: the popup is a custom template, which is not carried over; ArcGIS shows all fields instead.`);
+    notes.push(layerNote(title, 'popupCustom'));
   }
   let shown = fields;
   if (p.mode === 'picked') {
@@ -268,7 +274,7 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
   const { ctx } = args;
   const data = (args.data ?? {}) as { layers?: LooseLayer[]; center?: number[]; zoom?: number; terrain?: unknown; drawings?: unknown[]; clipBoundaryId?: string };
   const layers = Array.isArray(data.layers) ? data.layers : [];
-  const notes: string[] = [];
+  const notes: ExportAgoMessage[] = [];
   const missing: string[] = [];
   const operational: Array<Record<string, unknown>> = [];
 
@@ -287,12 +293,12 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
       const sent = ctx.sent(src.itemId, src.layerKey);
       if (!sent) {
         if (!missing.includes(src.itemId)) missing.push(src.itemId);
-        notes.push(`${title}: its data layer "${ctx.titleOf(src.itemId) ?? src.itemId}" was not sent, so this layer is left out of the web map.`);
+        notes.push(layerNote(title, 'layerDataNotSent', { name: ctx.titleOf(src.itemId) ?? src.itemId }));
         continue;
       }
       const geometry = guessGeometry(layer);
       if (sent.fields.length === 0 && sent.itemId !== 'pending') {
-        notes.push(`${title}: this layer was sent before its field names were kept. Send it again with "replace" to carry its filter, colours and popup fields.`);
+        notes.push(layerNote(title, 'layerSentBeforeFields'));
       }
       const where = definitionExpression(layer.filter, sent.fields, notes, title);
       const popup = popupFor(layer, sent.fields, notes, title);
@@ -311,7 +317,7 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
     } else if (src.kind === 'arcgis-rest' && src.url) {
       // The address is kept, a credential in it is not: the web map can be shared with a whole organization.
       const clean = scrubUrl(src.url);
-      if (clean.changed) notes.push(`${title}: a credential was taken out of the layer's web address. Add it in ArcGIS if the service needs one.`);
+      if (clean.changed) notes.push(layerNote(title, 'layerUrlCredential'));
       operational.push({
         id: layer.id ?? `layer-${i}`,
         title,
@@ -322,32 +328,32 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
         ...scale,
       });
     } else {
-      notes.push(`${title}: a ${src.kind ?? 'unknown'} layer has no ArcGIS equivalent here and is left out.`);
+      notes.push(layerNote(title, 'layerKindUnsupported', { kind: src.kind ?? 'unknown' }));
       continue;
     }
-    const left: string[] = [];
-    if (layer.labels?.enabled) left.push('labels');
-    if (layer.expressions && layer.expressions.length > 0) left.push('expression fields');
-    if (layer.timeFilter) left.push('the time filter');
-    if (layer.boundaryFilterItemId) left.push('the boundary filter');
-    if (layer.scaledSymbology && layer.scaledSymbology.length > 0) left.push('symbols that change with zoom');
-    if (layer.access?.policy === 'custom') left.push('its own access rules');
-    if (layer.style?.point?.symbol === 'icon') left.push('the icon (drawn as a circle)');
-    if (left.length > 0) notes.push(`${title}: ${left.join(', ')} not carried over.`);
+    const left: ExportAgoMessageCode[] = [];
+    if (layer.labels?.enabled) left.push('notCarriedLabels');
+    if (layer.expressions && layer.expressions.length > 0) left.push('notCarriedExpressions');
+    if (layer.timeFilter) left.push('notCarriedTimeFilter');
+    if (layer.boundaryFilterItemId) left.push('notCarriedBoundaryFilter');
+    if (layer.scaledSymbology && layer.scaledSymbology.length > 0) left.push('notCarriedScaledSymbols');
+    if (layer.access?.policy === 'custom') left.push('notCarriedAccessRules');
+    if (layer.style?.point?.symbol === 'icon') left.push('notCarriedIcon');
+    for (const code of left) notes.push(layerNote(title, code));
   }
 
-  if (data.terrain) notes.push('The 3D terrain is not carried over.');
-  if (Array.isArray(data.drawings) && data.drawings.length > 0) notes.push('Drawings on the map are not carried over.');
-  if (data.clipBoundaryId) notes.push('The default view scope is not carried over.');
+  if (data.terrain) notes.push(exportAgoMessage('mapTerrain'));
+  if (Array.isArray(data.drawings) && data.drawings.length > 0) notes.push(exportAgoMessage('mapDrawings'));
+  if (data.clipBoundaryId) notes.push(exportAgoMessage('mapViewScope'));
 
   let bm = ctx.basemap;
-  if (bm?.fallback) notes.push(`The map's own basemap is not one of this organization's basemaps, so "${bm.title}" is used instead.`);
+  if (bm?.fallback) notes.push(exportAgoMessage('basemapFallback', { title: bm.title }));
   if (bm && /\{key\}/i.test(bm.tileUrl)) {
-    notes.push(`The basemap "${bm.title}" uses this install's own key, which is never sent. Pick a basemap in ArcGIS.`);
+    notes.push(exportAgoMessage('basemapKey', { title: bm.title }));
     bm = null;
   } else if (bm) {
     const clean = scrubUrl(bm.tileUrl, { template: true });
-    if (clean.changed) notes.push(`A credential was taken out of the basemap's web address. The basemap may need one in ArcGIS.`);
+    if (clean.changed) notes.push(exportAgoMessage('basemapCredential'));
     bm = { ...bm, tileUrl: clean.value };
   }
   const baseMap = bm
@@ -380,7 +386,7 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
           },
         ],
       };
-  if (!bm) notes.push('The web map has no basemap of its own; ArcGIS\'s Topographic basemap is used.');
+  if (!bm) notes.push(exportAgoMessage('basemapNone'));
 
   const center = data.center;
   // ArcGIS's Map Viewer opens a blank page for a point camera, so the start view is an extent

@@ -103,6 +103,7 @@ comment and not a failure.
 | Feature | Android | iOS | Platform limit |
 |---|---|---|---|
 | Sign in to a portal (PKCE) and saved portals | yes | yes | |
+| Sign-in goes straight to the portal's required identity provider, with an emergency local sign-in and plain words for a refused password sign-in | yes | yes | |
 | Portal address set by device management (managed app configuration), with an optional lock | yes | yes | |
 | Clear a removed account's data on a managed phone (confirmed twice, unsent work held, two switches off by default) | yes | yes | |
 | Collections list with search and previews | yes | yes | |
@@ -133,6 +134,7 @@ comment and not a failure.
 | Consent, name and address questions answered on the phone | yes | yes | |
 | Saved utility networks listed with size and Remove on the Account screen; removing a collection takes its network along unless told not to (and says when another collection keeps it) | yes | yes | |
 | Photos, signatures, audio and files answered inside a repeating group's entries | yes | yes | |
+| A choice question whose pick list is not on the phone fetches it when the form opens (online), and otherwise says in plain words that the list was not downloaded | yes | yes | |
 | Collections and utility network lists read to the end, a page at a time, with nothing tidied up after a partial list | yes | yes | |
 | A form says up front which required question the phone cannot answer, and after Submit which optional ones were left blank | yes | yes | |
 | A wrong or unknown portal address gets a plain sentence, not the system's error text | yes | yes | |

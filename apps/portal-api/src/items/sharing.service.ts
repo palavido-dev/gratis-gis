@@ -12,6 +12,7 @@ import {
 } from '../common/closed-geo-limit.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { blocksForOpenMove } from './move-share-guard.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { buildEntityStore } from '../policy/entity-store.js';
 
@@ -198,6 +199,9 @@ export class SharingService {
     shares: readonly ItemShare[],
     action: 'read' | 'edit' | 'download' | 'admin',
   ): boolean {
+    // A layer being moved to GratisGIS is reachable only by its owner and the org admins, whatever the
+    // shares, groups, maps or collections say (see move-share-guard).
+    if (blocksForOpenMove(user, item)) return false;
     const result = this.policy.check({
       principal: { type: 'User', id: user.id },
       action: { type: 'Action', id: action },

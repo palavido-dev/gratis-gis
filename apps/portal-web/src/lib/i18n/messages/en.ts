@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { EXPORT_AGO_MESSAGES } from '@gratis-gis/shared-types';
 /**
  * #162 Phase 1: English reference catalog.
  *
@@ -1511,7 +1512,7 @@ export const en = {
       legend: 'Legend',
       legendOther: 'Other',
       legendMore: '+ {n} more',
-      legendMoreLayers: '+ {n} more layers',
+      legendMoreLayers: '{n, plural, one {+ # more layer} other {+ # more layers}}',
       overview: 'Overview',
       overviewNote: 'Overview, not to scale',
       indexNote: 'Page numbers refer to the map pages.',
@@ -3469,6 +3470,8 @@ export const en = {
     structureTitle: 'Layer structure',
     structureIntro:
       'Edit layers, fields, domains and constraints here. Saving stores the schema and starts a file import you just added. Browsing rows stays on the Data tab.',
+    ruleSourceUnmatched:
+      "'{name}' could not be matched to exactly one table that both you and the layer's owner can read. The rule that reads it will not run until it can. If two tables share this name, rename one.",
     renameNote:
       "Saving renames {names}. The values move to the new name, and the maps, forms, editors, apps and geocoders that use the old name are updated to follow. Close other open editors of those first, or a later save from them can put the old name back.",
     renameDone:
@@ -3958,8 +3961,9 @@ export const en = {
     rowsOwn: 'Only the records the person collected',
     windowLabel: 'Records can be changed for',
     windowHint: 'Counted from when the portal received the record, not the phone\'s clock. Owners and admins are not limited.',
-    saveFailed: 'Could not save (status {status}).',
+    saveFailed: 'Could not save this setting. Check your connection or reload the page, then try again.',
     saved: 'Saved.',
+    needsEditHint: 'Only used when collectors can edit records. Choose “Add and edit records” above to change it.',
   },
   ownEditWindow: {
     title: 'Editing your own records',
@@ -5100,6 +5104,8 @@ export const en = {
     whatsNew: "What's new",
     whatsNewViewAll: 'View full history',
     builtOn: 'Built on',
+    skipToMain: 'Skip to main content',
+    opensInNewTab: '(opens in a new tab)',
     projectEyebrow: 'Open source GIS portal',
     projectHeadline: 'A self-hosted portal, a field PWA, and QGIS',
     projectBody1:
@@ -6462,6 +6468,16 @@ export const en = {
       cancelled:
         'Cancelled',
     },
+    /** The sentences the server writes for the ArcGIS export (#958): one table, shared with the server. */
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'feature layers',
+      files: 'files',
+      web_maps: 'web maps',
+      groups: 'groups',
+      sharing: 'sharing',
+    },
+    msg: EXPORT_AGO_MESSAGES,
   },
 
   /** Form designer + runtime (#162). */

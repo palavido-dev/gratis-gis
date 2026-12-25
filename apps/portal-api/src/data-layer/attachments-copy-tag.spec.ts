@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { FEATURE_ATTACHMENT_MAX_BYTES } from '../storage/storage.service.js';
+import { MOVE_HASH_MAX_BYTES } from './move-attachments.js';
 import { BadRequestException } from '@nestjs/common';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 
@@ -42,6 +46,7 @@ function make({ jobExists = true, pointJob = JOB }: Setup = {}) {
     headObjectSize: jest.fn(async () => 10),
     settleUpload: jest.fn(async () => undefined),
     recordStoredSize: jest.fn(async () => undefined),
+    streamObject: jest.fn(async () => ({ body: Readable.from([Buffer.from('hello '), Buffer.from('world')]) })),
   };
   const dataLayer = { listFeatures: jest.fn(async () => ({ features: [{}] })) };
   const svc = new DataLayerAttachmentsService(prisma as never, storage as never, dataLayer as never);
@@ -54,16 +59,21 @@ function make({ jobExists = true, pointJob = JOB }: Setup = {}) {
     deletes.push({ id: r.id, countOn });
     await prisma.featureAttachment.delete({ where: { id: r.id } } as never);
   };
-  return { svc, prisma, deletes };
+  const discarded: string[] = [];
+  internals.discardUpload = async (key: string) => {
+    discarded.push(key);
+  };
+  return { svc, prisma, deletes, storage, discarded };
 }
 
 const TAGGED = { id: 'att1', storageKey: KEY, copyJobId: JOB };
 const input = { storageKey: KEY, fileName: 'a.jpg', mime: 'image/jpeg' };
+const REAL = createHash('sha256').update('hello world').digest('hex');
 
 describe('marking an attachment as part of a copy', () => {
   it('stores the job id when it is the finished guarded copy of the caller that wrote the copy point', async () => {
     const { svc, prisma } = make();
-    await svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB });
+    await svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: REAL });
     expect(prisma.importJob.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: JOB, itemId: 'item', layerId: 'lyr', createdBy: 'u1', mode: 'replace', guardEdits: true, status: 'succeeded' },
@@ -79,7 +89,7 @@ describe('marking an attachment as part of a copy', () => {
   it('refuses any other job, a job that has not succeeded, and writes nothing', async () => {
     const { svc, prisma } = make({ jobExists: false });
     await expect(
-      svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB }),
+      svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: REAL }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.featureAttachment.create).not.toHaveBeenCalled();
   });
@@ -88,7 +98,7 @@ describe('marking an attachment as part of a copy', () => {
     for (const pointJob of ['00000000-0000-4000-8000-0000000000dd', null]) {
       const { svc, prisma } = make({ pointJob });
       await expect(
-        svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB }),
+        svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: REAL }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(prisma.featureAttachment.create).not.toHaveBeenCalled();
     }
@@ -186,5 +196,47 @@ describe('deleting all the attachments of a layer', () => {
     (prisma.featureAttachment as unknown as { findMany: jest.Mock }).findMany = jest.fn().mockResolvedValue([]);
     await svc.removeAllForLayer('item', 'lyr');
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sha256 given at register is checked by the server', () => {
+  const real = createHash('sha256').update('hello world').digest('hex');
+
+  it('hashes the stored object itself and stores the hash when it matches', async () => {
+    const { svc, prisma, storage } = make();
+    await svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: real });
+    expect(storage.streamObject).toHaveBeenCalled();
+    expect(prisma.featureAttachment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ sha256: real }) }),
+    );
+  });
+
+  it('refuses a hash the stored object does not have, removes the upload and stores nothing', async () => {
+    const { svc, prisma, discarded } = make();
+    await expect(
+      svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: 'a'.repeat(64) }),
+    ).rejects.toThrow(/does not match the sha256/);
+    expect(prisma.featureAttachment.create).not.toHaveBeenCalled();
+    expect(discarded).toEqual([KEY]);
+  });
+
+  it('refuses a file of a copy that comes without a hash, before any job lookup or read', async () => {
+    const { svc, prisma, storage } = make();
+    await expect(
+      svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB }),
+    ).rejects.toThrow(/must come with its sha256/);
+    expect(prisma.featureAttachment.create).not.toHaveBeenCalled();
+    expect(prisma.importJob.findFirst).not.toHaveBeenCalled();
+    expect(storage.streamObject).not.toHaveBeenCalled();
+  });
+
+  it('does not read the whole object for an ordinary upload with no hash', async () => {
+    const { svc, storage } = make();
+    await svc.register('item', 'lyr', FEATURE, input as never, 'u1');
+    expect(storage.streamObject.mock.calls.filter((c: unknown[]) => c[2] === undefined)).toHaveLength(0);
+  });
+
+  it('the portal\'s attachment limit is the hash limit, so no storable file is too big to hash', () => {
+    expect(FEATURE_ATTACHMENT_MAX_BYTES).toBeLessThanOrEqual(MOVE_HASH_MAX_BYTES);
   });
 });

@@ -16,7 +16,8 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { applyRulesToWrite, describeRuleRefusal } from './layer-rules-write.js';
-import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
+import { itemIdsWithSublayerLabel, resolveRuleSourcesDetailed, ruleSourceNames, type ResolvedSource } from './layer-rules-sources.js';
+import { pinFor, pinsForLayer, type LayerPins } from './layer-rule-pins.js';
 
 import { isUuid, type GeoJsonGeometry } from '@gratis-gis/engine';
 import {
@@ -211,6 +212,8 @@ export interface LayerSchema {
   ownerId?: string | null;
   /** Who last changed the rules; a source must be fully readable to them too. */
   rulesSetBy?: string | null;
+  /** The tables the rules read, as recorded when they were saved (#1659). */
+  rulePins?: LayerPins;
   /** The org that owns the layer item; its time zone is used by rules. */
   orgId?: string | null;
 }
@@ -498,6 +501,7 @@ export class DataLayerFeaturesService {
       // last changed the rules could also read in full.
       ownerId: item.ownerId ?? null,
       rulesSetBy: rulesSetBy(data),
+      ...(typeof layer?.id === 'string' ? { rulePins: pinsForLayer(data, layer.id) } : {}),
       orgId: item.orgId ?? null,
     };
 
@@ -661,7 +665,9 @@ export class DataLayerFeaturesService {
     // A rule may use a source only when the owner and whoever last changed
     // the rules can both read all of it.
     const setterId = schema.rulesSetBy && schema.rulesSetBy !== schema.ownerId ? schema.rulesSetBy : null;
-    const memoKey = (name: string): string => `${schema.ownerId}|${setterId ?? ''}|${name.toLowerCase()}`;
+    const pins = schema.rulePins ?? {};
+    const memoKey = (name: string): string =>
+      `${schema.ownerId}|${setterId ?? ''}|${name.toLowerCase()}|${pinFor(pins, name)?.itemId ?? ''}`;
     const out: RuleSource[] = [];
     const missing: string[] = [];
     const now = Date.now();
@@ -675,35 +681,50 @@ export class DataLayerFeaturesService {
     const owner = await this.authSync.principalForUserId(schema.ownerId);
     if (!owner) return out;
     const setter = setterId ? await this.authSync.principalForUserId(setterId) : null;
-    const ownerSources = await this.resolveSourcesFor(owner, missing);
+    const ownerSources = await this.resolveSourcesFor(owner, missing, pins);
     const setterSources = setterId
       ? setter
-        ? await this.resolveSourcesFor(setter, missing)
-        : new Map<string, RuleSource | null>()
+        ? await this.resolveSourcesFor(setter, missing, pins)
+        : new Map<string, ResolvedSource>()
       : null;
     for (const name of missing) {
-      const source = ownerSources.get(name) ?? null;
-      const allowed = source && (!setterSources || setterSources.get(name));
+      const ownerRes = ownerSources.get(name);
+      const source = ownerRes?.source ?? null;
+      // The same check for both people. A pinned item that is gone is looked
+      // up by name only when the name finds one item for each of them, and
+      // never a different item for each.
+      const setterRes = setterSources?.get(name);
+      const allowed =
+        source &&
+        (!setterSources ||
+          (setterRes?.source &&
+            (!ownerRes?.pin || !setterRes.pin || ownerRes.pin.itemId === setterRes.pin.itemId)));
       const usable = allowed ? source : null;
       if (this.ruleSourceMemo.size > 500) this.ruleSourceMemo.clear();
       this.ruleSourceMemo.set(memoKey(name), { at: now, source: usable });
-      if (usable) out.push(usable);
-      else
+      if (usable) {
+        out.push(usable);
+        if (ownerRes?.note === 'fell-back') {
+          this.log.warn(
+            `layer rules: the "${name}" table this layer's rules were saved against is gone; the name found one table instead. The layer's owner should open the rules and save them again`,
+          );
+        }
+      } else
         this.log.warn(
-          `layer rules: source "${name}" was not found, is too large, or is not fully readable by the layer owner and the person who last changed the rules; the rules that read it are skipped`,
+          `layer rules: source "${name}" was not found, is too large, or is not fully readable by the layer owner and the person who last changed the rules, or the table the rules were saved against is no longer shared; the rules that read it are skipped. The layer's owner can open the rules and save them again`,
         );
     }
     return out;
   }
 
   /** Resolve rule sources as `who`, leaving out any layer they read only part of. */
-  private resolveSourcesFor(who: AuthUser, names: string[]): Promise<Map<string, RuleSource | null>> {
-    return resolveRuleSources(
+  private resolveSourcesFor(who: AuthUser, names: string[], pins: LayerPins): Promise<Map<string, ResolvedSource>> {
+    return resolveRuleSourcesDetailed(
       {
         findItems: (where, take) =>
           this.prisma.item.findMany({
             where,
-            select: { id: true, title: true, type: true, data: true },
+            select: { id: true, title: true, type: true, data: true, deletedAt: true },
             orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
             take,
           }),
@@ -727,6 +748,7 @@ export class DataLayerFeaturesService {
       },
       who,
       names,
+      pins,
     );
   }
 
@@ -1667,6 +1689,22 @@ export class DataLayerFeaturesService {
    * Paged attribute-table read (#115 P13). Bbox-bounded by default
    * with hard cap + truncation flag; sends attrs only, no geometry.
    */
+  /** One page of what the row hash route hashes. See DataLayerEngine.readHashPage. */
+  readHashPage(
+    itemId: string,
+    layerId: string,
+    args: {
+      fieldNames: string[];
+      withGeometry: boolean;
+      after: string | null;
+      pageSize: number;
+      asOf: Date;
+      maxWkbBytes?: number;
+    },
+  ) {
+    return this.dataLayer.readHashPage({ itemId, layerId, ...args });
+  }
+
   async pageFeatures(
     itemId: string,
     layerId: string,

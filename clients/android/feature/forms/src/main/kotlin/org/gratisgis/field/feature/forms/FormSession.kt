@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import org.gratisgis.field.core.engine.PendingFiles
+import org.gratisgis.field.feature.forms.model.FormChoice
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.FormModelParser
 import org.gratisgis.field.feature.forms.model.FormQuestion
@@ -54,18 +55,43 @@ data class BlobFacts(val fileName: String, val mimeType: String, val sizeBytes: 
 class FormSession(
   schema: JsonObject,
   private val engine: FormEngine,
-  keepGeometryQuestion: Boolean = false,
+  private val keepGeometryQuestion: Boolean = false,
 ) {
+
+  private var current: JsonObject = schema
 
   /** The schema the engine evaluates: the map supplies the geometry, so
    *  the form's own location question is removed, as the web field app
    *  does (`withoutMapGeometryQuestion`). With [keepGeometryQuestion] (a record added from a form with no
    *  map) the question stays: it is how the person places the record. */
-  val engineSchema: JsonObject =
+  @Volatile
+  var engineSchema: JsonObject =
     if (keepGeometryQuestion) schema else FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
-  val model: FormModel =
+    private set
+
+  @Volatile
+  var model: FormModel =
     if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null)
     else FormModelParser.parse(schema)
+    private set
+
+  /** The pick lists the form still refers to that have no choices in it yet (the phone did not hold them). */
+  fun pendingPickListIds(): Set<String> = org.gratisgis.field.feature.forms.model.PickListResolver.referencedIds(current)
+
+  /** The snapshot run through the engine again, for a screen that changed the form under it. */
+  suspend fun recalculate(snap: FormSnapshot): FormSnapshot = refresh(snap)
+
+  /**
+   * Put in the choices of pick lists that arrived after the form opened. Questions that already have choices are left
+   * alone, so the answers so far and the file questions stay as they are. The caller refreshes the snapshot.
+   */
+  fun fillPickLists(lists: Map<String, List<FormChoice>>) {
+    if (lists.isEmpty()) return
+    val filled = org.gratisgis.field.feature.forms.model.PickListResolver.resolve(current, lists)
+    current = filled
+    engineSchema = if (keepGeometryQuestion) filled else FormModelParser.withoutQuestion(filled, geometryQuestionId(filled))
+    model = if (keepGeometryQuestion) FormModelParser.parse(filled, withoutQuestionId = null) else FormModelParser.parse(filled)
+  }
 
   /**
    * The ids of the questions whose answer is files kept on the device

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { carryLayerSyncVersions } from './items.service.js';
-import { carryMapDrawingsFrom } from './item-data-lock.js';
+import { carryLayerSyncVersionsFrom, carryMapDrawingsFrom } from './item-data-lock.js';
 
 function tx(stored: unknown) {
   return { $queryRaw: jest.fn().mockResolvedValue([{ data: stored }]) } as never;
@@ -72,5 +72,19 @@ describe('carryMapDrawingsFrom', () => {
     expect(
       carryMapDrawingsFrom({}, { drawings: [{ id: 'x' }], layers: [] }),
     ).toEqual({ layers: [] });
+  });
+});
+
+// The state of a move is written only by its own route. A settings save carries the browser's copy of the
+// layer list and must neither roll it back nor write one.
+describe('move state on a layer', () => {
+  const moved = { state: 'copied', history: [{ state: 'copied', at: '2026-12-24T10:00:00.000Z', by: 'u1' }] };
+
+  it('keeps the stored move state and drops one the client sent', () => {
+    const next = carryLayerSyncVersionsFrom(
+      { layers: [{ id: 'a', moveState: moved }] },
+      { layers: [{ id: 'a', title: 'x', moveState: { state: 'switched', history: [] } }, { id: 'b', moveState: moved }] } as never,
+    );
+    expect(next).toEqual({ layers: [{ id: 'a', title: 'x', moveState: moved }, { id: 'b' }] });
   });
 });
