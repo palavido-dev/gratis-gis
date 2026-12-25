@@ -16,7 +16,7 @@ import { EngineService } from '../engine/engine.service.js';
 import { TileCacheService } from '../engine/tile-cache.service.js';
 import { AttachmentTrashService } from '../storage/attachment-trash.service.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
-import { sortFiles, type LedgerFile } from './move-attachments.js';
+import { currentMoveJobs, sortFiles, type LedgerFile } from './move-attachments.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -36,11 +36,44 @@ const SCOPE = `data_layer:${ITEM}:${LAYER}`;
 const JOB_OLD = '23000000-0000-4000-8000-0000000000a1';
 const JOB_NOW = '23000000-0000-4000-8000-0000000000a2';
 const JOB_OTHERS = '23000000-0000-4000-8000-0000000000a3';
+const RUN = 'run-1';
 const LIVE = '23000000-0000-4000-8000-0000000000f1';
 const GONE = '23000000-0000-4000-8000-0000000000f2';
 const DELETED = '23000000-0000-4000-8000-0000000000f3';
 
 const file = (n: number): string => `23000000-0000-4000-8000-00000000${String(n).padStart(4, '0')}`;
+
+// One move: started from nothing, an earlier run finished (JOB_OLD), and the layer is copying again.
+const SAME_MOVE = [
+  { state: 'copying', from: 'none' },
+  { state: 'copied', from: 'copying', evidence: { copyJobId: JOB_OLD } },
+  { state: 'copying', from: 'copied' },
+];
+// An earlier move that was switched and switched back, and a new move started now: JOB_OLD belongs to the first move.
+const SECOND_MOVE = [
+  { state: 'copying', from: 'none' },
+  { state: 'copied', from: 'copying', evidence: { copyJobId: JOB_OLD } },
+  { state: 'verified', from: 'copied', evidence: { copyJobId: JOB_OLD } },
+  { state: 'switched', from: 'verified', evidence: { copyJobId: JOB_OLD } },
+  { state: 'switchedBack', from: 'switched' },
+  { state: 'copying', from: 'switchedBack' },
+];
+const itemData = (history: unknown[], state = 'copying', runId = RUN) => ({
+  version: 3,
+  layers: [{
+    id: LAYER,
+    copyPoint: { copyJobId: JOB_NOW, syncVersion: 1, copiedAt: 'x', attachmentEdits: 0 },
+    moveState: { state, runId, history },
+  }],
+});
+
+describe('which copy jobs belong to the move in progress (pure)', () => {
+  it('starts at the last copying step that came from nothing, abandoned or switched back', () => {
+    expect([...currentMoveJobs(SAME_MOVE, 'now')].sort()).toEqual(['now', JOB_OLD].sort());
+    expect([...currentMoveJobs(SECOND_MOVE, 'now')]).toEqual(['now']);
+    expect([...currentMoveJobs([{ state: 'copying', from: 'abandoned' }], 'now')]).toEqual(['now']);
+  });
+});
 
 describe('sorting the files of a layer (pure)', () => {
   const f = (id: string, featureId: string, copyJobId: string | null): LedgerFile => ({
@@ -128,7 +161,7 @@ d('move attachments clean-up', () => {
     }
     await pool.query(
       `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at) VALUES ($1, $2, $3, 'data-layer', 'L', $4::jsonb, now())`,
-      [ITEM, ORG, ME, JSON.stringify({ version: 3, layers: [{ id: LAYER, copyPoint: { copyJobId: JOB_NOW, syncVersion: 1, copiedAt: 'x', attachmentEdits: 0 } }] })],
+      [ITEM, ORG, ME, JSON.stringify(itemData(SAME_MOVE))],
     );
     await job(JOB_OLD, ME);
     await job(JOB_NOW, ME);
@@ -172,14 +205,14 @@ d('move attachments clean-up', () => {
   const ALL = { limit: 1000 };
 
   it('plans the clean-up without removing anything, and only for this person\'s finished copy', async () => {
-    const plan = await svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_NOW, ALL);
+    const plan = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
     expect(plan.stale.map((f) => f.id)).toEqual([file(2)]);
     expect(plan.orphanOwned.map((f) => f.id)).toEqual([file(4)]);
     expect(plan.orphanPersonal.map((f) => f.id).sort()).toEqual([file(5), file(7), file(8)].sort());
     expect(plan.nextCursor).toBeNull();
     expect(await remaining()).toHaveLength(8);
-    await expect(svc.moveCleanUpPlan(ITEM, LAYER, OTHER, JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_OLD, ALL)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, OTHER, RUN, JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_OLD, ALL)).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('plans a page at a time, so a big layer never loads whole', async () => {
@@ -187,7 +220,7 @@ d('move attachments clean-up', () => {
     let after: string | undefined;
     let pages = 0;
     do {
-      const p = await svc.moveCleanUpPlan(ITEM, LAYER, ME, JOB_NOW, { limit: 3, ...(after ? { after } : {}) });
+      const p = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { limit: 3, ...(after ? { after } : {}) });
       seen.push(...p.stale.map((f) => f.id), ...p.orphanOwned.map((f) => f.id), ...p.orphanPersonal.map((f) => f.id));
       after = p.nextCursor ?? undefined;
       pages += 1;
@@ -197,7 +230,7 @@ d('move attachments clean-up', () => {
   });
 
   it('never removes a stale file that the add-in did not name, even on a feature that still exists', async () => {
-    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
     expect(res).toMatchObject({ removed: 1, staleLeft: 1, orphanPersonalLeft: 3 });
     // Only the copy's own orphan (4) went. The stale file on the live feature (2) is still there.
     expect(await remaining()).toEqual([file(1), file(2), file(3), file(5), file(6), file(7), file(8)]);
@@ -216,15 +249,15 @@ d('move attachments clean-up', () => {
   });
 
   it('refuses an id that is not in the page for its kind, and removes nothing when it does', async () => {
-    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(3)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [file(3)] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(3)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [file(3)] })).rejects.toBeInstanceOf(BadRequestException);
     // A stale id named from a page that does not contain it.
-    await expect(svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, { limit: 1 }, { staleIds: [file(2)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, { limit: 1 }, { staleIds: [file(2)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
     expect(await remaining()).toHaveLength(7);
   });
 
   it('removes the named stale file and a person\'s own files only as far as they agreed', async () => {
-    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [file(5)] });
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [file(5)] });
     expect(res).toMatchObject({ removed: 2, staleLeft: 0, orphanPersonalLeft: 2, skipped: [] });
     // Left: 1 (this copy's), 3 (a person's file on a live feature), 6 (another person's copy), 7 and 8 (not agreed).
     expect(await remaining()).toEqual([file(1), file(3), file(6), file(7), file(8)]);
@@ -240,7 +273,7 @@ d('move attachments clean-up', () => {
     expect(await remaining()).toContain(file(2));
     expect((await pool.query('SELECT id FROM feature_attachment_trash WHERE id = $1', [file(2)])).rowCount).toBe(0);
     // Take it away again for the sweep test.
-    await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [] });
+    await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(2)], agreeOwnFileIds: [] });
   });
 
   it('lists the trash a page at a time, with who removed each file', async () => {
@@ -293,7 +326,147 @@ d('move attachments clean-up', () => {
   });
 
   it('is safe to run again', async () => {
-    const res = await svc.moveCleanUp(ITEM, LAYER, ME, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
     expect(res).toMatchObject({ removed: 0, removedIds: [], staleLeft: 0, orphanPersonalLeft: 2 });
+  });
+
+  // ---- who may run the plan and the clean-up, and for which move
+
+  const setMove = (history: unknown[], state = 'copying', runId = RUN) =>
+    pool.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [ITEM, JSON.stringify(itemData(history, state, runId))]);
+
+  it('refuses a call from another run and a layer that is not copying', async () => {
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, 'some-other-run', JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, 'some-other-run', JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    for (const state of ['copied', 'verified', 'switched', 'abandoned']) {
+      await setMove(SAME_MOVE, state);
+      await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
+    }
+    await setMove(SAME_MOVE);
+  });
+
+  it('refuses a layer that has no move state at all', async () => {
+    await pool.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [
+      ITEM,
+      JSON.stringify({ version: 3, layers: [{ id: LAYER, copyPoint: { copyJobId: JOB_NOW, syncVersion: 1, copiedAt: 'x', attachmentEdits: 0 } }] }),
+    ]);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
+    await setMove(SAME_MOVE);
+  });
+
+  it('on a layer that was moved, switched back and moved again, files of the first move are neither stale nor removed as its own orphans', async () => {
+    await att(21, LIVE, JOB_OLD);
+    await att(22, GONE, JOB_OLD);
+    // Within one move, the earlier run's files count.
+    const same = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
+    expect(same.stale.map((f) => f.id)).toContain(file(21));
+    expect(same.orphanOwned.map((f) => f.id)).toContain(file(22));
+    // After a switch back and a second move, they belong to the live copy of the first move.
+    await setMove(SECOND_MOVE);
+    const second = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
+    expect(second.stale.map((f) => f.id)).not.toContain(file(21));
+    expect(second.orphanOwned.map((f) => f.id)).not.toContain(file(22));
+    expect(second.orphanPersonal.map((f) => f.id)).toContain(file(22));
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    expect(res.removed).toBe(0);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(21)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(await remaining()).toEqual(expect.arrayContaining([file(21), file(22)]));
+    await setMove(SAME_MOVE);
+  });
+
+  it('pages cover the files that existed at the first page: a file added later can neither shift a page nor be removed unseen', async () => {
+    const first = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { limit: 2 });
+    const until = new Date(first.until);
+    await new Promise((r) => setTimeout(r, 20));
+    await att(30, LIVE, JOB_OLD);
+    const seen: string[] = [...first.stale, ...first.orphanOwned, ...first.orphanPersonal].map((f) => f.id);
+    let after = first.nextCursor ?? undefined;
+    while (after) {
+      const p = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { limit: 2, after, until });
+      expect(new Date(p.until).getTime()).toBe(until.getTime());
+      seen.push(...p.stale.map((f) => f.id), ...p.orphanOwned.map((f) => f.id), ...p.orphanPersonal.map((f) => f.id));
+      after = p.nextCursor ?? undefined;
+    }
+    expect(seen).not.toContain(file(30));
+    // The stale list named from those pages still removes only what the person saw.
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, { limit: 1000, until }, { staleIds: [file(30)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+    // Without the cutoff the new file is stale like any other of this move.
+    const now = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
+    expect(now.stale.map((f) => f.id)).toContain(file(30));
+  });
+
+  it('reads the state and the run id again under the item lock right before removing, so a switch in between loses nothing', async () => {
+    await att(40, LIVE, JOB_OLD);
+    await att(41, GONE, JOB_NOW); // a copy orphan: the clean-up removes it without being asked
+    const internals = svc as unknown as { featuresWithoutRow: (...a: unknown[]) => Promise<Set<string>> };
+    const real = internals.featuresWithoutRow.bind(svc);
+    try {
+      for (const flip of [
+        () => setMove(SAME_MOVE, 'verified'), // the move went on to verified, then switched
+        () => setMove(SAME_MOVE, 'copying', 'a-newer-run'), // another computer started a new run
+        () => setMove(SAME_MOVE, 'abandoned'),
+      ]) {
+        internals.featuresWithoutRow = async (...a: unknown[]) => {
+          const gone = await real(...a);
+          await flip(); // between the plan and the removal
+          return gone;
+        };
+        const before = await remaining();
+        await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(40)], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(BadRequestException);
+        expect(await remaining()).toEqual(before);
+        await setMove(SAME_MOVE);
+      }
+    } finally {
+      internals.featuresWithoutRow = real;
+      await setMove(SAME_MOVE);
+    }
+    // And with nothing changing in between, the same call removes them.
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [file(40)], agreeOwnFileIds: [] });
+    expect(res.removedIds).toEqual(expect.arrayContaining([file(40), file(41)]));
+  });
+
+  it('takes the cut-off from the database clock and refuses one in the future', async () => {
+    const first = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
+    const db = (await pool.query<{ now: Date }>('SELECT clock_timestamp() AS now')).rows[0]!.now;
+    // The cut-off is the database's own time (to the millisecond, rounded up), a moment before this read.
+    expect(Math.abs(new Date(first.until).getTime() - db.getTime())).toBeLessThan(5000);
+    const future = new Date(db.getTime() + 60_000);
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: future })).rejects.toThrow(/in the future/);
+    await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: future }, { staleIds: [], agreeOwnFileIds: [] })).rejects.toThrow(/in the future/);
+    // The value the first page gave back is accepted.
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, { ...ALL, until: new Date(first.until) })).resolves.toBeDefined();
+  });
+
+  it('removes nothing when the page runs past its time limit, so a lost lock cannot leave half a page removed', async () => {
+    await att(91, GONE, JOB_NOW);
+    await att(92, GONE, JOB_NOW);
+    await att(93, GONE, JOB_NOW);
+    const internals = svc as unknown as {
+      moveToTrash: (...a: unknown[]) => Promise<void>;
+      cleanUpTimeoutMs: number;
+    };
+    const real = internals.moveToTrash.bind(svc);
+    const realLimit = internals.cleanUpTimeoutMs;
+    let calls = 0;
+    internals.cleanUpTimeoutMs = 400;
+    internals.moveToTrash = async (...a: unknown[]) => {
+      calls += 1;
+      // The second removal waits longer than the limit, like one stuck behind another person's delete.
+      if (calls === 2) await new Promise((r) => setTimeout(r, 1200));
+      return real(...a);
+    };
+    try {
+      const before = await remaining();
+      await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] })).rejects.toThrow();
+      // The first removal was rolled back with the rest, and the loop did not carry on without the lock.
+      expect(await remaining()).toEqual(before);
+      expect(calls).toBeLessThanOrEqual(3);
+    } finally {
+      internals.moveToTrash = real;
+      internals.cleanUpTimeoutMs = realLimit;
+    }
+    // Once nothing is slow the same page removes all three.
+    const res = await svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] });
+    expect(res.removedIds).toEqual(expect.arrayContaining([file(91), file(92), file(93)]));
   });
 });
