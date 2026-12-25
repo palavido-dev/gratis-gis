@@ -106,6 +106,11 @@ fun CameraScreen(
    * away (a turn of the phone, the system closing it), and it still reaches the form and its draft.
    */
   saveScope: CoroutineScope = ShotSaveScope,
+  /**
+   * A photo finished saving after the form it was taken for had closed. Put it into that record's own kept draft or
+   * edit and say whether that worked: when it did not, the person is told the photo was not added.
+   */
+  onLateShot: suspend (PhotoTarget, BlobEntity) -> Boolean = { _, _ -> false },
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -130,9 +135,21 @@ fun CameraScreen(
   var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
   var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
   var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
-  var busy by remember { mutableStateOf(false) }
-  // Back pressed while a shot is being saved: the screen closes when the save is done, unless it failed.
+  // From the shutter to the end of the capture, a few hundred milliseconds: leaving then ends the capture.
+  var capturing by remember { mutableStateOf(false) }
+  // The capture is done and the photo is being saved. It goes on if the person leaves.
+  var saving by remember { mutableStateOf(false) }
+  val busy = capturing || saving
+  // Done and Back wait only for the capture, and never longer than a few seconds.
+  var leaveBlocked by remember { mutableStateOf(false) }
+  // Back pressed during the capture: the screen closes when it is over, unless it failed.
   var leaveWhenSaved by remember { mutableStateOf(false) }
+  LaunchedEffect(capturing) {
+    if (capturing) {
+      kotlinx.coroutines.delay(CAPTURE_WAIT_MS)
+      leaveBlocked = false
+    }
+  }
   // Counts successful shots only, so a delete, a retake or reopening the camera never says "Saved".
   var shots by remember { mutableIntStateOf(0) }
   var problem by remember { mutableStateOf<Int?>(null) }
@@ -185,7 +202,8 @@ fun CameraScreen(
       problem = R.string.camera_limit_reached
       return
     }
-    busy = true
+    capturing = true
+    leaveBlocked = true
     problem = null
     capture.takePicture(
       ContextCompat.getMainExecutor(context),
@@ -199,20 +217,33 @@ fun CameraScreen(
           } finally {
             image.close()
           }
+          // The capture is over: the save goes on in its own scope, so leaving no longer matters to it.
+          saving = true
+          capturing = false
+          leaveBlocked = false
           saveScope.launch {
             try {
+              CameraTestHooks.beforeSave?.invoke()
               if (frame == null) error("no frame")
-              val saved = saver.save(target, account, frame, rotation, fixes.current())
-              results.add(target.questionKey, saved.id)
-              shots += 1
+              val saved = saver.save(target, account, frame, rotation, fixes.current(), copyToGallery = false)
+              // The photo reaches the form first. Only a form that is still the record's own gets it: a late photo goes
+              // to the kept draft or edit of the record it was taken for, or the person is told it was not added.
+              if (results.addIfOpen(target.recordKey, target.questionKey, saved.id)) {
+                shots += 1
+              } else if (!onLateShot(target, saved)) {
+                problem = R.string.camera_photo_not_added
+                android.widget.Toast.makeText(appContext, R.string.camera_photo_not_added, android.widget.Toast.LENGTH_LONG).show()
+              }
+              saver.copyToGallery(saved)
             } catch (t: Throwable) {
+              if (t is kotlinx.coroutines.CancellationException) throw t
               problem = R.string.camera_save_failed
               // The person stays to read why.
               leaveWhenSaved = false
               // A photo is never lost without a word, also when the screen is already gone.
               if (!screenShown.get()) android.widget.Toast.makeText(appContext, R.string.camera_save_failed, android.widget.Toast.LENGTH_LONG).show()
             } finally {
-              busy = false
+              saving = false
             }
           }
         }
@@ -220,7 +251,10 @@ fun CameraScreen(
         override fun onError(exception: ImageCaptureException) {
           problem = R.string.camera_save_failed
           leaveWhenSaved = false
-          busy = false
+          // The capture ended without a photo: no word may be lost with the screen.
+          if (!screenShown.get()) android.widget.Toast.makeText(appContext, R.string.camera_save_failed, android.widget.Toast.LENGTH_LONG).show()
+          capturing = false
+          leaveBlocked = false
         }
       },
     )
@@ -233,9 +267,9 @@ fun CameraScreen(
     }
   }
 
-  // Done and Back wait while a shot is being saved: leaving then would drop the photo the person has just taken.
-  BackHandler(enabled = busy) { leaveWhenSaved = true }
-  LaunchedEffect(busy, leaveWhenSaved) { if (leaveWhenSaved && !busy) onDone() }
+  // Done and Back wait while the shot is being captured: leaving then ends the capture and the photo is not taken.
+  BackHandler(enabled = leaveBlocked) { leaveWhenSaved = true }
+  LaunchedEffect(leaveBlocked, leaveWhenSaved) { if (leaveWhenSaved && !leaveBlocked) onDone() }
 
   // A brief "Saved" after each shot. The camera stays open and the count climbs, so a run of
   // photos needs no trip back to the form between them.
@@ -265,7 +299,7 @@ fun CameraScreen(
     ) {
       Button(
         onClick = onDone,
-        enabled = !busy,
+        enabled = !leaveBlocked,
         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black, disabledContainerColor = Color.White.copy(alpha = 0.4f), disabledContentColor = Color.Black.copy(alpha = 0.6f)),
         modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 96.dp).testTag("camera.done"),
       ) { Text(stringResource(R.string.camera_done)) }
@@ -446,4 +480,6 @@ internal suspend fun awaitCameraProvider(context: Context): ProcessCameraProvide
   }
 
 /** A shot being saved lives here, not on the camera screen: leaving the screen cannot cancel it. */
+private const val CAPTURE_WAIT_MS = 3_000L
+
 internal val ShotSaveScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

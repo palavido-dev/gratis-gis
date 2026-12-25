@@ -3281,6 +3281,41 @@
         }
       }
     },
+    "camera_photo_not_added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo is saved on this phone, but it could not be added to the form it was taken for."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La photo est enregistrée sur ce téléphone, mais elle n'a pas pu être ajoutée au formulaire pour lequel elle a été prise."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La foto está guardada en este teléfono, pero no se pudo añadir al formulario para el que se tomó."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto ist auf diesem Telefon gespeichert, konnte aber nicht dem Formular hinzugefügt werden, für das es aufgenommen wurde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A foto está salva neste telefone, mas não foi possível adicioná-la ao formulário para o qual foi tirada."
+          }
+        }
+      }
+    },
     "camera_retake": {
       "extractionState": "manual",
       "localizations": {

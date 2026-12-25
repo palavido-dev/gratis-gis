@@ -256,6 +256,9 @@ class FeatureEditViewModel(
         for (b in queuedFiles) app.photoResults.add(b.fieldKey!!, b.id)
       }
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, ids(back?.get("attachments")))
+      // From now this record's form is the one photos are added to.
+      openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        .also { app.photoResults.openRecord(it) }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
           if (closed) return@collect
@@ -343,7 +346,11 @@ class FeatureEditViewModel(
   private fun storedAt(path: String): List<JsonElement> =
     (ResponsePath.get(_state.value.snapshot.response, path) as? JsonArray)?.filter { it is JsonObject }.orEmpty()
 
+  /** The record whose form this is, once it has opened. */
+  private var openedRecord: String? = null
+
   private fun clearHolder() {
+    openedRecord?.let { app.photoResults.closeRecord(it) }
     session?.blobIds?.forEach { app.photoResults.clear(it) }
     entryHolderKeys().forEach { app.photoResults.clear(it) }
     app.photoResults.clear(LAYER_ATTACHMENTS_KEY)

@@ -427,6 +427,9 @@ class FormCaptureViewModel(
           .map { it.id }
       } else emptyList()
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, heldAttachments)
+      // From now this record's form is the one photos are added to.
+      openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
+        .also { app.photoResults.openRecord(it) }
       _state.update { it.copy(attachments = heldAttachments) }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
@@ -615,7 +618,11 @@ class FormCaptureViewModel(
     }
   }
 
+  /** The record whose form this is, once it has opened. */
+  private var openedRecord: String? = null
+
   private fun clearHolder() {
+    openedRecord?.let { app.photoResults.closeRecord(it) }
     session?.blobIds?.forEach { app.photoResults.clear(it) }
     session?.let { s ->
       val response = _state.value.snapshot.response

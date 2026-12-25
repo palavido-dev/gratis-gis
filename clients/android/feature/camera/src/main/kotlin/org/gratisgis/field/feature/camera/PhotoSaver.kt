@@ -93,6 +93,13 @@ class PhotoSaver(private val store: BlobStore, private val gallery: () -> Galler
     row
   }
 
+  /** The gallery copy of a saved photo, made on its own once the photo has reached the form. Never throws. */
+  suspend fun copyToGallery(row: BlobEntity) = withContext(Dispatchers.IO) {
+    runCatching {
+      gallery()?.copy(java.io.File(row.filePath), row.fileName, Instant.parse(row.capturedAt).toEpochMilli())
+    }
+  }
+
   /** Rotate to upright and scale down. The source frame is left alone. */
   private fun upright(frame: Bitmap, rotationDegrees: Int): Bitmap {
     val rotated = if (rotationDegrees % 360 == 0) frame else {

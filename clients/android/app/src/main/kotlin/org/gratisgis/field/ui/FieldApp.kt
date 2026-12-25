@@ -392,6 +392,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               onDone = pop,
               fixes = fixes,
               gallery = { if (app.settings.saveToGallery) MediaStoreGalleryCopy(app.contentResolver) else null },
+              onLateShot = { target, row -> org.gratisgis.field.ui.formcapture.LateShots.keep(app, account, target, row) },
             )
           } else {
             // Not reachable while signed in; keeps the destination's tag either way.

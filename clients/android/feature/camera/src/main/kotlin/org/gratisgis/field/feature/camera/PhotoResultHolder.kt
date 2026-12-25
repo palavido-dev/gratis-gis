@@ -35,6 +35,19 @@ interface PhotoResultHolder {
 
   /** Forget a question once the form has been saved or abandoned. */
   fun clear(questionKey: String)
+
+  /** The form of this record is open: photos asked for by it, and only it, go into the list. */
+  fun openRecord(recordKey: String)
+
+  /** That form closed. Nothing changes when another record's form is the open one by now. */
+  fun closeRecord(recordKey: String)
+
+  /**
+   * Append a photo to a question, but only while the form of [recordKey] is the one open: every record shares its
+   * question keys, so a photo that finishes saving after its form closed must never reach another record's form.
+   * False when it was not added.
+   */
+  fun addIfOpen(recordKey: String, questionKey: String, blobId: String): Boolean
 }
 
 /** The holder `:app` keeps for the process. */
@@ -67,6 +80,22 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
   override fun clear(questionKey: String) {
     state.update { it - questionKey }
   }
+
+  @Volatile private var open: String? = null
+
+  override fun openRecord(recordKey: String) {
+    open = recordKey
+  }
+
+  override fun closeRecord(recordKey: String) {
+    if (open == recordKey) open = null
+  }
+
+  override fun addIfOpen(recordKey: String, questionKey: String, blobId: String): Boolean {
+    if (open != recordKey) return false
+    add(questionKey, blobId)
+    return true
+  }
 }
 
 /**
@@ -92,7 +121,20 @@ data class PhotoTarget(
   val stamp: Boolean = false,
   /** The most photos this question may hold, or null for no cap. */
   val maxPhotos: Int? = null,
-)
+) {
+  /** Names the record the photo is for, to tell its form from another record's that shares the question. */
+  val recordKey: String get() = recordKey(collectionId, dataLayerId, layerKey, globalId)
+
+  companion object {
+    fun recordKey(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) =
+      "$collectionId/$dataLayerId/$layerKey/$globalId"
+  }
+}
+
+/** Test seam: a hook run at the start of each camera save, to hold a save open. Null in the app. */
+object CameraTestHooks {
+  @Volatile var beforeSave: (suspend () -> Unit)? = null
+}
 
 /**
  * Opens the camera for a question. `:app` implements it by pushing the

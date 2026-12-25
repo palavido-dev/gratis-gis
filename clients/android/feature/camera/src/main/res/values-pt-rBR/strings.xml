@@ -12,6 +12,7 @@
     <string name="camera_flash_auto">Flash automático</string>
     <string name="camera_unavailable">A câmera não está disponível neste dispositivo.</string>
     <string name="camera_save_failed">Não foi possível salvar a foto. Tente novamente.</string>
+    <string name="camera_photo_not_added">A foto está salva neste telefone, mas não foi possível adicioná-la ao formulário para o qual foi tirada.</string>
     <string name="camera_photo_description">Foto %1$d</string>
     <string name="barcode_permission_body">Permita a câmera para ler um código de barras nesta pergunta.</string>
     <string name="barcode_hint">Aponte a câmera para o código. Ele é lido automaticamente.</string>
