@@ -580,7 +580,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/import-jobs/:jobId': read({ params: { jobId: 'job:import' } }),
   'POST /api/import-jobs/:jobId/cancel': write({ params: { jobId: 'job:import' } }),
   'GET /api/items/:id/import-jobs/active': read(),
-  'GET /api/items/:id/layers/:layerId/import-jobs': read(),
+  'GET /api/items/:id/layers/:layerId/import-jobs': read({ query: { runId: '=00000000-0000-4000-8000-000000000002' } }),
   'POST /api/items/:id/layers/:layerId/import-jobs': write({
     body: () => ({ stagingId: '00000000-0000-4000-8000-000000000001', sourceLayerName: 'sites' }),
   }),
