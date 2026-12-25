@@ -503,4 +503,10 @@
     <string name="collection_description_less">Mostrar menos</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Puedes salir de esta pantalla. Mantén GratisGIS abierto hasta que termine la descarga.</string>
+    <string name="draft_needs_download_title">Descargue esta colección para continuar</string>
+    <string name="draft_needs_download_body">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Descárguela de nuevo para continuar el borrador.</string>
+    <string name="draft_needs_download_offline">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Conéctese a Internet y descárguela de nuevo para continuar.</string>
+    <string name="draft_needs_download_action">Descargar</string>
+    <string name="draft_layer_gone_title">No se puede abrir este borrador</string>
+    <string name="draft_layer_gone_body">Este borrador se conserva, con sus respuestas, pero su capa se quitó de la colección. Ya no se puede continuar aquí; descártelo cuando ya no lo necesite.</string>
 </resources>
