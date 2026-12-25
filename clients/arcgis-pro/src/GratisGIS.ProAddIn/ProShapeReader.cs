@@ -27,19 +27,51 @@ internal sealed class ProShapeReader : IShapeReader
     private readonly bool _hasZ;
     private readonly bool _hasM;
 
-    /// <param name="featureClass">The source feature class, already open. Used only on Pro's worker thread.</param>
-    /// <param name="transformation">The datum transformation the export used, as a Pro object, or null when the layer is already in WGS 84.</param>
-    /// <param name="transformationName">That transformation by name, or "none". It is what the report compares with the export's.</param>
-    public ProShapeReader(FeatureClass featureClass, ProjectionTransformation? transformation, string transformationName)
+    private ProShapeReader(FeatureClass featureClass, ProjectionTransformation? transformation, string globalIdField, bool hasZ, bool hasM, ShapeReaderFacts facts)
     {
         _fc = featureClass;
         _transformation = transformation;
-        using var def = featureClass.GetDefinition();
-        _hasZ = def.HasZ();
-        _hasM = def.HasM();
-        _globalIdField = def.GetFields().FirstOrDefault(f => f.FieldType == FieldType.GlobalID)?.Name ?? "";
-        Facts = new ShapeReaderFacts(_hasZ, _hasM, "EPSG:4326", transformationName);
+        _globalIdField = globalIdField;
+        _hasZ = hasZ;
+        _hasM = hasM;
+        Facts = facts;
     }
+
+    /// <summary>
+    /// Builds the reader on Pro's worker thread, where the layer definition may be read. The facts come from what the reader will really do:
+    /// the class's own spatial reference and the transformation object, never from a name the caller passes. Without a way to reach WGS 84
+    /// (State Plane or NAD83 with no transformation, a transformation that starts or ends elsewhere) the coordinate system is left null, which
+    /// blocks every row with a reason, so shapes in other units are never labelled as degrees.
+    /// </summary>
+    /// <param name="featureClass">The source feature class, already open.</param>
+    /// <param name="transformation">The datum transformation the export used, as a Pro object, or null when the layer is already in WGS 84.</param>
+    public static Task<ProShapeReader> CreateAsync(FeatureClass featureClass, ProjectionTransformation? transformation) =>
+        QueuedTask.Run(() =>
+        {
+            using var def = featureClass.GetDefinition();
+            var sr = def.GetSpatialReference();
+            string? system = null;
+            string? name = null;
+            if (transformation is null)
+            {
+                if (sr is not null && sr.Wkid == 4326) { system = "EPSG:4326"; name = "none"; }
+            }
+            else
+            {
+                var from = transformation.InputSpatialReference;
+                var to = transformation.OutputSpatialReference;
+                if (sr is not null && from is not null && to is not null && sr.Wkid != 0 && from.Wkid == sr.Wkid && to.Wkid == 4326)
+                {
+                    system = "EPSG:4326";
+                    name = string.IsNullOrWhiteSpace(transformation.Name) ? null : transformation.Name;
+                }
+            }
+            string gid = "";
+            if (def.HasGlobalID()) gid = def.GetGlobalIDField();
+            // A name that is not a plain identifier would need quoting that differs by database: refused, so the layer is blocked with a reason, never guessed.
+            if (!System.Text.RegularExpressions.Regex.IsMatch(gid, "^[A-Za-z_][A-Za-z0-9_]*$")) gid = "";
+            return new ProShapeReader(featureClass, transformation, gid, def.HasZ(), def.HasM(), new ShapeReaderFacts(def.HasZ(), def.HasM(), system, name));
+        });
 
     public ShapeReaderFacts Facts { get; }
 
@@ -56,7 +88,11 @@ internal sealed class ProShapeReader : IShapeReader
             using var row = cursor.Current;
             if (row is not Feature feature) return new ShapeRead(null, "the row has no shape");
             var shape = feature.GetShape();
-            if (cursor.MoveNext()) return new ShapeRead(null, "more than one row has this GlobalID in the source");
+            if (cursor.MoveNext())
+            {
+                cursor.Current.Dispose();
+                return new ShapeRead(null, "more than one row has this GlobalID in the source");
+            }
             return Convert(shape);
         });
 
