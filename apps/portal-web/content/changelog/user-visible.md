@@ -21,6 +21,10 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## 2026-12-24 - One main landmark in What's new
+
+Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
+
 ## 2026-12-24 - Phone forms say what they cannot ask
 
 When a form has a required question the phone cannot answer yet, the Android and iPhone apps now say so as soon as the form opens and name the question, so nobody fills in a whole form first. If an optional question the phone cannot answer is left out, the confirmation after Submit names it as left blank.
