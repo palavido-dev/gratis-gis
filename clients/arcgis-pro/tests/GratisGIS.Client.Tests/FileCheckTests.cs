@@ -226,4 +226,171 @@ public class FileCheckTests
         var unfinished = string.Join("\n", MoveReport.Lines(i with { Files = null, FilesDidNotFinish = "it was cancelled." }));
         Assert.Contains("The file check did not finish: it was cancelled.", unfinished);
     }
+
+    // ==== the portal re-reads the stored files ====
+
+    private static string Stored(string id, string feature, string name, string hash, string result = "ok", string? actual = null, long size = 10) =>
+        "{\"id\":\"" + id + "\",\"featureId\":\"" + feature + "\",\"fileName\":\"" + name + "\",\"recordedSizeBytes\":" + size + ",\"recordedSha256\":\"" + hash +
+        "\",\"actualSizeBytes\":" + size + ",\"actualSha256\":" + (actual is null && result == "ok" ? "\"" + hash + "\"" : actual is null ? "null" : "\"" + actual + "\"") + ",\"result\":\"" + result + "\",\"readAt\":\"2026-12-25T13:00:00.000Z\"}";
+
+    private static string Page(string files, string? next = null, bool complete = true, long? count = 1) =>
+        "{\"files\":[" + files + "],\"nextCursor\":" + (next is null ? "null" : "\"" + next + "\"") + ",\"complete\":" + (complete ? "true" : "false") + ",\"fileCount\":" + (count is null ? "null" : count.ToString()) + "}";
+
+    private static AttachmentApi ApiWithVerify(string ledger, Func<HttpRequestMessage, HttpResponseMessage> verify, out FakeHandler h)
+    {
+        var handler = new FakeHandler();
+        handler.On(HttpMethod.Get, "/move-attachments", _ => FakeHandler.Json("{\"files\":[" + ledger + "],\"nextCursor\":null}"));
+        handler.On(HttpMethod.Post, "/move-attachments/verify", verify);
+        h = handler;
+        var c = new PortalClient(new HttpClient(handler), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+        return new AttachmentApi(c, new NoPut());
+    }
+
+    private static Source OneSource()
+    {
+        var src = new Source();
+        src.Lists.Enqueue(new[] { S("a", 1, "x.jpg", H('1')) });
+        return src;
+    }
+
+    [Fact]
+    public async Task Files_are_confirmed_only_when_the_portal_reread_them_and_the_answer_equals_the_ledger()
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')))), out _);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.True(outcome.Comparison!.Matches);
+        Assert.True(outcome.Comparison.PortalFilesReread);
+        Assert.True(outcome.Comparison.Confirmed);
+    }
+
+    [Fact]
+    public async Task A_portal_without_the_route_is_not_re_read_and_is_not_an_error()
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json("{\"message\":\"Cannot POST\"}", System.Net.HttpStatusCode.NotFound), out _);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.Null(outcome.DidNotFinish);
+        Assert.True(outcome.Comparison!.Matches);
+        Assert.False(outcome.Comparison.PortalFilesReread);
+        Assert.False(outcome.Comparison.Confirmed);
+    }
+
+    [Fact]
+    public async Task A_busy_portal_means_the_check_did_not_finish()
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json("{\"message\":\"busy\"}", System.Net.HttpStatusCode.ServiceUnavailable), out _);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.Null(outcome.Comparison);
+        Assert.Contains("busy", outcome.DidNotFinish);
+    }
+
+    [Fact]
+    public async Task Pages_are_followed_to_the_end_and_the_count_has_to_equal_the_ledger()
+    {
+        var ledger = Entry("p1", "a", "x.jpg", H('1')) + "," + Entry("p2", "b", "y.jpg", H('2'));
+        var src = new Source();
+        src.Lists.Enqueue(new[] { S("a", 1, "x.jpg", H('1')), S("b", 2, "y.jpg", H('2')) });
+        var api = ApiWithVerify(ledger, r => r.Content!.ReadAsStringAsync().Result.Contains("\"after\"")
+            ? FakeHandler.Json(Page(Stored("p2", "b", "y.jpg", H('2')), count: 2))
+            : FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')), next: "p1", complete: false, count: null)), out var h);
+        var outcome = await new FileCheck(api).RunAsync(src, "item-1", "main", Copy);
+        Assert.True(outcome.Comparison!.Confirmed);
+        Assert.Equal(2, h.Calls.Count(c => c.Url.EndsWith("/verify", StringComparison.Ordinal)));
+
+        // The portal says it holds one file more than the ledger lists: not re-read.
+        var more = ApiWithVerify(ledger, r => r.Content!.ReadAsStringAsync().Result.Contains("\"after\"")
+            ? FakeHandler.Json(Page(Stored("p2", "b", "y.jpg", H('2')), count: 3))
+            : FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')), next: "p1", complete: false, count: null)), out _);
+        var o2 = await new FileCheck(more).RunAsync(src, "item-1", "main", Copy);
+        Assert.False(o2.Comparison!.PortalFilesReread);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]    // the portal did not say the list is complete
+    [InlineData(true, 2)]     // the portal's count is not the ledger's
+    [InlineData(true, null)]  // no count
+    public async Task A_last_page_that_is_not_complete_or_has_another_count_is_not_a_re_read(bool complete, int? count)
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')), complete: complete, count: count)), out _);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.False(outcome.Comparison!.PortalFilesReread);
+        Assert.False(outcome.Comparison.Confirmed);
+    }
+
+    [Fact]
+    public async Task An_answer_that_is_not_for_the_files_on_the_ledger_is_not_a_re_read()
+    {
+        var ledger = Entry("p1", "a", "x.jpg", H('1'));
+        // another file id, another recorded hash, another recorded size, another record, a missing file, a file twice
+        foreach (var answer in new[]
+        {
+            Stored("p9", "a", "x.jpg", H('1')),
+            Stored("p1", "a", "x.jpg", H('2')),
+            Stored("p1", "a", "x.jpg", H('1'), size: 11),
+            Stored("p1", "b", "x.jpg", H('1')),
+            "",
+            Stored("p1", "a", "x.jpg", H('1')) + "," + Stored("p1", "a", "x.jpg", H('1')),
+            Stored("p1", "a", "x.jpg", H('1'), actual: H('3')),
+        })
+        {
+            var api = ApiWithVerify(ledger, _ => FakeHandler.Json(Page(answer)), out _);
+            var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+            Assert.False(outcome.Comparison!.PortalFilesReread);
+            Assert.False(outcome.Comparison.Confirmed);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("mismatch")]
+    [InlineData("size-differs")]
+    public async Task A_stored_file_found_lost_or_damaged_is_a_difference(string result)
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1'), result: result, actual: result == "mismatch" ? H('2') : null))), out _);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.False(outcome.Comparison!.Matches);
+        Assert.False(outcome.Comparison.PortalFilesReread);
+        Assert.Contains(outcome.Comparison.Differences, d => d.Contains("x.jpg"));
+    }
+
+    [Theory]
+    [InlineData("unreadable")]
+    [InlineData("too-big")]
+    [InlineData("no-recorded-hash")]
+    [InlineData("something-new")]
+    public async Task A_file_the_portal_could_not_check_is_not_a_re_read_and_not_a_match_of_stored_bytes(string result)
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1'), result: result))), out _);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.False(outcome.Comparison!.PortalFilesReread);
+        Assert.False(outcome.Comparison.Confirmed);
+    }
+
+    [Fact]
+    public async Task A_cursor_that_does_not_move_is_not_a_re_read()
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')), next: "same", complete: false, count: null)), out var h);
+        var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        Assert.False(outcome.Comparison!.PortalFilesReread);
+        Assert.True(h.Calls.Count(c => c.Url.EndsWith("/verify", StringComparison.Ordinal)) <= 3);
+    }
+
+    [Fact]
+    public async Task A_layer_with_no_files_on_either_side_is_confirmed_by_an_empty_complete_answer()
+    {
+        var api = ApiWithVerify("", _ => FakeHandler.Json(Page("", count: 0)), out _);
+        var src = new Source();
+        src.Lists.Enqueue(Array.Empty<SourceAttachment>());
+        var outcome = await new FileCheck(api).RunAsync(src, "item-1", "main", Copy);
+        Assert.True(outcome.Comparison!.PortalFilesReread);
+        Assert.True(outcome.Comparison.Confirmed);
+    }
+
+    [Fact]
+    public async Task The_stored_files_are_read_between_the_two_ledger_reads()
+    {
+        var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')))), out var h);
+        await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
+        var order = h.Calls.Select(c => c.Method == HttpMethod.Post ? "V" : "L").ToList();
+        Assert.Equal(new[] { "L", "V", "L" }, order);
+    }
 }

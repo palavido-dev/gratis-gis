@@ -17,6 +17,12 @@ public sealed record CleanUpPlanPage(
 /// <summary>One page of the clean-up that was done. <see cref="RemovedIds"/> are the files the portal says it removed; <see cref="Skipped"/> are files it left alone, with its reason.</summary>
 public sealed record CleanUpResult(IReadOnlyList<string> RemovedIds, IReadOnlyList<(string Id, string Reason)> Skipped, string? NextCursor, string? Until);
 
+/// <summary>What the portal found when it re-read one stored file: <see cref="Result"/> is "ok", "missing", "mismatch", "size-differs", "unreadable", "too-big" or "no-recorded-hash". Only "ok" means the stored bytes hash to the recorded value.</summary>
+public sealed record StoredFile(string Id, string FeatureKey, string FileName, long RecordedSizeBytes, string? RecordedSha256, long? ActualSizeBytes, string? ActualSha256, string Result, string? ReadAt);
+
+/// <summary>One page of the portal's re-read. <see cref="Complete"/> is true only on the last page when every file of it was answered; <see cref="FileCount"/> is the number of files the layer held then.</summary>
+public sealed record StoredFilesPage(IReadOnlyList<StoredFile> Files, string? NextCursor, bool Complete, long? FileCount);
+
 /// <summary>
 /// The portal's attachment side of a move (server: move-attachments, attachments, storage presign): the ledger of what a
 /// layer already holds, the upload of one file tagged with its copy job, and the clean-up of stale and orphaned files.
@@ -57,6 +63,25 @@ public sealed class AttachmentApi
             after = Str(e, "nextCursor");
         } while (after is not null);
         return all;
+    }
+
+    /// <summary>
+    /// Asks the portal to re-read the stored files of the layer, one page at a time, and hash them now. Read only. A portal that does not have this
+    /// route answers 404 (a <see cref="PortalException"/> with that status); a portal that is busy answers 503.
+    /// </summary>
+    public async Task<StoredFilesPage> VerifyStoredAsync(string itemId, string layerId, string? after, int limit, CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object?> { ["limit"] = limit };
+        if (after is not null) body["after"] = after;
+        var e = await _c.JsonAsync(HttpMethod.Post, Base(itemId, layerId) + "/verify", body, null, ct).ConfigureAwait(false);
+        var files = new List<StoredFile>();
+        if (e.TryGetProperty("files", out var a) && a.ValueKind == JsonValueKind.Array)
+            foreach (var f in a.EnumerateArray())
+                files.Add(new StoredFile(Str(f, "id") ?? "", Str(f, "featureId") ?? "", Str(f, "fileName") ?? "", Num(f, "recordedSizeBytes"), Str(f, "recordedSha256"),
+                    f.TryGetProperty("actualSizeBytes", out var z) && z.ValueKind == JsonValueKind.Number ? z.GetInt64() : null, Str(f, "actualSha256"), Str(f, "result") ?? "unreadable", Str(f, "readAt")));
+        var complete = e.TryGetProperty("complete", out var c) && c.ValueKind == JsonValueKind.True;
+        long? count = e.TryGetProperty("fileCount", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt64() : null;
+        return new StoredFilesPage(files, Str(e, "nextCursor"), complete, count);
     }
 
     /// <summary>Asks for an address to send one file to.</summary>
