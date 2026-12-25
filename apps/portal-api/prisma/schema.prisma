@@ -1988,6 +1988,9 @@ model ImportJob {
   /// Set by the worker, under the job row lock and in the copy's own transaction, once the copy can no longer be
   /// rolled back. A cancel that arrives after this changes nothing.
   copyCommittedAt   DateTime?       @map("copy_committed_at") @db.Timestamptz(6)
+  /// What the steps after the commit need (driver, source SRS, size, copy time), saved in the commit transaction so
+  /// a worker that dies after the commit can have them finished.
+  commitInfo        Json?           @map("commit_info")
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
   createdBy         String          @map("created_by") @db.Uuid

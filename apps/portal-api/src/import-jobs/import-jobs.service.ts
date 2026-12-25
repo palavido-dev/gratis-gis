@@ -384,6 +384,18 @@ export class ImportJobsService {
     return row?.status === 'cancelled' || row?.cancelRequestedAt != null;
   }
 
+  /** Stale running jobs whose copy had committed: the worker finishes them. */
+  async findStaleCommitted(maxAgeMs: number = IMPORT_STALE_AFTER_MS): Promise<ImportJob[]> {
+    const cutoff = new Date(Date.now() - maxAgeMs);
+    return this.prisma.importJob.findMany({
+      where: {
+        status: 'running',
+        copyCommittedAt: { not: null },
+        OR: [{ lastHeartbeatAt: { lt: cutoff } }, { lastHeartbeatAt: null, startedAt: { lt: cutoff } }],
+      },
+    });
+  }
+
   /**
    * Stale-'running' recovery: a worker that crashed mid-import
    * leaves a 'running' row with no live process behind it. We
@@ -430,7 +442,8 @@ export class ImportJobsService {
       // findMany above and this update is now 'succeeded'/'failed' and
       // must not be flipped to failed (with insertedFeatures zeroed)
       // out from under its durably-committed rows.
-      where: { id: { in: stale.map((s) => s.id) }, status: 'running' },
+      // A copy that committed is not failed: the worker finishes it (recoverCommitted).
+      where: { id: { in: stale.map((s) => s.id) }, status: 'running', copyCommittedAt: null },
       data: {
         status: 'failed',
         finishedAt: new Date(),

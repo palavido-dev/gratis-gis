@@ -68,6 +68,7 @@ describe('ImportJobsService counter honesty', () => {
     expect(arg.where).toEqual({
       id: { in: ['dead-1', 'dead-2'] },
       status: 'running',
+      copyCommittedAt: null,
     });
     expect(arg.data.status).toBe('failed');
     // The crashed worker's transaction died with its connection,

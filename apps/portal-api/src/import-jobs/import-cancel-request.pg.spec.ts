@@ -236,4 +236,64 @@ d('cancelling a running import', () => {
     expect(await status(asked.id)).toBe('cancelled');
     expect(await status(plain.id)).toBe('failed');
   });
+
+  it('rolls back and fails when the job row is gone at the commit gate', async () => {
+    const before = await live();
+    const j = await newJob();
+    await worker('ghost', async () => {
+      await pool.query('DELETE FROM import_job WHERE id = $1', [j.id]);
+    }).runJob(j);
+    expect(await live()).toBe(before);
+  });
+
+  it('a worker that dies after the commit is finished as succeeded from the saved record, and a repeat of the run makes no second replace', async () => {
+    class Crashy extends ImportJobsService {
+      override async markSucceeded(): Promise<void> {
+        throw new Error('the worker died here');
+      }
+    }
+    const j = await newJob({ runId: RUN });
+    const dying = new ImportJobsWorker(
+      new Crashy(prisma as unknown as PrismaService),
+      {
+        streamLayerFromPath: async (
+          _f: string,
+          _l: string | undefined,
+          onBatch: (b: Array<{ geometry: unknown; properties: Record<string, unknown> }>, p: { processed: number; total: number }) => Promise<void>,
+        ) => {
+          await onBatch([{ geometry: point(1), properties: { name: 'kept' } }], { processed: 1, total: 1 });
+          return { fields: [], driver: 'GeoJSON', layerName: 'notes', sourceSrs: 'EPSG:4326', total: 1 };
+        },
+      } as unknown as IngestService,
+      { getStaging: async () => ({ filePath: '/tmp/n.geojson', sizeBytes: 12 }) } as unknown as IngestStagingService,
+      features,
+      { stampFeatureCounts: async () => undefined, aggregateBbox: async () => null } as unknown as DataLayerTablesService,
+      prisma as unknown as PrismaService,
+    );
+    await dying.runJob(j);
+    const after = await prisma.importJob.findFirstOrThrow({ where: { id: j.id } });
+    expect(after.status).toBe('running'); // not called failed: the layer was replaced
+    expect(after.copyCommittedAt).not.toBeNull();
+    expect(after.insertedFeatures).toBe(1);
+    expect(await live()).toBe(1);
+
+    // The same run asked again gets this job, so nothing replaces the layer a second time.
+    const again = await jobs.findByRun({ itemId: ITEM, layerId: LAYER, stagingId: STAGING, runId: RUN, userId: USER, orgId: ORG });
+    expect(again?.id).toBe(j.id);
+
+    // The sweep finds it once its heartbeat is stale, repeats the steps after the commit and marks it succeeded.
+    await pool.query(`UPDATE import_job SET last_heartbeat_at = now() - interval '1 hour' WHERE id = $1`, [j.id]);
+    await jobs.recoverStaleRunning(60_000);
+    expect(await status(j.id)).toBe('running'); // recoverStaleRunning leaves a committed copy to the worker
+    await worker('unused').recoverCommitted();
+    const done = await prisma.importJob.findFirstOrThrow({ where: { id: j.id } });
+    expect(done.status).toBe('succeeded');
+    expect(done.insertedFeatures).toBe(1);
+    const stored = (await pool.query(`SELECT data_json FROM item WHERE id = $1`, [ITEM])).rows[0].data_json as { layers: Array<{ id: string; source?: { fileName?: string } }> };
+    expect(stored.layers.find((l) => l.id === LAYER)?.source?.fileName).toBe('n.geojson');
+    // Running the sweep again changes nothing.
+    await worker('unused').recoverCommitted();
+    expect(await status(j.id)).toBe('succeeded');
+    expect(await live()).toBe(1);
+  });
 });

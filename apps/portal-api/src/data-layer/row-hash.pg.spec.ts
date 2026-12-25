@@ -23,6 +23,7 @@ import type { ImportJobsService } from '../import-jobs/import-jobs.service.js';
 import type { IngestService } from '../ingest/ingest.service.js';
 import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
 import type { DataLayerTablesService } from './tables.service.js';
+import { ensureImportJobRow } from '../testing/ensure-import-job-row.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { normalizeGdalProps } from '../ingest/gdal-values.js';
 import { answerHashPage, parseHashRequest } from './row-hash-page.js';
@@ -66,6 +67,11 @@ d('row hashes on a real layer', () => {
 
   const point = (x: number) => ({ type: 'Point', coordinates: [x, 2] });
 
+  const row = async (j: ImportJob): Promise<ImportJob> => {
+    await ensureImportJobRow(pool, j);
+    return j;
+  };
+
   function job(mode: 'append' | 'replace'): ImportJob {
     return {
       id: '31000000-0000-4000-8000-000000000010',
@@ -80,6 +86,7 @@ d('row hashes on a real layer', () => {
       runId: null,
       cancelRequestedAt: null,
       copyCommittedAt: null,
+      commitInfo: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
@@ -197,7 +204,7 @@ d('row hashes on a real layer', () => {
         day: { year: 2026, month: 12, day: 24 },
       },
       { name: '   ', qty: 1.5, seen: { year: 1969, month: 12, day: 31, hour: 23, minute: 59, second: 59.9967, timezone: 100 }, day: null },
-    ]).runJob(job('replace'));
+    ]).runJob(await row(job('replace')));
     const { page } = await hashPage();
     expect(page.rows).toHaveLength(2);
     const byName = (n: string) => page.rows.find((r) => r.cells.name?.[1] === n)!;
@@ -292,7 +299,7 @@ d('row hashes on a real layer', () => {
     expect(all).toHaveLength(3);
     expect(new Set(all).size).toBe(3);
     // A replace with fewer rows leaves only live ones.
-    await worker([{ name: 'only', qty: 2, seen: null, day: null }]).runJob(job('replace'));
+    await worker([{ name: 'only', qty: 2, seen: null, day: null }]).runJob(await row(job('replace')));
     const { page } = await hashPage();
     expect(page.rows).toHaveLength(1);
   });
