@@ -13,7 +13,7 @@
     <string name="camera_unavailable">The camera is not available on this device.</string>
     <string name="camera_save_failed">The photo could not be saved. Try again.</string>
     <string name="camera_photo_not_added">The photo could not be added to the form. Please take it again.</string>
-    <string name="camera_photo_not_added_gallery">The photo could not be added to the form. A copy is in your phone's gallery.</string>
+    <string name="camera_photo_not_added_gallery">The photo could not be added to the form. A copy is in your phone\'s gallery.</string>
     <string name="camera_photo_description">Photo %1$d</string>
     <string name="barcode_permission_body">Allow the camera to scan a barcode for this question.</string>
     <string name="barcode_hint">Point the camera at the code. It is read by itself.</string>

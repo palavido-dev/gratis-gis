@@ -46,15 +46,16 @@ interface PhotoResultHolder {
   /**
    * Append a photo to a question, but only while the form of [recordKey] is the one open: every record shares its
    * question keys, so a photo that finishes saving after its form closed must never reach another record's form.
-   * False when it was not added.
+   * Also refused for a shot [awaitShots] gave up on, because the form has gone on without it. False when it was
+   * not added.
    */
-  fun addIfOpen(recordKey: String, questionKey: String, blobId: String): Boolean
+  fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean
 
-  /** A shot for this record's form has started (the shutter was pressed). Every start is paired with an end. */
-  fun shotStarted(recordKey: String)
+  /** A shot for this record's form has started (the shutter was pressed). Every start is paired with an end of the same shot. */
+  fun shotStarted(recordKey: String): Long
 
   /** That shot is over: its photo reached the list, or it failed. */
-  fun shotEnded(recordKey: String)
+  fun shotEnded(recordKey: String, shot: Long)
 
   /** How many shots of this record are still being captured or saved. */
   fun pendingShots(recordKey: String): Int
@@ -107,29 +108,39 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
     if (open == recordKey) open = null
   }
 
-  override fun addIfOpen(recordKey: String, questionKey: String, blobId: String): Boolean {
-    if (open != recordKey) return false
+  override fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean {
+    if (open != recordKey || shot in abandoned) return false
     add(questionKey, blobId)
     return true
   }
 
-  private val pending = MutableStateFlow<Map<String, Int>>(emptyMap())
+  private val pending = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
+  private val abandoned = java.util.Collections.synchronizedSet(HashSet<Long>())
+  private val nextShot = java.util.concurrent.atomic.AtomicLong(1)
 
-  override fun shotStarted(recordKey: String) {
-    pending.update { it + (recordKey to (it[recordKey] ?: 0) + 1) }
+  override fun shotStarted(recordKey: String): Long {
+    val shot = nextShot.getAndIncrement()
+    pending.update { it + (recordKey to (it[recordKey].orEmpty() + shot)) }
+    return shot
   }
 
-  override fun shotEnded(recordKey: String) {
+  override fun shotEnded(recordKey: String, shot: Long) {
+    abandoned.remove(shot)
     pending.update { all ->
-      val n = (all[recordKey] ?: 0) - 1
-      if (n <= 0) all - recordKey else all + (recordKey to n)
+      val left = all[recordKey].orEmpty() - shot
+      if (left.isEmpty()) all - recordKey else all + (recordKey to left)
     }
   }
 
-  override fun pendingShots(recordKey: String): Int = pending.value[recordKey] ?: 0
+  override fun pendingShots(recordKey: String): Int = pending.value[recordKey]?.size ?: 0
 
-  override suspend fun awaitShots(recordKey: String, timeoutMs: Long): Boolean =
-    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.first { (it[recordKey] ?: 0) == 0 } } != null
+  override suspend fun awaitShots(recordKey: String, timeoutMs: Long): Boolean {
+    val done = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.first { it[recordKey].isNullOrEmpty() } } != null
+    // The form goes on without the shots still running: they are sealed, so none of them is added once the record
+    // has been sent, and each is removed and the person told instead.
+    if (!done) abandoned.addAll(pending.value[recordKey].orEmpty())
+    return done
+  }
 }
 
 /**

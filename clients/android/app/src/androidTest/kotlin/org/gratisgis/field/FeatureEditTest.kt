@@ -773,6 +773,22 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNothingMore() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val vm = openEditModel(null)
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    // Voice "done" said twice calls submit twice, with no button between them.
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit {}
+      vm.submit {}
+    }
+    flow.waitFor(what = "the update queued") { queue().any { it.op == "update" } }
+    Thread.sleep(1_500)
+    assertEquals("one update, not two", 1, queue().count { it.op == "update" })
+  }
+
+  @Test
   fun anEditOpenedFreshDropsAPhotoLeftByAnEditThatWasNeverSaved() {
     openMap(FieldFlow.NO_PHOTO_FORM)
     val held = heldAttachment()

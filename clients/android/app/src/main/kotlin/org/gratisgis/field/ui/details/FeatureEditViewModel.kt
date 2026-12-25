@@ -367,6 +367,9 @@ class FeatureEditViewModel(
     _state.update { if (it.message == note) it.copy(message = null) else it }
   }
 
+  /** A submit is under way, from the moment it is asked for: a second one (voice "done" said twice) and a leave wait for it to end. */
+  @Volatile private var submitting = false
+
   /** The record whose form this is, once it has opened. */
   private var openedRecord: String? = null
 
@@ -695,6 +698,8 @@ class FeatureEditViewModel(
 
   /** Leave without saving: the photos taken for this edit go. */
   fun leave(onDone: () -> Unit) {
+    // A submit under way ends the screen itself; a leave beside it would write the draft while the record is sent.
+    if (submitting) return
     viewModelScope.launch {
       waitForShots()
       closed = true
@@ -739,6 +744,8 @@ class FeatureEditViewModel(
   fun submit(onDone: () -> Unit) {
     val s = session ?: return
     val feature = loaded ?: return
+    if (submitting) return
+    submitting = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
       try {
@@ -843,6 +850,7 @@ class FeatureEditViewModel(
         saving = false
         _state.update { it.copy(message = t.message ?: t.toString()) }
       } finally {
+        submitting = false
         _state.update { it.copy(busy = false) }
       }
     }

@@ -639,6 +639,9 @@ class FormCaptureViewModel(
     _state.update { if (it.message == note) it.copy(message = null) else it }
   }
 
+  /** A submit is under way, from the moment it is asked for: a second one (voice "done" said twice) and a leave wait for it to end. */
+  @Volatile private var submitting = false
+
   /** The record whose form this is, once it has opened. */
   private var openedRecord: String? = null
 
@@ -870,6 +873,8 @@ class FormCaptureViewModel(
   }
 
   fun leave(onDone: () -> Unit) {
+    // A submit under way ends the screen itself; a leave beside it would write the draft while the record is sent.
+    if (submitting) return
     viewModelScope.launch {
       waitForShots()
       // Under answerLock, like submit(): an answer still in the engine call finishes first, so
@@ -888,6 +893,8 @@ class FormCaptureViewModel(
   /** Throw the feature away: its draft, its photos and the answers. The caller has confirmed. */
   fun discard(onDone: () -> Unit) {
     viewModelScope.launch {
+      // A photo still being saved goes with the rest.
+      waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
       photoWatch?.cancel()
@@ -919,6 +926,8 @@ class FormCaptureViewModel(
   /** [onRefused] hears every refused save (errors on the form, or the screen message), each time, for voice to speak. */
   fun submit(onDone: () -> Unit, onRefused: (errors: Map<String, String>, message: String?) -> Unit = { _, _ -> }) {
     val s = session ?: return
+    if (submitting) return
+    submitting = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
       try {
@@ -1038,6 +1047,7 @@ class FormCaptureViewModel(
         _state.update { it.copy(message = m) }
         onRefused(emptyMap(), m)
       } finally {
+        submitting = false
         _state.update { it.copy(busy = false) }
       }
     }

@@ -201,7 +201,7 @@ fun CameraScreen(
     leaveBlocked = true
     problem = null
     // The form of this record waits for this shot before it submits or closes.
-    results.shotStarted(target.recordKey)
+    val shot = results.shotStarted(target.recordKey)
     try {
     capture.takePicture(
       ContextCompat.getMainExecutor(context),
@@ -225,7 +225,7 @@ fun CameraScreen(
             fun endShot() {
               if (!shotOver) {
                 shotOver = true
-                results.shotEnded(target.recordKey)
+                results.shotEnded(target.recordKey, shot)
               }
             }
             try {
@@ -233,7 +233,7 @@ fun CameraScreen(
               if (frame == null) error("no frame")
               val saved = saver.save(target, account, frame, rotation, fixes.current(), copyToGallery = false)
               // The photo reaches the form first. Only a form that is still the record's own gets it.
-              if (results.addIfOpen(target.recordKey, target.questionKey, saved.id)) {
+              if (results.addIfOpen(shot, target.recordKey, target.questionKey, saved.id)) {
                 endShot()
                 shots += 1
                 saver.copyToGallery(saved)
@@ -268,12 +268,12 @@ fun CameraScreen(
           if (!screenShown.get()) android.widget.Toast.makeText(appContext, R.string.camera_save_failed, android.widget.Toast.LENGTH_LONG).show()
           capturing = false
           leaveBlocked = false
-          results.shotEnded(target.recordKey)
+          results.shotEnded(target.recordKey, shot)
         }
       },
     )
     } catch (t: Throwable) {
-      results.shotEnded(target.recordKey)
+      results.shotEnded(target.recordKey, shot)
       capturing = false
       leaveBlocked = false
       problem = R.string.camera_save_failed
