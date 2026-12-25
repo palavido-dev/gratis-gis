@@ -38,6 +38,27 @@ public readonly record struct SourceMarkers(string? Before, string? After, DateT
     }
 }
 
+/// <summary>
+/// An order-independent digest of rows as they stream by: the row count and the sum, modulo 2 to the 256, of a SHA-256 of each row's id and two hashes.
+/// It holds a few numbers, never the rows, so a second read of a big layer costs no memory.
+/// </summary>
+public sealed class MarkerDigest
+{
+    private System.Numerics.BigInteger _sum;
+    private long _count;
+    private static readonly System.Numerics.BigInteger Mod = System.Numerics.BigInteger.One << 256;
+
+    public void Add(RowHashPair r)
+    {
+        var text = RowComparison.NormalizeId(r.Id) + "|" + r.Attr + "|" + r.Geom;
+        var h = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));
+        _sum = (_sum + new System.Numerics.BigInteger(h, isUnsigned: true, isBigEndian: true)) % Mod;
+        _count++;
+    }
+
+    public string Result() => _count + ":" + _sum.ToString("x");
+}
+
 public sealed record ComparisonReport(
     int SourceRows,
     int PortalRows,
@@ -58,6 +79,25 @@ public sealed record ComparisonReport(
 
     /// <summary>The largest distance, in metres, between paired vertices found while checking shapes. Null when no shape was measured.</summary>
     public double? LargestShapeDifferenceMeters { get; init; }
+
+    /// <summary>Fields the check leaves out on purpose, by name (for the "not part of this check" block).</summary>
+    public IReadOnlyList<string> LeftOutFields { get; init; } = Array.Empty<string>();
+
+    /// <summary>What a match here says nothing about. Always part of the report, so "all rows match" never stands alone.</summary>
+    public IReadOnlyList<string> NotPartOfCheck()
+    {
+        var left = LeftOutFields.Count == 0 ? "none" : string.Join(", ", LeftOutFields);
+        return new[]
+        {
+            "Not part of this check:",
+            "  Photos and other attachments (the attachment result is the check for files).",
+            "  Related records (rows in other tables).",
+            "  Z and M values (a shape that has them is not compared).",
+            "  True curves (not compared yet).",
+            $"  Fields left out on purpose: {left}.",
+            "  Yes/no and pick-many fields (they cannot be compared; the check stops when a layer has one).",
+        };
+    }
 
     /// <summary>Shown before the check starts.</summary>
     public const string AskNoEdits = "Please do not edit the source layer, or the layer in GratisGIS, while the check runs.";
@@ -91,6 +131,7 @@ public sealed record ComparisonReport(
         if (CannotCompare.Count > 0) l.Add($"{CannotCompare.Count} row(s) cannot be compared (a value does not fit, or a shape cannot be hashed). They are not counted as matching.");
         if (ShapeToCheck.Count > 0) l.Add($"{ShapeToCheck.Count} row(s) match on their values and need their shapes checked vertex by vertex.");
         l.AddRange(IgnoredByDesign);
+        l.AddRange(NotPartOfCheck());
         l.Add(UndoneEditNote);
         return l;
     }
