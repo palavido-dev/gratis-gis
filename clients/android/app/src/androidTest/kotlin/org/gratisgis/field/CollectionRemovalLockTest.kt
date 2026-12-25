@@ -14,8 +14,12 @@ import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.CollectionEntity
+import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.feature.offline.CollectionRemoval
+import org.gratisgis.field.feature.offline.RevokeClear
 import org.gratisgis.field.feature.sync.OfflineDownloader
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,5 +85,70 @@ class CollectionRemovalLockTest {
     assertTrue(removed.await())
     assertNull("the copy is gone once the download has finished", db.collections().get("c1"))
     assertEquals(emptyList<String>(), db.layers().forCollection("c1").map { it.layerKey })
+  }
+
+  private fun draft() = DraftEntity(
+    id = "d1", collectionId = "c1", formId = "f1", layerKey = "points", dataLayerId = "dl1", responseJson = "{}",
+    updatedAt = "2026-12-25T10:05:00Z", ownerUserId = "u1", portal = "p",
+  )
+
+  private fun queuedRow() = QueueEntity(
+    id = "q1", collectionId = "c1", op = "insert", dataLayerId = "dl1", layerKey = "points", globalId = "g1",
+    geometryJson = null, propertiesJson = "{}", queuedAt = "2026-12-25T10:00:00Z", schemaHash = "h", syncStatus = "pending",
+    failureJson = null, lastAttemptAt = null, retryCount = null, ownerUserId = "u1", portal = "p",
+  )
+
+  @Test
+  fun aDraftSavedDuringTheWaitIsNotDeletedWithoutAsking() = runBlocking {
+    db.collections().upsert(collection())
+    val confirmed = removal.preview(scope, "c1")
+    assertFalse(confirmed.losesWork)
+    val downloadRunning = CompletableDeferred<Unit>()
+    val downloadMayFinish = CompletableDeferred<Unit>()
+    val download = launch(Dispatchers.IO) {
+      OfflineDownloader.withCollectionLock("c1") {
+        downloadRunning.complete(Unit)
+        downloadMayFinish.await()
+      }
+    }
+    downloadRunning.await()
+
+    val result = async(Dispatchers.IO) { removal.removeConfirmed(scope, "c1", confirmed) }
+    delay(300)
+    // The person saves a draft on the map while the removal waits for the download.
+    db.drafts().upsert(draft())
+    downloadMayFinish.complete(Unit)
+    download.join()
+
+    assertEquals(CollectionRemoval.Result.MoreToLose, result.await())
+    assertNotNull("nothing was removed", db.collections().get("c1"))
+    assertEquals(listOf("d1"), db.drafts().forCollection("c1").map { it.id })
+  }
+
+  @Test
+  fun theSignOutClearWaitsForARunningDownloadToo() = runBlocking {
+    db.collections().upsert(collection())
+    db.queue().upsert(queuedRow())
+    db.features().insertAll(listOf(FeatureEntity("c1", "dl1", "points", "g1", "{}", "2026-12-25T10:00:00Z")))
+    val downloadRunning = CompletableDeferred<Unit>()
+    val downloadMayFinish = CompletableDeferred<Unit>()
+    val download = launch(Dispatchers.IO) {
+      OfflineDownloader.withCollectionLock("c1") {
+        downloadRunning.complete(Unit)
+        downloadMayFinish.await()
+      }
+    }
+    downloadRunning.await()
+
+    val held = async(Dispatchers.IO) { RevokeClear(db, BlobStore(db, root)).clearSynced(scope, "portal.example", false, 1L) }
+    delay(500)
+    assertFalse("the clear waits while the download holds the lock", held.isCompleted)
+    assertEquals("the downloaded records are still there", 1, db.features().forLayer("c1", "dl1", "points").size)
+
+    downloadMayFinish.complete(Unit)
+    download.join()
+    assertEquals(1, held.await()?.edits)
+    assertEquals("the records are cleared once the download is done", 0, db.features().forLayer("c1", "dl1", "points").size)
+    assertNotNull("the collection stays, with its unsent work", db.collections().get("c1"))
   }
 }
