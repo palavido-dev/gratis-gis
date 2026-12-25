@@ -63,6 +63,25 @@ data class ClearingMarker(
 
   companion object {
     fun decode(text: String?): ClearingMarker? = text?.let { runCatching { Json.decodeFromString<ClearingMarker>(it) }.getOrNull() }
+
+    /**
+     * Every account still to clear. Stored as a list; a marker saved by an older version (one object) is read as a
+     * list of one, so a clear cut short by an update is still finished.
+     */
+    fun decodeAll(text: String?): List<ClearingMarker> {
+      if (text.isNullOrBlank()) return emptyList()
+      runCatching { Json.decodeFromString<List<ClearingMarker>>(text) }.getOrNull()?.let { return it }
+      return listOfNotNull(decode(text))
+    }
+
+    fun encodeAll(list: List<ClearingMarker>): String? = if (list.isEmpty()) null else Json.encodeToString(list)
+
+    /** One marker per account: a second revocation of the same account replaces the first, a different account is added. */
+    fun add(list: List<ClearingMarker>, marker: ClearingMarker): List<ClearingMarker> =
+      list.filterNot { it.userId == marker.userId && it.portal == marker.portal } + marker
+
+    /** Only the marker a clear finished: one added while it ran stays. */
+    fun drop(list: List<ClearingMarker>, marker: ClearingMarker): List<ClearingMarker> = list.filterNot { it == marker }
   }
 }
 
