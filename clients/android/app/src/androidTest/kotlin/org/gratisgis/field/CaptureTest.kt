@@ -7,7 +7,6 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -53,7 +52,7 @@ import org.junit.runner.RunWith
 class CaptureTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
@@ -69,7 +68,7 @@ class CaptureTest {
   private fun waitFor(timeoutMs: Long = 45_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
+      compose.fieldSettle()
       if (condition()) return
       Thread.sleep(250)
     }
@@ -94,7 +93,7 @@ class CaptureTest {
     // The collection page is taller than the screen, so a control can sit below the fold.
     runCatching { compose.onNodeWithTag(tag).performScrollTo() }
     compose.onNodeWithTag(tag).performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
   }
 
   /** The form opens at half height over the map; open it fully, as a person would drag it. */
@@ -103,7 +102,7 @@ class CaptureTest {
   private fun tapWhenEnabled(tag: String) {
     waitFor(what = "$tag enabled") { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() && enabled(tag) }
     compose.onNodeWithTag(tag).performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
   }
 
   private fun resource(name: String): String =
@@ -174,7 +173,7 @@ class CaptureTest {
   private fun submitForm() {
     waitForTag("form.submit")
     compose.onNodeWithTag("form.submit").performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
   }
 
   private fun waitForQueued(count: Int): List<QueueEntity> {
@@ -247,7 +246,7 @@ class CaptureTest {
   fun idleMapShowsTheAddButtonAndTheBannerWaitingForAFix() {
     openMap()
     waitForTag("capture.gps_banner")
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("1d-idle")
   }
 
@@ -306,7 +305,7 @@ class CaptureTest {
       fix(gps, lat, lon)
       tapWhenEnabled("capture.vertex_gps")
     }
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("1e-mid-line")
     tap("capture.finish")
     submitForm()
@@ -326,7 +325,7 @@ class CaptureTest {
       fix(gps, lat, lon)
       tapWhenEnabled("capture.vertex_gps")
     }
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("1e-mid-polygon")
     tap("capture.finish")
     submitForm()
@@ -350,7 +349,7 @@ class CaptureTest {
     tap("capture.finish")
     waitForTag("capture.problem")
     assertTrue(queued().isEmpty())
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("1e-polygon-crosses-itself")
     // Undo the last vertex: three are a plain triangle.
     tap("capture.undo")
@@ -378,7 +377,7 @@ class CaptureTest {
     val (lon, lat) = lonLat(g["coordinates"]!!)
     assertEquals(centre.lon, lon, 1e-9)
     assertEquals(centre.lat, lat, 1e-9)
-    compose.waitForIdle()
+    compose.fieldSettle()
   }
 
   @Test
@@ -486,7 +485,7 @@ class CaptureTest {
     Screenshots.captureScreen("1f-form-over-map")
     expandForm()
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
-    compose.waitForIdle()
+    compose.fieldSettle()
     submitForm()
     val row = waitForQueued(1).single()
     val p = props(row)
@@ -539,7 +538,7 @@ class CaptureTest {
     expandForm()
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
-    compose.waitForIdle()
+    compose.fieldSettle()
     // Nothing is asked: the form closes and the feature waits as a draft.
     tap("form.back")
     waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
@@ -575,7 +574,7 @@ class CaptureTest {
     tap("capture.gps_banner")
     waitForTag("capture.settings")
     assertTrue(compose.onAllNodesWithText("Precise location is needed", substring = true).fetchSemanticsNodes().isNotEmpty())
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("1d-approximate-explained")
     tap("capture.settings.not_now")
     waitFor(what = "the explanation to close") { compose.onAllNodesWithTag("capture.settings").fetchSemanticsNodes().isEmpty() }
@@ -595,7 +594,7 @@ class CaptureTest {
     gps.emit(38.3582, -81.6349, accuracyM = 14.0)
     waitForTag("capture.averaging_none")
     assertTrue(enabled("capture.accept_now"))
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("1e-averaging-skipped")
   }
 

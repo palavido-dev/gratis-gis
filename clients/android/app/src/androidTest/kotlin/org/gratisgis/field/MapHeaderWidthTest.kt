@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,7 +27,7 @@ import org.junit.runner.RunWith
 class MapHeaderWidthTest {
 
   @get:Rule
-  val compose = createComposeRule()
+  val compose = fieldComposeRule()
 
   private fun render(widthDp: Int, name: String) {
     compose.setContent {

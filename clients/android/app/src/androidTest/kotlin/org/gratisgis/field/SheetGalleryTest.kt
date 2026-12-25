@@ -4,7 +4,6 @@ package org.gratisgis.field
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +27,7 @@ import org.junit.runner.RunWith
 class SheetGalleryTest {
 
   @get:Rule
-  val compose = createComposeRule()
+  val compose = fieldComposeRule()
 
   private fun show(dark: Boolean) {
     compose.setContent { GratisGISFieldTheme(darkTheme = dark) { SheetGallery() } }
@@ -40,7 +39,7 @@ class SheetGalleryTest {
     show(dark = false)
     Screenshots.captureScreen("sheet-light-half")
     compose.onNodeWithContentDescription("Sheet handle").performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("sheet-light-full")
   }
 
@@ -49,7 +48,7 @@ class SheetGalleryTest {
     show(dark = true)
     Screenshots.captureScreen("sheet-dark-half")
     compose.onNodeWithContentDescription("Sheet handle").performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("sheet-dark-full")
   }
 
@@ -59,9 +58,9 @@ class SheetGalleryTest {
     val handle = compose.onNodeWithContentDescription("Sheet handle")
     handle.assertHeightIsAtLeast(48.dp)
     handle.performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     handle.performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     compose.onNodeWithText("Submit").assertIsDisplayed()
   }
 
