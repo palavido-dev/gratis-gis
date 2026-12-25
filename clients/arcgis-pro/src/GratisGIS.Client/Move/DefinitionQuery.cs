@@ -116,10 +116,19 @@ public static class DefinitionQueryTranslator
 /// sets of the same size do not pass. <paramref name="Where"/> is the rewritten where clause both sides were measured with; the plan requires it to be
 /// the one it would set.
 /// </summary>
-public sealed record QueryProof(string Where, long SourceWith, long SourceWithout, string SourceDigest, long PortalWith, long PortalWithout, string PortalDigest)
+public sealed record QueryProof(string Where, long SourceWith, long SourceWithout, string SourceDigest, long PortalWith, long PortalWithout, string PortalDigest, string SourceWhere = "")
 {
     public bool Equal => SourceWith >= 0 && SourceWithout >= 0 && SourceWith == PortalWith && SourceWithout == PortalWithout
         && SourceDigest.Length > 0 && string.Equals(SourceDigest, PortalDigest, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Equal rows are a proof of the rewrite only when today's rows can tell a right rewrite from a wrong one: the query must show some rows but not all of
+    /// them, on both sides. With none (or every row) a rewrite that always came out false, or always true, or a portal that answered a query it could not
+    /// run with an empty list, looks exactly the same.
+    /// </summary>
+    public bool Informative => SourceWith > 0 && PortalWith > 0 && SourceWith < SourceWithout && PortalWith < PortalWithout;
+
+    public bool Proven => Equal && Informative;
 
     /// <summary>A digest of a set of row ids: lowercase, sorted, one per line, SHA-256 as hex. The same on both sides, whatever order they were read in.</summary>
     public static string Digest(IEnumerable<string> ids)
