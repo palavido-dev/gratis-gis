@@ -31,13 +31,16 @@ final class EntryScreenUITests: FieldUITestCase {
         account.tap()
         let signOut = element("account.sign_out")
         XCTAssertTrue(waitFor(signOut, 20), "the account page did not open")
-        // On a short list the button can sit under the bar or off the screen: scroll to it, and tap its centre if it is still not
-        // reported as hittable.
-        for _ in 0..<4 where !signOut.isHittable { app.swipeUp() }
-        if signOut.isHittable { signOut.tap() } else { signOut.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        // The page slides in, so wait for the button to be tappable. If it never is, keep a picture and fail.
+        let tappableBy = Date().addingTimeInterval(15)
+        while !signOut.isHittable && Date() < tappableBy { Thread.sleep(forTimeInterval: 0.25) }
+        if !signOut.isHittable { shot("entry-sign-out-not-tappable") }
+        XCTAssertTrue(signOut.isHittable, "Sign out was not tappable on the account page after 15 seconds")
+        signOut.tap()
         // The confirmation's own Sign out button, the second one on screen.
         let confirm = app.buttons.matching(identifier: "Sign out").element(boundBy: 1)
-        if confirm.waitForExistence(timeout: 10) { confirm.tap() }
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the sign out confirmation did not open")
+        confirm.tap()
 
         let proceed = element("signin.continue")
         XCTAssertTrue(waitFor(proceed, 60), "Continue did not show after signing out")
