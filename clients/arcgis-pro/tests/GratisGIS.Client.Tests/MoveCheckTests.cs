@@ -130,6 +130,7 @@ public class MoveCheckTests
         Assert.Contains("one way", w.Title);
 
         Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = null }), Severity.Stop));
+        Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = 0 }), Severity.Stop));   // a custom system has no WKID: Pro says 0
         Assert.DoesNotContain("reproject", Codes(Ev(Clean()), Severity.Warning));
     }
 

@@ -169,7 +169,7 @@ public static class MoveCheck
             Stop("version-unreadable", "The Default version cannot be read", "The layer is versioned, and the add-in cannot open the Default version with this connection.", "Ask for a connection that can open the Default version.");
 
         // A layer with no way to name its own coordinate system cannot be moved safely.
-        if (f.HasGeometry && f.SourceWkid is null)
+        if (f.HasGeometry && f.SourceWkid is null or 0)
             Stop("no-coordinate-system", "The layer has no coordinate system", "Without one the shapes cannot be placed on the portal's map.", "Define the coordinate system in the geodatabase first.");
         else if (f.HasGeometry && f.SourceWkid is { } wkid && wkid != 4326)
         {
