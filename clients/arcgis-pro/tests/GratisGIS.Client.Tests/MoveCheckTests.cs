@@ -101,6 +101,25 @@ public class MoveCheckTests
         Assert.Contains("version-unreadable", Codes(bad, Severity.Stop));
     }
 
+    [Theory]
+    [InlineData(102100)]
+    [InlineData(3857)]
+    [InlineData(32617)]
+    public void A_projection_on_the_wgs84_datum_needs_no_transformation(int wkid)
+    {
+        var r = Ev(Clean() with { SourceWkid = wkid, SourceGeographicWkid = 4326 });
+        Assert.True(r.Ready);
+        Assert.DoesNotContain("transformation", Codes(r, Severity.Stop));
+        Assert.Contains("reproject-same-datum", Codes(r, Severity.Warning));
+    }
+
+    [Fact]
+    public void A_projection_on_another_or_unknown_datum_still_needs_one()
+    {
+        Assert.Contains("transformation", Codes(Ev(Clean() with { SourceWkid = 102113, SourceGeographicWkid = null }), Severity.Stop));
+        Assert.Contains("transformation", Codes(Ev(Clean() with { SourceWkid = 2231, SourceGeographicWkid = 4269 }), Severity.Stop));
+    }
+
     [Fact]
     public void A_transformation_with_no_datum_step_is_decided_by_the_layers_datum_and_asks_only_when_it_is_unknown()
     {
@@ -130,7 +149,10 @@ public class MoveCheckTests
         Assert.Contains("one way", w.Title);
 
         Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = null }), Severity.Stop));
-        Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = 0 }), Severity.Stop));   // a custom system has no WKID: Pro says 0
+        // A custom system has no WKID (Pro says 0): it exists, but has no code.
+        var custom = Ev(Clean() with { SourceWkid = 0 });
+        Assert.Contains("coordinate-system-no-code", Codes(custom, Severity.Stop));
+        Assert.DoesNotContain("no-coordinate-system", Codes(custom, Severity.Stop));
         Assert.DoesNotContain("reproject", Codes(Ev(Clean()), Severity.Warning));
     }
 

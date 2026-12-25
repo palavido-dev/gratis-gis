@@ -136,6 +136,7 @@ internal static class MoveCheckReader
                 HasZ = def.HasZ(),
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
+                SourceGeographicWkid = sr is null ? null : DatumRead.GeographicWkid(sr.Wkt),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 Attachments = attachments,

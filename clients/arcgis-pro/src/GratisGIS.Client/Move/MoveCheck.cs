@@ -169,11 +169,20 @@ public static class MoveCheck
             Stop("version-unreadable", "The Default version cannot be read", "The layer is versioned, and the add-in cannot open the Default version with this connection.", "Ask for a connection that can open the Default version.");
 
         // A layer with no way to name its own coordinate system cannot be moved safely.
-        if (f.HasGeometry && f.SourceWkid is null or 0)
+        if (f.HasGeometry && f.SourceWkid is null)
             Stop("no-coordinate-system", "The layer has no coordinate system", "Without one the shapes cannot be placed on the portal's map.", "Define the coordinate system in the geodatabase first.");
+        else if (f.HasGeometry && f.SourceWkid == 0)
+            Stop("coordinate-system-no-code", "The layer's coordinate system has no standard code",
+                "It is a custom system, so the add-in cannot tell GratisGIS which one it is, or pick a transformation for it.",
+                "Set the layer to a standard coordinate system (one with a code) in a copy, then run the check again.");
         else if (f.HasGeometry && f.SourceWkid is { } wkid && wkid != 4326)
         {
-            if (string.IsNullOrWhiteSpace(f.Transformation))
+            if (string.IsNullOrWhiteSpace(f.Transformation) && f.SourceGeographicWkid == 4326)
+                // A projection on the WGS 84 datum (Web Mercator, a WGS 84 UTM zone) is only a change of map projection: no datum step exists and nothing shifts.
+                Warn("reproject-same-datum", $"Shapes are converted to WGS 84 degrees (from coordinate system {wkid})",
+                    "The layer is on the WGS 84 datum already, so no datum transformation is needed and nothing shifts.",
+                    "Nothing to do.");
+            else if (string.IsNullOrWhiteSpace(f.Transformation))
                 Stop("transformation", $"No transformation is set from coordinate system {wkid} to WGS 84",
                     "A layer in this system needs a named transformation, or it can be a metre off. The portal stores WGS 84 and does not choose one itself.",
                     "Pick the transformation your organization uses and run the check again.");
