@@ -10,18 +10,30 @@ public sealed record SourceRow(string Id, IReadOnlyDictionary<string, object?> V
 /// </summary>
 public interface ISourceLayer
 {
-    /// <summary>Every row, read now. Called twice per check, before and after the portal is read.</summary>
-    Task<IReadOnlyList<SourceRow>> ReadRowsAsync(CancellationToken ct);
+    /// <summary>Every row, read now, one at a time. Called twice per check, before and after the portal is read.</summary>
+    IAsyncEnumerable<SourceRow> ReadRowsAsync(CancellationToken ct);
     /// <summary>The layer's latest edit date where it tracks edits, else null. Not every layer offers one.</summary>
     Task<DateTimeOffset?> LatestEditAsync(CancellationToken ct);
     /// <summary>True when the layer holds true curves, which cannot be checked until Pro's export is known to keep them.</summary>
     bool HasTrueCurves { get; }
+    /// <summary>From the layer's geometry type, never from its rows: a layer of points where no row has a shape yet is still a layer with shapes.</summary>
+    bool HasShapes { get; }
+    /// <summary>The source fields the check leaves out on purpose, by name, for the report.</summary>
+    IReadOnlyList<string> LeftOutFields { get; }
 }
 
 /// <summary>Settles the rows whose shape hashes differ: vertex by vertex. Null in a run means every such row stays waiting.</summary>
 public interface IShapeChecker
 {
     Task<IReadOnlyDictionary<string, ShapeResult>> CheckAsync(IReadOnlyList<string> ids, CancellationToken ct);
+}
+
+/// <summary>The result of one check: a report, or a plain line that it did not finish. Never both, never neither: an error, a cancel or an expired sign-in can not read as a match.</summary>
+public sealed record CheckOutcome(ComparisonReport? Report, string? DidNotFinish)
+{
+    public IReadOnlyList<string> Lines() => Report is not null
+        ? Report.Lines()
+        : new[] { "The check did not finish: " + DidNotFinish, "Nothing was compared, so nothing can be said about whether the layers match." };
 }
 
 /// <summary>
@@ -31,25 +43,80 @@ public interface IShapeChecker
 /// </summary>
 public sealed class CheckRun
 {
+    /// <summary>The most rows a check holds in memory for now. Above this the check is refused with a plain line until the real limit has been measured on the PC.</summary>
+    public const int MaxRows = 200_000;
+
     private readonly RowHashClient _portal;
     public CheckRun(RowHashClient portal) { _portal = portal; }
 
     /// <param name="kinds">The kind each field is hashed as, by field name: the source's own field types, asked of the portal as hints.</param>
     /// <param name="grid">The export's grid, needed when the layer has shapes.</param>
-    public async Task<ComparisonReport> RunAsync(
+    /// <param name="offsets">The time zone and the choices for dates in a gap or an overlap, from the Check screen. Needed for any layer with a date field.</param>
+    public async Task<CheckOutcome> RunAsync(
         ISourceLayer source, string itemId, string layerId, IReadOnlyDictionary<string, HashKind> kinds, Grid? grid,
-        IShapeChecker? shapes, CancellationToken ct = default)
+        OffsetWriter? offsets, IShapeChecker? shapes, CancellationToken ct = default)
     {
+        try
+        {
+            return new CheckOutcome(await RunCoreAsync(source, itemId, layerId, kinds, grid, offsets, shapes, ct).ConfigureAwait(false), null);
+        }
+        catch (OperationCanceledException)
+        {
+            return new CheckOutcome(null, "it was cancelled.");
+        }
+        catch (RowHashRefused e)
+        {
+            return new CheckOutcome(null, e.Message);
+        }
+        catch (Exception e)
+        {
+            return new CheckOutcome(null, e.Message.Length > 0 ? e.Message : "something went wrong.");
+        }
+    }
+
+    private async Task<ComparisonReport> RunCoreAsync(
+        ISourceLayer source, string itemId, string layerId, IReadOnlyDictionary<string, HashKind> kinds, Grid? grid,
+        OffsetWriter? offsets, IShapeChecker? shapes, CancellationToken ct)
+    {
+        // The field lists first: a mismatch is named here, not shown later as every row differing.
+        var (fields, hasGeometry, _) = await _portal.FieldsAsync(itemId, layerId, kinds, ct).ConfigureAwait(false);
+        var portalNames = fields.Where(f => f.Kind is not null).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var missing = kinds.Keys.Where(k => !portalNames.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var extra = portalNames.Where(n => !kinds.ContainsKey(n)).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        if (missing.Count > 0) throw new RowHashRefused("These fields are in the source and not in GratisGIS: " + string.Join(", ", missing) + ".");
+        if (extra.Count > 0) throw new RowHashRefused("These fields are in GratisGIS and not in the source (or were left out of the check on one side): " + string.Join(", ", extra) + ".");
+        if (source.HasShapes != hasGeometry)
+            throw new RowHashRefused(source.HasShapes
+                ? "The source layer has shapes and the layer in GratisGIS has none."
+                : "The layer in GratisGIS has shapes and the source layer has none.");
+        if (hasGeometry && grid is null) throw new RowHashRefused("This layer has shapes, so the grid of the export is needed.");
+
         var editBefore = await source.LatestEditAsync(ct).ConfigureAwait(false);
-        var first = await HashSourceAsync(source, kinds, grid, ct).ConfigureAwait(false);
-        var portal = await _portal.AllRowsAsync(itemId, layerId, kinds, grid, ct: ct).ConfigureAwait(false);
-        var second = await HashSourceAsync(source, kinds, grid, ct).ConfigureAwait(false);
+        var adapter = new SourceValueAdapter(offsets);
+        var hashed = kinds.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => new HashedField(k.Key, k.Value)).ToList();
+
+        var firstDigest = new MarkerDigest();
+        var sourceRows = new List<RowHashPair>();
+        await foreach (var r in source.ReadRowsAsync(ct).ConfigureAwait(false))
+        {
+            if (sourceRows.Count >= MaxRows) throw new RowHashRefused(TooMany("source"));
+            var pair = HashOne(adapter, hashed, grid, hasGeometry, r);
+            sourceRows.Add(pair);
+            firstDigest.Add(pair);
+        }
+
+        var portal = await _portal.AllRowsAsync(itemId, layerId, kinds, grid, maxRows: MaxRows, ct: ct).ConfigureAwait(false);
+
+        // The second read keeps nothing but its digest.
+        var secondDigest = new MarkerDigest();
+        var second = new SourceValueAdapter(offsets);
+        await foreach (var r in source.ReadRowsAsync(ct).ConfigureAwait(false))
+            secondDigest.Add(HashOne(second, hashed, grid, hasGeometry, r));
         var editAfter = await source.LatestEditAsync(ct).ConfigureAwait(false);
 
-        // A source with shapes against a portal layer without (or the other way) shows up as shape hashes that do not match, never as a match.
-        var forCompare = first;
-        var markers = new SourceMarkers(SourceMarkers.FromRows(forCompare.Rows), SourceMarkers.FromRows(second.Rows), editBefore, editAfter);
-        var report = RowComparison.Compare(forCompare.Rows, portal.Rows, source.HasTrueCurves, portal.Versions, markers, forCompare.Notes.Lines());
+        var markers = new SourceMarkers(firstDigest.Result(), secondDigest.Result(), editBefore, editAfter);
+        var report = RowComparison.Compare(sourceRows, portal.Rows, source.HasTrueCurves, portal.Versions, markers, adapter.Notes.Lines())
+            with { LeftOutFields = source.LeftOutFields };
         if (shapes is not null && report.ShapeToCheck.Count > 0)
         {
             var results = await shapes.CheckAsync(report.ShapeToCheck, ct).ConfigureAwait(false);
@@ -58,22 +125,13 @@ public sealed class CheckRun
         return report;
     }
 
-    private sealed record Hashed(IReadOnlyList<RowHashPair> Rows, AdaptNotes Notes, bool HasGeometry);
+    internal static string TooMany(string side) =>
+        $"The {side} layer has more than {MaxRows:N0} rows. Checking a layer that big is not available yet, because how much memory it needs has not been measured. Nothing was compared.";
 
-    private static async Task<Hashed> HashSourceAsync(ISourceLayer source, IReadOnlyDictionary<string, HashKind> kinds, Grid? grid, CancellationToken ct)
+    private static RowHashPair HashOne(SourceValueAdapter adapter, IReadOnlyList<HashedField> fields, Grid? grid, bool hasGeometry, SourceRow r)
     {
-        var rows = await source.ReadRowsAsync(ct).ConfigureAwait(false);
-        var adapter = new SourceValueAdapter(null);
-        var fields = kinds.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => new HashedField(k.Key, k.Value)).ToList();
-        // The layer has shapes when any row has one.
-        var withShapes = rows.Any(r => r.Wkb is not null);
-        var list = new List<RowHashPair>(rows.Count);
-        foreach (var r in rows)
-        {
-            var a = adapter.HashRow(fields, r.Values, r.Id);
-            var g = RowHash.HashGeometry(r.Wkb, grid, withShapes).Geom;
-            list.Add(new RowHashPair(r.Id, a.Why.Count > 0 || a.Attr.UnfitFields.Count > 0 ? RowHashes.Unfit : a.Attr.Attr, g));
-        }
-        return new Hashed(list, adapter.Notes, withShapes);
+        var a = adapter.HashRow(fields, r.Values, r.Id);
+        var g = RowHash.HashGeometry(r.Wkb, grid, hasGeometry).Geom;
+        return new RowHashPair(r.Id, a.Why.Count > 0 || a.Attr.UnfitFields.Count > 0 ? RowHashes.Unfit : a.Attr.Attr, g);
     }
 }
