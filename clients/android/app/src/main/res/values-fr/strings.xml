@@ -495,4 +495,5 @@
     <string name="collection_description_less">Afficher moins</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Vous pouvez quitter cet écran. Gardez GratisGIS ouvert jusqu\'à la fin du téléchargement.</string>
+    <string name="photo_saving">Enregistrement de la photo…</string>
 </resources>

@@ -93,11 +93,11 @@ class PhotoSaver(private val store: BlobStore, private val gallery: () -> Galler
     row
   }
 
-  /** The gallery copy of a saved photo, made on its own once the photo has reached the form. Never throws. */
-  suspend fun copyToGallery(row: BlobEntity) = withContext(Dispatchers.IO) {
+  /** The gallery copy of a saved photo, made on its own once the photo has reached the form. True only when a copy was really made. */
+  suspend fun copyToGallery(row: BlobEntity): Boolean = withContext(Dispatchers.IO) {
     runCatching {
-      gallery()?.copy(java.io.File(row.filePath), row.fileName, Instant.parse(row.capturedAt).toEpochMilli())
-    }
+      gallery()?.copy(java.io.File(row.filePath), row.fileName, Instant.parse(row.capturedAt).toEpochMilli()) == true
+    }.getOrDefault(false)
   }
 
   /** Rotate to upright and scale down. The source frame is left alone. */

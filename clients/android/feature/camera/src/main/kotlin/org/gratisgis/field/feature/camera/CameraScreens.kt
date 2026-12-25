@@ -106,11 +106,6 @@ fun CameraScreen(
    * away (a turn of the phone, the system closing it), and it still reaches the form and its draft.
    */
   saveScope: CoroutineScope = ShotSaveScope,
-  /**
-   * A photo finished saving after the form it was taken for had closed. Put it into that record's own kept draft or
-   * edit and say whether that worked: when it did not, the person is told the photo was not added.
-   */
-  onLateShot: suspend (PhotoTarget, BlobEntity) -> Boolean = { _, _ -> false },
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -205,6 +200,9 @@ fun CameraScreen(
     capturing = true
     leaveBlocked = true
     problem = null
+    // The form of this record waits for this shot before it submits or closes.
+    results.shotStarted(target.recordKey)
+    try {
     capture.takePicture(
       ContextCompat.getMainExecutor(context),
       object : ImageCapture.OnImageCapturedCallback() {
@@ -222,19 +220,33 @@ fun CameraScreen(
           capturing = false
           leaveBlocked = false
           saveScope.launch {
+            // The form stops waiting the moment the photo is in it (or is known not to go in), not when the gallery copy is made.
+            var shotOver = false
+            fun endShot() {
+              if (!shotOver) {
+                shotOver = true
+                results.shotEnded(target.recordKey)
+              }
+            }
             try {
               CameraTestHooks.beforeSave?.invoke()
               if (frame == null) error("no frame")
               val saved = saver.save(target, account, frame, rotation, fixes.current(), copyToGallery = false)
-              // The photo reaches the form first. Only a form that is still the record's own gets it: a late photo goes
-              // to the kept draft or edit of the record it was taken for, or the person is told it was not added.
+              // The photo reaches the form first. Only a form that is still the record's own gets it.
               if (results.addIfOpen(target.recordKey, target.questionKey, saved.id)) {
+                endShot()
                 shots += 1
-              } else if (!onLateShot(target, saved)) {
-                problem = R.string.camera_photo_not_added
-                android.widget.Toast.makeText(appContext, R.string.camera_photo_not_added, android.widget.Toast.LENGTH_LONG).show()
+                saver.copyToGallery(saved)
+              } else {
+                endShot()
+                // The form of this record was closed before the photo was ready, and it must never go into another
+                // record's form. Say so, and say what is true about the photo.
+                val copied = saver.copyToGallery(saved)
+                runCatching { store.delete(saved.id) }
+                val text = if (copied) R.string.camera_photo_not_added_gallery else R.string.camera_photo_not_added
+                problem = text
+                android.widget.Toast.makeText(appContext, text, android.widget.Toast.LENGTH_LONG).show()
               }
-              saver.copyToGallery(saved)
             } catch (t: Throwable) {
               if (t is kotlinx.coroutines.CancellationException) throw t
               problem = R.string.camera_save_failed
@@ -244,6 +256,7 @@ fun CameraScreen(
               if (!screenShown.get()) android.widget.Toast.makeText(appContext, R.string.camera_save_failed, android.widget.Toast.LENGTH_LONG).show()
             } finally {
               saving = false
+              endShot()
             }
           }
         }
@@ -255,9 +268,16 @@ fun CameraScreen(
           if (!screenShown.get()) android.widget.Toast.makeText(appContext, R.string.camera_save_failed, android.widget.Toast.LENGTH_LONG).show()
           capturing = false
           leaveBlocked = false
+          results.shotEnded(target.recordKey)
         }
       },
     )
+    } catch (t: Throwable) {
+      results.shotEnded(target.recordKey)
+      capturing = false
+      leaveBlocked = false
+      problem = R.string.camera_save_failed
+    }
   }
 
   fun delete(id: String) {

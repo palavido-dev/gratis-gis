@@ -618,6 +618,27 @@ class FormCaptureViewModel(
     }
   }
 
+  /**
+   * A shot of this record may still be on its way to the form (the person came back from the camera and pressed Submit
+   * or Back at once). Wait for it, for at most ten seconds, so the photo arrives in an open form and goes with the
+   * record or into its draft. Normally this takes well under a second.
+   */
+  private suspend fun waitForShots() {
+    val s = session ?: return
+    val record = openedRecord ?: return
+    if (app.photoResults.pendingShots(record) == 0) return
+    val note = app.getString(org.gratisgis.field.R.string.photo_saving)
+    _state.update { it.copy(message = note) }
+    app.photoResults.awaitShots(record, PHOTO_WAIT_MS)
+    // The form follows the list in its own time: let it take what arrived.
+    kotlinx.coroutines.withTimeoutOrNull(2_000) {
+      while (s.blobIds.any { q -> AnswerCodec.toBlobIds(_state.value.snapshot.response[q]) != app.photoResults.photos.value[q].orEmpty() }) {
+        kotlinx.coroutines.delay(20)
+      }
+    }
+    _state.update { if (it.message == note) it.copy(message = null) else it }
+  }
+
   /** The record whose form this is, once it has opened. */
   private var openedRecord: String? = null
 
@@ -850,6 +871,7 @@ class FormCaptureViewModel(
 
   fun leave(onDone: () -> Unit) {
     viewModelScope.launch {
+      waitForShots()
       // Under answerLock, like submit(): an answer still in the engine call finishes first, so
       // the draft written on the way out holds the last thing typed.
       runCatching { answerLock.withLock { persist() } }
@@ -900,6 +922,7 @@ class FormCaptureViewModel(
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
       try {
+        waitForShots()
         val owner = scope ?: error("Signed out")
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> {
@@ -1106,3 +1129,6 @@ class FormCaptureViewModel(
     return null
   }
 }
+
+/** How long a form waits for a shot still being saved before it submits or closes anyway. */
+private const val PHOTO_WAIT_MS = 10_000L

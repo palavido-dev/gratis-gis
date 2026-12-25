@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.camera
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
 /**
@@ -48,6 +49,21 @@ interface PhotoResultHolder {
    * False when it was not added.
    */
   fun addIfOpen(recordKey: String, questionKey: String, blobId: String): Boolean
+
+  /** A shot for this record's form has started (the shutter was pressed). Every start is paired with an end. */
+  fun shotStarted(recordKey: String)
+
+  /** That shot is over: its photo reached the list, or it failed. */
+  fun shotEnded(recordKey: String)
+
+  /** How many shots of this record are still being captured or saved. */
+  fun pendingShots(recordKey: String): Int
+
+  /**
+   * Wait until no shot of this record is pending, for at most [timeoutMs]. True when none is pending. The form calls
+   * this before it submits or closes, so a photo just taken arrives in an open form.
+   */
+  suspend fun awaitShots(recordKey: String, timeoutMs: Long): Boolean
 }
 
 /** The holder `:app` keeps for the process. */
@@ -96,6 +112,24 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
     add(questionKey, blobId)
     return true
   }
+
+  private val pending = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+  override fun shotStarted(recordKey: String) {
+    pending.update { it + (recordKey to (it[recordKey] ?: 0) + 1) }
+  }
+
+  override fun shotEnded(recordKey: String) {
+    pending.update { all ->
+      val n = (all[recordKey] ?: 0) - 1
+      if (n <= 0) all - recordKey else all + (recordKey to n)
+    }
+  }
+
+  override fun pendingShots(recordKey: String): Int = pending.value[recordKey] ?: 0
+
+  override suspend fun awaitShots(recordKey: String, timeoutMs: Long): Boolean =
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.first { (it[recordKey] ?: 0) == 0 } } != null
 }
 
 /**

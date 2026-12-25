@@ -167,32 +167,68 @@ class PhotoCaptureTest {
     assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
   }
 
+  private fun blobs() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+
   @Test
-  fun aPhotoSavedAfterItsFormClosedGoesToThatRecordsDraftAndNotToTheNextForm() {
+  fun submitPressedWhileTheSaveIsHeldWaitsAndSendsTheRecordWithItsPhoto() {
     openPhotoForm()
     val held = HeldSave()
     openCameraAndShoot(held)
     compose.onNodeWithTag("camera.done").performClick()
     waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
 
-    // Record A's form closes (its placed point is a draft), then record B's opens, and only then does A's save end.
-    compose.onNodeWithTag("form.back").performClick()
-    waitFor(what = "the form to close") { !hasTag("capture.form") }
-    val draftA = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
-    flow.placePointAtCrosshair()
-    waitFor(what = "form B") { hasTag("form.submit") }
+    compose.onNodeWithTag("form.submit").performClick()
+    // Nothing is queued while the photo is still being saved.
+    Thread.sleep(1_500)
+    assertTrue("the record waits for the photo", runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
     held.release.complete(Unit)
 
-    waitFor(what = "the photo row") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
-    val photo = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
-    assertEquals("the file belongs to A", draftA.id, photo.globalId)
-    waitFor(what = "A's draft to name the photo") {
-      runBlocking(Dispatchers.IO) { app.db.drafts().get(draftA.id) }?.responseJson?.contains(photo.id) == true
+    waitFor(what = "record queued") {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
     }
-    assertFalse("B's form does not show it", hasTag("form.photo.photo.${photo.id}"))
-    val draftB = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single { it.id != draftA.id }
-    assertFalse("B's draft does not name it", draftB.responseJson.contains(photo.id))
-    assertFalse("the app-wide list does not hold it", app.photoResults.photos.value.values.any { photo.id in it })
+    val row = blobs().single()
+    assertEquals("released with the record", BlobStates.PENDING, row.state)
+    assertEquals("one record", 1, runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.size)
+  }
+
+  @Test
+  fun leavingTheFormDuringAHeldSaveKeepsThePhotoInTheDraft() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    compose.onNodeWithTag("form.back").performClick()
+    Thread.sleep(1_000)
+    assertTrue("the form waits for the photo", hasTag("capture.form"))
+    held.release.complete(Unit)
+    waitFor(what = "the form to close") { !hasTag("capture.form") }
+
+    val photo = blobs().single()
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
+    assertTrue("the draft names the photo", draft.responseJson.contains(photo.id))
+    assertEquals(draft.id, photo.globalId)
+  }
+
+  @Test
+  fun aSaveThatTakesLongerThanTheWaitGivesTheMessageAndWritesNothingElsewhere() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    // The form gives up waiting after ten seconds and goes on without the photo.
+    compose.onNodeWithTag("form.back").performClick()
+    waitFor(timeoutMs = 30_000, what = "the form to close after the wait") { !hasTag("capture.form") }
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
+    held.release.complete(Unit)
+
+    waitFor(what = "the late photo to be removed") { blobs().isEmpty() }
+    assertEquals("the draft is as it was", draft.responseJson, runBlocking(Dispatchers.IO) { app.db.drafts().get(draft.id) }!!.responseJson)
+    assertTrue("the app-wide list holds nothing", app.photoResults.photos.value.values.all { it.isEmpty() })
+    assertTrue("nothing was queued", runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
   }
 
   @Test
