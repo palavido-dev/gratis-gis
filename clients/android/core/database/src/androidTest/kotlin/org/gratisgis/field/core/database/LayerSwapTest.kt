@@ -3,6 +3,7 @@ package org.gratisgis.field.core.database
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -45,11 +46,15 @@ class LayerSwapTest {
   @Test
   fun anUpdateThatFailsPartWayLeavesTheOldLayersAndRows() = runBlocking {
     db.replaceLayers("c1", listOf(layer("a", "Old")), listOf(form("links", "old")))
-    // Two layers with one key cannot both be saved (the primary key): the swap fails after the old rows went.
+    // The swap joins an outer transaction that fails right after it, the way a download that stops after the swap
+    // (or a kill, or a full disk) would: nothing of the new set may remain.
     try {
-      db.replaceLayers("c1", listOf(layer("b", "New"), layer("b", "Twin")), listOf(form("links", "new")))
-      fail("the swap should have failed")
-    } catch (_: Exception) {
+      db.withTransaction {
+        db.replaceLayers("c1", listOf(layer("b", "New")), listOf(form("links", "new")))
+        error("the download stops here")
+      }
+      fail("the outer transaction should have failed")
+    } catch (_: IllegalStateException) {
     }
     val layers = db.layers().forCollection("c1")
     assertEquals(listOf("a"), layers.map { it.layerKey })

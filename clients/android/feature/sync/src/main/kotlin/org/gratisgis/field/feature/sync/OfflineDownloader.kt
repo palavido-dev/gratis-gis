@@ -180,7 +180,8 @@ class OfflineDownloader(
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
     val layerRules = HashMap<String, JsonElement>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules).map { layer ->
+    val accessRows = mutableListOf<FormEntity>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules, accessRows).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
@@ -200,7 +201,7 @@ class OfflineDownloader(
     db.replaceLayers(
       collection.id,
       layers,
-      listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
+      accessRows + listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
     )
     report(progress.copy(phase = "features", layers = layers.size))
 
@@ -355,7 +356,8 @@ class OfflineDownloader(
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
     val layerRules = HashMap<String, JsonElement>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules).map { layer ->
+    val accessRows = mutableListOf<FormEntity>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules, accessRows).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
@@ -376,7 +378,7 @@ class OfflineDownloader(
     db.replaceLayers(
       collection.id,
       layers,
-      listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
+      accessRows + listOf(linksEntity(collection.id, links, Instant.now().toString()), LayerRules.entity(db, collection.id, layerRules, Instant.now().toString())),
     )
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
@@ -858,6 +860,8 @@ class OfflineDownloader(
     priorLinks: List<RelatedLink>,
     links: MutableList<RelatedLink>,
     rules: MutableMap<String, JsonElement> = HashMap(),
+    /** Rows saved together with the layers (see [replaceLayers]); the access answer goes in here, not to the database. */
+    alongside: MutableList<FormEntity> = mutableListOf(),
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
@@ -945,9 +949,7 @@ class OfflineDownloader(
     // What this account may do on each layer through the collection. An answer replaces what was kept; none leaves it.
     val access = portal.getFieldAccess(collection.id)?.let { CollectionFieldAccess.decode(it) }
     if (access != null) {
-      db.forms().upsert(
-        FormEntity(id = CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
-      )
+      alongside += FormEntity(id = CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString())
       for (i in out.indices) {
         val a = access.entry(out[i].dataLayerId, out[i].layerKey) ?: continue
         out[i] = out[i].copy(addable = out[i].addable && a.canAdd)
