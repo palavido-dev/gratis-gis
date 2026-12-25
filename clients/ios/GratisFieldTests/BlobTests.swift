@@ -406,7 +406,7 @@ final class BlobCleanupTests: XCTestCase {
     }
 
     /// An error is never an empty list: when the photo rows cannot be read, no file goes, whatever its age. Only the
-    /// `blob` table is made unreadable, so the other guards could not be what holds the sweep back.
+    /// `blob` table is made unreadable; the sweep stops at that first read, before the kept edits are looked at.
     func testTheLaunchSweepRemovesNothingWhenThePhotoRowsCannotBeRead() async throws {
         let (store, db) = try await sweepSetup(strayAge: 30 * 24 * 3600)
         try await db.queue.write { try $0.execute(sql: "ALTER TABLE blob RENAME TO blob_away") }
