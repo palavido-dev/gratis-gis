@@ -18,6 +18,7 @@ class FieldUITestCase: XCTestCase {
         super.setUp()
         continueAfterFailure = false
         try? FileManager.default.createDirectory(atPath: Self.shotsDir, withIntermediateDirectories: true)
+        FixtureHooks.waitUntilReachable()
         FixtureHooks.call("reset")
         logMarker("test starts: \(name)")
         app = XCUIApplication()
@@ -299,7 +300,17 @@ enum FixtureHooks {
         }
     }
 
-    private static let session = URLSession(configuration: .ephemeral, delegate: TrustLocalhost(), delegateQueue: nil)
+    /// A new session for every try, closed after it. Before, all tries (and every test) shared one session, and one dead
+    /// kept-alive connection left over from an earlier test could swallow four tries in a row (#2231: nothing reached the
+    /// portal for 70 s, then the next test's call connected in 143 ms). A fresh session cannot reuse such a connection, and
+    /// the request asks the portal to close the connection after the answer.
+    private static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldUsePipelining = false
+        configuration.httpMaximumConnectionsPerHost = 1
+        configuration.timeoutIntervalForRequest = 15
+        return URLSession(configuration: configuration, delegate: TrustLocalhost(), delegateQueue: nil)
+    }
 
     /// The result of one try, written by the response (on a delegate queue) and read by the caller after the wait.
     private final class Outcome: @unchecked Sendable {
@@ -334,6 +345,9 @@ enum FixtureHooks {
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = post ? "POST" : "GET"
+        request.setValue("close", forHTTPHeaderField: "Connection")
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
         let started = Date()
         let done = DispatchSemaphore(value: 0)
         let outcome = Outcome()
@@ -351,6 +365,42 @@ enum FixtureHooks {
             if outcome.abandon("no answer in 18 s") { task.cancel() }
         }
         return (outcome.data, outcome.status, outcome.error, Date().timeIntervalSince(started))
+    }
+
+    /// Remembers that the portal has answered this test process once.
+    private final class Readiness: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answered = false
+        var isAnswered: Bool { lock.lock(); defer { lock.unlock() }; return answered }
+        func markAnswered() { lock.lock(); answered = true; lock.unlock() }
+    }
+    private static let readiness = Readiness()
+
+    /// The first request from a fresh simulator to the fixture portal can be very slow (the first TLS handshake after the
+    /// runner starts; the portal log shows it serving while the handshakes reset, and later ones work). The four short
+    /// tries of `call` ran out inside that stretch and failed the first test (#2231 and #2220: "did not answer reset after
+    /// 4 tries: timed out"). So before the first test of the run, ask with a harmless read until the portal answers,
+    /// taking as long as it needs up to `seconds`. Only a portal that never answers in that time fails, and says so.
+    /// Later tests skip this: the portal has answered once, and `call` keeps its own retries.
+    static func waitUntilReachable(seconds: TimeInterval = 300, file: StaticString = #filePath, line: UInt = #line) {
+        if readiness.isAnswered { return }
+        let started = Date()
+        var tries = 0
+        var last = "no try was made"
+        let probeID = UUID().uuidString
+        while Date().timeIntervalSince(started) < seconds {
+            tries += 1
+            let result = attempt("requests", query: "", post: false, callID: probeID)
+            if let status = result.status, (200..<300).contains(status) {
+                readiness.markAnswered()
+                logLine("fixture portal reachable from the test runner after \(tries) tr\(tries == 1 ? "y" : "ies"), \(Int(Date().timeIntervalSince(started))) s")
+                return
+            }
+            last = result.error ?? "HTTP \(result.status ?? 0)"
+            logLine("fixture portal not reachable yet (try \(tries), \(Int(Date().timeIntervalSince(started))) s in): \(last)")
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTFail("the fixture portal did not answer from the test runner in \(Int(seconds)) s (\(tries) tries): \(last)", file: file, line: line)
     }
 
     /// Calls a hook, and again when the fixture portal does not answer (a busy runner can drop a TLS handshake or a
