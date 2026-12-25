@@ -204,20 +204,14 @@ public class AttachmentPlannerTests
     }
 
     [Fact]
-    public void An_unhashed_big_file_matches_only_one_this_layers_own_move_uploaded_and_is_reported()
+    public void An_entry_with_no_hash_never_matches_so_its_file_is_uploaded_again_and_the_old_entry_is_held_until_then()
     {
-        var own = Plan(new[] { S("a", "big.tif", 30_000_000, "src") }, new[] { L("a", "big.tif", 30_000_000, null, job: "j1") });
-        Assert.Empty(own.Upload);
-        Assert.Single(own.MatchedWithoutHash);
-        var other = Plan(new[] { S("a", "big.tif", 30_000_000, "src") }, new[] { L("a", "big.tif", 30_000_000, null, job: "someone-elses") });
-        Assert.Single(other.Upload);
-    }
-
-    [Fact]
-    public void An_unhashed_big_file_of_a_different_size_is_uploaded()
-    {
-        var p = Plan(new[] { S("a", "big.tif", 30_000_001, "src") }, new[] { L("a", "big.tif", 30_000_000, null) });
+        var old = L("a", "big.tif", 30_000_000, null, job: "j1");
+        var p = Plan(new[] { S("a", "big.tif", 30_000_000, "src") }, new[] { old });
         Assert.Single(p.Upload);
+        Assert.Empty(p.AlreadyThere);
+        Assert.Empty(p.StaleIds());
+        Assert.Equal(new[] { old.Id }, p.ReleasedAfterUpload(new HashSet<long> { p.Upload[0].AttachmentId }));
     }
 
     [Fact]
@@ -226,6 +220,36 @@ public class AttachmentPlannerTests
         var p = Plan(new[] { S("a", "x.jpg", 10, "h1"), S("b", "x.jpg", 10, "h1") }, new[] { L("a", "x.jpg", 10, "h1") });
         Assert.Single(p.AlreadyThere);
         Assert.Equal("b", Assert.Single(p.Upload).FeatureKey);
+    }
+
+    [Fact]
+    public void Two_identical_photos_on_one_record_each_use_up_one_ledger_entry()
+    {
+        var two = new[] { S("a", "IMG.jpg", 10, "h1"), S("a", "IMG.jpg", 10, "h1") };
+        // Only one of them is on the portal: the other is uploaded, not skipped as the same file.
+        var one = Plan(two, new[] { L("a", "IMG.jpg", 10, "h1") });
+        Assert.Single(one.AlreadyThere);
+        Assert.Single(one.Upload);
+        // Both are there: nothing is uploaded and nothing is stale.
+        var both = Plan(two, new[] { L("a", "IMG.jpg", 10, "h1"), L("a", "IMG (2).jpg", 10, "h1") });
+        Assert.Equal(2, both.AlreadyThere.Count);
+        Assert.Empty(both.Upload);
+        Assert.Empty(both.StaleIds());
+        // A third copy on the portal (the source lost one) is the only stale file.
+        var extra = Plan(two, new[] { L("a", "IMG.jpg", 10, "h1"), L("a", "IMG (2).jpg", 10, "h1"), L("a", "IMG (3).jpg", 10, "h1") });
+        Assert.Empty(extra.Upload);
+        Assert.Single(extra.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_renamed_in_the_source_matches_by_content_and_keeps_its_old_portal_name()
+    {
+        var there = L("a", "old name.jpg", 10, "h1");
+        var p = Plan(new[] { S("a", "new name.jpg", 10, "h1") }, new[] { there });
+        Assert.Empty(p.Upload);
+        Assert.Single(p.AlreadyThere);
+        Assert.Empty(p.StaleIds());
+        Assert.Empty(p.Renamed);
     }
 
     [Fact]
@@ -344,7 +368,7 @@ public class AttachmentPlannerTests
     {
         var earlierMove = L("a", "gone.jpg", 10, "h9", job: "old-move-job");
         var thisMove = L("a", "gone-too.jpg", 10, "h8", job: "j1");
-        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { earlierMove, thisMove });
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1") }, new[] { earlierMove, thisMove, L("a", "x.jpg", 10, "h1") });
         Assert.Equal(new[] { thisMove.Id }, p.StaleIds());
     }
 
@@ -438,38 +462,26 @@ public class AttachmentPlannerTests
     }
 
     [Fact]
-    public void Big_files_in_a_group_that_lost_a_member_are_uploaded_again_never_paired_by_name_and_size()
+    public void A_file_removed_from_a_group_of_big_files_is_found_by_its_hash_like_any_other()
     {
-        // Three big files of one size, no server hash. The first one is removed from the source.
-        var (src, ledger) = ThreeIdenticalNames(30_000_000, big: true);
+        var (src, ledger) = ThreeIdenticalNames(30_000_000);
         var p = Plan(new[] { src[1], src[2] }, ledger);
-        // Both remaining files are uploaded again (an extra copy), and nothing weak-matches.
-        Assert.Equal(2, p.Upload.Count);
-        Assert.Empty(p.MatchedWithoutHash);
-        Assert.Empty(p.AlreadyThere);
-    }
-
-    [Fact]
-    public void A_big_file_whose_record_has_only_one_file_of_that_name_still_matches_its_own_earlier_upload()
-    {
-        var p = Plan(new[] { S("a", "big.tif", 30_000_000, "src") }, new[] { L("a", "big.tif", 30_000_000, null) });
         Assert.Empty(p.Upload);
-        Assert.Single(p.MatchedWithoutHash);
+        Assert.Equal(2, p.AlreadyThere.Count);
+        Assert.Equal(new[] { ledger.Single(l => l.Sha256 == "hA").Id }, p.StaleIds());
     }
 
     [Fact]
     public void A_big_file_never_loses_its_copy_when_a_removed_file_of_the_same_size_had_the_plain_name()
     {
-        // Run 1 stored A as BIG.tif and B as BIG (2).tif (same size, no hash). A is removed from the source.
-        // Run 2 sees B as BIG.tif. Pairing it with the old BIG.tif (A) would mark the copy of B stale and lose it.
-        var a = L("a", "BIG.tif", 30_000_000, null);
-        var b = L("a", "BIG (2).tif", 30_000_000, null);
+        // Run 1 stored A as BIG.tif and B as BIG (2).tif, both with their hashes. A is removed from the source.
+        var a = L("a", "BIG.tif", 30_000_000, "hA");
+        var b = L("a", "BIG (2).tif", 30_000_000, "hB");
         var p = Plan(new[] { S("a", "BIG.tif", 30_000_000, "hB") }, new[] { a, b });
-        Assert.Single(p.Upload);
-        Assert.Empty(p.MatchedWithoutHash);
+        Assert.Empty(p.Upload);
+        Assert.Single(p.AlreadyThere);
+        Assert.Equal(new[] { a.Id }, p.StaleIds());
     }
-
-    // ---- a replaced file goes only once its new copy is confirmed
 
     [Fact]
     public void A_file_being_replaced_is_not_stale_until_its_new_copy_is_confirmed()
@@ -515,6 +527,37 @@ public class AttachmentPlannerTests
         var p = Plan(new[] { S("a", "IMG.jpg", 10, "new-hash", id: 7) }, new[] { old, nw });
         Assert.Empty(p.Upload);
         Assert.Equal(new[] { old.Id }, p.StaleIds());
+    }
+
+    // ---- stale files on a record wait for every upload on that record
+
+    [Fact]
+    public void A_stale_file_is_held_while_any_upload_on_its_record_is_still_to_do_even_under_another_name()
+    {
+        // The source renamed the file: nothing shares a name with the old copy, but both are on one record.
+        var old = L("a", "before.tif", 10, "h-old");
+        var p = Plan(new[] { S("a", "after.tif", 10, "h-new", id: 5) }, new[] { old });
+        Assert.Empty(p.StaleIds());
+        Assert.Empty(p.ReleasedAfterUpload(new HashSet<long>()));
+        Assert.Equal(new[] { old.Id }, p.ReleasedAfterUpload(new HashSet<long> { 5 }));
+    }
+
+    [Fact]
+    public void One_failed_upload_on_a_record_keeps_every_stale_file_on_that_record()
+    {
+        var o1 = L("a", "one.tif", 10, "h1");
+        var o2 = L("a", "two.tif", 10, "h2");
+        var p = Plan(new[] { S("a", "n1.tif", 10, "h3", id: 1), S("a", "n2.tif", 10, "h4", id: 2) }, new[] { o1, o2 });
+        Assert.Empty(p.ReleasedAfterUpload(new HashSet<long> { 1 }));
+        Assert.Equal(2, p.ReleasedAfterUpload(new HashSet<long> { 1, 2 }).Count);
+    }
+
+    [Fact]
+    public void A_stale_file_on_a_record_with_nothing_to_upload_is_stale_at_once_and_other_records_do_not_hold_it()
+    {
+        var gone = L("a", "old.jpg", 10, "h9");
+        var p = Plan(new[] { S("a", "x.jpg", 10, "h1"), S("b", "new.jpg", 10, "h2") }, new[] { gone, L("a", "x.jpg", 10, "h1") });
+        Assert.Contains(gone.Id, p.StaleIds());
     }
 
     // ---- names on the portal record
