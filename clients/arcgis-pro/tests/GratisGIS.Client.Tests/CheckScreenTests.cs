@@ -8,7 +8,8 @@ public class CheckScreenTests
 {
     private static CheckResult R(params Finding[] f) => new() { Layer = "Parcels", Findings = f, Complete = true };
     private static Finding W(string c, string? name = null) => new(c, Severity.Warning, "w " + c + (name is null ? "" : " " + name), "d", "f");
-    private static string K(string c, string? name = null) => W(c, name).Key;
+    // A finding's key is its position in the result's list.
+    private static string K(int position) => "f" + position;
     private static Finding S() => new("stop", Severity.Stop, "stop", "d", "f");
     private static Finding N() => new("open", Severity.NotChecked, "open", "d");
     private static Finding I() => new("info", Severity.Info, "info", "d");
@@ -30,11 +31,11 @@ public class CheckScreenTests
         var s = new CheckScreen();
         s.Show(R(W("a"), W("b")));
         Assert.False(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K("a"), true));
+        Assert.True(s.SetAccepted(K(0), true));
         Assert.Equal(1, s.WarningsLeft);
-        Assert.True(s.SetAccepted(K("b"), true));
+        Assert.True(s.SetAccepted(K(1), true));
         Assert.True(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K("a"), false));
+        Assert.True(s.SetAccepted(K(0), false));
         Assert.False(s.ReadyToCopy);
     }
 
@@ -43,12 +44,12 @@ public class CheckScreenTests
     {
         var s = new CheckScreen();
         s.Show(R(S(), N(), I(), W("a")));
-        Assert.False(s.SetAccepted(S().Key, true));
-        Assert.False(s.SetAccepted(N().Key, true));
-        Assert.False(s.SetAccepted(I().Key, true));
+        Assert.False(s.SetAccepted(K(0), true));
+        Assert.False(s.SetAccepted(K(1), true));
+        Assert.False(s.SetAccepted(K(2), true));
         Assert.False(s.SetAccepted("nope", true));
         Assert.False(s.AcceptAll());
-        s.SetAccepted(K("a"), true);
+        s.SetAccepted(K(3), true);
         Assert.False(s.ReadyToCopy);
     }
 
@@ -57,14 +58,34 @@ public class CheckScreenTests
     {
         var s = new CheckScreen();
         s.Show(R(W("pick-list-new", "Soil"), W("pick-list-new", "Zoning")));
-        Assert.True(s.SetAccepted(K("pick-list-new", "Soil"), true));
+        Assert.True(s.SetAccepted(K(0), true));
         Assert.Equal(1, s.WarningsLeft);
         Assert.False(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K("pick-list-new", "Zoning"), true));
+        Assert.True(s.SetAccepted(K(1), true));
         Assert.True(s.ReadyToCopy);
-        Assert.True(s.SetAccepted(K("pick-list-new", "Soil"), false));
+        Assert.True(s.SetAccepted(K(0), false));
         Assert.Equal(1, s.WarningsLeft);
         Assert.False(s.SetAccepted("pick-list-new", true));
+    }
+
+    [Fact]
+    public void Two_findings_that_read_exactly_alike_are_still_accepted_one_at_a_time()
+    {
+        var alike = new ExistingCopy("i1", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.Verified);
+        var other = new ExistingCopy("i2", "Parcels", "Dana", new DateTime(2026, 12, 28), MoveState.Verified);
+        var r = MoveCheck.Evaluate(MoveCheckTests.CleanFacts() with { ExistingCopies = new[] { alike, other } });
+        var same = r.Warnings.Where(w => w.Code == "already-moved").ToList();
+        Assert.Equal(2, same.Count);
+        Assert.Equal(same[0], same[1]);
+        var s = new CheckScreen();
+        s.Show(r);
+        var keys = r.KeyedWarnings.Where(k => k.Finding.Code == "already-moved").Select(k => k.Key).ToList();
+        Assert.Equal(2, keys.Distinct().Count());
+        Assert.True(s.SetAccepted(keys[0], true));
+        Assert.Contains(keys[1], s.Result!.KeyedWarnings.Select(k => k.Key));
+        Assert.DoesNotContain(keys[1], s.Accepted);
+        Assert.False(s.ReadyToCopy);
+        Assert.Equal(1 + s.Result.KeyedWarnings.Count(k => k.Finding.Code != "already-moved" && !s.Accepted.Contains(k.Key)), s.WarningsLeft);
     }
 
     [Fact]
@@ -78,7 +99,7 @@ public class CheckScreenTests
         Assert.Equal(Severity.Stop, s.Groups().Single().Severity);
         Assert.Contains(odd, s.Groups().Single().Items);
         Assert.Contains("must be dealt with first", s.Headline);
-        Assert.False(s.SetAccepted(odd.Key, true));
+        Assert.False(s.SetAccepted("f0", true));
     }
 
     [Fact]
@@ -117,7 +138,7 @@ public class CheckScreenTests
     {
         var s = new CheckScreen();
         s.Show(R(W("a")));
-        s.SetAccepted(K("a"), true);
+        s.SetAccepted(K(0), true);
         Assert.True(s.ReadyToCopy);
         s.Show(R(W("a")));
         Assert.Empty(s.Accepted);

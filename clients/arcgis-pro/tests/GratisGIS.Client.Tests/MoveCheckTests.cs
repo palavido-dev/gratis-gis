@@ -7,6 +7,7 @@ namespace GratisGIS.Client.Tests;
 public class MoveCheckTests
 {
     /// <summary>A layer where every fact was read and nothing is wrong. Each test changes one thing.</summary>
+    internal static LayerFacts CleanFacts() => Clean();
     private static LayerFacts Clean() => new()
     {
         Name = "Parcels", FeatureCount = 48213, SourceWkid = 4326,

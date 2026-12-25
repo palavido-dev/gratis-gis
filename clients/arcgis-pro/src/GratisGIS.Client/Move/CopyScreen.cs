@@ -13,7 +13,7 @@ public sealed record ScreenMessage(MessageKind Kind, string Text, string? NextSt
 
 /// <param name="State">Where the layer stands on the portal (null when nobody has moved it).</param>
 /// <param name="Check">The read-only check of the source.</param>
-/// <param name="AcceptedWarnings">The keys (<see cref="Finding.Key"/>) of the warnings the person accepted by name.</param>
+/// <param name="AcceptedWarnings">The keys (<see cref="KeyedFinding.Key"/>) of the warnings the person accepted by name.</param>
 /// <param name="RepeatAllowed">The portal's own answer (from the layer's move facts) to whether a repeat into the same layer is allowed. Only read for a copied or verified layer. Not known (null) counts as not allowed.</param>
 /// <param name="RepeatReason">The portal's reason when a repeat is not allowed.</param>
 public sealed record CopyScreenInputs(string LayerName, MoveState? State, CheckResult Check, IReadOnlySet<string> AcceptedWarnings, bool Running,
@@ -45,9 +45,9 @@ public static class CopyScreen
             return CopyButtons.Off($"{open.Title}, so {i.LayerName} is not ready to copy.");
         if (!i.Check.Ready)
             return CopyButtons.Off("The check did not finish, so " + i.LayerName + " is not ready to copy.");
-        var unaccepted = i.Check.Warnings.Where(w => !i.AcceptedWarnings.Contains(w.Key)).ToList();
+        var unaccepted = i.Check.KeyedWarnings.Where(w => !i.AcceptedWarnings.Contains(w.Key)).ToList();
         if (unaccepted.Count > 0)
-            return CopyButtons.Off(unaccepted.Count == 1 ? $"Accept the warning first: {unaccepted[0].Title}." : $"Accept the {unaccepted.Count} warnings first.");
+            return CopyButtons.Off(unaccepted.Count == 1 ? $"Accept the warning first: {unaccepted[0].Finding.Title}." : $"Accept the {unaccepted.Count} warnings first.");
         return new CopyButtons(true, null, false, true);
     }
 

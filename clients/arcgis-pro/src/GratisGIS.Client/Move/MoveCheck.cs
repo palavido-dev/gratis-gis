@@ -17,11 +17,10 @@ public enum Severity
 
 /// <param name="Code">Stable id, so the screen, the saved report and the tests refer to the same thing.</param>
 /// <param name="Fix">What the person can do about it, in a sentence. Null for Info.</param>
-public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null)
-{
-    /// <summary>Names this one finding inside a result: the code plus its own title and detail, which carry the field, domain or copy it is about. Accepting a warning is done by this key, never by the code alone, because one code is used for many findings.</summary>
-    public string Key => Code + "|" + Title + "|" + Detail;
-}
+public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null);
+
+/// <summary>A finding with the key that names it inside one result: its position in the result's list, which is unique even when two findings read the same. Keys are only meaningful for the result they came from.</summary>
+public sealed record KeyedFinding(string Key, Finding Finding);
 
 /// <summary>
 /// What a read-only check of a feature class says about a move. Every check ends as passed (no finding, or an
@@ -33,9 +32,11 @@ public sealed class CheckResult
     public required string Layer { get; init; }
     public IReadOnlyList<Finding> Findings { get; init; } = Array.Empty<Finding>();
     /// <summary>True only for a result that <see cref="MoveCheck.Evaluate"/> finished. A result built any other way never reads as ready.</summary>
-    public bool Complete { get; init; }
+    internal bool Complete { get; init; }
     /// <summary>Every Stop, and any severity this code does not know: an unknown one never counts as clear.</summary>
     public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity is not (Severity.Warning or Severity.Info or Severity.NotChecked));
+    /// <summary>Each warning with its key. Accepting is done by this key, never by code or text, because two findings can read exactly alike.</summary>
+    public IEnumerable<KeyedFinding> KeyedWarnings => Findings.Select((f, i) => new KeyedFinding("f" + i.ToString(CultureInfo.InvariantCulture), f)).Where(k => k.Finding.Severity == Severity.Warning);
     public IEnumerable<Finding> Warnings => Findings.Where(f => f.Severity == Severity.Warning);
     public IEnumerable<Finding> Infos => Findings.Where(f => f.Severity == Severity.Info);
     public IEnumerable<Finding> NotChecked => Findings.Where(f => f.Severity == Severity.NotChecked);
@@ -103,7 +104,7 @@ public static class MoveCheck
             NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up", "Whether this layer was moved before is not known, so a second move could start.");
         foreach (var c in f.ExistingCopies ?? Array.Empty<ExistingCopy>())
         {
-            var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d", CultureInfo.InvariantCulture)}";
+            var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
             switch (c.State)
             {
                 case MoveState.Copying:

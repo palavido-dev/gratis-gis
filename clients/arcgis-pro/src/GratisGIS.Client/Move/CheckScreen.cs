@@ -25,10 +25,10 @@ public sealed class CheckScreen
         _accepted.Clear();
     }
 
-    /// <summary>Accept or take back one warning, named by its <see cref="Finding.Key"/>. False when no such warning is on this result.</summary>
+    /// <summary>Accept or take back one warning, named by its <see cref="KeyedFinding.Key"/> (from <see cref="CheckResult.KeyedWarnings"/>). False when no such warning is on this result.</summary>
     public bool SetAccepted(string key, bool accepted)
     {
-        if (Result?.Warnings.Any(w => w.Key == key) != true) return false;
+        if (Result?.KeyedWarnings.Any(w => w.Key == key) != true) return false;
         if (accepted) _accepted.Add(key); else _accepted.Remove(key);
         return true;
     }
@@ -37,11 +37,11 @@ public sealed class CheckScreen
     public bool AcceptAll()
     {
         if (Result is not { Ready: true }) return false;
-        foreach (var w in Result.Warnings) _accepted.Add(w.Key);
+        foreach (var w in Result.KeyedWarnings) _accepted.Add(w.Key);
         return true;
     }
 
-    public int WarningsLeft => Result is null ? 0 : Result.Warnings.Count(w => !_accepted.Contains(w.Key));
+    public int WarningsLeft => Result is null ? 0 : Result.KeyedWarnings.Count(w => !_accepted.Contains(w.Key));
 
     /// <summary>True when the copy may be offered from this result: ready, and every warning accepted.</summary>
     public bool ReadyToCopy => Result is { Ready: true } && WarningsLeft == 0;

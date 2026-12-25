@@ -41,7 +41,7 @@ public class CopyScreenTests
         Assert.Contains("not ready", CopyScreen.Buttons(In(check: Check(Open())), On).WhyNotStart);
         Assert.Contains("Accept the warning first", CopyScreen.Buttons(In(check: Check(Warn())), On).WhyNotStart);
         Assert.Contains("Accept the 2 warnings", CopyScreen.Buttons(In(check: Check(Warn("a"), Warn("b"))), On).WhyNotStart);
-        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new HashSet<string> { Warn().Key }), On).CanStart);
+        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new HashSet<string> { "f0" }), On).CanStart);
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public class CopyScreenTests
         var a = new Finding("pick-list-new", Severity.Warning, "A new pick list called Soil", "d", "f");
         var b = new Finding("pick-list-new", Severity.Warning, "A new pick list called Zoning", "d", "f");
         var c = Check(a, b);
-        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { a.Key }), On).CanStart);
-        Assert.True(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { a.Key, b.Key }), On).CanStart);
+        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "f0" }), On).CanStart);
+        Assert.True(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "f0", "f1" }), On).CanStart);
         Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "pick-list-new" }), On).CanStart);
     }
 
