@@ -30,8 +30,9 @@ public static class ShapeTransformation
     public static bool IsNoStep(string? text) => text is not null && text.TrimStart().StartsWith(NoStepPrefix, StringComparison.Ordinal);
 
     /// <summary>
-    /// Whether two well-known ids name the same coordinate system. Web Mercator has three: the latest (3857) and the two older ones Esri used (102100, 102113).
-    /// Anything else is the same only when the numbers are equal, and a missing or zero id is never the same as anything.
+    /// Whether two well-known ids name the same coordinate system. Web Mercator has two ids on the WGS 84 datum: the latest (3857) and Esri's older 102100.
+    /// 102113 is not one of them: it sits on a sphere, a datum Pro treats as different from WGS 84, so a transformation built for 3857 is not the one it would
+    /// get. Anything else is the same only when the numbers are equal, and a missing or zero id is never the same as anything.
     /// </summary>
     public static bool SameWkid(int? a, int? b)
     {
@@ -39,7 +40,7 @@ public static class ShapeTransformation
         return a == b || (IsWebMercator(a.Value) && IsWebMercator(b.Value));
     }
 
-    private static bool IsWebMercator(int w) => w is 3857 or 102100 or 102113;
+    private static bool IsWebMercator(int w) => w is 3857 or 102100;
 
     private static string Wkid(int? w) => w is null or 0 ? "unknown" : w.Value.ToString(CultureInfo.InvariantCulture);
 }

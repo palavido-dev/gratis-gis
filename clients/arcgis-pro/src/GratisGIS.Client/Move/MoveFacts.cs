@@ -86,6 +86,8 @@ public sealed record LayerFacts
     /// <summary>Null: curves were not looked for.</summary>
     public bool? HasCurves { get; init; }
     public int? SourceWkid { get; init; }
+    /// <summary>The WKID of the layer's geographic coordinate system (its datum), when it could be read. It lets the check decide whether "no datum step" is safe. Null: not read.</summary>
+    public int? SourceGeographicWkid { get; init; }
     /// <summary>The named transformation Pro will use to reach WGS 84, or null when the system already is WGS 84 or none is set.</summary>
     public string? Transformation { get; init; }
     /// <summary>Null: there are no attachments, or they were not looked for (see <see cref="AttachmentsRead"/>).</summary>

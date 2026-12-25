@@ -26,7 +26,9 @@ public class ShapeTransformationTests
 
     [Theory]
     [InlineData(3857, 102100, true)]
-    [InlineData(102113, 3857, true)]
+    [InlineData(102113, 3857, false)]
+    [InlineData(102113, 102100, false)]
+    [InlineData(102113, 102113, true)]
     [InlineData(4326, 4326, true)]
     [InlineData(4326, 4269, false)]
     [InlineData(0, 0, false)]
