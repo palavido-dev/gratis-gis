@@ -75,6 +75,7 @@
     <string name="outbox_rescue_link">Guardar en un archivo</string>
     <string name="outbox_rescue_save">Guardar</string>
     <string name="outbox_rescue_cancel">Ahora no</string>
+    <string name="outbox_focus_note">Los registros y fotos de la colección de la que viene aparecen primero.</string>
     <string name="outbox_photo_unplaced">Este archivo ya no tiene lugar en su registro, así que no se envió: %1$s en %2$s %3$s. Guarde una copia fuera del teléfono y luego descártelo.</string>
     <string name="outbox_keep_copy">Guardar copia</string>
     <string name="outbox_send_without">Enviar sin el archivo que falta</string>

@@ -130,6 +130,9 @@ interface FormDao {
   @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
   /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
   @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>
+  /** How many rows start with [prefix], kept up to date. */
+  @Query("SELECT COUNT(*) FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") fun observeCountWithPrefix(prefix: String): kotlinx.coroutines.flow.Flow<Int>
+  @Query("SELECT COUNT(*) FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun countWithPrefix(prefix: String): Int
 }
 
 @Dao
@@ -321,6 +324,10 @@ interface BlobDao {
       "AND ownerUserId IS :userId AND portal IS :portal",
   )
   suspend fun release(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, userId: String?, portal: String?): Int
+
+  /** Let one held photo be sent. */
+  @Query("UPDATE blob SET state = 'pending' WHERE id = :id AND state = 'held'")
+  suspend fun releaseOne(id: String): Int
 
   /** The bytes are in object storage; a retry goes straight to registering them. */
   @Query("UPDATE blob SET storageKey = :key, storageUrl = :url, storedAt = :storedAt WHERE id = :id")

@@ -18,6 +18,7 @@ import org.gratisgis.field.feature.offline.CollectionRemoval
 import org.gratisgis.field.feature.offline.OfflineJob
 import org.gratisgis.field.feature.offline.RemovalPreview
 import org.gratisgis.field.feature.outbox.OutboxRow
+import org.gratisgis.field.feature.outbox.observeRefusedPhotos
 import org.gratisgis.field.feature.outbox.observeRows
 import org.gratisgis.field.feature.sync.CollectionEntry
 import org.gratisgis.field.feature.sync.CollectionEntryRules
@@ -52,6 +53,8 @@ data class CollectionState(
   val preparing: Boolean = false,
   /** How many tap buttons the owner set up for Tap mode; 0 hides the Tap mode button. */
   val tapButtons: Int = 0,
+  /** Photos of this collection the portal refused: nothing else will send them, so the page says so. */
+  val refusedPhotos: Int = 0,
 )
 
 data class DiscardAsk(val draft: DraftEntity, val photos: Int)
@@ -88,6 +91,11 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     viewModelScope.launch {
       app.outboxEnvironment.observeRows().collect { rows ->
         _state.update { it.copy(queued = rows.filter { r -> r.collectionId == collection.id }) }
+      }
+    }
+    viewModelScope.launch {
+      app.outboxEnvironment.observeRefusedPhotos().collect { photos ->
+        _state.update { it.copy(refusedPhotos = photos.count { p -> p.collectionId == collection.id }) }
       }
     }
     // A download is a job of the application, shared with the Offline areas screen, so the two

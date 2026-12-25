@@ -54,9 +54,9 @@
     <string name="collections_empty">Noch keine Sammlungen. Bitten Sie einen Administrator, eine mit Ihnen zu teilen.</string>
     <string name="collections_downloaded">Für die Offline-Nutzung geladen</string>
     <string name="collection_not_downloaded">Noch nicht auf diesem Gerät. Laden Sie sie, um ohne Empfang zu arbeiten.</string>
-    <string name="collection_downloaded">Geladen am %1$s: %2$d Ebenen, %3$d Objekte.</string>
-    <string name="collection_download">Für die Offline-Nutzung laden</string>
-    <string name="collection_update">Offline-Kopie aktualisieren</string>
+    <string name="collection_downloaded">%2$d Ebenen, %3$d Objekte, heruntergeladen %1$s</string>
+    <string name="collection_download">Für Offline-Nutzung herunterladen</string>
+    <string name="collection_update">Daten aktualisieren</string>
     <string name="collection_downloading">Wird geladen: bisher %1$d Ebenen, %2$d Objekte</string>
     <string name="collection_open_map">Auf der Karte öffnen</string>
     <string name="collection_open_map_needs_download">Laden Sie sie zuerst, um hier Objekte hinzuzufügen.</string>
@@ -107,6 +107,7 @@
     <string name="details_close">Schließen</string>
     <string name="details_loading">Wird geladen</string>
     <string name="details_missing">Dieses Objekt ist nicht mehr auf diesem Gerät.</string>
+    <string name="details_gone_on_portal">Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen.</string>
     <string name="details_unreachable_title">Das Portal ist nicht erreichbar</string>
     <string name="details_unreachable_body">Dieses Objekt ist nicht auf diesem Telefon gespeichert und muss vom Portal gelesen werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
     <string name="details_try_again">Erneut versuchen</string>
@@ -139,6 +140,10 @@
     <string name="details_delete_body">Es verschwindet jetzt von der Karte und wird im Portal gelöscht, sobald es hochgeladen ist.</string>
     <string name="edit_title">%1$s bearbeiten</string>
     <string name="edit_no_changes">Es wurde nichts geändert.</string>
+    <string name="edit_resumed">Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen.</string>
+    <string name="edit_resumed_changed_form">Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern.</string>
+    <string name="edit_draft_unreadable">Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen.</string>
+    <string name="edit_deleted_with_draft">Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d Foto</item>
         <item quantity="other">%1$d Fotos</item>
@@ -462,4 +467,28 @@
     <string name="managed_voice_description">Begrenzt die Spracheingabe auf diesem Telefon. Sie kann nur strenger als die Einstellung des Portals sein, nie lockerer.</string>
     <string name="managed_track_logs_title">Track-Aufzeichnung erlauben</string>
     <string name="managed_track_logs_description">Wenn aus, wird neues Aufzeichnen gestoppt. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten. Nur strenger als die Portal-Einstellung möglich.</string>
+    <string name="collection_tile_to_send">Zu senden</string>
+    <string name="collection_tile_on_phone">Auf diesem Telefon</string>
+    <string name="collection_tile_not_on_phone">Nicht geladen</string>
+    <string name="collection_tile_downloading">Wird geladen</string>
+    <string name="collection_tile_attention">Prüfen nötig</string>
+    <string name="collection_tile_a11y">%1$s, %2$s</string>
+    <string name="collection_hint_outbox">Öffnet den Postausgang</string>
+    <string name="collection_hint_drafts">Zeigt die Entwürfe</string>
+    <string name="collection_hint_submissions">Öffnet Meine Einsendungen</string>
+    <string name="collection_hint_map">Öffnet die Karte</string>
+    <string name="collection_hint_offline_areas">Öffnet die Offline-Bereiche</string>
+    <string name="collection_hint_tap">Öffnet den Tap-Modus</string>
+    <string name="collection_notice_offline">Kein Signal. Ihre Arbeit ist auf diesem Telefon gespeichert und wird gesendet, sobald Sie wieder online sind.</string>
+    <string name="collection_notice_no_add">Sie können diese Sammlung ansehen, aber keine Datensätze hinzufügen. Bitten Sie den Eigentümer um Zugriff.</string>
+    <string name="collection_notice_open_outbox">Postausgang öffnen</string>
+    <plurals name="collection_notice_refused">
+        <item quantity="one">Das Portal hat %1$d Foto aus dieser Sammlung abgelehnt. Öffnen Sie den Postausgang, um es zu behalten oder zu verwerfen.</item>
+        <item quantity="other">Das Portal hat %1$d Fotos aus dieser Sammlung abgelehnt. Öffnen Sie den Postausgang, um sie zu behalten oder zu verwerfen.</item>
+    </plurals>
+    <string name="collection_download_continues">Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, auch wenn du die App wechselst.</string>
+    <string name="collection_description_more">Mehr anzeigen</string>
+    <string name="collection_description_less">Weniger anzeigen</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">Du kannst diesen Bildschirm verlassen. Lass GratisGIS geöffnet, bis der Download abgeschlossen ist.</string>
 </resources>

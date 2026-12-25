@@ -54,9 +54,9 @@
     <string name="collections_empty">Aucune collection pour l’instant. Demandez à un administrateur d’en partager une avec vous.</string>
     <string name="collections_downloaded">Téléchargée pour un usage hors ligne</string>
     <string name="collection_not_downloaded">Pas encore sur cet appareil. Téléchargez-la pour travailler sans signal.</string>
-    <string name="collection_downloaded">Téléchargée le %1$s : %2$d couches, %3$d entités.</string>
-    <string name="collection_download">Télécharger pour un usage hors ligne</string>
-    <string name="collection_update">Mettre à jour la copie hors ligne</string>
+    <string name="collection_downloaded">%2$d couches, %3$d entités, téléchargée %1$s</string>
+    <string name="collection_download">Télécharger pour une utilisation hors ligne</string>
+    <string name="collection_update">Mettre à jour les données</string>
     <string name="collection_downloading">Téléchargement : %1$d couches, %2$d entités jusqu’ici</string>
     <string name="collection_open_map">Ouvrir sur la carte</string>
     <string name="collection_open_map_needs_download">Téléchargez-la d’abord pour y ajouter des entités.</string>
@@ -107,6 +107,7 @@
     <string name="details_close">Fermer</string>
     <string name="details_loading">Chargement</string>
     <string name="details_missing">Cet élément n\'est plus sur cet appareil.</string>
+    <string name="details_gone_on_portal">Cet enregistrement n\'est plus sur le portail, ou vous ne pouvez plus le voir.</string>
     <string name="details_unreachable_title">Impossible de joindre le portail</string>
     <string name="details_unreachable_body">Cette entité n\'est pas stockée sur ce téléphone, elle doit donc être lue depuis le portail. Vérifiez la connexion et réessayez.</string>
     <string name="details_try_again">Réessayer</string>
@@ -139,6 +140,10 @@
     <string name="details_delete_body">Il quitte la carte maintenant et sera supprimé du portail lors de l\'envoi.</string>
     <string name="edit_title">Modifier %1$s</string>
     <string name="edit_no_changes">Rien n\'a été modifié.</string>
+    <string name="edit_resumed">Vos modifications non enregistrées de tout à l\'heure sont de retour. Appuyez sur Retour et abandonnez-les pour recommencer.</string>
+    <string name="edit_resumed_changed_form">Vos modifications non enregistrées de tout à l\'heure sont de retour. Le formulaire a changé depuis, vérifiez donc chaque réponse avant d\'enregistrer.</string>
+    <string name="edit_draft_unreadable">Une modification non enregistrée de cet enregistrement n\'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone. Appuyez sur Retour et abandonnez-la pour la supprimer.</string>
+    <string name="edit_deleted_with_draft">Cet enregistrement n\'est plus sur le portail, ou vous ne pouvez plus le voir. Vos modifications non enregistrées sont toujours sur ce téléphone. Appuyez sur Retour et abandonnez-les quand vous n\'en avez plus besoin.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
@@ -466,4 +471,28 @@
     <string name="managed_voice_description">Limite la saisie vocale sur ce téléphone. Elle ne peut être que plus stricte que le réglage du portail, jamais plus souple.</string>
     <string name="managed_track_logs_title">Autoriser les traces</string>
     <string name="managed_track_logs_description">Si désactivé, l\'enregistrement de nouvelles traces s\'arrête. Les traces déjà enregistrées sont conservées jusqu\'à leur envoi. Uniquement plus strict que le réglage du portail.</string>
+    <string name="collection_tile_to_send">À envoyer</string>
+    <string name="collection_tile_on_phone">Sur ce téléphone</string>
+    <string name="collection_tile_not_on_phone">Non téléchargée</string>
+    <string name="collection_tile_downloading">Téléchargement</string>
+    <string name="collection_tile_attention">À traiter</string>
+    <string name="collection_tile_a11y">%1$s, %2$s</string>
+    <string name="collection_hint_outbox">Ouvre la boîte d\'envoi</string>
+    <string name="collection_hint_drafts">Affiche les brouillons</string>
+    <string name="collection_hint_submissions">Ouvre Mes envois</string>
+    <string name="collection_hint_map">Ouvre la carte</string>
+    <string name="collection_hint_offline_areas">Ouvre les zones hors ligne</string>
+    <string name="collection_hint_tap">Ouvre le mode rapide</string>
+    <string name="collection_notice_offline">Pas de signal. Votre travail est enregistré sur ce téléphone et part dès que vous êtes de nouveau en ligne.</string>
+    <string name="collection_notice_no_add">Vous pouvez consulter cette collection mais pas y ajouter d\'enregistrements. Demandez l\'accès à son propriétaire.</string>
+    <string name="collection_notice_open_outbox">Ouvrir la boîte d\'envoi</string>
+    <plurals name="collection_notice_refused">
+        <item quantity="one">Le portail a refusé %1$d photo de cette collection. Ouvrez la boîte d\'envoi pour la garder ou l\'écarter.</item>
+        <item quantity="other">Le portail a refusé %1$d photos de cette collection. Ouvrez la boîte d\'envoi pour les garder ou les écarter.</item>
+    </plurals>
+    <string name="collection_download_continues">Vous pouvez quitter cet écran. Le téléchargement continue, même si vous changez d\'app.</string>
+    <string name="collection_description_more">Afficher plus</string>
+    <string name="collection_description_less">Afficher moins</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">Vous pouvez quitter cet écran. Gardez GratisGIS ouvert jusqu\'à la fin du téléchargement.</string>
 </resources>

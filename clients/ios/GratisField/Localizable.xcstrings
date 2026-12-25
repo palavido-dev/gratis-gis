@@ -6631,6 +6631,76 @@
         }
       }
     },
+    "collection_description_less": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show less"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher moins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar menos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger anzeigen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar menos"
+          }
+        }
+      }
+    },
+    "collection_description_more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher plus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar más"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr anzeigen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar mais"
+          }
+        }
+      }
+    },
     "collection_download": {
       "extractionState": "manual",
       "localizations": {
@@ -6643,7 +6713,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Télécharger pour un usage hors ligne"
+            "value": "Télécharger pour une utilisation hors ligne"
           }
         },
         "es": {
@@ -6655,7 +6725,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für die Offline-Nutzung laden"
+            "value": "Für Offline-Nutzung herunterladen"
           }
         },
         "pt-BR": {
@@ -6666,37 +6736,107 @@
         }
       }
     },
+    "collection_download_continues": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can leave this screen. The download carries on, even if you switch apps."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez quitter cet écran. Le téléchargement continue, même si vous changez d'app."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes salir de esta pantalla. La descarga continúa, incluso si cambias de app."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, auch wenn du die App wechselst."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode sair desta tela. O download continua, mesmo se você trocar de app."
+          }
+        }
+      }
+    },
+    "collection_download_continues_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can leave this screen. Keep GratisGIS open until the download finishes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez quitter cet écran. Gardez GratisGIS ouvert jusqu'à la fin du téléchargement."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes salir de esta pantalla. Mantén GratisGIS abierto hasta que termine la descarga."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst diesen Bildschirm verlassen. Lass GratisGIS geöffnet, bis der Download abgeschlossen ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode sair desta tela. Mantenha o GratisGIS aberto até o download terminar."
+          }
+        }
+      }
+    },
     "collection_downloaded": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Downloaded %1$@: %2$lld layers, %3$lld features."
+            "value": "%2$lld layers, %3$lld features, downloaded %1$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Téléchargée le %1$@ : %2$lld couches, %3$lld entités."
+            "value": "%2$lld couches, %3$lld entités, téléchargée %1$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descargada el %1$@: %2$lld capas, %3$lld elementos."
+            "value": "%2$lld capas, %3$lld entidades, descargada %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geladen am %1$@: %2$lld Ebenen, %3$lld Objekte."
+            "value": "%2$lld Ebenen, %3$lld Objekte, heruntergeladen %1$@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixada em %1$@: %2$lld camadas, %3$lld feições."
+            "value": "%2$lld camadas, %3$lld feições, baixada %1$@"
           }
         }
       }
@@ -6876,6 +7016,216 @@
         }
       }
     },
+    "collection_hint_drafts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows the drafts"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche les brouillons"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra los borradores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt die Entwürfe"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra os rascunhos"
+          }
+        }
+      }
+    },
+    "collection_hint_map": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the map"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre la carte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre el mapa"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Karte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o mapa"
+          }
+        }
+      }
+    },
+    "collection_hint_offline_areas": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens Offline areas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre les zones hors ligne"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre las zonas sin conexión"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Offline-Bereiche"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre as áreas offline"
+          }
+        }
+      }
+    },
+    "collection_hint_outbox": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the Outbox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre la boîte d'envoi"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre la bandeja de salida"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet den Postausgang"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre a caixa de saída"
+          }
+        }
+      }
+    },
+    "collection_hint_submissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens My submissions"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre Mes envois"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Mis envíos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet Meine Einsendungen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Meus envios"
+          }
+        }
+      }
+    },
+    "collection_hint_tap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens Tap mode"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre le mode rapide"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre el modo toque"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet den Tap-Modus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o modo toque"
+          }
+        }
+      }
+    },
     "collection_new_named": {
       "extractionState": "manual",
       "localizations": {
@@ -6977,6 +7327,206 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ainda não está neste aparelho. Baixe para trabalhar sem sinal."
+          }
+        }
+      }
+    },
+    "collection_notice_no_add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can look at this collection but not add records. Ask its owner for access."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez consulter cette collection mais pas y ajouter d'enregistrements. Demandez l'accès à son propriétaire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede ver esta colección pero no añadir registros. Pida acceso a su propietario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie können diese Sammlung ansehen, aber keine Datensätze hinzufügen. Bitten Sie den Eigentümer um Zugriff."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode ver esta coleção, mas não adicionar registros. Peça acesso ao proprietário."
+          }
+        }
+      }
+    },
+    "collection_notice_offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No signal. Your work is saved on this phone and sends when you are back online."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de signal. Votre travail est enregistré sur ce téléphone et part dès que vous êtes de nouveau en ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin señal. Su trabajo se guarda en este teléfono y se envía cuando vuelva a tener conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Signal. Ihre Arbeit ist auf diesem Telefon gespeichert und wird gesendet, sobald Sie wieder online sind."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem sinal. Seu trabalho fica salvo neste telefone e é enviado quando você voltar a ficar online."
+          }
+        }
+      }
+    },
+    "collection_notice_open_outbox": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Outbox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir la boîte d'envoi"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir la bandeja de salida"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postausgang öffnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir a caixa de saída"
+          }
+        }
+      }
+    },
+    "collection_notice_refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The portal refused %1$lld photo from this collection. Open the Outbox to keep or discard it."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The portal refused %1$lld photos from this collection. Open the Outbox to keep or discard them."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Le portail a refusé %1$lld photo de cette collection. Ouvrez la boîte d'envoi pour la garder ou l'écarter."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Le portail a refusé %1$lld photos de cette collection. Ouvrez la boîte d'envoi pour les garder ou les écarter."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "El portal rechazó %1$lld foto de esta colección. Abra la bandeja de salida para conservarla o descartarla."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "El portal rechazó %1$lld fotos de esta colección. Abra la bandeja de salida para conservarlas o descartarlas."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Das Portal hat %1$lld Foto aus dieser Sammlung abgelehnt. Öffnen Sie den Postausgang, um es zu behalten oder zu verwerfen."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Das Portal hat %1$lld Fotos aus dieser Sammlung abgelehnt. Öffnen Sie den Postausgang, um sie zu behalten oder zu verwerfen."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O portal recusou %1$lld foto desta coleção. Abra a caixa de saída para mantê-la ou descartá-la."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O portal recusou %1$lld fotos desta coleção. Abra a caixa de saída para mantê-las ou descartá-las."
+                }
+              }
+            }
           }
         }
       }
@@ -7786,37 +8336,247 @@
         }
       }
     },
+    "collection_tile_a11y": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "collection_tile_attention": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs attention"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À traiter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requiere atención"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfen nötig"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa de atenção"
+          }
+        }
+      }
+    },
+    "collection_tile_downloading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargement"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargando"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird geladen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixando"
+          }
+        }
+      }
+    },
+    "collection_tile_not_on_phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not downloaded"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non téléchargée"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin descargar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht geladen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não baixada"
+          }
+        }
+      }
+    },
+    "collection_tile_on_phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On this phone"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur ce téléphone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En este teléfono"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Telefon"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neste telefone"
+          }
+        }
+      }
+    },
+    "collection_tile_to_send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To send"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À envoyer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por enviar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A enviar"
+          }
+        }
+      }
+    },
     "collection_update": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update the offline copy"
+            "value": "Update data"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mettre à jour la copie hors ligne"
+            "value": "Mettre à jour les données"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizar la copia sin conexión"
+            "value": "Actualizar datos"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline-Kopie aktualisieren"
+            "value": "Daten aktualisieren"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizar a cópia offline"
+            "value": "Atualizar dados"
           }
         }
       }
@@ -9477,6 +10237,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não foi possível abrir este arquivo. Conecte-se ao portal e tente novamente."
+          }
+        }
+      }
+    },
+    "details_gone_on_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record is no longer on the portal, or you can no longer see it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement n'est plus sur le portail, ou vous ne pouvez plus le voir."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro ya no está en el portal, o ya no puedes verlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro não está mais no portal, ou você não pode mais vê-lo."
           }
         }
       }
@@ -12824,6 +13619,41 @@
         }
       }
     },
+    "edit_deleted_with_draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record is no longer on the portal, or you can no longer see it. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement n'est plus sur le portail, ou vous ne pouvez plus le voir. Vos modifications non enregistrées sont toujours sur ce téléphone. Appuyez sur Retour et abandonnez-les quand vous n'en avez plus besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro ya no está en el portal, o ya no puedes verlo. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas."
+          }
+        }
+      }
+    },
     "edit_discard_body": {
       "extractionState": "manual",
       "localizations": {
@@ -12929,6 +13759,41 @@
         }
       }
     },
+    "edit_draft_unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone. Appuyez sur Retour et abandonnez-la pour la supprimer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las."
+          }
+        }
+      }
+    },
     "edit_no_changes": {
       "extractionState": "manual",
       "localizations": {
@@ -12960,6 +13825,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nada foi alterado."
+          }
+        }
+      }
+    },
+    "edit_resumed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your earlier unsaved changes to this record are back. Press Back and discard them to start over."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos modifications non enregistrées de tout à l'heure sont de retour. Appuyez sur Retour et abandonnez-les pour recommencer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar."
+          }
+        }
+      }
+    },
+    "edit_resumed_changed_form": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your earlier unsaved changes are back. The form was updated since, so check every answer before saving."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos modifications non enregistrées de tout à l'heure sont de retour. Le formulaire a changé depuis, vérifiez donc chaque réponse avant d'enregistrer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios anteriores sin guardar han vuelto. El formulario se actualizó desde entonces, así que revisa cada respuesta antes de guardar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar."
           }
         }
       }
@@ -27629,6 +28564,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nada pendente"
+          }
+        }
+      }
+    },
+    "outbox_focus_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records and photos from the collection you came from are listed first."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les enregistrements et photos de la collection d'où vous venez sont en premier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los registros y fotos de la colección de la que viene aparecen primero."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datensätze und Fotos der Sammlung, aus der Sie kommen, stehen zuerst."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os registros e fotos da coleção de onde você veio aparecem primeiro."
           }
         }
       }

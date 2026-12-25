@@ -61,6 +61,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.gratisgis.field.feature.map.RecordsInView
@@ -264,7 +265,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           // a list that loads without this collection means it is gone.
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen(item.title, pop) {
+          // The page carries the name itself, once, as a large title that wraps; the bar above has only Back.
+          PushedScreen("", pop) {
             val collectionVm: CollectionViewModel = viewModel(
               key = item.id,
               factory = viewModelFactory {
@@ -289,7 +291,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 pop()
               },
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
-              onOpenOutbox = { backStack.add(OutboxDestination) },
+              onOpenOutbox = { backStack.add(CollectionOutboxDestination(item.id)) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onOpenTap = { backStack.add(TapDestination(item.id)) },
               onPreviewDraft = { draft: DraftEntity ->
@@ -425,7 +427,13 @@ fun FieldApp(viewModel: HomeViewModel) {
         val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
         // Drafts not finished stay on the phone under the account too: the notice says so, so nobody hands the phone on thinking all was sent.
         val unfinishedDrafts by remember(app) {
-          app.db.drafts().observeAll().map { rows -> app.accountScope()?.let { s -> rows.count { s.ownsDraft(it) } } ?: 0 }
+          // Edits left unfinished on a record count with them.
+          app.db.drafts().observeAll().combine(app.db.forms().observeCountWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.ROOT)) { rows, _ ->
+            app.accountScope()?.let { s ->
+              rows.count { s.ownsDraft(it) } +
+                app.db.forms().countWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.prefix(s))
+            } ?: 0
+          }
         }.collectAsStateWithLifecycle(initialValue = 0)
         if (confirmSignOut) {
           SignOutDialog(
@@ -495,6 +503,7 @@ fun FieldApp(viewModel: HomeViewModel) {
       }
       entry<AboutDestination> { PushedScreen(stringResource(R.string.about_title), pop) { AboutScreen() } }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
+      entry<CollectionOutboxDestination> { key -> PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment, focusCollectionId = key.collectionId) } }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
@@ -709,7 +718,10 @@ private fun MapTab(
           layers = readLayers()
           offer(layers)
         } else if (layers.isEmpty()) {
-          Toast.makeText(context, context.getString(R.string.capture_live_unavailable), Toast.LENGTH_LONG).show()
+          // Always on the main thread: a toast needs a Looper, and this may resume elsewhere.
+          withContext(Dispatchers.Main) {
+            runCatching { Toast.makeText(context, context.getString(R.string.capture_live_unavailable), Toast.LENGTH_LONG).show() }
+          }
         }
       }
     }
@@ -1432,6 +1444,11 @@ private suspend fun provisionLive(app: FieldApplication, collectionId: String): 
   val client = app.portal
   val downloader = app.offlineEnvironment.downloader()
   if (account == null || client == null || downloader == null) {
+    // Which one was missing, so a collection that will not open live can be told apart in the log.
+    android.util.Log.w(
+      "ProvisionLive",
+      "not ready: account=${account != null} portal=${client != null} downloader=${downloader != null}",
+    )
     false
   } else {
     downloader.provision(client.getItem(collectionId), account)
@@ -1440,5 +1457,14 @@ private suspend fun provisionLive(app: FieldApplication, collectionId: String): 
 } catch (e: kotlinx.coroutines.CancellationException) {
   throw e
 } catch (e: Throwable) {
+  // The diagnostics file people share carries this log, and an error body can hold a piece of the item (its title or
+  // owner): a portal error is logged by its status and code, anything else by its class name only.
+  val why = when (e) {
+    is org.gratisgis.field.core.network.PortalError.Auth -> "PortalError status=${e.status} code=${e.code ?: "-"}"
+    is org.gratisgis.field.core.network.PortalError.Conflict -> "PortalError status=${e.status} code=${e.code ?: "-"}"
+    is org.gratisgis.field.core.network.PortalError -> "PortalError status=${e.status}"
+    else -> e::class.java.simpleName
+  }
+  android.util.Log.w("ProvisionLive", "failed: $why")
   false
 }

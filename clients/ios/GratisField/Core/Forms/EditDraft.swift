@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// An edit that was not saved, kept on the phone so it can be offered again when the record's edit is reopened. One per
+/// record and person, in the form table under its own key. It holds the record as the edit began (its answers and its
+/// observation id), so a resumed edit is judged against that version: if the record changed meanwhile, the normal
+/// conflict check says so.
+struct EditDraft: Equatable {
+    /// The answers as the person left them.
+    var answers: JSONObject
+    /// The record's answers as the edit began, the base for the diff.
+    var original: JSONObject
+    /// The record's `_observation_id` as the edit began.
+    var base: String?
+    /// The form's version when the edit began, so a form that changed since can be said.
+    var schemaHash: String? = nil
+
+    /// What reading a record's kept edit came to.
+    enum Read: Equatable {
+        case none
+        case readable(EditDraft)
+        /// The row is there but cannot be read (or the database could not be asked). It and its files stay exactly as they are.
+        case unreadable
+    }
+
+    static func key(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) -> String {
+        "\(prefix(scope: scope, collectionId: collectionId))\(dataLayerId)/\(layerKey)/\(globalId)"
+    }
+
+    var json: String {
+        JSONValue.object([
+            "answers": .object(answers),
+            "original": .object(original),
+            "base": base.map { JSONValue.string($0) } ?? JSONValue.null,
+            "schemaHash": schemaHash.map { JSONValue.string($0) } ?? JSONValue.null,
+        ]).jsonString
+    }
+
+    static func decode(_ text: String?) -> EditDraft? {
+        guard let text, let v = JSONValue.parse(text), let answers = v["answers"]?.objectValue, let original = v["original"]?.objectValue else { return nil }
+        return EditDraft(answers: answers, original: original, base: v["base"]?.stringValue, schemaHash: v["schemaHash"]?.stringValue)
+    }
+
+    /// The kept edit under [key]: none, one that can be used, or a row that is there but cannot be read. A database that
+    /// cannot be read is never "none", or the files held for the edit would be thrown away.
+    static func read(db: FieldDatabase, key: String) async -> Read {
+        do {
+            guard let row = try await db.form(id: key) else { return .none }
+            guard let draft = decode(row.schemaJson) else { return .unreadable }
+            return .readable(draft)
+        } catch {
+            return .unreadable
+        }
+    }
+
+    /// Where an unfinished edit of one person's records on one portal start, or of one collection of theirs.
+    static func prefix(scope: AccountScope, collectionId: String? = nil) -> String {
+        "editdraft/\(scope.portal)/\(scope.userId)/" + (collectionId.map { "\($0)/" } ?? "")
+    }
+}

@@ -54,9 +54,9 @@
     <string name="collections_empty">Aún no hay colecciones. Pida a un administrador que comparta una con usted.</string>
     <string name="collections_downloaded">Descargada para uso sin conexión</string>
     <string name="collection_not_downloaded">Aún no está en este dispositivo. Descárguela para trabajar sin señal.</string>
-    <string name="collection_downloaded">Descargada el %1$s: %2$d capas, %3$d elementos.</string>
+    <string name="collection_downloaded">%2$d capas, %3$d entidades, descargada %1$s</string>
     <string name="collection_download">Descargar para uso sin conexión</string>
-    <string name="collection_update">Actualizar la copia sin conexión</string>
+    <string name="collection_update">Actualizar datos</string>
     <string name="collection_downloading">Descargando: %1$d capas, %2$d elementos hasta ahora</string>
     <string name="collection_open_map">Abrir en el mapa</string>
     <string name="collection_open_map_needs_download">Descárguela primero para añadir elementos aquí.</string>
@@ -107,6 +107,7 @@
     <string name="details_close">Cerrar</string>
     <string name="details_loading">Cargando</string>
     <string name="details_missing">Este elemento ya no está en este dispositivo.</string>
+    <string name="details_gone_on_portal">Este registro ya no está en el portal, o ya no puedes verlo.</string>
     <string name="details_unreachable_title">No se pudo contactar con el portal</string>
     <string name="details_unreachable_body">Este elemento no está guardado en este teléfono, así que hay que leerlo desde el portal. Compruebe la conexión e inténtelo de nuevo.</string>
     <string name="details_try_again">Reintentar</string>
@@ -139,6 +140,10 @@
     <string name="details_delete_body">Sale del mapa ahora y se elimina en el portal cuando se suba.</string>
     <string name="edit_title">Editar %1$s</string>
     <string name="edit_no_changes">No se cambió nada.</string>
+    <string name="edit_resumed">Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo.</string>
+    <string name="edit_resumed_changed_form">Tus cambios anteriores sin guardar han vuelto. El formulario se actualizó desde entonces, así que revisa cada respuesta antes de guardar.</string>
+    <string name="edit_draft_unreadable">No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos.</string>
+    <string name="edit_deleted_with_draft">Este registro ya no está en el portal, o ya no puedes verlo. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
         <item quantity="other">%1$d fotos</item>
@@ -466,4 +471,28 @@
     <string name="managed_voice_description">Limita la captura por voz en este teléfono. Solo puede ser más estricta que el ajuste del portal, nunca más laxa.</string>
     <string name="managed_track_logs_title">Permitir registro de recorridos</string>
     <string name="managed_track_logs_description">Si está desactivado, se detiene el nuevo registro de recorridos. Los ya grabados se conservan hasta que se envíen. Solo puede ser más estricto que el ajuste del portal.</string>
+    <string name="collection_tile_to_send">Por enviar</string>
+    <string name="collection_tile_on_phone">En este teléfono</string>
+    <string name="collection_tile_not_on_phone">Sin descargar</string>
+    <string name="collection_tile_downloading">Descargando</string>
+    <string name="collection_tile_attention">Requiere atención</string>
+    <string name="collection_tile_a11y">%1$s, %2$s</string>
+    <string name="collection_hint_outbox">Abre la bandeja de salida</string>
+    <string name="collection_hint_drafts">Muestra los borradores</string>
+    <string name="collection_hint_submissions">Abre Mis envíos</string>
+    <string name="collection_hint_map">Abre el mapa</string>
+    <string name="collection_hint_offline_areas">Abre las zonas sin conexión</string>
+    <string name="collection_hint_tap">Abre el modo toque</string>
+    <string name="collection_notice_offline">Sin señal. Su trabajo se guarda en este teléfono y se envía cuando vuelva a tener conexión.</string>
+    <string name="collection_notice_no_add">Puede ver esta colección pero no añadir registros. Pida acceso a su propietario.</string>
+    <string name="collection_notice_open_outbox">Abrir la bandeja de salida</string>
+    <plurals name="collection_notice_refused">
+        <item quantity="one">El portal rechazó %1$d foto de esta colección. Abra la bandeja de salida para conservarla o descartarla.</item>
+        <item quantity="other">El portal rechazó %1$d fotos de esta colección. Abra la bandeja de salida para conservarlas o descartarlas.</item>
+    </plurals>
+    <string name="collection_download_continues">Puedes salir de esta pantalla. La descarga continúa, incluso si cambias de app.</string>
+    <string name="collection_description_more">Mostrar más</string>
+    <string name="collection_description_less">Mostrar menos</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">Puedes salir de esta pantalla. Mantén GratisGIS abierto hasta que termine la descarga.</string>
 </resources>

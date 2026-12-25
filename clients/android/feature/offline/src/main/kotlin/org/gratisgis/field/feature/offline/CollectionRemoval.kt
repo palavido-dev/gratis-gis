@@ -9,6 +9,7 @@ import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
+import org.gratisgis.field.core.database.EditDraftKeys
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.SharedPackages
 
@@ -45,7 +46,9 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     // A photo delete not yet sent is unsent work too: removing the collection drops it, and the photo stays on the portal.
     val edits = db.queue().forCollection(collectionId).count { scope.ownsQueueRow(it) } +
       db.attachmentDeletes().forCollection(collectionId).count { scope.ownsAttachmentDelete(it) }
-    val drafts = db.drafts().forCollection(collectionId).count { scope.ownsDraft(it) }
+    // An edit left unfinished on a record counts with the drafts: it is unsent work too.
+    val drafts = db.drafts().forCollection(collectionId).count { scope.ownsDraft(it) } +
+      db.forms().countWithPrefix(EditDraftKeys.prefix(scope, collectionId))
     val files = db.blobs().forCollection(collectionId).filter { scope.ownsBlob(it) }
     // A map another collection still uses stays on the phone, so it is not part of what removing would free.
     val packages = db.offlinePackages().forCollection(collectionId)
@@ -88,6 +91,8 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     if (!blobs.deleteForCollection(scope, collectionId)) return@withContext false
     for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
     for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
+    // The unfinished edits of its records go with it, after the same confirmation (their held files went just above).
+    db.forms().deleteWithPrefix(EditDraftKeys.prefix(scope, collectionId))
     for (d in db.attachmentDeletes().forCollection(collectionId)) if (scope.ownsAttachmentDelete(d)) db.attachmentDeletes().delete(d.id)
     db.features().deleteForCollection(collectionId)
     val held = db.layers().forCollection(collectionId)
