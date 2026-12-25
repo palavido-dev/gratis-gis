@@ -119,6 +119,117 @@ class PhotoCaptureTest {
     waitFor(what = "form") { hasTag("form.submit") }
   }
 
+  /** Holds the next camera save open until [release] is completed; [entered] says the save has started. */
+  private class HeldSave {
+    val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    fun install() {
+      org.gratisgis.field.feature.camera.CameraTestHooks.beforeSave = {
+        entered.complete(Unit)
+        release.await()
+      }
+    }
+  }
+
+  private fun openCameraAndShoot(held: HeldSave) {
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "camera screen") { hasTag("screen.camera") }
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    held.install()
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "the save to start") { held.entered.isCompleted }
+  }
+
+  @After
+  fun clearHook() {
+    org.gratisgis.field.feature.camera.CameraTestHooks.beforeSave = null
+  }
+
+  @Test
+  fun aPhotoStillSavingWhenTheCameraIsLeftAndTheScreenRecreatedReachesTheFormOnce() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+
+    // The capture is over and the save is held open: the person leaves, and the phone is turned.
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+    scenario?.recreate()
+    held.release.complete(Unit)
+
+    waitFor(what = "the photo row") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    val id = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().id
+    waitFor(what = "the photo in the form") { hasTag("form.photo.photo.$id") }
+    assertEquals(1, compose.onAllNodes(hasTestTag("form.photo.photo.$id")).fetchSemanticsNodes().size)
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+  }
+
+  private fun blobs() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+
+  @Test
+  fun submitPressedWhileTheSaveIsHeldWaitsAndSendsTheRecordWithItsPhoto() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    compose.onNodeWithTag("form.submit").performClick()
+    // Nothing is queued while the photo is still being saved.
+    Thread.sleep(1_500)
+    assertTrue("the record waits for the photo", runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
+    held.release.complete(Unit)
+
+    waitFor(what = "record queued") {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
+    }
+    val row = blobs().single()
+    assertEquals("released with the record", BlobStates.PENDING, row.state)
+    assertEquals("one record", 1, runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.size)
+  }
+
+  @Test
+  fun leavingTheFormDuringAHeldSaveKeepsThePhotoInTheDraft() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    compose.onNodeWithTag("form.back").performClick()
+    Thread.sleep(1_000)
+    assertTrue("the form waits for the photo", hasTag("capture.form"))
+    held.release.complete(Unit)
+    waitFor(what = "the form to close") { !hasTag("capture.form") }
+
+    val photo = blobs().single()
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
+    assertTrue("the draft names the photo", draft.responseJson.contains(photo.id))
+    assertEquals(draft.id, photo.globalId)
+  }
+
+  @Test
+  fun aSaveThatTakesLongerThanTheWaitGivesTheMessageAndWritesNothingElsewhere() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    // The form gives up waiting after ten seconds and goes on without the photo.
+    compose.onNodeWithTag("form.back").performClick()
+    waitFor(timeoutMs = 30_000, what = "the form to close after the wait") { !hasTag("capture.form") }
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
+    held.release.complete(Unit)
+
+    waitFor(what = "the late photo to be removed") { blobs().isEmpty() }
+    assertEquals("the draft is as it was", draft.responseJson, runBlocking(Dispatchers.IO) { app.db.drafts().get(draft.id) }!!.responseJson)
+    assertTrue("the app-wide list holds nothing", app.photoResults.photos.value.values.all { it.isEmpty() })
+    assertTrue("nothing was queued", runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
+  }
+
   @Test
   fun aPhotoTakenInTheFormIsHeldThenUploadedWithTheRecordInTheWebsShape() {
     openPhotoForm()
