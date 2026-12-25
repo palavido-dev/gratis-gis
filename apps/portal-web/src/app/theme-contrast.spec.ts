@@ -62,11 +62,9 @@ const SURFACES = ['surface-0', 'surface-1', 'surface-2'];
 const TEXT = ['muted', 'accent', 'success', 'warn', 'danger', 'info'];
 
 /**
- * Full-strength semantic text must clear 4.5:1 on the page and card
- * surfaces in every theme, and on the input surface in both dark themes.
- * The dark theme also holds for the /90 and /80 text the app uses on the
- * input surface. (The light field theme's muted and accent text on the
- * input surface sit just under 4.5:1; that is a known light-only gap.)
+ * Full-strength semantic text must clear 4.5:1 on every surface in every
+ * theme (the field theme is read outdoors). The dark theme also holds for
+ * the 90% and 80% dimmed text the app uses.
  */
 function lowPairs(t: Tokens, surfaces: string[], alphas: number[]): string[] {
   const low: string[] = [];
@@ -83,7 +81,6 @@ function lowPairs(t: Tokens, surfaces: string[], alphas: number[]): string[] {
 
 describe('theme contrast (#1550)', () => {
   for (const [name, t] of themes) {
-    const dark = name.endsWith('dark');
     it(`${name}: ink is readable on its own surface`, () => {
       for (const s of SURFACES) {
         expect(ratio(t[`${s}-ink`]!, t[s]!)).toBeGreaterThanOrEqual(7);
@@ -92,16 +89,11 @@ describe('theme contrast (#1550)', () => {
     it(`${name}: accent ink is readable on the accent`, () => {
       expect(ratio(t['accent-ink']!, t['accent']!)).toBeGreaterThanOrEqual(4.5);
     });
-    it(`${name}: semantic text reads on the page and card surfaces`, () => {
-      expect(lowPairs(t, ['surface-0', 'surface-1'], [1])).toEqual([]);
+    it(`${name}: semantic text reads on every surface`, () => {
+      expect(lowPairs(t, SURFACES, [1])).toEqual([]);
     });
-    if (dark) {
-      it(`${name}: semantic text reads on the input surface`, () => {
-        expect(lowPairs(t, ['surface-2'], [1])).toEqual([]);
-      });
-    }
   }
-  it('dark: dimmed (90%) semantic text still reads on every surface', () => {
-    expect(lowPairs(themes[1]![1], SURFACES, [0.9])).toEqual([]);
+  it('dark: dimmed (90% and 80%) semantic text still reads on every surface', () => {
+    expect(lowPairs(themes[1]![1], SURFACES, [0.9, 0.8])).toEqual([]);
   });
 });

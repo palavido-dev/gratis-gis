@@ -175,7 +175,7 @@
     --accent-ink: 216 20% 10%;
     --success: 156 38% 62%;
     --warn: 36 74% 64%;
-    --danger: 356 62% 70%;
+    --danger: 356 62% 72%;
     --info: 201 64% 68%;
     --focus-ring: 175 49% 66%;
     --border: 216 8% 22%;
@@ -217,11 +217,11 @@
     --surface-1-ink: 0 0% 0%;
     --surface-2: 240 6% 90%;        /* #e5e5ea */
     --surface-2-ink: 0 0% 0%;
-    --muted: 240 3% 44%;            /* 5.1:1 on white */
+    --muted: 240 3% 40%;            /* 5.7:1 on white, 4.7:1 on surface-2 */
     --muted-ink: 0 0% 0%;
-    --accent: 175 84% 26%;
+    --accent: 175 84% 24%;          /* 4.6:1 on surface-2 */
     --accent-ink: 0 0% 100%;
-    --focus-ring: 175 84% 26%;
+    --focus-ring: 175 84% 24%;
     --border: 240 3% 78%;           /* #c6c6c8 */
   }
 
