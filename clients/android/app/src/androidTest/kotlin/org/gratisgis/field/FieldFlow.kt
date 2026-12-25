@@ -59,11 +59,22 @@ class FieldFlow(private val compose: ComposeTestRule) {
     }
   }
 
+  /**
+   * Move Compose's clock on while waiting. A `delay` in app code runs on that clock, and when the map is idle and
+   * Compose has no frame to draw the clock does not move, so the delay never fires and the test waits on a
+   * screen that is itself waiting (#1785, first seen as the in-view list read stalling at its 120 ms wait). A
+   * step the harness cannot take right now is skipped, because the next one comes a moment later.
+   */
+  private fun stepClock() {
+    runCatching { compose.mainClock.advanceTimeBy(CLOCK_STEP_MS) }
+  }
+
   fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
       settle()
       if (condition()) return
+      stepClock()
       Thread.sleep(250)
     }
     throw AssertionError("Timed out waiting for $what")
@@ -255,6 +266,9 @@ class FieldFlow(private val compose: ComposeTestRule) {
   }
 
   companion object {
+    /** How far each wait step moves Compose's clock (see stepClock). */
+    private const val CLOCK_STEP_MS = 250L
+
     /** A form with a photo question, as PhotoCaptureTest uses. */
     /** A form with no photo question: the record's own Photos section is the only way to add one. */
     val NO_PHOTO_FORM = """
