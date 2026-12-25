@@ -14,8 +14,8 @@ public sealed record CleanUpPlanPage(
     string? NextCursor,
     string? Until);
 
-/// <summary>One page of the clean-up that was done.</summary>
-public sealed record CleanUpResult(int Removed, string? NextCursor, string? Until);
+/// <summary>One page of the clean-up that was done. <see cref="RemovedIds"/> are the files the portal says it removed; <see cref="Skipped"/> are files it left alone, with its reason.</summary>
+public sealed record CleanUpResult(IReadOnlyList<string> RemovedIds, IReadOnlyList<(string Id, string Reason)> Skipped, string? NextCursor, string? Until);
 
 /// <summary>
 /// The portal's attachment side of a move (server: move-attachments, attachments, storage presign): the ledger of what a
@@ -93,7 +93,11 @@ public sealed class AttachmentApi
     public async Task<CleanUpResult> CleanUpAsync(string itemId, string layerId, string runId, string copyJobId, string? after, string? until, IReadOnlyList<string> staleIds, IReadOnlyList<string> agreeOwnFileIds, CancellationToken ct = default)
     {
         var e = await _c.JsonAsync(HttpMethod.Post, Base(itemId, layerId) + "/clean-up", Page(runId, copyJobId, after, until, staleIds, agreeOwnFileIds), null, ct).ConfigureAwait(false);
-        return new CleanUpResult((int)Num(e, "removed"), Str(e, "nextCursor"), Str(e, "until"));
+        var removed = new List<string>();
+        if (e.TryGetProperty("removedIds", out var r) && r.ValueKind == JsonValueKind.Array) foreach (var x in r.EnumerateArray()) if (x.GetString() is { } id) removed.Add(id);
+        var skipped = new List<(string, string)>();
+        if (e.TryGetProperty("skipped", out var k) && k.ValueKind == JsonValueKind.Array) foreach (var x in k.EnumerateArray()) skipped.Add((Str(x, "id") ?? "", Str(x, "reason") ?? ""));
+        return new CleanUpResult(removed, skipped, Str(e, "nextCursor"), Str(e, "until"));
     }
 
     private static Dictionary<string, object?> Page(string runId, string copyJobId, string? after, string? until, IReadOnlyList<string>? staleIds, IReadOnlyList<string>? agreeOwnFileIds)

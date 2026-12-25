@@ -4,7 +4,8 @@ using System.Text.Json;
 namespace GratisGIS.Client;
 
 /// <summary>The public discovery document at <c>/api/portal-info</c>.</summary>
-public sealed record PortalInfo(string Name, string Version, string ApiBaseUrl, string OidcIssuer)
+/// <param name="AttachmentLimitBytes">The largest file the portal takes as an attachment, when the portal says so (limits.attachmentMaxBytes). Null when it does not; use <see cref="Move.AttachmentLimit.For"/>.</param>
+public sealed record PortalInfo(string Name, string Version, string ApiBaseUrl, string OidcIssuer, long? AttachmentLimitBytes = null)
 {
     public static PortalInfo Parse(string json)
     {
@@ -15,7 +16,11 @@ public sealed record PortalInfo(string Name, string Version, string ApiBaseUrl, 
         var auth = Obj(root, "auth");
         var type = Str(auth, "type");
         if (type != "oidc") throw new FormatException($"Unsupported sign-in type '{type}'.");
-        return new PortalInfo(Str(root, "name"), Str(root, "version"), Str(api, "baseUrl").TrimEnd('/'), Str(auth, "issuer").TrimEnd('/'));
+        long? limit = null;
+        if (root.TryGetProperty("limits", out var lim) && lim.ValueKind == JsonValueKind.Object
+            && lim.TryGetProperty("attachmentMaxBytes", out var am) && am.ValueKind == JsonValueKind.Number && am.TryGetInt64(out var bytes) && bytes > 0)
+            limit = bytes;
+        return new PortalInfo(Str(root, "name"), Str(root, "version"), Str(api, "baseUrl").TrimEnd('/'), Str(auth, "issuer").TrimEnd('/'), limit);
     }
 
     private static JsonElement Obj(JsonElement e, string name) =>

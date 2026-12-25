@@ -10,6 +10,7 @@ public class MoveGateTests
     public void The_gate_is_off_by_default_and_a_setting_that_cannot_be_read_counts_as_off()
     {
         Assert.False(new MoveGate().IsOn);
+        Assert.False(new MoveGate(() => throw new InvalidOperationException("no settings file")).IsOn);
         Assert.Throws<MoveNotEnabledException>(() => new MoveGate().Require());
         Assert.Throws<MoveNotEnabledException>(() => new MoveGate(() => throw new InvalidOperationException("no settings file")).Require());
         new MoveGate(() => true).Require();

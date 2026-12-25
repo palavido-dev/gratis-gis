@@ -196,6 +196,17 @@ public class MoveCheckTests
     }
 
     [Fact]
+    public void The_oversize_stop_names_the_limit_the_portal_gave_and_says_25_MB_only_by_default()
+    {
+        var files = new[] { ("scan1.tif", 60_000_000L) };
+        var byDefault = Ev(Clean() with { Attachments = new AttachmentFacts(3, 90_000_000L, files, 0, 0) }).Stops.Single();
+        Assert.Contains("over 25 MB", byDefault.Title);
+        var portal = Ev(Clean() with { Attachments = new AttachmentFacts(3, 90_000_000L, files, 0, 0, 50L * 1024 * 1024) }).Stops.Single();
+        Assert.Contains("over 50 MB", portal.Title);
+        Assert.Contains("up to 50 MB", portal.Detail);
+    }
+
+    [Fact]
     public void RoomForTheCopyIsCheckedBeforeAnythingIsWritten()
     {
         var gb = 1024L * 1024 * 1024;

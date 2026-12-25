@@ -17,13 +17,15 @@ public sealed class MoveGate
     /// <param name="isOn">Reads the person's setting. Null means off.</param>
     public MoveGate(Func<bool>? isOn = null) => _on = isOn ?? (() => false);
 
-    public bool IsOn => _on();
+    /// <summary>True only when the setting reads as on. A reader that fails counts as off, as <see cref="Require"/> does.</summary>
+    public bool IsOn
+    {
+        get { try { return _on(); } catch (Exception) { return false; } }
+    }
 
     /// <summary>Throws <see cref="MoveNotEnabledException"/> when the setting is off. The default is off, so a forgotten setting stops the action.</summary>
     public void Require()
     {
-        bool on;
-        try { on = _on(); } catch (Exception) { on = false; }
-        if (!on) throw new MoveNotEnabledException();
+        if (!IsOn) throw new MoveNotEnabledException();
     }
 }

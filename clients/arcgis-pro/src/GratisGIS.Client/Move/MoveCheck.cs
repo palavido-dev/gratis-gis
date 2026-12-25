@@ -230,10 +230,10 @@ public static class MoveCheck
         if (f.Attachments is { Count: > 0 } a)
         {
             if (a.Oversize is null || a.ZeroByte is null || a.SameNameOnOneFeature is null)
-                NotChecked("attachment-sizes-not-read", "Attachment sizes were not read", "Files over the portal's 25 MB limit, empty files and repeated names were not looked for.");
+                NotChecked("attachment-sizes-not-read", "Attachment sizes were not read", "Files over the portal's size limit, empty files and repeated names were not looked for.");
             if (a.Oversize is { Count: > 0 })
-                Stop("attachment-oversize", $"{Plural(a.Oversize.Count, "attachment is", "attachments are")} over 25 MB",
-                    $"The portal takes files up to 25 MB. Largest: {string.Join(", ", a.Oversize.OrderByDescending(x => x.Bytes).Take(3).Select(x => $"{x.Name} ({Size(x.Bytes)})"))}.",
+                Stop("attachment-oversize", $"{Plural(a.Oversize.Count, "attachment is", "attachments are")} over {Size(a.LimitBytes ?? AttachmentLimit.DefaultBytes)}",
+                    $"The portal takes files up to {Size(a.LimitBytes ?? AttachmentLimit.DefaultBytes)}. Largest: {string.Join(", ", a.Oversize.OrderByDescending(x => x.Bytes).Take(3).Select(x => $"{x.Name} ({Size(x.Bytes)})"))}.",
                     "Shrink those files, or decide to leave them in the retired archive.");
             if (a.ZeroByte is > 0)
                 Warn("attachment-empty", $"{Plural(a.ZeroByte.Value, "attachment is", "attachments are")} empty (zero bytes)", "They are copied as empty files.", "Accept that, or remove them first.");
