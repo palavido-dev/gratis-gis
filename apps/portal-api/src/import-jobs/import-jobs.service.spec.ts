@@ -24,12 +24,12 @@ describe('ImportJobsService counter honesty', () => {
     return { svc, updateMany, update, findMany };
   }
 
-  it('findByRun matches on the run id and any status', async () => {
+  it('findByRun matches on the run id and only queued, running or succeeded jobs', async () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'j' });
     const svc = new ImportJobsService({ importJob: { findFirst } } as unknown as PrismaService);
     await svc.findByRun({ itemId: 'i', layerId: 'l', stagingId: 's', runId: 'r', userId: 'u', orgId: 'o' });
     expect(findFirst).toHaveBeenCalledWith({
-      where: { itemId: 'i', layerId: 'l', stagingId: 's', runId: 'r', createdBy: 'u', orgId: 'o' },
+      where: { itemId: 'i', layerId: 'l', stagingId: 's', runId: 'r', createdBy: 'u', orgId: 'o', status: { in: ['queued', 'running', 'succeeded'] } },
       orderBy: { createdAt: 'desc' },
     });
   });

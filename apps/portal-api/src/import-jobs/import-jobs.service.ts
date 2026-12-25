@@ -57,7 +57,7 @@ export class ImportJobsService {
   ) {}
 
   /** Enqueue a new ingest job. Worker will pick it up on the next poll. */
-  /** The job already made for this run, layer and staged file by this user, in any state, or null. */
+  /** The queued, running or succeeded job already made for this run, layer and staged file by this user, or null. A failed or cancelled one does not count: trying again queues a new job. */
   async findByRun(q: {
     itemId: string;
     layerId: string;
@@ -74,6 +74,7 @@ export class ImportJobsService {
         runId: q.runId,
         createdBy: q.userId,
         orgId: q.orgId,
+        status: { in: ['queued', 'running', 'succeeded'] },
       },
       orderBy: { createdAt: 'desc' },
     });

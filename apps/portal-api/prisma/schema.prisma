@@ -1980,7 +1980,8 @@ model ImportJob {
   /// A replace that refuses to run when the layer was edited since the last copy (see the worker).
   guardEdits        Boolean         @default(false) @map("guard_edits")
   /// A move's run id, when the request carried one. A repeated request for the same layer, staged file and run
-  /// returns this job instead of queuing a second replace, whatever state it is in.
+  /// returns this job instead of queuing a second replace. A partial unique index in the migration
+  /// (import_job_run_live_idx, queued, running and succeeded rows) makes that hold under concurrent requests.
   runId             String?         @map("run_id") @db.Uuid
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
@@ -2010,7 +2011,6 @@ model ImportJob {
   lastHeartbeatAt   DateTime?       @map("last_heartbeat_at")
 
   @@index([orgId, itemId, status], map: "import_job_org_item_status_idx")
-  @@index([itemId, layerId, runId], map: "import_job_run_idx")
   @@index([status, createdAt], map: "import_job_status_created_idx")
   @@index([orgId, startedAt], map: "import_job_org_id_started_at_idx")
   @@index([orgId, status, createdAt], map: "import_job_org_status_created_idx")

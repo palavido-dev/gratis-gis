@@ -227,9 +227,20 @@ export function stepMoveState(
     evidence = nowEvidence;
   }
 
+  // A new run takes the id the add-in proposed, so it can tell its own run from someone else's; a proposal that is
+  // the current run's id (a take-over) never counts, and the server picks its own. An id the layer has used before
+  // is refused, so a run id never names two runs.
+  const proposed = req.runId && req.runId !== current?.runId ? req.runId : undefined;
+  if (req.to === 'copying' && proposed && (current?.history ?? []).some((h) => h.runId === proposed)) {
+    throw new MoveTransitionError('That copy run id was already used on this layer. Start again with a new one.');
+  }
+  const resuming = here === 'copying' && req.to === 'copying' && !tookOver && current?.runId;
+  const runId =
+    req.to === 'copying' ? (resuming ? current!.runId! : (proposed ?? facts.newRunId)) : current?.runId;
   const step: DataLayerMoveStep = {
     state: req.to,
     from: here,
+    ...(req.to === 'copying' && runId ? { runId } : {}),
     ...(evidence ? { evidence } : {}),
     ...(summary ? { summary } : {}),
     at: now.toISOString(),
@@ -239,13 +250,6 @@ export function stepMoveState(
     ...(note ? { note: note.slice(0, NOTE_LIMIT) } : {}),
   };
   const history = [...(current?.history ?? []), step].slice(-HISTORY_LIMIT);
-  // A copying step starts a run, unless this person is resuming their own.
-  const resuming = here === 'copying' && req.to === 'copying' && !tookOver && current?.runId;
-  // A new run takes the id the add-in proposed, so it can tell its own run from someone else's; a proposal that is
-  // the current run's id (a take-over) never counts, and the server picks its own.
-  const proposed = req.runId && req.runId !== current?.runId ? req.runId : undefined;
-  const runId =
-    req.to === 'copying' ? (resuming ? current!.runId! : (proposed ?? facts.newRunId)) : current?.runId;
   const endsRun = req.to === 'switchedBack' || req.to === 'abandoned';
   return {
     state: { state: req.to, ...(runId && !endsRun ? { runId } : {}), history },

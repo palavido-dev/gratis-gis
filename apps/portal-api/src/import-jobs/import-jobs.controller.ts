@@ -118,6 +118,21 @@ export class ImportJobsController {
       layer as { editingEnabled?: unknown },
     );
 
+    const existing = () =>
+      dto.runId
+        ? this.jobs.findByRun({
+            itemId,
+            layerId,
+            stagingId: dto.stagingId,
+            runId: dto.runId,
+            userId: user.id,
+            orgId: user.orgId,
+          })
+        : Promise.resolve(null);
+    // A repeated request (its answer was lost) gets the job it made, before the staged file is looked at again.
+    const already = await existing();
+    if (already) return this.jobs.toWire(already);
+
     // Pre-validate the staging so a doomed job never lands in the
     // queue. getStaging throws Forbidden if the staging belongs to
     // someone else and NotFound if it has expired.
@@ -132,32 +147,31 @@ export class ImportJobsController {
     }
     const totalFeatures = staged.layerCounts?.get(dto.sourceLayerName) ?? null;
 
-    if (dto.runId) {
-      const live = await this.jobs.findByRun({
+    let row;
+    try {
+      row = await this.jobs.enqueue({
         itemId,
         layerId,
         stagingId: dto.stagingId,
-        runId: dto.runId,
+        sourceFileName: staged.originalName,
+        sourceLayerName: dto.sourceLayerName,
+        mode: dto.mode ?? 'replace',
+        ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
+        ...(dto.replaceOnlyIfUnedited ? { guardEdits: true } : {}),
+        ...(dto.runId ? { runId: dto.runId } : {}),
+        totalFeatures,
         userId: user.id,
         orgId: user.orgId,
+        bytes: BigInt(staged.sizeBytes),
       });
-      if (live) return this.jobs.toWire(live);
+    } catch (err) {
+      // Two requests for the same run at once: the unique index lets one queue a job; the other gets that job.
+      if ((err as { code?: string } | null)?.code === 'P2002' && dto.runId) {
+        const winner = await existing();
+        if (winner) return this.jobs.toWire(winner);
+      }
+      throw err;
     }
-    const row = await this.jobs.enqueue({
-      itemId,
-      layerId,
-      stagingId: dto.stagingId,
-      sourceFileName: staged.originalName,
-      sourceLayerName: dto.sourceLayerName,
-      mode: dto.mode ?? 'replace',
-      ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
-      ...(dto.replaceOnlyIfUnedited ? { guardEdits: true } : {}),
-      ...(dto.runId ? { runId: dto.runId } : {}),
-      totalFeatures,
-      userId: user.id,
-      orgId: user.orgId,
-      bytes: BigInt(staged.sizeBytes),
-    });
     return this.jobs.toWire(row);
   }
 

@@ -53,6 +53,13 @@ describe('move state', () => {
     expect(taken.state.runId).toBe('run-new');
   });
 
+  it('refuses a proposed run id the layer has used before', () => {
+    const first = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done());
+    const abandoned = stepMoveState(first.state, { to: 'abandoned', from: 'copying', runId: 'mine' }, me, mins(5), done());
+    expect(() => stepMoveState(abandoned.state, { to: 'copying', from: 'abandoned', runId: 'mine' }, me, mins(9), done())).toThrow(/already used/);
+    expect(stepMoveState(abandoned.state, { to: 'copying', from: 'abandoned', runId: 'other' }, me, mins(9), done()).state.runId).toBe('other');
+  });
+
   it('starts only by copying, and goes forward one step at a time', () => {
     expect(nextMoveStates(undefined)).toEqual(['copying']);
     const s = walk(['copying'], ['copied'], ['verified'], ['switched']);
