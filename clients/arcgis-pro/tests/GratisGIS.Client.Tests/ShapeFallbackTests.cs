@@ -13,7 +13,7 @@ public class ShapeFallbackTests
 
     private static ShapeParts Pt(double x, double y) => new(1, new[] { (IReadOnlyList<IReadOnlyList<(double X, double Y)>>)new List<IReadOnlyList<(double X, double Y)>> { new List<(double X, double Y)> { (x, y) } } });
 
-    private sealed class Reader : IShapeReader
+    internal sealed class FakeReader : IShapeReader
     {
         public ShapeReaderFacts Facts { get; set; } = new(false, false, "EPSG:4326", "none");
         public readonly Dictionary<string, ShapeRead> Shapes = new();
@@ -74,7 +74,7 @@ public class ShapeFallbackTests
     [Fact]
     public async Task Each_row_is_read_on_both_sides_and_settled_by_distance()
     {
-        var src = new Reader(); var por = new Reader();
+        var src = new FakeReader(); var por = new FakeReader();
         src.Shapes["a"] = new ShapeRead(Pt(0, 0)); por.Shapes["a"] = new ShapeRead(Pt(0.004, 0));
         src.Shapes["b"] = new ShapeRead(Pt(0, 0)); por.Shapes["b"] = new ShapeRead(Pt(0.5, 0));
         var r = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "b", "a" }, default);
@@ -86,7 +86,7 @@ public class ShapeFallbackTests
     [Fact]
     public async Task A_missing_shape_or_a_failed_read_is_cannot_compare_with_the_reason()
     {
-        var src = new Reader(); var por = new Reader();
+        var src = new FakeReader(); var por = new FakeReader();
         src.Shapes["a"] = new ShapeRead(null, "the row has no shape"); por.Shapes["a"] = new ShapeRead(Pt(0, 0));
         src.Shapes["b"] = new ShapeRead(Pt(0, 0)); por.Shapes["b"] = new ShapeRead(null, "the shape has Z or M values, which are not compared");
         var r = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a", "b" }, default);
@@ -104,7 +104,7 @@ public class ShapeFallbackTests
     [Fact]
     public async Task A_cancel_stops_the_run_and_is_not_a_result()
     {
-        var src = new Reader(); var por = new Reader();
+        var src = new FakeReader(); var por = new FakeReader();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a" }, cts.Token));
@@ -115,7 +115,7 @@ public class ShapeFallbackTests
     [Fact]
     public async Task Rows_beyond_the_limit_are_not_answered_and_stay_waiting_in_the_report()
     {
-        var src = new Reader(); var por = new Reader();
+        var src = new FakeReader(); var por = new FakeReader();
         foreach (var id in new[] { "a", "b", "c" }) { src.Shapes[id] = new ShapeRead(Pt(0, 0)); por.Shapes[id] = new ShapeRead(Pt(0, 0)); }
         var fallback = new ShapeFallback(src, por, M, 0.01, "none", maxRows: 2);
         var results = await fallback.CheckAsync(new[] { "a", "b", "c" }, default);
@@ -134,9 +134,9 @@ public class ShapeFallbackTests
 
     // ==== what the readers must state ====
 
-    private static (Reader Src, Reader Por) Pair()
+    private static (FakeReader Src, FakeReader Por) Pair()
     {
-        var src = new Reader(); var por = new Reader();
+        var src = new FakeReader(); var por = new FakeReader();
         src.Shapes["a"] = new ShapeRead(Pt(0, 0)); por.Shapes["a"] = new ShapeRead(Pt(0, 0));
         return (src, por);
     }
@@ -196,6 +196,9 @@ public class ShapeFallbackTests
         Assert.Equal(200, cut.Length);
         Assert.EndsWith("...", cut);
         Assert.Equal("ab", ReportText.Clean("ab  \u0000 "));
+        // Invisible direction marks, joiners and the byte order mark are dropped, so a line cannot read in another order than it is written.
+        Assert.Equal("Row abc: x", ReportText.Clean("Row \u202Eabc\u202C: \u200Fx\u200B\uFEFF"));
+        Assert.Equal("a b", ReportText.Clean("a\u2028b"));
     }
 
     [Fact]
@@ -249,7 +252,7 @@ public class ShapeFallbackTests
     [Fact]
     public async Task A_shape_that_differs_says_why_and_how_far()
     {
-        var src = new Reader(); var por = new Reader();
+        var src = new FakeReader(); var por = new FakeReader();
         src.Shapes["a"] = new ShapeRead(Pt(0, 0)); por.Shapes["a"] = new ShapeRead(Pt(0.5, 0));
         src.Shapes["b"] = new ShapeRead(null, "the row has no shape"); por.Shapes["b"] = new ShapeRead(Pt(0, 0));
         var rep = RowComparison.Compare(

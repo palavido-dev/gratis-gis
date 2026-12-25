@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Net;
+using GratisGIS.Client;
+using GratisGIS.Client.Move;
+using Xunit;
+
+namespace GratisGIS.Client.Tests;
+
+public class PortalShapeReaderTests
+{
+    private const string A = "51000000-0000-4000-8000-00000000000a";
+    private const string B = "51000000-0000-4000-8000-00000000000b";
+
+    private static PortalClient Client(FakeHandler h) => new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    private static string Answer(string shapes, string cs = "EPSG:4326", string decimals = "15", string simplified = "false") =>
+        "{\"coordinateSystem\":\"" + cs + "\",\"decimals\":" + decimals + ",\"simplified\":" + simplified + ",\"shapes\":[" + shapes + "]}";
+
+    private static string Shape(string id, string geometry = "{\"type\":\"Point\",\"coordinates\":[1.123456789,2]}", string found = "true", string hasShape = "true", string z = "false", string m = "false") =>
+        "{\"id\":\"" + id + "\",\"found\":" + found + ",\"hasShape\":" + hasShape + ",\"hasZ\":" + z + ",\"hasM\":" + m + ",\"geometry\":" + geometry + "}";
+
+    private static FakeHandler Portal(Func<HttpRequestMessage, string> answer, HttpStatusCode code = HttpStatusCode.OK)
+    {
+        var h = new FakeHandler();
+        h.On(HttpMethod.Get, "/row-shapes", r => FakeHandler.Json(answer(r), code));
+        return h;
+    }
+
+    [Fact]
+    public async Task A_shape_is_read_with_its_exact_numbers_and_the_portal_is_asked_once_for_a_batch()
+    {
+        var h = Portal(_ => Answer(Shape(A) + "," + Shape(B)));
+        var reader = new PortalShapeReader(Client(h), "item-1", "main");
+        await reader.PrepareAsync(new[] { A, B.ToUpperInvariant() }, default);
+        var a = await reader.ReadAsync("{" + A + "}", default);
+        var b = await reader.ReadAsync(B, default);
+        Assert.Equal((1.123456789, 2.0), a.Shape!.Parts.Single().Single().Single());
+        Assert.NotNull(b.Shape);
+        Assert.Single(h.Calls);
+        Assert.Contains("/items/item-1/layers/main/row-shapes?ids=", h.Calls[0].Url);
+    }
+
+    [Fact]
+    public async Task More_than_a_hundred_rows_go_in_batches_and_a_row_already_read_is_not_asked_again()
+    {
+        var ids = Enumerable.Range(0, 250).Select(n => $"51000000-0000-4000-8000-{n:x12}").ToList();
+        var h = Portal(r =>
+        {
+            var asked = Uri.UnescapeDataString(r.RequestUri!.Query).Replace("?ids=", "").Split(',');
+            Assert.True(asked.Length <= 100);
+            return Answer(string.Join(",", asked.Select(i => Shape(i))));
+        });
+        var reader = new PortalShapeReader(Client(h), "item-1", "main");
+        await reader.PrepareAsync(ids, default);
+        Assert.Equal(3, h.Calls.Count);
+        await reader.PrepareAsync(ids, default);
+        await reader.ReadAsync(ids[0], default);
+        Assert.Equal(3, h.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData("EPSG:3857", "15", "false")]   // another coordinate system
+    [InlineData("EPSG:4326", "6", "false")]    // rounded to 6 decimals
+    [InlineData("EPSG:4326", "15", "true")]    // simplified
+    [InlineData("EPSG:4326", "8", "false")]    // under the 9 decimals the check needs
+    public async Task Shapes_that_are_rounded_simplified_or_in_another_system_are_not_used(string cs, string decimals, string simplified)
+    {
+        var reader = new PortalShapeReader(Client(Portal(_ => Answer(Shape(A), cs, decimals, simplified))), "item-1", "main");
+        var r = await reader.ReadAsync(A, default);
+        Assert.Null(r.Shape);
+        Assert.Contains("cannot be compared", r.Why);
+    }
+
+    [Fact]
+    public async Task An_answer_that_leaves_out_the_precision_statements_is_not_used()
+    {
+        var reader = new PortalShapeReader(Client(Portal(_ => "{\"shapes\":[" + Shape(A) + "]}")), "item-1", "main");
+        Assert.Null((await reader.ReadAsync(A, default)).Shape);
+    }
+
+    [Theory]
+    [InlineData("found", "false", "is not in GratisGIS")]
+    [InlineData("hasShape", "false", "has no shape")]
+    [InlineData("z", "true", "Z or M")]
+    [InlineData("m", "true", "Z or M")]
+    public async Task A_row_that_is_missing_has_no_shape_or_has_z_or_m_gives_the_reason_and_no_shape(string what, string value, string expected)
+    {
+        var shape = what switch
+        {
+            "found" => Shape(A, found: value),
+            "hasShape" => Shape(A, hasShape: value),
+            "z" => Shape(A, z: value),
+            _ => Shape(A, m: value),
+        };
+        var r = await new PortalShapeReader(Client(Portal(_ => Answer(shape))), "item-1", "main").ReadAsync(A, default);
+        Assert.Null(r.Shape);
+        Assert.Contains(expected, r.Why);
+    }
+
+    [Fact]
+    public async Task A_flag_the_portal_did_not_state_counts_as_set()
+    {
+        var noFlags = "{\"id\":\"" + A + "\",\"found\":true,\"hasShape\":true,\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}";
+        var r = await new PortalShapeReader(Client(Portal(_ => Answer(noFlags))), "item-1", "main").ReadAsync(A, default);
+        Assert.Null(r.Shape);
+    }
+
+    [Fact]
+    public async Task A_row_the_portal_did_not_answer_or_answered_twice_or_we_did_not_ask_for_gets_no_shape_from_that_answer()
+    {
+        var other = "51000000-0000-4000-8000-0000000000cc";
+        var reader = new PortalShapeReader(Client(Portal(_ => Answer(Shape(other) + "," + Shape(B) + "," + Shape(B)))), "item-1", "main");
+        await reader.PrepareAsync(new[] { A, B }, default);
+        Assert.Contains("no answer", (await reader.ReadAsync(A, default)).Why);
+        Assert.NotNull((await reader.ReadAsync(B, default)).Shape);   // answered twice: the first one stays, the second is ignored
+        var c = await reader.ReadAsync(other, default);               // not asked for: read on its own
+        Assert.NotNull(c);
+    }
+
+    [Fact]
+    public async Task An_older_portal_without_the_route_says_to_update_it()
+    {
+        var h = new FakeHandler();   // nothing registered: 404
+        var r = await new PortalShapeReader(Client(h), "item-1", "main").ReadAsync(A, default);
+        Assert.Null(r.Shape);
+        Assert.Contains("Update the portal", r.Why);
+    }
+
+    [Fact]
+    public async Task A_failed_batch_is_one_reason_for_every_row_in_the_fallback_and_nothing_is_read_row_by_row()
+    {
+        var src = new ShapeFallbackTests.FakeReader();
+        src.Shapes["51000000-0000-4000-8000-00000000000a"] = new ShapeRead(new ShapeParts(1, new[] { (IReadOnlyList<IReadOnlyList<(double X, double Y)>>)new List<IReadOnlyList<(double X, double Y)>> { new List<(double X, double Y)> { (1.123456789, 2) } } }));
+        var h = Portal(_ => "{\"message\":\"boom\"}", HttpStatusCode.InternalServerError);
+        var fallback = new ShapeFallback(src, new PortalShapeReader(Client(h), "item-1", "main"), ShapeCompare.Degrees, 0.01, "none");
+        var results = await fallback.CheckAsync(new[] { A, B }, default);
+        Assert.All(results.Values, r => Assert.Equal(ShapeOutcome.CannotCompare, r.Outcome));
+        Assert.Contains("shapes could not be read", results[A].Why);
+        Assert.Single(h.Calls);
+    }
+
+    [Fact]
+    public async Task The_whole_fallback_settles_a_row_from_the_portal_and_a_source_reader()
+    {
+        var src = new ShapeFallbackTests.FakeReader();
+        src.Shapes[A] = new ShapeRead(new ShapeParts(1, new[] { (IReadOnlyList<IReadOnlyList<(double X, double Y)>>)new List<IReadOnlyList<(double X, double Y)>> { new List<(double X, double Y)> { (1.123456789, 2) } } }));
+        src.Shapes[B] = new ShapeRead(new ShapeParts(1, new[] { (IReadOnlyList<IReadOnlyList<(double X, double Y)>>)new List<IReadOnlyList<(double X, double Y)>> { new List<(double X, double Y)> { (1.123456789, 2.001) } } }));
+        var h = Portal(_ => Answer(Shape(A) + "," + Shape(B)));
+        var results = await new ShapeFallback(src, new PortalShapeReader(Client(h), "item-1", "main"), ShapeCompare.Degrees, 0.01, "none").CheckAsync(new[] { A, B }, default);
+        Assert.Equal(ShapeOutcome.WithinTolerance, results[A].Outcome);
+        Assert.Equal(ShapeOutcome.Different, results[B].Outcome);   // 0.001 degrees of latitude is about 111 m
+        Assert.Single(h.Calls);
+    }
+}

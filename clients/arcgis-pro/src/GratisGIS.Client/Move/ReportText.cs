@@ -7,7 +7,7 @@ public static class ReportText
     public const int LineMax = 200;
     public const int IdMax = 60;
 
-    /// <summary>Control characters (new lines, tabs, escapes) become a space, runs of spaces become one, and the text is cut at <paramref name="max"/> characters with "..." at the cut.</summary>
+    /// <summary>Invisible direction and joining marks are dropped, control characters (new lines, tabs, escapes) become a space, runs of spaces become one, and the text is cut at <paramref name="max"/> characters with "..." at the cut.</summary>
     public static string Clean(string? text, int max = LineMax)
     {
         if (string.IsNullOrEmpty(text)) return "";
@@ -15,6 +15,8 @@ public static class ReportText
         var space = true;
         foreach (var ch in text)
         {
+            // Invisible formatting characters (direction marks, zero width joiners, the byte order mark) can make a line read in another order than it is written. They are dropped.
+            if (char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format) continue;
             var c = char.IsControl(ch) || char.IsWhiteSpace(ch) ? ' ' : ch;
             if (c == ' ') { if (space) continue; space = true; }
             else space = false;
