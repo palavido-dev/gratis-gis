@@ -6,7 +6,7 @@ namespace GratisGIS.Client.Tests;
 
 public class SwitchPlanTests
 {
-    private static SwitchInputs Ready(MoveState? state = MoveState.Verified) => new("Parcels", state, true, SourceRecheck.Unchanged, true, 0);
+    private static SwitchInputs Ready(MoveState? state = MoveState.Verified) => new("Parcels", state, true, SourceRecheck.Unchanged, 0);
 
     [Fact]
     public void A_verified_layer_with_everything_confirmed_may_switch_and_the_steps_come_in_order()
@@ -38,13 +38,14 @@ public class SwitchPlanTests
         => Assert.Contains("incomplete", SwitchPlans.ForSwitch(Ready(MoveState.Copying)).Blocks[0]);
 
     [Fact]
-    public void The_switch_waits_for_the_dba_confirmation_the_recheck_and_the_saved_old_connection()
+    public void The_switch_waits_for_the_dba_confirmation_and_the_recheck()
     {
         Assert.Contains("read-only", Assert.Single(SwitchPlans.ForSwitch(Ready() with { DbaConfirmedReadOnly = false }).Blocks));
         Assert.Contains("checked again", Assert.Single(SwitchPlans.ForSwitch(Ready() with { Recheck = SourceRecheck.NotRun }).Blocks));
-        Assert.Contains("old connection", Assert.Single(SwitchPlans.ForSwitch(Ready() with { OldConnectionRecorded = false }).Blocks));
-        var all = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, false, SourceRecheck.NotRun, false, 0));
-        Assert.Equal(4, all.Blocks.Count);
+        var all = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, false, SourceRecheck.NotRun, 0));
+        Assert.Equal(3, all.Blocks.Count);
+        // Saving the old connection is the plan's first step, so it is never a reason to refuse.
+        Assert.DoesNotContain(SwitchPlans.ForSwitch(Ready()).Blocks, b => b.Contains("old connection"));
     }
 
     [Fact]
@@ -153,5 +154,18 @@ public class SwitchPlanTests
         // The plan is data and text. It has no way to repoint a layer or touch a database.
         var asm = typeof(SwitchPlans).Assembly;
         Assert.DoesNotContain(asm.GetReferencedAssemblies(), a => a.Name!.Contains("ArcGIS", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Counts_from_a_capped_or_incomplete_history_are_unknown_never_zero()
+    {
+        Assert.False(EditsSinceMove.FromHistory(true, 0, 0, 0, 0, 0).Known);
+        Assert.False(EditsSinceMove.FromHistory(false, null, 0, 0, 0, 0).Known);
+        Assert.False(EditsSinceMove.FromHistory(false, 0, 0, 0, 0, -1).Known);
+        Assert.True(EditsSinceMove.FromHistory(false, 0, 0, 0, 0, 0).IsNone);
+        Assert.False(EditsSinceMove.FromHistory(true, 0, 0, 0, 0, 0).IsNone);
+        var some = EditsSinceMove.FromHistory(false, 2, 1, 0, 0, 0);
+        Assert.True(some.Known);
+        Assert.False(some.IsNone);
     }
 }

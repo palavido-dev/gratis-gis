@@ -160,6 +160,11 @@ public sealed class PortalClient
             HttpResponseMessage res;
             try { res = await _http.SendAsync(req, ct).ConfigureAwait(false); }
             catch (HttpRequestException ex) { throw new PortalException($"Could not reach {PortalUrl}.", null, ex); }
+            // The client's own timeout looks like a cancel. When the person did not ask for a cancel, it is the portal not answering.
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                throw new PortalException($"{PortalUrl} did not answer in time.", null, ex) { TimedOut = true };
+            }
             if (res.StatusCode == HttpStatusCode.Unauthorized && attempt == 0 && await _cred.RefreshAfterUnauthorizedAsync(ct).ConfigureAwait(false))
             {
                 res.Dispose();
