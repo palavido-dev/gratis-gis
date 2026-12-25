@@ -5,12 +5,14 @@ import {
   Controller,
   Get,
   HttpCode,
+  Logger,
   NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
   Res,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -23,7 +25,7 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { StorageService } from '../storage/storage.service.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
-import { CLEAN_UP_PAGE_MAX } from './move-attachments.js';
+import { CLEAN_UP_PAGE_MAX, VERIFY_PAGE_DEFAULT, VERIFY_PAGE_MAX } from './move-attachments.js';
 
 class PageDto {
   /** The run id the add-in's own copying step made (move-state). A call from any other run is refused. */
@@ -35,6 +37,18 @@ class PageDto {
   @IsOptional() @IsUUID() after?: string;
   @IsOptional() @IsInt() @Min(1) @Max(CLEAN_UP_PAGE_MAX) limit?: number;
 }
+
+class VerifyDto {
+  /** The last file id of the previous page, from its `nextCursor`. Leave out on the first page. */
+  @IsOptional() @IsUUID() after?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(VERIFY_PAGE_MAX) limit?: number;
+}
+
+/** Re-reading stored files is the heaviest read a move does, so only a few run at once on a server. */
+const VERIFY_MAX_CONCURRENT = 2;
+let verifyRunning = 0;
+/** One person runs one re-read at a time, so nobody can take both places and lock others out. */
+const verifyUsers = new Set<string>();
 
 class RestoreDto {
   @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids!: string[];
@@ -56,6 +70,8 @@ class CleanUpDto extends PageDto {
 @ApiBearerAuth()
 @Controller('items/:id/layers/:layerId/move-attachments')
 export class MoveAttachmentsController {
+  private readonly logger = new Logger(MoveAttachmentsController.name);
+
   constructor(
     private readonly items: ItemsService,
     private readonly attachments: DataLayerAttachmentsService,
@@ -89,6 +105,68 @@ export class MoveAttachmentsController {
     const n = limit === undefined || limit === '' ? 2000 : Number(limit);
     if (!Number.isInteger(n) || n < 1 || n > 5000) throw new BadRequestException('limit must be from 1 to 5000.');
     return this.attachments.moveLedger(itemId, layerId, { ...(after ? { after: after.toLowerCase() } : {}), limit: n });
+  }
+
+  /**
+   * Re-reads the stored files of the layer, a page at a time, and says per file whether the bytes are as recorded, missing, damaged or unreadable,
+   * with the time each was read. Read only. The ledger above is what was recorded at upload; this is what is stored now.
+   */
+  @Post('verify')
+  @HttpCode(200)
+  async verify(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: VerifyDto,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    await this.assertAccess(user, itemId, layerId);
+    if (verifyRunning >= VERIFY_MAX_CONCURRENT || verifyUsers.has(user.id)) {
+      throw new ServiceUnavailableException('The server is busy re-reading files. Try again in a minute.');
+    }
+    verifyRunning++;
+    verifyUsers.add(user.id);
+    // A caller who has gone stops the re-read at once, so a place is never held for nobody.
+    const gone = new AbortController();
+    const onClose = (): void => {
+      if (!res?.writableEnded) gone.abort();
+    };
+    res?.on('close', onClose);
+    try {
+      const out = await this.attachments.moveVerifyStored(itemId, layerId, {
+        ...(dto.after ? { after: dto.after } : {}),
+        limit: dto.limit ?? VERIFY_PAGE_DEFAULT,
+        signal: gone.signal,
+      });
+      const counts: Record<string, number> = {};
+      for (const f of out.files) counts[f.result] = (counts[f.result] ?? 0) + 1;
+      // The audit line must never cost the caller the answer: all the reading is done, so a failed write is logged and the result still goes back.
+      try {
+        await this.audit.record({
+          orgId: user.orgId,
+          actorUserId: user.id,
+          action: 'layer.move_verify_files',
+          targetType: 'item',
+          targetId: itemId,
+          outcome: 'succeeded',
+          detail: {
+            layerId,
+            files: out.files.length,
+            bytesRead: out.bytesRead,
+            complete: out.complete,
+            ...(gone.signal.aborted ? { aborted: true } : {}),
+            ...counts,
+          },
+        });
+      } catch (err) {
+        this.logger.warn(`Could not write the audit line for a file re-read: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return out;
+    } finally {
+      res?.off('close', onClose);
+      verifyUsers.delete(user.id);
+      verifyRunning--;
+    }
   }
 
   /** What the clean-up would do with one page of files. Removes nothing. */

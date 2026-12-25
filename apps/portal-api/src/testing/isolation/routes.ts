@@ -958,6 +958,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/features-page': read(),
   // The attachment side of a move to GratisGIS: ledger, clean-up plan and clean-up (all need the replace-import right).
   'GET /api/items/:id/layers/:layerId/move-attachments': read(),
+  'POST /api/items/:id/layers/:layerId/move-attachments/verify': write({ body: () => ({}) }),
   'POST /api/items/:id/layers/:layerId/move-attachments/plan': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
   // Files a move's clean-up removed, kept for 7 days.
   'GET /api/items/:id/layers/:layerId/move-attachments/trash': read(),
