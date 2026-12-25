@@ -46,8 +46,14 @@ public sealed record SwitchActions(
     /// <summary>Points the layer back where it was before the repoint. Must be safe to call when the repoint only half finished.</summary>
     Func<CancellationToken, Task> RepointBack,
     Func<CancellationToken, Task> RecordSwitched,
-    /// <summary>Asks the portal what it really holds now: the target state (switched for a switch, verified again for a switch back), not it, or no answer.</summary>
-    Func<CancellationToken, Task<PortalSwitchState>> AskPortalState,
+    /// <summary>
+    /// Asks the portal what it really holds now. <c>target</c> is <see cref="MoveState.Switched"/> for a switch and <see cref="MoveState.SwitchedBack"/> for a switch back.
+    /// AtTarget only when the layer's latest step on the portal is that state AND it was this person's own step of this run, so someone else's switch never counts as ours.
+    /// NotAtTarget when the portal answered and it is not. Anything else, including an error, counts as no answer.
+    /// </summary>
+    Func<MoveState, CancellationToken, Task<PortalSwitchState>> AskPortalState,
+    /// <summary>Says where the map layer points right now: true when it points at the new source (GratisGIS for a switch, SDE for a switch back).</summary>
+    Func<CancellationToken, Task<bool>> LayerPointsAtNewSource,
     /// <summary>Exports the changes made in GratisGIS since the move. The file is written under a temporary name and renamed when complete (see <see cref="ExportFile"/>).</summary>
     Func<CancellationToken, Task<ExportResult?>> ExportChanges);
 
@@ -68,7 +74,7 @@ public static class SwitchExecutor
         await actions.SaveOldConnection(ct).ConfigureAwait(false);
         if (!await actions.ReadBackOldConnection(ct).ConfigureAwait(false))
             throw new SwitchRefusedException("The layer's old connection could not be saved and read back, so nothing was changed. Try again.");
-        await RepointAndRecordAsync(actions, "GratisGIS", "the old connection", "verified", ct).ConfigureAwait(false);
+        await RepointAndRecordAsync(actions, "GratisGIS", "the old connection", "verified", MoveState.Switched, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -87,7 +93,7 @@ public static class SwitchExecutor
             var export = await actions.ExportChanges(ct).ConfigureAwait(false);
             CheckExport(export, edits);
         }
-        await RepointAndRecordAsync(actions, "SDE", "the GratisGIS copy", "switched", ct).ConfigureAwait(false);
+        await RepointAndRecordAsync(actions, "SDE", "the GratisGIS copy", "switched", MoveState.SwitchedBack, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -98,7 +104,14 @@ public static class SwitchExecutor
     {
         var none = CancellationToken.None;
         var (newSource, oldSource) = plan.Direction == SwitchDirection.Switch ? ("GratisGIS", "the old connection") : ("SDE", "the GratisGIS copy");
-        var state = await AskAsync(actions).ConfigureAwait(false);
+        var target = plan.Direction == SwitchDirection.Switch ? MoveState.Switched : MoveState.SwitchedBack;
+        // The person may have pointed the layer back by hand since the failure. Recording a move the map no longer shows would split them.
+        bool points;
+        try { points = await actions.LayerPointsAtNewSource(none).ConfigureAwait(false); }
+        catch (Exception) { points = false; }
+        if (!points)
+            throw new SwitchRefusedException($"The layer in this map no longer points at {newSource}, so the retry was not made and nothing was recorded. Switch again if you still want to.");
+        var state = await AskAsync(actions, target).ConfigureAwait(false);
         if (state == PortalSwitchState.AtTarget) return;
         if (state == PortalSwitchState.Unknown)
             throw new SwitchFailedException(
@@ -107,7 +120,7 @@ public static class SwitchExecutor
         try { await actions.RecordSwitched(none).ConfigureAwait(false); }
         catch (Exception ex)
         {
-            var after = await AskAsync(actions).ConfigureAwait(false);
+            var after = await AskAsync(actions, target).ConfigureAwait(false);
             if (after == PortalSwitchState.AtTarget) return;
             if (after == PortalSwitchState.Unknown)
                 throw new SwitchFailedException($"The portal did not say whether it recorded the move ({ex.Message}). Nothing was undone. Retry asks the portal again first.", WhereThingsStand.PortalUnknown, ex);
@@ -123,19 +136,17 @@ public static class SwitchExecutor
     }
 
     /// <summary>Asks the portal what it holds, a few times. An answer that is not an answer (an error, a timeout) counts as Unknown after the last try.</summary>
-    private static async Task<PortalSwitchState> AskAsync(SwitchActions actions)
+    private static async Task<PortalSwitchState> AskAsync(SwitchActions actions, MoveState target)
     {
         for (var i = 0; i < Math.Max(1, AskAttempts); i++)
         {
             if (i > 0 && AskWait > TimeSpan.Zero) await Task.Delay(AskWait).ConfigureAwait(false);
             try
             {
-                var s = await actions.AskPortalState(CancellationToken.None).ConfigureAwait(false);
+                var s = await actions.AskPortalState(target, CancellationToken.None).ConfigureAwait(false);
                 if (s != PortalSwitchState.Unknown) return s;
             }
-            catch (PortalException) { }
-            catch (HttpRequestException) { }
-            catch (IOException) { }
+            catch (Exception) { } // any error from the hook is "no answer", so the report of where things stand is never lost
         }
         return PortalSwitchState.Unknown;
     }
@@ -160,7 +171,7 @@ public static class SwitchExecutor
                 + "The layer was not switched back. Nothing was changed.");
     }
 
-    private static async Task RepointAndRecordAsync(SwitchActions actions, string newSource, string oldSource, string requiredState, CancellationToken ct)
+    private static async Task RepointAndRecordAsync(SwitchActions actions, string newSource, string oldSource, string requiredState, MoveState target, CancellationToken ct)
     {
         // The last chance to stop: ask the portal again, and honour a cancel. From here on nothing cancels the work.
         ct.ThrowIfCancellationRequested();
@@ -178,7 +189,7 @@ public static class SwitchExecutor
         catch (Exception ex)
         {
             // A record that failed or timed out may still have been written. Ask before undoing anything.
-            var after = repointDone ? await AskAsync(actions).ConfigureAwait(false) : PortalSwitchState.NotAtTarget;
+            var after = repointDone ? await AskAsync(actions, target).ConfigureAwait(false) : PortalSwitchState.NotAtTarget;
             if (after == PortalSwitchState.AtTarget) return; // the portal has it: the lost reply does not matter
             if (after == PortalSwitchState.Unknown)
                 throw new SwitchFailedException(

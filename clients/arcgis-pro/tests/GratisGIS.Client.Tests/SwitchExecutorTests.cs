@@ -10,6 +10,8 @@ public class SwitchExecutorTests
     {
         public Log() { SwitchExecutor.AskWait = TimeSpan.Zero; SwitchExecutor.AskAttempts = 3; }
         public Queue<object> Asks = new();
+        public readonly List<MoveState> AskTargets = new();
+        public bool LayerStillOnNew = true;
         public int AskCalls;
         public readonly List<string> Calls = new();
         public bool ReadBackOk = true;
@@ -33,13 +35,15 @@ public class SwitchExecutorTests
             },
             _ => { Calls.Add("undo"); return UndoFails is null ? Task.CompletedTask : Task.FromException(UndoFails); },
             _ => { Calls.Add("record"); return RecordFails is null ? Task.CompletedTask : Task.FromException(RecordFails); },
-            _ =>
+            (target, _) =>
             {
                 Calls.Add("ask");
                 AskCalls++;
+                AskTargets.Add(target);
                 var next = Asks.Count > 0 ? Asks.Dequeue() : PortalSwitchState.NotAtTarget;
                 return next is Exception e ? Task.FromException<PortalSwitchState>(e) : Task.FromResult((PortalSwitchState)next);
             },
+            _ => { Calls.Add("where"); return Task.FromResult(LayerStillOnNew); },
             _ => { Calls.Add("export"); return Task.FromResult(Export); });
     }
 
@@ -320,7 +324,7 @@ public class SwitchExecutorTests
         var log = new Log();
         log.Asks.Enqueue(PortalSwitchState.AtTarget);
         await SwitchExecutor.RetryAfterPortalUnknownAsync(SwitchPlanOk(), log.Actions());
-        Assert.Equal(new[] { "ask" }, log.Calls);
+        Assert.Equal(new[] { "where", "ask" }, log.Calls);
     }
 
     [Fact]
@@ -329,12 +333,57 @@ public class SwitchExecutorTests
         var log = new Log();
         log.Asks.Enqueue(PortalSwitchState.NotAtTarget);
         await SwitchExecutor.RetryAfterPortalUnknownAsync(SwitchPlanOk(), log.Actions());
-        Assert.Equal(new[] { "ask", "record" }, log.Calls);
+        Assert.Equal(new[] { "where", "ask", "record" }, log.Calls);
 
         var log2 = new Log();
         for (var i = 0; i < 3; i++) log2.Asks.Enqueue(Timeout);
         var ex = await Assert.ThrowsAsync<SwitchFailedException>(() => SwitchExecutor.RetryAfterPortalUnknownAsync(BackPlan(EditsSinceMove.None), log2.Actions()));
         Assert.Equal(WhereThingsStand.PortalUnknown, ex.Stands);
         Assert.DoesNotContain("undo", log2.Calls);
+    }
+
+    [Fact]
+    public async Task The_portal_is_asked_for_the_right_target_in_each_direction()
+    {
+        var sw = new Log { RecordFails = Timeout };
+        sw.Asks.Enqueue(PortalSwitchState.AtTarget);
+        await SwitchExecutor.RunSwitchAsync(SwitchPlanOk(), sw.Actions());
+        Assert.Equal(new[] { MoveState.Switched }, sw.AskTargets);
+
+        var back = new Log { RecordFails = Timeout };
+        back.Asks.Enqueue(PortalSwitchState.AtTarget);
+        await SwitchExecutor.RunSwitchBackAsync(BackPlan(EditsSinceMove.None), EditsSinceMove.None, null, back.Actions());
+        Assert.Equal(new[] { MoveState.SwitchedBack }, back.AskTargets);
+        Assert.DoesNotContain("undo", back.Calls);
+    }
+
+    [Fact]
+    public async Task A_switch_back_whose_reply_was_lost_and_whose_portal_still_says_switched_is_pointed_back_at_gratisgis()
+    {
+        var log = new Log { RecordFails = Timeout };
+        log.Asks.Enqueue(PortalSwitchState.NotAtTarget);
+        var ex = await Assert.ThrowsAsync<SwitchFailedException>(() => SwitchExecutor.RunSwitchBackAsync(BackPlan(EditsSinceMove.None), EditsSinceMove.None, null, log.Actions()));
+        Assert.Equal(WhereThingsStand.RestoredToOriginal, ex.Stands);
+        Assert.Equal(new[] { MoveState.SwitchedBack }, log.AskTargets);
+    }
+
+    [Fact]
+    public async Task Any_error_from_the_ask_hook_counts_as_no_answer_and_the_layer_is_left_alone()
+    {
+        var log = new Log { RecordFails = Timeout };
+        for (var i = 0; i < 3; i++) log.Asks.Enqueue(new InvalidOperationException("hook bug"));
+        var ex = await Assert.ThrowsAsync<SwitchFailedException>(() => SwitchExecutor.RunSwitchAsync(SwitchPlanOk(), log.Actions()));
+        Assert.Equal(WhereThingsStand.PortalUnknown, ex.Stands);
+        Assert.DoesNotContain("undo", log.Calls);
+    }
+
+    [Fact]
+    public async Task A_retry_is_refused_when_the_layer_no_longer_points_at_the_new_source()
+    {
+        var log = new Log { LayerStillOnNew = false };
+        var ex = await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RetryAfterPortalUnknownAsync(SwitchPlanOk(), log.Actions()));
+        Assert.Contains("no longer points", ex.Message);
+        Assert.DoesNotContain("ask", log.Calls);
+        Assert.DoesNotContain("record", log.Calls);
     }
 }
