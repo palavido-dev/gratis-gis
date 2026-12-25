@@ -55,7 +55,12 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
     if (app.accountScope() != owner) return Placed.Keep
     return when (intoDraft(owner, target, blobId)) {
       EditDrafts.Update.Changed -> Placed.Added
-      EditDrafts.Update.Missing -> if (intoKeptEdit(owner, target, blobId) == EditDrafts.Update.Changed) Placed.Added else Placed.Nowhere
+      EditDrafts.Update.Missing -> when (intoKeptEdit(owner, target, blobId)) {
+        EditDrafts.Update.Changed -> Placed.Added
+        // A kept edit that cannot be read is not proof the record is gone: the clip stays.
+        EditDrafts.Update.Unreadable -> Placed.Keep
+        else -> Placed.Nowhere
+      }
       EditDrafts.Update.Unreadable -> Placed.Keep
       EditDrafts.Update.Refused -> Placed.Nowhere
     }

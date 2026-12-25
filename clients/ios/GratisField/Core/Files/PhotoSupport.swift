@@ -135,12 +135,20 @@ final class PhotoSupport {
     /// error, or after a sign-out, the file stays (with its account) and the person is told. Returns whether it was added.
     @MainActor
     func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, counts: [String: Int]) async -> Bool {
-        if let open = OpenRecords.shared.model(for: recordKey), open.isOpen {
-            if await open.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) { return true }
-            // The reopened form is a different state (another entry now): not the stored draft behind it either.
-            await removeFiles([blobId])
-            environment.notify(String(localized: "audio_not_added"))
-            return false
+        var waits = 0
+        while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed, waits < 300 {
+            if model.isOpen {
+                if await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) { return true }
+                // Closed while the clip waited for it (or a submit began): look again, the stored draft takes it then.
+                if !model.isOpen { continue }
+                // The reopened form is in another state (another entry now): not the stored draft behind it either.
+                await removeFiles([blobId])
+                environment.notify(String(localized: "audio_not_added"))
+                return false
+            }
+            // A form that is closing finishes its last write first, so that write cannot undo this one.
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            waits += 1
         }
         // Signed out, or someone else signed in: the clip stays with its account.
         let current = await environment.currentScope()

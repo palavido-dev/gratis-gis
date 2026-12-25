@@ -196,4 +196,49 @@ final class LateClipTests: XCTestCase {
         let still = try await db.blob(id: id2)
         XCTAssertNotNil(still, "an unreadable draft is not proof the record is gone")
     }
+
+    func testAnUnreadableKeptEditKeepsTheClip() async throws {
+        let db = try FieldDatabase()
+        let (m, support) = try await open(db)
+        let (id, facts) = try await clip(support)
+        await m.leave()
+        try await db.deleteDraft(id: "g1")
+        let key = EditDraft.key(scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1")
+        try await db.upsert(FormRecord(id: key, schemaJson: "not json", requiredEngineVersion: nil, cachedAt: "t"))
+        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        XCTAssertFalse(added)
+        let still = try await db.blob(id: id)
+        XCTAssertNotNil(still, "an unreadable kept edit is not proof the record is gone")
+        let row = try await db.form(id: key)
+        XCTAssertEqual(row?.schemaJson, "not json")
+    }
+
+    func testLeavingSaysSavingWhileItWaitsForAClip() async throws {
+        let db = try FieldDatabase()
+        let (m, _) = try await open(db)
+        OpenRecords.shared.clipStarted(m.openKey)
+        let leaving = Task { await m.leave() }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(m.message, String(localized: "photo_saving"))
+        OpenRecords.shared.clipEnded(m.openKey)
+        await leaving.value
+        XCTAssertNotEqual(m.message, String(localized: "photo_saving"))
+    }
+
+    func testAClipThatArrivesWhileTheFormIsClosingWaitsForItsLastWrite() async throws {
+        let db = try FieldDatabase()
+        let (m, support) = try await open(db)
+        let (id, facts) = try await clip(support)
+        OpenRecords.shared.clipStarted(m.openKey)
+        // The form is waiting for a different clip when this one ends: it is still open, so it takes this one itself.
+        let leaving = Task { await m.leave() }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        XCTAssertTrue(added)
+        OpenRecords.shared.clipEnded(m.openKey)
+        await leaving.value
+        // And the draft written on the way out holds it.
+        let stored = try await db.draft(id: "g1")
+        XCTAssertTrue(stored?.responseJson.contains(id) ?? false)
+    }
 }

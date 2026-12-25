@@ -1103,11 +1103,15 @@ class FormCaptureViewModel(
     val record = openedRecord
     val write = !submitted && !closed && session != null
     val holder = app.photoResults
+    // Which opening of the record this form is: the record may be reopened before the delayed save below runs.
+    val opening = record?.let { holder.generation(it) }
     val before = holder.photos.value
     clearHolder(closeRecord = false)
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       if (write && record != null) {
         holder.awaitShots(record, PHOTO_WAIT_MS)
+        // Reopened meanwhile: the new form owns the draft and the record's open state. This one writes and closes nothing.
+        if (holder.generation(record) != opening) return@launch
         // What reached the holder since: clips that finished saving after this screen went.
         val arrived = holder.photos.value.mapNotNull { (key, ids) ->
           val fresh = ids - before[key].orEmpty().toSet()
@@ -1115,7 +1119,7 @@ class FormCaptureViewModel(
         }.toMap()
         runCatching { persist(arrived) }
       }
-      record?.let { holder.closeRecord(it) }
+      if (record != null && holder.generation(record) == opening) holder.closeRecord(record)
     }
     super.onCleared()
   }

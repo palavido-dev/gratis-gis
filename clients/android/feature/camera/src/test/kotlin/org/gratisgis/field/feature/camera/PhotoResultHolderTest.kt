@@ -115,4 +115,33 @@ class PhotoResultHolderTest {
     assertEquals(true, added)
     assertEquals(listOf("clip-1"), h.photos.value["voice"])
   }
+
+  @Test
+  fun eachOpeningOfARecordHasItsOwnNumberSoADelayedCloseCanTellItWasReopened() {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val first = h.generation(a.recordKey)
+    h.closeRecord(a.recordKey)
+    h.openRecord(a.recordKey)
+    assertTrue(h.generation(a.recordKey) != first)
+  }
+
+  @Test
+  fun aClipThatTookTheLatePathWaitsForTheClosingFormToFinish() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val shot = h.shotStarted(a.recordKey)
+    h.awaitShots(a.recordKey, 10) // gives up: the shot is sealed
+    val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+    val closing = kotlin.concurrent.thread {
+      Thread.sleep(200)
+      order.add("form closed")
+      h.closeRecord(a.recordKey)
+    }
+    AudioDelivery.deliver(h, shot, a, "clip-1") { _, _ -> order.add("late write"); true }
+    closing.join()
+    assertEquals(listOf("form closed", "late write"), order)
+  }
 }

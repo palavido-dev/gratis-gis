@@ -44,6 +44,15 @@ interface PhotoResultHolder {
   fun closeRecord(recordKey: String)
 
   /**
+   * Which opening of this record's form is the latest: it goes up each time [openRecord] is called for the record. A form
+   * remembers the number it was opened with, so a delayed save or close of an older form can tell the record was reopened.
+   */
+  fun generation(recordKey: String): Long
+
+  /** Wait until no form of this record is open (its last write is then done), for at most [timeoutMs]. */
+  suspend fun awaitClosed(recordKey: String, timeoutMs: Long)
+
+  /**
    * Append a photo to a question, but only while the form of [recordKey] is the one open: every record shares its
    * question keys, so a photo that finishes saving after its form closed must never reach another record's form.
    * Also refused for a shot [awaitShots] gave up on, because the form has gone on without it. False when it was
@@ -98,18 +107,26 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
     state.update { it - questionKey }
   }
 
-  @Volatile private var open: String? = null
+  private val openRecordState = MutableStateFlow<String?>(null)
+  private val generations = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
   override fun openRecord(recordKey: String) {
-    open = recordKey
+    generations.merge(recordKey, 1L) { a, b -> a + b }
+    openRecordState.value = recordKey
   }
 
   override fun closeRecord(recordKey: String) {
-    if (open == recordKey) open = null
+    openRecordState.update { if (it == recordKey) null else it }
+  }
+
+  override fun generation(recordKey: String): Long = generations[recordKey] ?: 0L
+
+  override suspend fun awaitClosed(recordKey: String, timeoutMs: Long) {
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { openRecordState.first { it != recordKey } }
   }
 
   override fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean {
-    if (open != recordKey || shot in abandoned) return false
+    if (openRecordState.value != recordKey || shot in abandoned) return false
     add(questionKey, blobId)
     return true
   }

@@ -93,6 +93,20 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var closed = false
     /// Whether this form is still the one on screen (a recording that ends later asks).
     var isOpen: Bool { !closed && !closing }
+    /// The form has finished: its last write is done.
+    var isClosed: Bool { closed }
+    /// The form is between its last wait and its last write (a clip that ends now waits for it to finish).
+    var isClosing: Bool { closing && !closed }
+
+    /// Wait for any clip still being saved, telling the person ("Saving..."), for at most ten seconds.
+    private func waitForClips() async {
+        let key = openKey
+        guard OpenRecords.shared.pendingClips(key) > 0 else { return }
+        let note = String(localized: "photo_saving")
+        message = note
+        await OpenRecords.shared.awaitClips(key)
+        if message == note { message = nil }
+    }
     /// Set once the form has waited for its clips and is about to take its last snapshot: a clip that ends after this takes the late path.
     private var closing = false
 
@@ -604,7 +618,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // A question left open is answered as Go back, so the save does not wait forever.
         chooseParent(nil)
         // A clip just recorded arrives in this form first; one that ends later takes the late path.
-        await OpenRecords.shared.awaitClips(openKey)
+        await waitForClips()
         closing = true
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
@@ -656,7 +670,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         message = nil
         defer { saving = false }
         // A clip just recorded arrives in this form first; one that ends later takes the late path. A refused submit reopens the form.
-        await OpenRecords.shared.awaitClips(openKey)
+        await waitForClips()
         closing = true
         defer { if !closed { closing = false } }
         guard let outcome = await controller.submit() else { return false }

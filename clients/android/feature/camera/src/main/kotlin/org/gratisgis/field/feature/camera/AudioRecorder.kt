@@ -225,6 +225,9 @@ fun interface AudioLateSink {
   suspend fun add(target: PhotoTarget, blobId: String): Boolean
 }
 
+/** How long a clip waits for its record's closing form to finish its last write. */
+private const val CLOSE_WAIT_MS = 15_000L
+
 /** What happens to a clip once it is saved. Split out so it can be tested without a recorder. */
 object AudioDelivery {
   /**
@@ -234,6 +237,8 @@ object AudioDelivery {
    */
   suspend fun deliver(results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink): Boolean {
     if (results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)) return true
+    // A form that is closing (it gave up on this shot) finishes its last write first, so that write cannot undo this one.
+    results.awaitClosed(target.recordKey, CLOSE_WAIT_MS)
     if (!late.add(target, blobId)) return false
     // The record's form may have been reopened (and read its stored state) while the clip was being written there:
     // it takes the clip too. The same id twice is a no-op.

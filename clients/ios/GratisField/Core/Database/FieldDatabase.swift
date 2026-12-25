@@ -372,9 +372,9 @@ final class FieldDatabase {
     /// What became of a clip put into a record's stored state.
     enum ClipPlace: Equatable {
         case added
-        /// The record has no draft and no kept edit (or its kept edit cannot be read, or the entry changed): the clip has no home.
+        /// The record has no draft and no kept edit (or the entry changed): the clip has no home.
         case nowhere
-        /// The record may well exist but could not be judged (its draft cannot be read): the file stays.
+        /// The record may well exist but could not be judged (its draft or kept edit cannot be read): the file stays.
         case keep
     }
 
@@ -394,8 +394,10 @@ final class FieldDatabase {
                 return .added
             }
             let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
-            if var row = try FormRecord.fetchOne(db, key: key), var kept = EditDraft.decode(row.schemaJson),
-               let next = LateClips.withClip(kept.answers, path: path, counts: counts, blobId: blobId) {
+            if var row = try FormRecord.fetchOne(db, key: key) {
+                // A kept edit that cannot be read is not proof the record is gone: the clip stays, the row is untouched.
+                guard var kept = EditDraft.decode(row.schemaJson) else { return .keep }
+                guard let next = LateClips.withClip(kept.answers, path: path, counts: counts, blobId: blobId) else { return .nowhere }
                 kept.answers = next
                 row.schemaJson = kept.json
                 row.cachedAt = now

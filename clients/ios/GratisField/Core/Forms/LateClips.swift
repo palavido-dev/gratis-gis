@@ -73,6 +73,8 @@ final class OpenRecords {
 
     /// Wait until no clip of this record is being saved, for at most `seconds`. A form calls this before it leaves or
     /// submits, so a clip just recorded arrives in an open form (Android `awaitShots`).
+    func pendingClips(_ key: String) -> Int { saving[key] ?? 0 }
+
     func awaitClips(_ key: String, seconds: Double = 10) async {
         let deadline = Date().addingTimeInterval(seconds)
         while (saving[key] ?? 0) > 0, Date() < deadline { try? await Task.sleep(nanoseconds: 50_000_000) }

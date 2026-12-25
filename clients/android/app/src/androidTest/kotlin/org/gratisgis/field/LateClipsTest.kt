@@ -99,14 +99,14 @@ class LateClipsTest {
   }
 
   @Test
-  fun aKeptEditThatCannotBeReadIsLeftAloneAndTheClipIsRemoved() = runBlocking(Dispatchers.IO) {
+  fun aKeptEditThatCannotBeReadIsLeftAloneAndTheClipStays() = runBlocking(Dispatchers.IO) {
     val key = EditDrafts.key(me, FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-2"))
     app.db.forms().upsert(FormEntity(key, "not an edit", null, "t"))
     val t = target("feat-2")
     val row = clip(t)
     assertFalse(late.add(t, row.id))
     assertEquals("not an edit", app.db.forms().get(key)?.schemaJson)
-    assertNull(app.db.blobs().get(row.id))
+    assertNotNull("an unreadable edit is not proof the record is gone", app.db.blobs().get(row.id))
   }
 
   @Test
