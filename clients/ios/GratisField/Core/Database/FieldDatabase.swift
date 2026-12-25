@@ -376,10 +376,14 @@ final class FieldDatabase {
     }
 
     /// Replace a collection's layer rows in one step, so a failure never leaves it with none.
-    func replaceLayers(collectionId: String, with layers: [LayerRecord]) async throws {
+    /// Swaps the collection's layers for the new set and saves the rows that go with them (related-table links, field
+    /// access, layer rules) in the same transaction: either all of it is written or none, so an update that stops part
+    /// way leaves the old set whole.
+    func replaceLayers(collectionId: String, with layers: [LayerRecord], alongside rows: [FormRecord] = []) async throws {
         try await queue.write { db in
             _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db)
             for layer in layers { try layer.insert(db) }
+            for row in rows { try row.save(db) }
         }
     }
 
