@@ -30,7 +30,9 @@ struct CollectionRemoval {
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
         let deletes = ((try? await db.attachmentDeletes(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
         out.unsentEdits = queued.count + deletes.count
+        // An edit left unfinished on a record counts with the drafts: it is unsent work too.
         out.drafts = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }.count
+            + (await db.editDraftCount(prefix: EditDraft.prefix(scope: scope, collectionId: collectionId)))
         let files = ((try? await db.blobs(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
         out.photos = files.count
         // A map another collection still uses stays on the phone, so it is not part of what removing would free.
@@ -78,6 +80,8 @@ struct CollectionRemoval {
         // What never left the phone must not be listed as sent if the collection comes back today.
         try await db.deleteSubmissions(ids: mine.map { SubmissionRecord.idOf($0.collectionId, $0.dataLayerId, $0.layerKey, $0.globalId) })
         for d in try await db.drafts(collectionId: collectionId) where scope.ownsDraft(d) { try await db.deleteDraft(id: d.id) }
+        // The unfinished edits of its records go with it, after the same confirmation (their held files went with the files above).
+        try await db.deleteEditDrafts(prefix: EditDraft.prefix(scope: scope, collectionId: collectionId))
         for d in deletes where Self.owns(d.ownerUserId, d.portal, scope) { try await db.removeAttachmentDelete(id: d.id) }
         try await db.deleteCollection(id: collectionId)
         return true

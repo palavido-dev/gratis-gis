@@ -17,9 +17,9 @@ const KEY = `feature-attachment/${ORG}/f1`;
 const FEATURE = '00000000-0000-4000-8000-0000000000aa';
 const JOB = '00000000-0000-4000-8000-0000000000cc';
 
-type Setup = { jobExists?: boolean; pointJob?: string | null };
+type Setup = { jobExists?: boolean; pointJob?: string | null; moveState?: string | null; stateAtLock?: string | null };
 
-function make({ jobExists = true, pointJob = JOB }: Setup = {}) {
+function make({ jobExists = true, pointJob = JOB, moveState = 'copying', stateAtLock = moveState }: Setup = {}) {
   const row = {
     id: 'att1',
     fileName: 'a.jpg',
@@ -29,7 +29,7 @@ function make({ jobExists = true, pointJob = JOB }: Setup = {}) {
     createdAt: new Date('2026-12-24T00:00:00Z'),
     createdBy: 'u1',
   };
-  const layer = { id: 'lyr', ...(pointJob ? { copyPoint: { copyJobId: pointJob } } : {}) };
+  const layer = { id: 'lyr', ...(pointJob ? { copyPoint: { copyJobId: pointJob } } : {}), ...(moveState ? { moveState: { state: moveState } } : {}) };
   const prisma = {
     item: { findFirst: jest.fn(async () => ({ orgId: ORG, data: { layers: [layer] } })) },
     storageUploadGrant: { findMany: jest.fn(async () => [{ key: KEY }]) },
@@ -40,6 +40,8 @@ function make({ jobExists = true, pointJob = JOB }: Setup = {}) {
       delete: jest.fn(async (_a?: unknown) => row),
     },
     $executeRaw: jest.fn(async () => 1),
+    // The item's row as it is when it is locked: the state may have moved on since the first check.
+    $queryRaw: jest.fn(async () => [{ data: { layers: [{ ...layer, moveState: stateAtLock ? { state: stateAtLock } : undefined }] } }]),
     $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
   };
   const storage = {
@@ -104,6 +106,26 @@ describe('marking an attachment as part of a copy', () => {
     }
   });
 
+  it('marks a file as part of a copy only while the layer is in copying', async () => {
+    for (const moveState of ['copied', 'verified', 'switched', 'abandoned', null]) {
+      const { svc, prisma } = make({ moveState });
+      await expect(
+        svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: REAL }),
+      ).rejects.toThrow(/only while the layer is being copied/);
+      expect(prisma.featureAttachment.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it('checks the state again under the item lock and removes the stored file when it moved on meanwhile', async () => {
+    const { svc, prisma, discarded } = make({ stateAtLock: 'copied' });
+    await expect(
+      svc.register('item', 'lyr', FEATURE, input as never, 'u1', undefined, { copyJobId: JOB, sha256: REAL }),
+    ).rejects.toThrow(/only while the layer is being copied/);
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(prisma.featureAttachment.create).not.toHaveBeenCalled();
+    expect(discarded).toEqual([KEY]);
+  });
+
   it('leaves the tag off for an ordinary upload, never looks for a job, and counts it as an edit', async () => {
     const { svc, prisma } = make({ jobExists: false });
     await svc.register('item', 'lyr', FEATURE, input as never, 'u1');
@@ -115,6 +137,17 @@ describe('marking an attachment as part of a copy', () => {
 });
 
 describe('removing an attachment the copy uploaded', () => {
+  it('lets the copy remove its own file only while the layer is in copying', async () => {
+    for (const moveState of ['copied', 'verified', 'switched', 'abandoned', null]) {
+      const { svc, prisma, deletes } = make({ moveState });
+      prisma.featureAttachment.findFirst.mockResolvedValue(TAGGED);
+      await expect(
+        svc.remove('item', 'lyr', FEATURE, 'att1', { userId: 'u1', copyJobId: JOB }),
+      ).rejects.toThrow(/only while the layer is being copied/);
+      expect(deletes).toEqual([]);
+    }
+  });
+
   it('counts as an edit when a person removes it', async () => {
     const { svc, prisma, deletes } = make();
     prisma.featureAttachment.findFirst.mockResolvedValue(TAGGED);

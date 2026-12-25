@@ -284,7 +284,8 @@ export class DataLayerAttachmentsService {
       if (opts.sha256 === undefined) {
         throw new BadRequestException('A file that is part of a copy must come with its sha256.');
       }
-      await this.assertCopyJob(itemId, layerId, userId, opts.copyJobId);
+      // A file is marked as part of a copy only while the layer is being copied: after that it is an edit like any other.
+      await this.assertCopyJob(itemId, layerId, userId, opts.copyJobId, true);
     }
     // The prefix alone does not make the key this caller's: attachment
     // URLs carry the key to every download-tier reader, and remove()
@@ -392,7 +393,11 @@ export class DataLayerAttachmentsService {
             await this.attachmentEditCount(itemId, layerId, tx);
             return created;
           })
-        : await this.prisma.featureAttachment.create(createArgs);
+        : await this.createCopyFile<AttachmentRow>(itemId, layerId, opts.copyJobId, createArgs).catch(async (err) => {
+            // The state was checked before the slow storage steps. If it changed meanwhile the file is not stored.
+            await this.discardUpload(input.storageKey, owner);
+            throw err;
+          });
     await this.storage.recordStoredSize(input.storageKey, owner, realSize, itemId);
     return toPublicAttachment(row);
   }
@@ -561,7 +566,7 @@ export class DataLayerAttachmentsService {
     let ownCleanUp = false;
     if (opts.copyJobId !== undefined) {
       if (opts.userId === undefined) throw new BadRequestException('copyJobId needs a signed-in caller.');
-      await this.assertCopyJob(itemId, layerId, opts.userId, opts.copyJobId);
+      await this.assertCopyJob(itemId, layerId, opts.userId, opts.copyJobId, true);
       // The copy may remove a file that it, or an earlier finished copy of this layer by the same person, uploaded
       // (a rehearsal's files, when the final copy runs). It can never remove a file that carries no copy tag.
       if (row.copyJobId === null || row.copyJobId === undefined) {
@@ -1002,11 +1007,25 @@ export class DataLayerAttachmentsService {
     return { restored, skipped, notInTrash: ids.filter((i) => !rows.some((r) => r.id === i)) };
   }
 
+  /** Store a copy's own file after checking the layer's state again under the item's row lock. */
+  private async createCopyFile<T>(
+    itemId: string,
+    layerId: string,
+    copyJobId: string,
+    createArgs: Parameters<PrismaService['featureAttachment']['create']>[0],
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockItemForMove(tx, itemId);
+      this.assertCopyLayerState(locked, layerId, copyJobId, true);
+      return (await tx.featureAttachment.create(createArgs)) as unknown as T;
+    });
+  }
+
   /**
    * Accept a copy job's id only when it is the guarded replace import of the caller's own that wrote this
    * layer's current copy point, and it has succeeded.
    */
-  private async assertCopyJob(itemId: string, layerId: string, userId: string, copyJobId: string): Promise<void> {
+  private async assertCopyJob(itemId: string, layerId: string, userId: string, copyJobId: string, onlyWhileCopying = false): Promise<void> {
     const refuse = (): never => {
       throw new BadRequestException(
         'copyJobId is not the finished copy of this layer that you ran, so these attachments cannot be marked as part of a copy.',
@@ -1018,9 +1037,23 @@ export class DataLayerAttachmentsService {
     });
     if (!job) return refuse();
     const item = await this.prisma.item.findFirst({ where: { id: itemId }, select: { data: true } });
-    const layers = (item?.data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string } }> } | null)?.layers;
-    const point = layers?.find((l) => l.id === layerId)?.copyPoint;
-    if (point?.copyJobId !== copyJobId) return refuse();
+    this.assertCopyLayerState(item?.data, layerId, copyJobId, onlyWhileCopying);
+  }
+
+  /** The layer's own state for a copy job's id: it wrote the current copy point and, when asked, the layer is in copying. */
+  private assertCopyLayerState(data: unknown, layerId: string, copyJobId: string, onlyWhileCopying: boolean): void {
+    const layers = (data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string }; moveState?: { state?: string } }> } | null)?.layers;
+    const layer = layers?.find((l) => l.id === layerId);
+    if (layer?.copyPoint?.copyJobId !== copyJobId) {
+      throw new BadRequestException(
+        'copyJobId is not the finished copy of this layer that you ran, so these attachments cannot be marked as part of a copy.',
+      );
+    }
+    if (onlyWhileCopying && layer?.moveState?.state !== 'copying') {
+      throw new BadRequestException(
+        'A file is marked as part of a copy only while the layer is being copied. Once the copy is recorded, a new file counts as an edit.',
+      );
+    }
   }
 
   /**
