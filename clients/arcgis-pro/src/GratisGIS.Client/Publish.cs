@@ -78,6 +78,12 @@ public static class PublishApi
     public static async Task<StageResult> StageAsync(PortalClient c, string fileName, Func<Stream> openFile, CancellationToken ct = default)
     {
         var r = await c.UploadAsync("/ingest/stage", "file", fileName, openFile, ct).ConfigureAwait(false);
+        return ParseStage(r);
+    }
+
+    /// <summary>The staged file and its probed layers, as both the plain and the resumable upload answer.</summary>
+    public static StageResult ParseStage(JsonElement r)
+    {
         var id = r.TryGetProperty("stagingId", out var s) && s.GetString() is { Length: > 0 } sid ? sid : throw new FormatException("The portal did not return a staging id.");
         var layers = new List<ProbeLayer>();
         if (r.TryGetProperty("layers", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -99,6 +105,15 @@ public static class PublishApi
     public static async Task<ImportJob> EnqueueAsync(PortalClient c, string itemId, string layerId, string stagingId, string sourceLayerName, string mode = "replace", CancellationToken ct = default) =>
         ImportJob.FromJson(await c.JsonAsync(HttpMethod.Post, $"/items/{itemId}/layers/{layerId}/import-jobs",
             new { stagingId, sourceLayerName, mode }, null, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// A move's copy: a replace that keeps the source's own ids (<paramref name="idColumn"/>, the GlobalID) and always
+    /// refuses to run over a layer that anyone has edited since the last copy. <paramref name="runId"/> makes a repeated
+    /// request return the job already queued or running instead of queuing a second one.
+    /// </summary>
+    public static async Task<ImportJob> EnqueueMoveCopyAsync(PortalClient c, string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, string? runId = null, CancellationToken ct = default) =>
+        ImportJob.FromJson(await c.JsonAsync(HttpMethod.Post, $"/items/{itemId}/layers/{layerId}/import-jobs",
+            new { stagingId, sourceLayerName, mode = "replace", idColumn, replaceOnlyIfUnedited = true, runId = string.IsNullOrEmpty(runId) ? null : runId }, null, ct).ConfigureAwait(false));
 
     public static async Task<ImportJob> GetJobAsync(PortalClient c, string jobId, CancellationToken ct = default) =>
         ImportJob.FromJson(await c.JsonAsync(HttpMethod.Get, $"/import-jobs/{jobId}", null, null, ct).ConfigureAwait(false));
