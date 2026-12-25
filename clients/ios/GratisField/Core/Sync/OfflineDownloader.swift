@@ -252,7 +252,7 @@ final class OfflineDownloader {
             do {
                 let list = try await api.getItem(id: listId)
                 guard let listData = list.data else { throw DownloadError.noData(listId) }
-                try await db.upsert(FormRecord(id: PickListRefs.key(listId), schemaJson: listData.jsonString,
+                try await db.upsert(FormRecord(id: PickListRefs.key(scope, listId), schemaJson: listData.jsonString,
                                                requiredEngineVersion: nil, cachedAt: cachedAt))
             } catch {
                 try Task.checkCancellation()

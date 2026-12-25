@@ -81,6 +81,13 @@ class FieldApplication : Application() {
   /** Downloads started from the offline areas screen; they carry on when the screen closes. */
   val offlineJobs: OfflineJobs = OfflineJobs(appScope)
 
+  /**
+   * The move of pick lists from their old shared keys to each person's own: every read of a pick list waits for it. True
+   * when it succeeded; after a failure a read falls back to the shared copy for a collection its person owns.
+   */
+  @Volatile
+  var pickListsMigrated: kotlinx.coroutines.Deferred<Boolean> = kotlinx.coroutines.CompletableDeferred(true)
+
   /** What the offline areas and account screens need from the app. */
   val offlineEnvironment: OfflineEnvironment by lazy { AppOfflineEnvironment(this) }
 
@@ -207,6 +214,8 @@ class FieldApplication : Application() {
       onRevoked = ::onAccountRevoked,
     )
     db = FieldDatabase.open(this)
+    // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+    pickListsMigrated = appScope.async { org.gratisgis.field.feature.sync.PickListRefs.migrate(db) }
     startTrackLog()
     applyFieldPolicy()
     watchFieldPolicy()

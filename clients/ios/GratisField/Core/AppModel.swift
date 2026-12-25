@@ -165,6 +165,10 @@ final class AppModel: ObservableObject {
         location.attach(external: gnss)
         applyManagedConfig()
         applyFieldPolicy()
+        // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+        // Every read of a pick list waits for this; it runs off the main thread.
+        let db = self.database
+        db.pickListsMigrated = Task.detached { await PickListRefs.migrate(db: db) }
     }
 
     private let managed: () -> ManagedConfig
@@ -569,7 +573,7 @@ final class AppModel: ObservableObject {
             var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
             // The map's layer looks from the copy saved on the phone, so the symbols work offline.
             let specs = await repo.layerSpecs(collectionId: collectionId)
-            let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
+            let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db, scope: scope)
             for i in rows.indices {
                 let r = rows[i]
                 let spec = specs[r.layerId]
@@ -938,7 +942,7 @@ final class AppModel: ObservableObject {
                         heldNames = held.names
                     }
                 }
-                let fields = await FeatureReadout.fields(layer: record.layer, properties: shown, db: db, engine: engine, names: heldNames)
+                let fields = await FeatureReadout.fields(layer: record.layer, properties: shown, db: db, engine: engine, scope: await self.accountScope(), names: heldNames)
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
@@ -1151,7 +1155,7 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let layers = await Self.titledLayers(db, titles, collectionId)
                 let specs = await titles.layerSpecs(collectionId: collectionId)
-                let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
+                let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db, scope: scope)
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
                 var out: [DraftSummary] = []
                 for row in rows {
@@ -1169,7 +1173,7 @@ final class AppModel: ObservableObject {
                         let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
                         let held = await HeldFiles.load(db: db, scope: scope, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                         layerKey: layer.layerKey, globalId: row.id, includeHeld: true)
-                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine, names: held.names)
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine, scope: scope, names: held.names)
                         var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
                                                          properties: answers, geometry: shape, queued: false)
                         built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"

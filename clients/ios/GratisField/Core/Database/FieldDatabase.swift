@@ -357,6 +357,18 @@ final class FieldDatabase {
         }
     }
 
+    /// Write `rows` and delete the forms named by `deleting` in one transaction: all of it or none of it.
+    func replaceForms(writing rows: [FormRecord], deleting ids: [String]) async throws {
+        try await queue.write { db in
+            for row in rows { try row.save(db) }
+            for id in ids { _ = try FormRecord.deleteOne(db, key: id) }
+        }
+    }
+
+    /// The move of pick lists from their old shared keys to each person's own (`PickListRefs.migrate`): every read of a
+    /// pick list waits for it. nil when none is running (tests), which reads as done.
+    var pickListsMigrated: Task<Bool, Never>?
+
     func deleteForm(id: String) async throws {
         try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
     }

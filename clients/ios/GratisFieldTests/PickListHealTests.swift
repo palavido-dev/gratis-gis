@@ -7,6 +7,8 @@ enum PickListPlain {
 }
 
 final class PickListHealTests: XCTestCase {
+    private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+
     private func good(_ codes: String...) -> PickListRefs.Fetched {
         PickListRefs.Fetched(type: "pick_list", data: .object(["entries": .array(codes.map { .object(["code": .string($0), "label": .string($0)]) })]))
     }
@@ -93,11 +95,11 @@ final class PickListHealTests: XCTestCase {
             .object(["id": .string("b"), "type": .string("select-one"), "pickListId": .string("p2")]),
         ])]
         let list: JSONValue = .object(["entries": .array([.object(["code": .string("x"), "label": .string("Ex")])])])
-        let resolved = try await FormCaptureModel.resolvePickLists(schema, db: db, fetch: { id in id == "p1" ? PickListRefs.Fetched(type: "pick_list", data: list) : nil })
+        let resolved = try await FormCaptureModel.resolvePickLists(schema, db: db, scope: scope, fetch: { id in id == "p1" ? PickListRefs.Fetched(type: "pick_list", data: list) : nil })
         guard case .array(let qs)? = resolved["questions"] else { return XCTFail("questions") }
         XCTAssertEqual(qs[0]["choices"]?.arrayValue?.count, 1, "the fetched list's choices are in")
         XCTAssertNil(qs[1]["choices"], "a list that could not be had leaves the question without choices")
-        let kept = try await db.form(id: PickListRefs.key("p1"))
+        let kept = try await db.form(id: PickListRefs.key(scope, "p1"))
         XCTAssertNotNil(kept, "and it is kept for next time")
     }
 
@@ -109,7 +111,7 @@ final class PickListHealTests: XCTestCase {
             .object(["id": .string("b"), "type": .string("text"), "label": .string("B")]),
         ])]
         let list: JSONValue = .object(["entries": .array([.object(["code": .string("x"), "label": .string("Ex")])])])
-        let resolved = try await FormCaptureModel.resolvePickLists(schema, db: db, fetch: { _ in PickListRefs.Fetched(type: "pick_list", data: list) })
+        let resolved = try await FormCaptureModel.resolvePickLists(schema, db: db, scope: scope, fetch: { _ in PickListRefs.Fetched(type: "pick_list", data: list) })
         let s = FormSession(schema: resolved, engine: FieldEngineFormEngine(engine: engine))
         // The record was saved when the list still held "old"; the list the portal sends now does not.
         var snap = try await s.open(["a": .string("old")])
@@ -119,5 +121,80 @@ final class PickListHealTests: XCTestCase {
         guard case .valid(_, let properties, _) = outcome else { return XCTFail("a value the list no longer has must not block saving: \(outcome)") }
         XCTAssertEqual(properties["a"], .string("old"))
         XCTAssertEqual(properties["b"], .string("changed"))
+    }
+
+    func testAnOldSharedListGoesToTheOwnerOfTheCollectionThatUsesItAndNoOneElse() async throws {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
+        try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                        fieldsJson: #"[{"name":"a","domain":{"type":"coded-value-ref","pickListItemId":"pl1"}}]"#,
+                                        schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil))
+        try await db.upsert(FormRecord(id: PickListRefs.keyPrefix + "pl1", schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        try await db.upsert(FormRecord(id: PickListRefs.keyPrefix + "unused", schemaJson: #"{"entries":[{"code":"b","label":"B"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        let moved = await PickListRefs.migrate(db: db)
+        XCTAssertTrue(moved)
+        let mine = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNotNil(mine, "the owner keeps the list the collection uses")
+        let unused = try await db.form(id: PickListRefs.key(scope, "unused"))
+        XCTAssertNil(unused, "a list no collection uses is dropped")
+        let other = try await db.form(id: PickListRefs.key(AccountScope(userId: "u2", portal: scope.portal), "pl1"))
+        XCTAssertNil(other, "another person does not get it")
+        let left = try await db.forms(idPrefix: PickListRefs.keyPrefix)
+        XCTAssertTrue(left.isEmpty, "the shared copies are gone")
+        let movedAgain = await PickListRefs.migrate(db: db)
+        XCTAssertTrue(movedAgain)
+        let again = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNotNil(again, "running it again changes nothing")
+    }
+
+    private func oldListDatabase() async throws -> FieldDatabase {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
+        try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                        fieldsJson: #"[{"name":"a","domain":{"type":"coded-value-ref","pickListItemId":"pl1"}}]"#,
+                                        schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil))
+        try await db.upsert(FormRecord(id: PickListRefs.keyPrefix + "pl1", schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        return db
+    }
+
+    func testAReadDuringTheMoveWaitsForItAndSeesTheList() async throws {
+        let db = try await oldListDatabase()
+        db.pickListsMigrated = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return await PickListRefs.migrate(db: db)
+        }
+        let row = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: await PickListRefs.moveDone(db))
+        XCTAssertNotNil(row, "the read waited and found the list under the person's own key")
+        let moved = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNotNil(moved)
+    }
+
+    func testAReadAfterAFailedMoveFallsBackToTheSharedListOnlyForAnOwnedCollection() async throws {
+        let db = try await oldListDatabase()
+        db.pickListsMigrated = Task { false }
+        let mine = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: false)
+        XCTAssertNotNil(mine, "the owner reads it")
+        let other = await PickListRefs.read(db: db, scope: AccountScope(userId: "u2", portal: scope.portal), id: "pl1", migrated: false)
+        XCTAssertNil(other, "someone who owns no collection that names it does not")
+        db.pickListsMigrated = Task { true }
+        let after = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: true)
+        XCTAssertNil(after, "once the move has succeeded the shared copy is never read")
+    }
+
+    func testAMoveThatTakesTooLongCountsAsNotDoneAfterTheCap() async throws {
+        let db = try await oldListDatabase()
+        db.pickListsMigrated = Task { try? await Task.sleep(nanoseconds: 30_000_000_000); return true }
+        let start = Date()
+        let done = await PickListRefs.moveDone(db, seconds: 0.3)
+        XCTAssertFalse(done)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3.0)
+    }
+
+    func testAMoveThatCommitsBetweenTheTwoReadsStillShowsTheList() async throws {
+        let db = try await oldListDatabase()
+        let row = await PickListRefs.read(db: db, scope: scope, id: "pl1", migrated: false, betweenReads: {
+            _ = await PickListRefs.migrate(db: db)
+        })
+        XCTAssertNotNil(row, "the shared copy was gone by then, so the person's own copy is read once more")
     }
 }

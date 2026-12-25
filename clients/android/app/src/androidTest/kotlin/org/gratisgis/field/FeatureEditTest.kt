@@ -133,7 +133,7 @@ class FeatureEditTest {
   private fun holdPickList() = runBlocking(Dispatchers.IO) {
     app.db.forms().upsert(
       org.gratisgis.field.core.database.FormEntity(
-        org.gratisgis.field.feature.sync.PickListRefs.key("pl1"),
+        org.gratisgis.field.feature.sync.PickListRefs.key(scope, "pl1"),
         """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
         null,
         java.time.Instant.now().toString(),
@@ -798,12 +798,14 @@ class FeatureEditTest {
     vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
     flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
     // Voice "done" said twice calls submit twice, with no button between them.
+    val done = java.util.concurrent.atomic.AtomicInteger(0)
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
-      vm.submit {}
-      vm.submit {}
+      vm.submit { done.incrementAndGet() }
+      vm.submit { done.incrementAndGet() }
     }
     flow.waitFor(what = "the update queued") { queue().any { it.op == "update" } }
     Thread.sleep(1_500)
+    assertEquals("the second submit is turned away, so done runs once", 1, done.get())
     assertEquals("one update, not two", 1, queue().count { it.op == "update" })
   }
 
@@ -827,12 +829,14 @@ class FeatureEditTest {
     flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
     vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
     flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    val done = java.util.concurrent.atomic.AtomicInteger(0)
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
-      vm.submit({})
-      vm.submit({})
+      vm.submit({ done.incrementAndGet() })
+      vm.submit({ done.incrementAndGet() })
     }
     flow.waitFor(what = "the insert queued") { queue().any { it.op == "insert" } }
     Thread.sleep(1_500)
+    assertEquals("the second submit is turned away, so done runs once", 1, done.get())
     assertEquals("one new record, not two", 1, queue().count { it.op == "insert" })
   }
 
