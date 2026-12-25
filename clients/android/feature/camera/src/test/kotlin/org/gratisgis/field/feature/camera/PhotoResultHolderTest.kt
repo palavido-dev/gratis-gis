@@ -170,7 +170,7 @@ class PhotoResultHolderTest {
     val shot = h.shotStarted(a.recordKey)
     h.awaitShots(a.recordKey, 10)
     var late = false
-    val added = AudioDelivery.deliver(h, shot, a, "clip-1", { _, _ -> late = true; true }, waitMs = 60)
+    val added = AudioDelivery.deliver(h, shot, a, "clip-1", waitMs = 60) { _, _ -> late = true; true }
     assertEquals(false, added)
     assertEquals(false, late)
   }

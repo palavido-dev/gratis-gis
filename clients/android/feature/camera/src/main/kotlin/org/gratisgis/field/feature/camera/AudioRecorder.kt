@@ -112,7 +112,7 @@ fun AudioRecorderScreen(
       var added = true
       try {
         val row = saver.register(rec.id, rec.file, target, account, "audio/mp4", rec.fileName, rec.startedAt)
-        added = AudioDelivery.deliver(results, shot, target, row.id, late)
+        added = AudioDelivery.deliver(results, shot, target, row.id, late = late)
       } catch (t: Throwable) {
         problem = R.string.audio_save_failed
         // The person is told even if this screen is gone (the Toast below).
@@ -236,7 +236,7 @@ object AudioDelivery {
    * clip is only added when the open record is the one it started on.
    */
   suspend fun deliver(
-    results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink, waitMs: Long = CLOSE_WAIT_MS,
+    results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, waitMs: Long = CLOSE_WAIT_MS, late: AudioLateSink,
   ): Boolean {
     val deadline = System.currentTimeMillis() + waitMs
     while (true) {
