@@ -7,6 +7,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpException,
   HttpStatus,
@@ -1150,6 +1151,7 @@ export class DataLayerFeaturesController {
    * refuse it. Read only.
    */
   @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  @Header('X-Content-Type-Options', 'nosniff')
   @Get('row-shapes')
   async rowShapes(
     @CurrentUser() user: AuthUser,
@@ -1176,13 +1178,26 @@ export class DataLayerFeaturesController {
       asOf = new Date(asOfRaw);
       if (!Number.isFinite(asOf.getTime())) throw new BadRequestException('asOf must be an RFC 3339 timestamp.');
     }
-    // A full call holds a few hundred MiB while it runs, so only a few run at once on a server and one person runs one at a time.
+    // A full call holds a few hundred MiB until its answer has been written out, so only a few run at once on a server and one person runs one at a time.
+    // The place is freed when the response closes (it ended, or the caller left), once; an error before that frees it at once.
     if (shapesRunning >= ROW_SHAPES_MAX_CONCURRENT || shapesUsers.has(user.id)) {
       res.setHeader('Retry-After', '5');
       throw new HttpException({ statusCode: 429, message: 'The server is busy reading shapes. Try again in a few seconds.' }, 429);
     }
+    // A caller who has already gone never gets a place, because "close" would never fire for them.
+    if (res.destroyed || res.writableEnded) throw new HttpException({ statusCode: 499, message: 'The caller has gone.' }, 499);
     shapesRunning++;
     shapesUsers.add(user.id);
+    let freed = false;
+    let holdTimer: NodeJS.Timeout | undefined;
+    const release = (): void => {
+      if (freed) return;
+      freed = true;
+      if (holdTimer) clearTimeout(holdTimer);
+      shapesUsers.delete(user.id);
+      shapesRunning--;
+    };
+    res.once('close', release);
     try {
       const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
       const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
@@ -1212,10 +1227,13 @@ export class DataLayerFeaturesController {
           simplified: false,
         }).slice(0, -1) + `,"shapes":[${shapes.join(',')}]}`;
       // Sent as a file of type application/json, so the text goes out exactly as built and is never read as a page.
+      // A reader who never finishes would hold the place for good: the response is cut after a while, which closes it and frees the place.
+      holdTimer = setTimeout(() => res.destroy(), ROW_SHAPES_HOLD_MS);
+      holdTimer.unref();
       return new StreamableFile(Buffer.from(text, 'utf8'), { type: 'application/json' });
-    } finally {
-      shapesUsers.delete(user.id);
-      shapesRunning--;
+    } catch (err) {
+      release();
+      throw err;
     }
   }
 
@@ -3109,6 +3127,8 @@ function exportFilenameStem(
 const ROW_SHAPES_MAX = 100;
 /** Row shape reads that run at once on one server, and (separately) one per person. */
 const ROW_SHAPES_MAX_CONCURRENT = 2;
+/** The longest an answer may take to be read out before the response is cut, so a reader that stalls cannot keep a place. */
+const ROW_SHAPES_HOLD_MS = 60_000;
 let shapesRunning = 0;
 const shapesUsers = new Set<string>();
 
