@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -55,7 +54,7 @@ import java.util.UUID
 class OutboxTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
   private var scenario: ActivityScenario<MainActivity>? = null

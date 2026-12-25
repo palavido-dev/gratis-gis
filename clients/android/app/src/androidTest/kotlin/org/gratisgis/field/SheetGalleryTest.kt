@@ -4,7 +4,6 @@ package org.gratisgis.field
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +27,7 @@ import org.junit.runner.RunWith
 class SheetGalleryTest {
 
   @get:Rule
-  val compose = createComposeRule()
+  val compose = fieldComposeRule()
 
   private fun show(dark: Boolean) {
     compose.setContent { GratisGISFieldTheme(darkTheme = dark) { SheetGallery() } }

@@ -2,7 +2,6 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -34,7 +33,7 @@ import java.util.concurrent.CountDownLatch
 class ReceiverTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
