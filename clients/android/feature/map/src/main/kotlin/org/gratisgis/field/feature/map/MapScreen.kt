@@ -561,21 +561,25 @@ private fun MapContentView(
 
   LaunchedEffect(map, choice, content.collectionId, content.layers) {
     val m = map ?: return@LaunchedEffect
-    controller.style = null
-    val builder = MapStyleInstaller.build(
-      choice = choice,
-      content = content,
-      visible = controller.visible.toSet(),
-      sketchJson = controller.sketchJsonNow(),
-      deviceJson = controller.deviceJsonNow(),
-      traceJson = controller.traceJsonNow(),
-      glyphsUrl = content.glyphsUrl,
-    )
-    m.setStyle(builder) { style ->
-      controller.style = style
-      // A refresh that arrived while the old style was on its way out was skipped; read every layer again from
-      // current data so a basemap switch or reload never leaves stale points.
-      content.layers.forEach { controller.refreshLayer(it.dataLayerId, it.layerKey) }
+    // MapLibre may only be touched on the main thread. The effect already runs there in the app; this keeps it so under
+    // a test clock that resumes a coroutine on another thread.
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+      controller.style = null
+      val builder = MapStyleInstaller.build(
+        choice = choice,
+        content = content,
+        visible = controller.visible.toSet(),
+        sketchJson = controller.sketchJsonNow(),
+        deviceJson = controller.deviceJsonNow(),
+        traceJson = controller.traceJsonNow(),
+        glyphsUrl = content.glyphsUrl,
+      )
+      m.setStyle(builder) { style ->
+        controller.style = style
+        // A refresh that arrived while the old style was on its way out was skipped; read every layer again from
+        // current data so a basemap switch or reload never leaves stale points.
+        content.layers.forEach { controller.refreshLayer(it.dataLayerId, it.layerKey) }
+      }
     }
   }
 

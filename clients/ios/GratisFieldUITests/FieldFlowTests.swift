@@ -21,7 +21,7 @@ final class FieldFlowTests: FieldUITestCase {
         XCTExpectFailure("warm-up only", options: options) {
             let started = Date()
             app.launch()
-            let field = element("signin.portal_url")
+            let field = portalField()
             guard field.waitForExistence(timeout: 120) else { note("Warm-up: the sign-in screen took over 120 s."); return }
             enter(Self.portal, into: field)
             let go = element("signin.button")
@@ -48,7 +48,7 @@ final class FieldFlowTests: FieldUITestCase {
     /// Continue must go on and sign in (it once did nothing, because the alert closing counted as Cancel).
     func testTheSignInServerQuestionCancelsAndContinues() {
         app.launch()
-        let field = element("signin.portal_url")
+        let field = portalField()
         XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
         enter("https://127.0.0.1:8443", into: field)
         let go = element("signin.button")

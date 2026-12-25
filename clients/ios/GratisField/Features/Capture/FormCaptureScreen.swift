@@ -54,8 +54,10 @@ struct FormCaptureScreen: View {
                     submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
                     onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
                     onClose: onDone,
-                    // An edit keeps no draft, so it has nothing to discard: Back asks before leaving a changed form.
+                    
                     onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,
+                    // An edit is kept when the screen is left; Back asks, and a confirmed discard throws it away.
+                    onDiscardEdit: model.setup.editing == nil ? nil : { model.discardEdit() },
                     voiceSession: voiceSession, onNextPoint: onNextPoint,
                     voiceStopped: voiceStopped, onStopShown: onStopShown)
             }

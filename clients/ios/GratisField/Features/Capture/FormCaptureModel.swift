@@ -100,6 +100,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway (flagged).
     @Published private(set) var accuracyWarning: AccuracyWarning?
     private var persistTask: Task<Void, Never>?
+    /// The person confirmed throwing the edit away: leaving then removes what it kept, files included.
+    private var editDiscarded = false
+    /// A kept edit is there but could not be read: it, its row and its files are never changed or removed.
+    private(set) var draftUnreadable = false
+    /// The form's version when the kept edit began.
+    private(set) var draftHash: String?
     /// A placed record whose parent its location does not decide: the sheet asks which one.
     @Published private(set) var parentAsk: ParentAsk?
     private var parentAnswer: CheckedContinuation<ParentCandidate?, Never>?
@@ -126,6 +132,20 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                         deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
                         classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
         var setup = setup
+        // An edit left unsaved comes back by itself, on the version of the record it began on (the form then judges
+        // the person's changes against that version, so a record changed meanwhile is caught when it is saved).
+        var resumed: EditDraft?
+        var unreadable = false
+        if setup.editing != nil, draft == nil {
+            let key = EditDraft.key(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId)
+            switch await EditDraft.read(db: db, key: key) {
+            case .none: break
+            case .unreadable: unreadable = true
+            case .readable(let kept):
+                resumed = kept
+                setup.editing = FormEditContext(original: kept.original, baseObservationId: kept.base)
+            }
+        }
         // The class tapped in the Collect list rides in the setup, so the early draft below keeps it too.
         if setup.editing == nil, setup.classPreset == nil { setup.classPreset = classPreset }
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
@@ -173,12 +193,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
         }
         // Files a queued record still holds on this phone (not in its answers until it is sent) show in its edit form.
-        var openAnswers = setup.editing?.original
+        var openAnswers = resumed?.answers ?? setup.editing?.original
         if blobs != nil, setup.editing != nil, !session.blobIds.isEmpty || !session.entryBlobQuestionIds.isEmpty {
             let held = await HeldFiles.load(db: db, scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                                             layerKey: setup.layer.layerKey, globalId: setup.featureId, includeHeld: false)
             if !held.isEmpty {
-                openAnswers = held.merged(into: setup.editing?.original ?? [:])
+                if resumed == nil { openAnswers = held.merged(into: setup.editing?.original ?? [:]) }
                 model.sentFileIds = held.allIds
                 for (id, name) in held.names {
                     if let row = try? await db.blob(id: id) { session.blobFacts[id] = BlobFacts(fileName: name, mimeType: row.mimeType, sizeBytes: row.sizeBytes) }
@@ -198,7 +218,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // never saved are not this one's.
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
-            await support.deleteHeld()
+            // A kept edit's files stay with it; any held from an edit nobody kept are not this one's.
+            // A kept edit that could not be read keeps its files too.
+            if resumed == nil, !unreadable { await support.deleteHeld() }
             model.attachmentSupport = support
             if hasFileQuestions { model.photos = support }
             // An entry removed from the form takes the files held for it in this edit with it.
@@ -250,9 +272,29 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
         await controller.open(openAnswers ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
-        // An edit keeps no draft: Back leaves the record as it was.
         if setup.editing == nil {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
+            model.watch()
+        } else {
+            model.draftUnreadable = unreadable
+            if unreadable {
+                // Back asks before leaving, and only a confirmed discard removes the kept edit and its files.
+                controller.markTouched()
+            }
+            model.draftHash = resumed?.schemaHash ?? setup.layer.schemaHash
+            if unreadable { model.message = String(localized: "edit_draft_unreadable") }
+            if let kept = resumed {
+                controller.markTouched()
+                let changed = kept.schemaHash != nil && kept.schemaHash != setup.layer.schemaHash
+                model.message = String(localized: changed ? "edit_resumed_changed_form" : "edit_resumed")
+                // The engine checks a file's size and type from what the device knows, so the kept edit's files are read in.
+                if let support = model.attachmentSupport, let answers = resumed?.answers {
+                    for slot in session.blobSlots(answers) {
+                        let ids = AnswerCodec.toBlobIds(ResponsePath.get(answers, slot.path))
+                        if !ids.isEmpty { for (k, v) in await support.facts(ids) { session.blobFacts[k] = v } }
+                    }
+                }
+            }
             model.watch()
         }
         return model
@@ -435,8 +477,33 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if let qid = locationQuestionId { controller.answer(qid, nil) }
     }
 
+    /// Where this record's unsaved edit is kept.
+    private var editDraftKey: String {
+        EditDraft.key(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                      layerKey: setup.layer.layerKey, globalId: setup.featureId)
+    }
+
+    /// Keep the edit in progress, so it is still there after the app closes. The files taken in it stay held with it.
+    private func persistEdit() async {
+        guard !closed, !saving, !draftUnreadable, controller.ready, let editing = setup.editing, controller.touched else { return }
+        let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId,
+                              schemaHash: draftHash ?? setup.layer.schemaHash)
+        try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
+    }
+
+    /// Beside a kept edit that could not be read, a save sends only the files taken on this screen (never "all but the ones the
+    /// broken row names"). Nil otherwise: every held file of the record belongs to this edit.
+    private func onlyThisScreen(_ newFiles: [String: [String]]) -> Set<String>? {
+        guard draftUnreadable else { return nil }
+        return Set(newFiles.values.flatMap { $0 } + (attachments?.ids ?? []))
+    }
+
+    /// The person confirmed leaving without saving: what the edit kept goes with it when the screen closes.
+    func discardEdit() { editDiscarded = true }
+
     func persist() async {
-        guard !closed, controller.ready, setup.editing == nil else { return }
+        if setup.editing != nil { await persistEdit(); return }
+        guard !closed, controller.ready else { return }
         let account = setup.scope
         let snap = controller.snapshot
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
@@ -505,7 +572,24 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         chooseParent(nil)
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
-            if !submitted { await attachmentSupport?.deleteHeld() }
+            sub?.cancel()
+            await persistTask?.value
+            if submitted {
+                // Saved: nothing is kept.
+            } else if draftUnreadable {
+                // Unreadable: nothing of it is touched, unless the person confirmed the discard.
+                if editDiscarded {
+                    await attachmentSupport?.deleteHeld()
+                    try? await db.deleteForm(id: editDraftKey)
+                }
+            } else if editDiscarded || !controller.touched {
+                // Thrown away, or never changed: the files taken for it go, and so does anything it kept.
+                await attachmentSupport?.deleteHeld()
+                try? await db.deleteForm(id: editDraftKey)
+            } else {
+                // Left unsaved: the edit and its files stay, and come back when the record's edit is opened again.
+                await persist()
+            }
             closed = true
             return
         }
@@ -710,28 +794,36 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // The photos may go now, in the step that queues the update: never before it is a choice, never after,
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
-            await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
-            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos)
+            // Beside a kept edit that could not be read, held files of the record are not this edit's to prune.
+            if !draftUnreadable { await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 })) }
+            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos, only: onlyThisScreen(newFiles))
             if changed.isEmpty && !addedAnswerPhotos {
                 // Photos alone queue no update; they go up as attachments of the record.
                 if addedPhotos {
                     try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope)
+                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope,
+                                                    only: onlyThisScreen(newFiles))
                 }
+                if !draftUnreadable { try? await db.deleteForm(id: editDraftKey) }
                 closed = true
                 submitted = true
                 return true
             }
+            // No later write of the kept edit may land after the save that removes it (`saving` is already set).
+            sub?.cancel()
+            await persistTask?.value
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
                                    schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
                                    releasing: release,
-                                   label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson))
+                                   label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson),
+                                   clearingForm: draftUnreadable ? nil : editDraftKey)
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true
             return true
         } catch {
+            watch()
             message = error.localizedDescription
             return false
         }

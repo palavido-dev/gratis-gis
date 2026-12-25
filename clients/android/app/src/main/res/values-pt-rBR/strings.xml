@@ -107,6 +107,7 @@
     <string name="details_close">Fechar</string>
     <string name="details_loading">Carregando</string>
     <string name="details_missing">Esta feição não está mais neste aparelho.</string>
+    <string name="details_gone_on_portal">Este registro não está mais no portal, ou você não pode mais vê-lo.</string>
     <string name="details_unreachable_title">Não foi possível acessar o portal</string>
     <string name="details_unreachable_body">Este recurso não está salvo neste telefone, então precisa ser lido do portal. Verifique a conexão e tente novamente.</string>
     <string name="details_try_again">Tentar novamente</string>
@@ -139,6 +140,10 @@
     <string name="details_delete_body">Ela sai do mapa agora e é excluída no portal quando for enviada.</string>
     <string name="edit_title">Editar %1$s</string>
     <string name="edit_no_changes">Nada foi alterado.</string>
+    <string name="edit_resumed">Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar.</string>
+    <string name="edit_resumed_changed_form">Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar.</string>
+    <string name="edit_draft_unreadable">Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las.</string>
+    <string name="edit_deleted_with_draft">Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
         <item quantity="other">%1$d fotos</item>
@@ -348,6 +353,7 @@
     <string name="rules_warn_save_again">Salve novamente para mantê-lo como está.</string>
     <string name="about_title">Sobre</string>
     <string name="about_license_body">O GratisGIS Field é software livre sob a GNU Affero General Public License, versão 3 ou posterior. Você pode ler o código-fonte e compilar sua própria cópia no endereço abaixo.</string>
+    <string name="about_photo_credit">A imagem da tela de login é uma foto aérea USDA NAIP do delta do Wax Lake, na Louisiana. Ela é de domínio público.</string>
     <string name="about_source_code">Código-fonte</string>
     <string name="about_acknowledgements">Créditos de código aberto</string>
     <string name="about_field_app">App de campo</string>
@@ -359,6 +365,13 @@
     <string name="link_unreachable">Não foi possível acessar o portal e essa coleção ainda não está neste celular. Tente de novo quando tiver conexão.</string>
     <string name="link_not_available">Essa coleção não está disponível para esta conta. Peça a quem enviou o link que a compartilhe com você.</string>
     <string name="link_other_portal">Este link é de outro portal (%1$s). Saia primeiro e abra o link de novo.</string>
+    <string name="entry_tagline">Mapas e dados para o campo</string>
+    <string name="entry_sign_in_portal">Entre no seu portal</string>
+    <string name="entry_welcome_back">Bem-vindo de volta</string>
+    <string name="entry_last_portal">Último login em</string>
+    <string name="entry_continue">Continuar</string>
+    <string name="entry_other_portal">Usar outro portal</string>
+    <string name="entry_try_demo">Experimentar a demo pública</string>
     <string name="signin_scan">Escanear um código QR</string>
     <string name="signin_local">Login de emergência do administrador</string>
     <string name="link_bad_code">Esse código QR não é um link de coleção do GratisGIS.</string>
