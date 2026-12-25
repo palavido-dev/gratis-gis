@@ -19,6 +19,9 @@ public enum Severity
 /// <param name="Fix">What the person can do about it, in a sentence. Null for Info.</param>
 public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null);
 
+/// <summary>A finding with the key that names it inside one result: its position in the result's list, which is unique even when two findings read the same. Keys are only meaningful for the result they came from.</summary>
+public sealed record KeyedFinding(string Key, Finding Finding);
+
 /// <summary>
 /// What a read-only check of a feature class says about a move. Every check ends as passed (no finding, or an
 /// Info), a warning, a stop, or not checked. Only a layer where every check passed or was warned about is
@@ -28,12 +31,21 @@ public sealed class CheckResult
 {
     public required string Layer { get; init; }
     public IReadOnlyList<Finding> Findings { get; init; } = Array.Empty<Finding>();
-    public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity == Severity.Stop);
+    /// <summary>True only for a result that <see cref="MoveCheck.Evaluate"/> finished. A result built any other way never reads as ready.</summary>
+    internal bool Complete { get; init; }
+    /// <summary>Names this one result. Every look makes a new one, so a key from any other result never matches this one.</summary>
+    internal string Id { get; init; } = Guid.NewGuid().ToString("N");
+    /// <summary>The key of the finding at this position in <see cref="Findings"/>. It holds this result's id, so it means nothing for any other result.</summary>
+    internal string KeyAt(int position) => Id + ":f" + position.ToString(CultureInfo.InvariantCulture);
+    /// <summary>Every Stop, and any severity this code does not know: an unknown one never counts as clear.</summary>
+    public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity is not (Severity.Warning or Severity.Info or Severity.NotChecked));
+    /// <summary>Each warning with its key. Accepting is done by this key, never by code or text, because two findings can read exactly alike.</summary>
+    public IEnumerable<KeyedFinding> KeyedWarnings => Findings.Select((f, i) => new KeyedFinding(KeyAt(i), f)).Where(k => k.Finding.Severity == Severity.Warning);
     public IEnumerable<Finding> Warnings => Findings.Where(f => f.Severity == Severity.Warning);
     public IEnumerable<Finding> Infos => Findings.Where(f => f.Severity == Severity.Info);
     public IEnumerable<Finding> NotChecked => Findings.Where(f => f.Severity == Severity.NotChecked);
     /// <summary>True only when nothing stops the copy and nothing was left unchecked. Warnings still have to be accepted one by one.</summary>
-    public bool Ready => !Stops.Any() && !NotChecked.Any();
+    public bool Ready => Complete && Findings.All(f => f.Severity is Severity.Warning or Severity.Info);
     /// <summary>The title of the screen: "Check Parcels before moving".</summary>
     public string Heading => $"Check {Layer} before moving";
     /// <summary>One line for the top of the screen.</summary>
@@ -41,6 +53,7 @@ public sealed class CheckResult
     {
         get
         {
+            if (!Complete) return "The check did not finish, so this layer is not ready to move.";
             var stops = Stops.Count();
             var open = NotChecked.Count();
             var openText = open == 1 ? "1 thing was not checked" : $"{open} things were not checked";
@@ -64,7 +77,7 @@ public static class MoveCheck
     {
         var list = new List<Finding>();
         Add(list, f);
-        return new CheckResult { Layer = f.Name, Findings = list };
+        return new CheckResult { Layer = f.Name, Findings = list, Complete = true };
     }
 
     private static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
@@ -95,7 +108,7 @@ public static class MoveCheck
             NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up", "Whether this layer was moved before is not known, so a second move could start.");
         foreach (var c in f.ExistingCopies ?? Array.Empty<ExistingCopy>())
         {
-            var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d", CultureInfo.InvariantCulture)}";
+            var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
             switch (c.State)
             {
                 case MoveState.Copying:
