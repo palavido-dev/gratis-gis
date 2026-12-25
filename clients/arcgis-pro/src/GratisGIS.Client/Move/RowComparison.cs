@@ -53,6 +53,12 @@ public sealed record ComparisonReport(
     bool SourceChangeUnknown,
     bool PortalVersionUnknown)
 {
+    /// <summary>Rows whose values match and whose shapes match to within the tolerance but not exactly. Counted apart from <see cref="Matched"/>.</summary>
+    public int MatchedWithinTolerance { get; init; }
+
+    /// <summary>The largest distance, in metres, between paired vertices found while checking shapes. Null when no shape was measured.</summary>
+    public double? LargestShapeDifferenceMeters { get; init; }
+
     /// <summary>Shown before the check starts.</summary>
     public const string AskNoEdits = "Please do not edit the source layer, or the layer in GratisGIS, while the check runs.";
 
@@ -63,9 +69,11 @@ public sealed record ComparisonReport(
     /// True only when there were rows, every row on both sides matched through the match check, and neither side is known or suspected to have changed
     /// meanwhile. Nothing "cannot compare", nothing waiting for a shape check and nothing "unknown" counts.
     /// </summary>
-    public bool AllMatch => SourceRows > 0 && Matched == SourceRows && SourceRows == PortalRows && Differing.Count == 0 && MissingOnPortal.Count == 0
+    public bool AllMatch => SourceRows > 0 && Matched + MatchedWithinTolerance == SourceRows && SourceRows == PortalRows && Differing.Count == 0 && MissingOnPortal.Count == 0
         && ExtraOnPortal.Count == 0 && CannotCompare.Count == 0 && ShapeToCheck.Count == 0
         && !PortalChanged && !SourceChanged && !SourceChangeUnknown && !PortalVersionUnknown;
+
+    private static string FormatMeters(double? m) => m is null ? "not measured" : m.Value < 0.001 ? "under 1 mm" : $"{m.Value * 100:0.0} cm";
 
     public IReadOnlyList<string> Lines()
     {
@@ -74,7 +82,9 @@ public sealed record ComparisonReport(
         if (PortalVersionUnknown) l.Add("GratisGIS did not give the layer's version on every page, so it cannot be told whether the layer changed while it was being checked. It is not assumed unchanged.");
         if (SourceChanged) l.Add("The source layer changed while it was being checked, so this result cannot be trusted. Run the check again.");
         if (SourceChangeUnknown) l.Add("The source gave nothing to tell whether it changed while it was being checked. Make sure nobody edited it meanwhile; it is not assumed unchanged.");
-        l.Add(SourceRows == 0 && PortalRows == 0 ? "Nothing was compared: both layers have no rows." : $"{Matched} of {SourceRows} rows match.");
+        l.Add(SourceRows == 0 && PortalRows == 0 ? "Nothing was compared: both layers have no rows." : $"{Matched} of {SourceRows} rows match exactly.");
+        if (MatchedWithinTolerance > 0)
+            l.Add($"{MatchedWithinTolerance} row(s) match on their values and their shapes match to within 1 cm but not exactly (the largest difference found is {FormatMeters(LargestShapeDifferenceMeters)}).");
         if (Differing.Count > 0) l.Add($"{Differing.Count} row(s) differ.");
         if (MissingOnPortal.Count > 0) l.Add($"{MissingOnPortal.Count} row(s) are missing in GratisGIS.");
         if (ExtraOnPortal.Count > 0) l.Add($"{ExtraOnPortal.Count} row(s) are in GratisGIS and not in the source.");

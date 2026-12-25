@@ -235,7 +235,7 @@ public class VerifyCoreTests
         var rep = RowComparison.Compare(src, por, false, Same, Known);
         Assert.Equal(3, rep.Matched);
         Assert.True(rep.AllMatch);
-        Assert.Equal("3 of 3 rows match.", rep.Lines()[0]);
+        Assert.Equal("3 of 3 rows match exactly.", rep.Lines()[0]);
     }
 
     [Fact]
