@@ -19,6 +19,7 @@ import {
 import { assertPrintTemplateData } from '../print/print-paper.js';
 import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS } from '../data-layer/collection-provenance.js';
 import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
+import { RULE_PINS_KEY } from '../data-layer/layer-rule-pins.js';
 import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
 import { ArchiveError } from './archive-format.js';
 import { findObjectKeys, walkStrings } from './object-refs.js';
@@ -158,6 +159,8 @@ export function cleanImportedItemData(
     // Names a user of the source install and is server state: drop it.
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[RULES_SET_BY];
+    // Pins name items of the source install: drop them, the next rules save records new ones.
+    delete rec[RULE_PINS_KEY];
     data = dropCopyPoints(rec);
   }
   data = sanitizeAttributionInData(data);

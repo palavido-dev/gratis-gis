@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * The save side of rule source pins (#1659): which table each rule source
+ * resolves to, for the layer's owner AND the person saving, recorded when a
+ * layer's rules change.
+ */
+import { ruleSourceNames, type LayerRule } from '@gratis-gis/shared-types';
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import { layerRulesChanged, pinsForLayer, stampRulePins, type LayerPins } from './layer-rule-pins.js';
+import { resolveRuleSourcesDetailed, type SourceLoaderDeps } from './layer-rules-sources.js';
+
+/**
+ * The layer data to store. A layer whose rules changed in this save is
+ * resolved again, as its owner and as the saver; a name is pinned only when
+ * both land on the same item. A name that is ambiguous now keeps the pin it
+ * already had while that pin still passes for both. A layer whose rules did
+ * not change keeps its pins, and a pin sent by a client is always dropped.
+ * With no owner or saver (not resolvable) nothing new is pinned.
+ */
+export async function savePins(input: {
+  deps: SourceLoaderDeps;
+  owner: AuthUser | null;
+  saver: AuthUser | null;
+  prevData: unknown;
+  nextData: unknown;
+  warn: (message: string) => void;
+}): Promise<unknown> {
+  const { deps, owner, saver, prevData, nextData } = input;
+  const fresh = new Map<string, LayerPins>();
+  const layers = (nextData as { layers?: unknown } | null)?.layers;
+  if (Array.isArray(layers)) {
+    for (const l of layers as Array<{ id?: unknown; rules?: unknown }>) {
+      if (typeof l?.id !== 'string' || !Array.isArray(l.rules)) continue;
+      const names = ruleSourceNames(l.rules as LayerRule[]);
+      if (names.length === 0 || !layerRulesChanged(prevData, nextData, l.id)) continue;
+      const was = prevData ? pinsForLayer(prevData, l.id) : {};
+      const pins: LayerPins = {};
+      if (owner && saver) {
+        const same = owner.id === saver.id;
+        const asOwner = await resolveRuleSourcesDetailed(deps, owner, names);
+        const asSaver = same ? asOwner : await resolveRuleSourcesDetailed(deps, saver, names);
+        // A pin already recorded counts again only if it still passes for both.
+        const old: LayerPins = {};
+        for (const n of names) if (was[n.toLowerCase()]) old[n.toLowerCase()] = was[n.toLowerCase()]!;
+        const hasOld = Object.keys(old).length > 0;
+        const checkedOwner = hasOld ? await resolveRuleSourcesDetailed(deps, owner, names, old) : null;
+        const checkedSaver = !hasOld ? null : same ? checkedOwner : await resolveRuleSourcesDetailed(deps, saver, names, old);
+        for (const name of names) {
+          const key = name.toLowerCase();
+          const a = asOwner.get(name);
+          const b = asSaver.get(name);
+          if (
+            a?.source && b?.source && a.pin && b.pin &&
+            a.pin.itemId === b.pin.itemId && a.pin.layerId === b.pin.layerId
+          ) {
+            pins[key] = a.pin;
+            continue;
+          }
+          const ko = checkedOwner?.get(name);
+          const ks = checkedSaver?.get(name);
+          if (old[key] && ko?.source && ks?.source && !ko.note && !ks.note) {
+            pins[key] = old[key]!;
+            continue;
+          }
+          input.warn(
+            `layer rules: "${name}" on layer ${l.id} is ambiguous or not readable by both the owner and the person saving, so the rule is not pinned to a table`,
+          );
+        }
+      }
+      fresh.set(l.id, pins);
+    }
+  }
+  return stampRulePins({ prevData, nextData, fresh });
+}

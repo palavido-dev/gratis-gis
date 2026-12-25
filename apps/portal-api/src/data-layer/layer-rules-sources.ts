@@ -19,6 +19,7 @@ import {
 } from '@gratis-gis/shared-types';
 import type { Prisma } from '@prisma/client';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import type { LayerPins, RulePin } from './layer-rule-pins.js';
 
 export { ruleSourceNames };
 
@@ -54,7 +55,7 @@ export async function itemIdsWithSublayerLabel(
 export interface SourceLoaderDeps {
   /** Items matching `where`, newest first (a stable order), at most `take`. */
   findItems(where: Prisma.ItemWhereInput, take: number): Promise<
-    Array<{ id: string; title: string; type: string; data: unknown }>
+    Array<{ id: string; title: string; type: string; data: unknown; deletedAt?: Date | null }>
   >;
   visibleWhere(owner: AuthUser): Prisma.ItemWhereInput;
   /**
@@ -79,6 +80,18 @@ export interface SourceLoaderDeps {
   readsPartOfLayer?: (owner: AuthUser, itemId: string, layerId: string) => Promise<boolean>;
 }
 
+/** How one name came out: the source (or none), and the pin it matched. */
+export interface ResolvedSource {
+  source: RuleSource | null;
+  /** What the name resolved to, to record as a pin. Set whenever `source` is set, or the name was unambiguous. */
+  pin?: RulePin;
+  /**
+   * `refused`: the pinned item still exists but fails a check, so nothing is read.
+   * `fell-back`: the pinned item is gone or in the trash and the name found exactly one other.
+   */
+  note?: 'refused' | 'fell-back';
+}
+
 /**
  * Resolve each name to a source, or leave it out when the owner cannot
  * read it, it does not exist, or it is over the row cap.
@@ -87,8 +100,84 @@ export async function resolveRuleSources(
   deps: SourceLoaderDeps,
   owner: AuthUser,
   names: readonly string[],
+  pins: LayerPins = {},
 ): Promise<Map<string, RuleSource | null>> {
+  const detailed = await resolveRuleSourcesDetailed(deps, owner, names, pins);
   const out = new Map<string, RuleSource | null>();
+  for (const [name, r] of detailed) out.set(name, r.source);
+  return out;
+}
+
+/**
+ * The same, with what each name matched. A name with a pin is looked up by the
+ * pinned id (same org, not trashed, visible to `owner`, still the recorded
+ * kind and sublayer) and never by name while that item exists. When the item
+ * is gone or in the trash the name is tried, and counts only when it finds
+ * exactly one item that passes the same checks.
+ */
+export async function resolveRuleSourcesDetailed(
+  deps: SourceLoaderDeps,
+  owner: AuthUser,
+  names: readonly string[],
+  pins: LayerPins = {},
+): Promise<Map<string, ResolvedSource>> {
+  const out = new Map<string, ResolvedSource>();
+  const byName: string[] = [];
+  const fellBack = new Set<string>();
+  for (const name of names) {
+    const pin = pins[name.toLowerCase()];
+    if (!pin) {
+      byName.push(name);
+      continue;
+    }
+    const pinned = await resolvePinned(deps, owner, name, pin);
+    if (pinned === 'gone') {
+      byName.push(name);
+      fellBack.add(name);
+    } else out.set(name, pinned);
+  }
+  const named = await resolveByName(deps, owner, byName);
+  for (const [name, r] of named) {
+    out.set(name, fellBack.has(name) && r.source ? { ...r, note: 'fell-back' } : r);
+  }
+  return out;
+}
+
+async function resolvePinned(
+  deps: SourceLoaderDeps,
+  owner: AuthUser,
+  name: string,
+  pin: RulePin,
+): Promise<ResolvedSource | 'gone'> {
+  const here = { id: pin.itemId, orgId: owner.orgId };
+  const [live] = await deps.findItems(
+    { AND: [{ ...here, type: pin.kind, deletedAt: null }, deps.visibleWhere(owner)] },
+    1,
+  );
+  if (!live) {
+    // Gone or trashed (or never in this org): fall back to the name. Still
+    // there but not readable, shared, or the recorded kind: an access
+    // change, so nothing is read.
+    const [any] = await deps.findItems({ ...here }, 1);
+    if (!any || any.deletedAt) return 'gone';
+    return { source: null, note: 'refused' };
+  }
+  if (pin.kind === 'pick_list') {
+    const source = await buildRuleSource(deps, name, live);
+    return source ? { source, pin } : { source: null, note: 'refused' };
+  }
+  const layer = sublayersOf(live.data).find((l) => l.id === pin.layerId);
+  if (!layer) return { source: null, note: 'refused' };
+  const source = await buildLayerSource(deps, owner, name, live.id, layer);
+  return source ? { source, pin } : { source: null, note: 'refused' };
+}
+
+async function resolveByName(
+  deps: SourceLoaderDeps,
+  owner: AuthUser,
+  names: readonly string[],
+): Promise<Map<string, ResolvedSource>> {
+  const out = new Map<string, ResolvedSource>();
   if (names.length === 0) return out;
   const visible = deps.visibleWhere(owner);
   const byTitle = await deps.findItems(
@@ -114,6 +203,7 @@ export async function resolveRuleSources(
     labelIds.length === 0
       ? []
       : await deps.findItems({ AND: [{ id: { in: labelIds } }, { type: 'data_layer', deletedAt: null }, visible] }, labelIds.length);
+  const layerPin = (itemId: string, layerId: string): RulePin => ({ itemId, kind: 'data_layer', layerId });
   for (const name of names) {
     const lower = name.toLowerCase();
     // Same order as the devices: an exact layer label wins; an item title
@@ -125,11 +215,15 @@ export async function resolveRuleSources(
         .map((l) => ({ item, layer: l })),
     );
     if (labelled.length > 1) {
-      out.set(name, null); // two layers share the label: refuse to guess
+      out.set(name, { source: null }); // two layers share the label: refuse to guess
       continue;
     }
     if (labelled.length === 1) {
-      out.set(name, await buildLayerSource(deps, owner, name, labelled[0]!.item.id, labelled[0]!.layer));
+      const { item, layer } = labelled[0]!;
+      out.set(name, {
+        source: await buildLayerSource(deps, owner, name, item.id, layer),
+        pin: layerPin(item.id, layer.id),
+      });
       continue;
     }
     const titled = byTitle.filter((i) => i.title.toLowerCase() === lower);
@@ -138,18 +232,25 @@ export async function resolveRuleSources(
     const layerCount = layerTitled.reduce((n, i) => n + sublayersOf(i.data).length, 0);
     if (layerTitled.length > 0) {
       if (layerCount !== 1 || picks.length > 0) {
-        out.set(name, null); // several layers or tables answer to this title
+        out.set(name, { source: null }); // several layers or tables answer to this title
         continue;
       }
       const item = layerTitled[0]!;
-      out.set(name, await buildLayerSource(deps, owner, name, item.id, sublayersOf(item.data)[0]!));
+      const layer = sublayersOf(item.data)[0]!;
+      out.set(name, {
+        source: await buildLayerSource(deps, owner, name, item.id, layer),
+        pin: layerPin(item.id, layer.id),
+      });
       continue;
     }
     if (picks.length === 1) {
-      out.set(name, await buildRuleSource(deps, name, picks[0]!));
+      out.set(name, {
+        source: await buildRuleSource(deps, name, picks[0]!),
+        pin: { itemId: picks[0]!.id, kind: 'pick_list' },
+      });
       continue;
     }
-    out.set(name, null);
+    out.set(name, { source: null });
   }
   return out;
 }

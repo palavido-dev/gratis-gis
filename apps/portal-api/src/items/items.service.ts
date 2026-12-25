@@ -53,6 +53,8 @@ import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
+import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
+import { savePins } from '../data-layer/layer-rule-pins-save.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -2232,13 +2234,14 @@ export class ItemsService {
           user,
           true,
         );
-        resolvedData = withoutRulesSetBy(resolvedData) as Prisma.InputJsonValue;
+        resolvedData = withoutRulePins(withoutRulesSetBy(resolvedData)) as Prisma.InputJsonValue;
         if (layerDataHasRules(resolvedData)) {
           resolvedData = stampRulesSetBy({
             editorId: user.id,
             prevData: null,
             nextData: resolvedData,
           }) as Prisma.InputJsonValue;
+          resolvedData = (await this.stampPins(user, user.id, null, resolvedData)) as Prisma.InputJsonValue;
         }
       }
       if (input.type === 'service') {
@@ -3507,6 +3510,37 @@ export class ItemsService {
     return stampCollectorMapLayers(data, map ? map.data : null);
   }
 
+  /** Record which table each rule source resolved to (#1659); see `savePins`. */
+  private async stampPins(
+    user: AuthUser,
+    ownerId: string | null,
+    prevData: unknown,
+    nextData: unknown,
+  ): Promise<unknown> {
+    const owner = ownerId && this.authSync ? await this.authSync.principalForUserId(ownerId) : null;
+    const saver =
+      !owner || !this.authSync ? null : ownerId === user.id ? owner : await this.authSync.principalForUserId(user.id);
+    return savePins({
+      deps: {
+        findItems: (where: Prisma.ItemWhereInput, take: number) =>
+          this.prisma.item.findMany({
+            where,
+            select: { id: true, title: true, type: true, data: true, deletedAt: true },
+            orderBy: [{ updatedAt: 'desc' as const }, { id: 'asc' as const }],
+            take,
+          }),
+        visibleWhere: (o: AuthUser) => this.sharing.visibleWhere(o),
+        itemIdsWithSublayerLabel: (orgId: string, labels: readonly string[]) =>
+          itemIdsWithSublayerLabel(this.prisma, orgId, labels),
+      },
+      owner,
+      saver,
+      prevData,
+      nextData,
+      warn: (m) => this.log.warn(m),
+    });
+  }
+
   private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser, creating = false): Promise<void> {
     const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
       const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
@@ -3932,6 +3966,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData,
       }) as Prisma.InputJsonValue;
+      nextData = (await this.stampPins(user, item.ownerId, item.data ?? {}, nextData)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'derived_layer') {
       nextData = (await this.enrichDerivedLayerData(
