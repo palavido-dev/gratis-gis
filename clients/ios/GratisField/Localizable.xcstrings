@@ -3316,6 +3316,76 @@
         }
       }
     },
+    "camera_photo_not_added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo could not be added to the form. Please take it again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La photo n'a pas pu être ajoutée au formulaire. Prenez-la à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir la foto al formulario. Hazla de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto konnte dem Formular nicht hinzugefügt werden. Bitte nimm es erneut auf."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar a foto ao formulário. Tire-a novamente."
+          }
+        }
+      }
+    },
+    "camera_photo_not_added_gallery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo could not be added to the form. A copy is in your phone's gallery."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La photo n'a pas pu être ajoutée au formulaire. Une copie se trouve dans la galerie de votre téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir la foto al formulario. Hay una copia en la galería de tu teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto konnte dem Formular nicht hinzugefügt werden. Eine Kopie ist in der Galerie deines Telefons."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar a foto ao formulário. Há uma cópia na galeria do seu telefone."
+          }
+        }
+      }
+    },
     "camera_retake": {
       "extractionState": "manual",
       "localizations": {
@@ -31834,6 +31904,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qual %1$@?"
+          }
+        }
+      }
+    },
+    "photo_saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving the photo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement de la photo…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando la foto…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto wird gespeichert…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando a foto…"
           }
         }
       }

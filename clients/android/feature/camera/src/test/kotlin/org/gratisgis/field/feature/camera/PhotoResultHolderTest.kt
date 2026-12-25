@@ -35,4 +35,36 @@ class PhotoResultHolderTest {
     h.clear("q1")
     assertTrue(h.photos.value.isEmpty())
   }
+
+  @Test
+  fun aShotIsAddedOnlyWhileItsRecordIsTheOpenOne() {
+    val h = InMemoryPhotoResultHolder()
+    val a = h.shotStarted("rec-a")
+    h.openRecord("rec-b")
+    assertTrue("another record's form is open", !h.addIfOpen(a, "rec-a", "q1", "x"))
+    assertTrue(h.photos.value.isEmpty())
+    h.openRecord("rec-a")
+    assertTrue(h.addIfOpen(a, "rec-a", "q1", "x"))
+    assertEquals(listOf("x"), h.photos.value["q1"])
+    h.shotEnded("rec-a", a)
+    assertEquals(0, h.pendingShots("rec-a"))
+  }
+
+  @Test
+  fun aShotTheFormGaveUpOnIsSealedAndLaterShotsAreNot() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    h.openRecord("rec-a")
+    val slow = h.shotStarted("rec-a")
+    assertEquals(1, h.pendingShots("rec-a"))
+    assertTrue("the wait ran out", !h.awaitShots("rec-a", 20))
+    // The record is still open while it is sent, yet this shot may no longer go in.
+    assertTrue(!h.addIfOpen(slow, "rec-a", "q1", "late"))
+    assertTrue(h.photos.value.isEmpty())
+    h.shotEnded("rec-a", slow)
+    // A shot taken afterwards, if the form stayed open, is not sealed.
+    val next = h.shotStarted("rec-a")
+    assertTrue(h.addIfOpen(next, "rec-a", "q1", "fresh"))
+    h.shotEnded("rec-a", next)
+    assertTrue("nothing is pending", h.awaitShots("rec-a", 20))
+  }
 }

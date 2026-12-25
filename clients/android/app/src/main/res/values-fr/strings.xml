@@ -503,6 +503,7 @@
     <string name="collection_description_less">Afficher moins</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Vous pouvez quitter cet écran. Gardez GratisGIS ouvert jusqu\'à la fin du téléchargement.</string>
+    <string name="photo_saving">Enregistrement de la photo…</string>
     <string name="draft_needs_download_title">Téléchargez cette collection pour continuer</string>
     <string name="draft_needs_download_body">Ce brouillon est conservé, avec ses réponses, mais la collection n\'est plus sur ce téléphone. Téléchargez-la de nouveau pour continuer le brouillon.</string>
     <string name="draft_needs_download_offline">Ce brouillon est conservé, avec ses réponses, mais la collection n\'est plus sur ce téléphone. Connectez-vous à Internet, puis téléchargez-la de nouveau pour continuer.</string>
