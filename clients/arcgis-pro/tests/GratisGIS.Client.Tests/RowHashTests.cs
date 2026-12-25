@@ -113,7 +113,7 @@ public class RowHashFixtureTests
         var c = Case("geometry", name);
         var wkbHex = c.GetProperty("wkbHex");
         byte[]? wkb = wkbHex.ValueKind == JsonValueKind.Null ? null : Convert.FromHexString(wkbHex.GetString()!);
-        var r = RowHash.HashGeometry(wkb, FixtureGrid(), c.GetProperty("hasGeometry").GetBoolean());
+        var r = RowHash.HashGeometry(wkb, FixtureGrid(), c.GetProperty("hasGeometry").GetBoolean(), allowZM: true);
         Assert.Equal(c.GetProperty("geom").GetString(), r.Geom);
         var stream = c.GetProperty("streamHex");
         if (stream.ValueKind == JsonValueKind.Null) Assert.Null(r.Stream);
