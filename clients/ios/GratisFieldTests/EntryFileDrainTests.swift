@@ -407,6 +407,108 @@ final class EntryFileDrainTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(files[0].id).path))
     }
 
+    func testARecordGoesWithoutItsQuestionFilesNeverWhenTheFilesCannotBeRead() async throws {
+        let (db, store, _) = try await world(keys: ["pics"], op: "insert") { _ in #"{"name":"A"}"# }
+        // The list of files is unreadable at the moment the files are gathered: the record must not go without them.
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE blob RENAME TO blob_unreadable") }
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 0)
+        XCTAssertTrue(api.sentProperties.isEmpty, "no record went out without its files")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        let row = try XCTUnwrap(queued.first)
+        XCTAssertFalse(MissingFile.isMissing(row.failureJson), "the person sees the real error, not a missing file")
+    }
+
+    func testKeepingMineReadsThePhotosTheRecordHasWhenNothingWasParked() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        api.live = #"{"features":[{"properties":{"_observation_id":"obs","pics":[{"name":"old.jpg","url":"https://storage.test/old.jpg","key":"old"}]}}]}"#
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["name": .string("B")]), geometry: nil, baseObservationId: "obs")
+        _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+        let sent = api.patched.last?.jsonString ?? ""
+        XCTAssertTrue(sent.contains("old.jpg"), "the photo the record already had stays")
+        XCTAssertTrue(sent.contains("storage.test/k1.jpg"), "the new photo joins it")
+        let gone = try await db.blob(id: files[0].id)
+        XCTAssertNil(gone, "its file went with the write")
+    }
+
+    func testKeepingMineSendsNothingWhenThePhotosChangedOnTheServerSinceThePlan() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        api.live = #"{"features":[{"properties":{"_observation_id":"newer","pics":[]}}]}"#
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["name": .string("B")]), geometry: nil, baseObservationId: "obs")
+        do {
+            _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+            XCTFail("a list from another version is not merged")
+        } catch {}
+        XCTAssertTrue(api.patched.isEmpty)
+        let queued = try await db.queuedRows(scope: scope)
+        XCTAssertEqual(queued.count, 1)
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept)
+    }
+
+    func testAParkedVersionIsUsedOnlyWhenItIsTheVersionTheWriteIsBasedOn() async throws {
+        for (parkedVersion, goes) in [("obs", true), ("older", false)] {
+            let (db, store, _) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+            var row = try await db.queuedRows(scope: scope).first!
+            row.conflictCurrentJson = #"{"properties":{"_observation_id":"\#(parkedVersion)","pics":[{"name":"old.jpg","url":"https://storage.test/old.jpg","key":"old"}]}}"#
+            let api = EntryAPI()
+            api.lookupFails = true
+            let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["name": .string("B")]), geometry: nil, baseObservationId: "obs")
+            do {
+                _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+                XCTAssertTrue(goes, "a parked version of another version must not be used")
+                XCTAssertTrue(api.patched.last?.jsonString.contains("old.jpg") ?? false)
+            } catch {
+                XCTAssertFalse(goes, "the parked version it is based on is used")
+                XCTAssertTrue(api.patched.isEmpty)
+            }
+        }
+    }
+
+    func testKeepingMineWithNothingParkedAndNoReadSendsNothingAndStaysQueued() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        let row = try await db.queuedRows(scope: scope).first!
+        let api = EntryAPI()
+        api.lookupFails = true
+        let plan = ConflictReapplyPlan.patch(featureId: "f1", properties: .object(["name": .string("B")]), geometry: nil, baseObservationId: "obs")
+        do {
+            _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
+            XCTFail("nothing may be sent on photos it could not read")
+        } catch {}
+        XCTAssertTrue(api.patched.isEmpty, "no write went out")
+        let queued = try await db.queuedRows(scope: scope)
+        XCTAssertEqual(queued.count, 1, "the row stays queued for the next send")
+        let kept = try await db.blob(id: files[0].id)
+        XCTAssertNotNil(kept, "the file is still on the phone")
+    }
+
+    func testAnEditNeverReplacesPhotosItCouldNotReadFromTheCachedCopy() async throws {
+        let (db, store, files) = try await world(keys: ["pics"], op: "update") { _ in #"{"name":"B"}"# }
+        _ = files
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE feature RENAME TO feature_unreadable") }
+        let api = EntryAPI()
+        let r = try await drain(db, store, api)
+        XCTAssertEqual(r.synced, 0)
+        XCTAssertTrue(api.patched.isEmpty, "a patch that would replace photos it could not see is not sent")
+    }
+
+    func testARecordIsNotSentFirstWhenItsFilesCannotBeRead() async throws {
+        let (db, store, _) = try await world(keys: ["visits[0].photo"], op: "insert") { ids in self.record([self.entry("one", [self.ph(ids[0])])]) }
+        let drain = try queueDrain(db, store, EntryAPI())
+        let queued = try await db.queuedRows(collectionId: "c1")
+        let row = try XCTUnwrap(queued.first)
+        let normal = await drain.recordFirst(row)
+        XCTAssertFalse(normal, "a record with an entry file goes after its files")
+        try await db.queue.write { d in try d.execute(sql: "ALTER TABLE blob RENAME TO blob_unreadable") }
+        let unreadable = await drain.recordFirst(row)
+        XCTAssertFalse(unreadable, "files that cannot be read keep the old order, never a record with placeholders")
+    }
+
     func testAnUploadedFileTheLiveRecordShowsIsDeletedBySweepAndOneItDoesNotShowIsSetAside() async throws {
         let (db, store, files) = try await world(keys: ["visits[0].photo", "visits[1].photo"], op: "update") { _ in self.record([self.entry("one")]) }
         try await db.setBlobStorage(id: files[0].id, key: "feature-attachment/landed.jpg", url: "https://storage.test/landed.jpg", at: "2026-12-19T10:00:00.000Z")
