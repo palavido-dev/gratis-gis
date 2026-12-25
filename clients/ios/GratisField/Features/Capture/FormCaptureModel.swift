@@ -104,8 +104,6 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var editDiscarded = false
     /// A kept edit is there but could not be read: it, its row and its files are never changed or removed.
     private(set) var draftUnreadable = false
-    /// The save has started: the kept edit is not written again.
-    private var saving = false
     /// The form's version when the kept edit began.
     private(set) var draftHash: String?
     /// A placed record whose parent its location does not decide: the sheet asks which one.
@@ -811,8 +809,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 submitted = true
                 return true
             }
-            // No later write of the kept edit may land after the save that removes it.
-            saving = true
+            // No later write of the kept edit may land after the save that removes it (`saving` is already set).
             sub?.cancel()
             await persistTask?.value
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
@@ -826,7 +823,6 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             submitted = true
             return true
         } catch {
-            saving = false
             watch()
             message = error.localizedDescription
             return false
