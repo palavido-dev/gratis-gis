@@ -74,6 +74,7 @@
     <string name="account_legend_unsent">En attente d\'envoi</string>
     <string name="account_legend_other">Autres comptes</string>
     <string name="account_storage_note">Les modifications et photos en attente restent sur cet appareil jusqu\'à leur arrivée sur le portail.</string>
+    <string name="account_leftover_files">Fichiers orphelins : %1$d, %2$s</string>
     <string name="account_collections_title">Par collection</string>
     <string name="account_collection_parts">cartes %1$s, données %2$s, en attente %3$s</string>
     <string name="account_diagnostics_title">Diagnostic</string>

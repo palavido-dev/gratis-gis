@@ -76,6 +76,9 @@ object StorageReader {
     val db = environment.db
     val account = environment.accountScope()
     val owned = if (account == null) emptyList() else db.collections().all().filter { account.ownsCollection(it) }
+    val leftover = environment.photoFolder?.let { photos ->
+      environment.packageFolder?.let { packages -> LeftoverFiles.scan(db, photos, packages) }
+    }
     StorageModel.build(
       owned = owned,
       packages = db.storage().packageBytes(),
@@ -84,7 +87,7 @@ object StorageReader {
       schema = db.storage().schemaBytes(),
       queued = account.ownWork(db.storage().queuedBytesByOwner()),
       blobs = account.ownWork(db.storage().blobBytesByOwner()),
-    )
+    ).copy(leftover = leftover)
   }
 
   /** How many of this account's queued rows are not yet sent, plus sent records whose photos still wait, for the sign-out hint. */
@@ -462,6 +465,14 @@ private fun StorageCard(report: StorageReport?, removeEnabled: Boolean = true, o
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      report.leftover?.takeIf { it.count > 0 }?.let { left ->
+        Text(
+          stringResource(R.string.account_leftover_files, left.count, StorageModel.formatBytes(left.bytes)),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.testTag("account.leftover"),
+        )
+      }
       if (report.collections.any { it.totalBytes > 0 }) {
         Text(stringResource(R.string.account_collections_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Spacing.s8))
         report.collections.filter { it.totalBytes > 0 }.forEach { c ->

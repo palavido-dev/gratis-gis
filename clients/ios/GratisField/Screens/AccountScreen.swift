@@ -187,6 +187,10 @@ struct AccountScreen: View {
                         legend(StorageBar.colors[3], "account_legend_other", storage.otherBytes, id: "account.legend.other")
                     }
                     Text("account_storage_note").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    if let left = storage.leftover, left.count > 0 {
+                        Text(String(format: String(localized: "account_leftover_files"), left.count, StorageModel.formatBytes(left.bytes)))
+                            .font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("account.leftover")
+                    }
                 } else {
                     Text("account_storage_empty").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }

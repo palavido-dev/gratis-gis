@@ -29,6 +29,9 @@ class AppOfflineEnvironment(private val app: FieldApplication) : OfflineEnvironm
 
   override fun accountScope(): AccountScope? = app.accountScope()
 
+  override val photoFolder: File get() = File(app.filesDir, "blobs")
+  override val packageFolder: File get() = app.packageDir
+
   override fun portal(): PortalClient? = app.portal
 
   override suspend fun downloader(): OfflineDownloader? {
