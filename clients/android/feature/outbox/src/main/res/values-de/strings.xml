@@ -75,6 +75,7 @@
     <string name="outbox_rescue_link">In Datei speichern</string>
     <string name="outbox_rescue_save">Speichern</string>
     <string name="outbox_rescue_cancel">Jetzt nicht</string>
+    <string name="outbox_focus_note">Datensätze und Fotos der Sammlung, aus der Sie kommen, stehen zuerst.</string>
     <string name="outbox_photo_unplaced">Diese Datei hat in ihrem Datensatz keinen Platz mehr und wurde nicht gesendet: %1$s bei %2$s %3$s. Sichern Sie eine Kopie außerhalb des Telefons und verwerfen Sie sie dann.</string>
     <string name="outbox_keep_copy">Kopie sichern</string>
     <string name="outbox_send_without">Ohne die fehlende Datei senden</string>

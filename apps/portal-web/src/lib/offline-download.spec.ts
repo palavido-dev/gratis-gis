@@ -474,6 +474,44 @@ describe('downloadDeployment delta refresh', () => {
     }
   });
 
+  it.each([
+    ['a server error', async () => jsonResponse({ message: 'nope' }, 500)],
+    [
+      'no connection',
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('keeps a stored zone when asking again fails with %s (#1669)', async (_label, ruleLists) => {
+    const restore = useMemoryStorage();
+    try {
+      // A zone stored long ago, so the download asks again.
+      const longAgo = Date.now() - 24 * 60 * 60 * 1000;
+      globalThis.localStorage.setItem('gg.ruleTimeZone.dl-1', JSON.stringify({ tz: 'Europe/Paris', at: longAgo }));
+      globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/rule-lists')) return ruleLists();
+        if (url.includes('/geojson')) {
+          return jsonResponse({ type: 'FeatureCollection', features: [], nextCursor: null, asOf: '2026-11-08T00:00:00.000Z' });
+        }
+        if (url.includes('/delta?since=0&limit=1')) {
+          return jsonResponse({ syncVersion: 1, since: 0, changes: [], truncated: false });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }) as unknown as typeof fetch;
+
+      await downloadDeployment(
+        { dataCollectionId: DC, title: 'Delta Test', mapId: 'map-1', layers: [LAYER], pickListIds: [] },
+        () => {},
+      );
+
+      expect(cachedRuleTimeZone('dl-1')).toBe('Europe/Paris');
+      expect(JSON.parse(globalThis.localStorage.getItem('gg.ruleTimeZone.dl-1')!)).toEqual({ tz: 'Europe/Paris', at: longAgo });
+    } finally {
+      restore();
+    }
+  });
+
   it('fails the layer when a page is the service worker cache fallback', async () => {
     const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

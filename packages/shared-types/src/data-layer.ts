@@ -356,6 +356,8 @@ export interface DataLayerSublayer {
   copyPoint?: DataLayerCopyPoint;
   /** Where the layer stands in a move to GratisGIS. Server owned; absent on a layer nobody has moved. */
   moveState?: DataLayerMoveState;
+  /** Whether the whole copy may be repeated into this layer. Server owned; see DataLayerMoveRepeat. */
+  moveRepeat?: DataLayerMoveRepeat;
   /**
    * How many times a person has added or removed an attachment on this layer. Adding or removing an
    * attachment leaves no feature edit behind, so the edit guard of a replace import compares this with the
@@ -403,6 +405,8 @@ export interface DataLayerMoveStep {
   from: DataLayerMoveStateName | 'none';
   /** True when this copying step continued another person's copy that was still active. */
   tookOver?: boolean;
+  /** The run this copying step began or continued. Kept so a run id is never used twice on a layer. */
+  runId?: string;
   /** The layer as this step saw it. Recorded on copied, verified and switched. */
   evidence?: DataLayerMoveEvidence;
   /** What the client compared (verified only). */
@@ -447,6 +451,16 @@ export interface DataLayerCopyPoint {
    * as part of the copy, and only until a later copy point replaces it.
    */
   copyJobId?: string;
+}
+
+/**
+ * Whether a layer made by a move may be copied over again while the source is still changing. Server owned.
+ * Absent means no: a layer is only ever allowed when the move created it empty, and the flag never turns back on.
+ */
+export interface DataLayerMoveRepeat {
+  allowed: boolean;
+  /** Why it ended (or was never on). Plain words for the screen. */
+  reason?: string;
 }
 
 /** One losing-side edit kept after an optimistic-concurrency 409. */

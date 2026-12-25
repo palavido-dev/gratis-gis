@@ -62,9 +62,9 @@
     <string name="collections_empty">No collections yet. Ask an admin to share one with you.</string>
     <string name="collections_downloaded">Downloaded for offline use</string>
     <string name="collection_not_downloaded">Not on this device yet. Download it to work without a signal.</string>
-    <string name="collection_downloaded">Downloaded %1$s: %2$d layers, %3$d features.</string>
+    <string name="collection_downloaded">%2$d layers, %3$d features, downloaded %1$s</string>
     <string name="collection_download">Download for offline use</string>
-    <string name="collection_update">Update the offline copy</string>
+    <string name="collection_update">Update data</string>
     <string name="collection_downloading">Downloading: %1$d layers, %2$d features so far</string>
     <string name="collection_open_map">Open on the map</string>
     <string name="collection_open_map_needs_download">Download it first to add features here.</string>
@@ -463,4 +463,28 @@
     <string name="managed_voice_description">Limits voice capture on this phone. It can only be made stricter than the portal\'s own setting, never looser.</string>
     <string name="managed_track_logs_title">Allow track logs</string>
     <string name="managed_track_logs_description">When off, new track logging is stopped. Tracks already recorded are kept until they are sent. It can only be made stricter than the portal\'s own setting.</string>
+    <string name="collection_tile_to_send">To send</string>
+    <string name="collection_tile_on_phone">On this phone</string>
+    <string name="collection_tile_not_on_phone">Not downloaded</string>
+    <string name="collection_tile_downloading">Downloading</string>
+    <string name="collection_tile_attention">Needs attention</string>
+    <string name="collection_tile_a11y">%1$s, %2$s</string>
+    <string name="collection_hint_outbox">Opens the Outbox</string>
+    <string name="collection_hint_drafts">Shows the drafts</string>
+    <string name="collection_hint_submissions">Opens My submissions</string>
+    <string name="collection_hint_map">Opens the map</string>
+    <string name="collection_hint_offline_areas">Opens Offline areas</string>
+    <string name="collection_hint_tap">Opens Tap mode</string>
+    <string name="collection_notice_offline">No signal. Your work is saved on this phone and sends when you are back online.</string>
+    <string name="collection_notice_no_add">You can look at this collection but not add records. Ask its owner for access.</string>
+    <string name="collection_notice_open_outbox">Open the Outbox</string>
+    <plurals name="collection_notice_refused">
+        <item quantity="one">The portal refused %1$d photo from this collection. Open the Outbox to keep or discard it.</item>
+        <item quantity="other">The portal refused %1$d photos from this collection. Open the Outbox to keep or discard them.</item>
+    </plurals>
+    <string name="collection_download_continues">You can leave this screen. The download carries on, even if you switch apps.</string>
+    <string name="collection_description_more">Show more</string>
+    <string name="collection_description_less">Show less</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">You can leave this screen. Keep GratisGIS open until the download finishes.</string>
 </resources>

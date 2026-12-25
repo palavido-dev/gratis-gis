@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { endRepeatOnPhoneRead } from './move-repeat-db.js';
 import {
   BadRequestException,
   Body,
@@ -1511,6 +1512,8 @@ export class DataLayerFeaturesController {
       'read',
       { tableParentClip: true },
     );
+    // A change feed read is how a phone keeps a copy: the layer can no longer be copied over again.
+    await endRepeatOnPhoneRead(this.prisma, itemId, layerId);
     return this.v3.listDelta(itemId, layerId, since, {
       limit,
       ...(after !== undefined ? { after } : {}),

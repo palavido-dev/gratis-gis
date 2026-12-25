@@ -37,6 +37,7 @@ import {
   looseText,
 } from '@gratis-gis/shared-types';
 
+import { childRefusal, exposureRefusal, repeatRefusal } from '../data-layer/move-repeat.js';
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import { effectiveTileCeiling } from './tile-ceiling.js';
 import {
@@ -1527,6 +1528,17 @@ export class DataLayerEngine {
             'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
           );
         }
+      }
+      // A repeat copy of a move's layer: the flag and the related layers are checked again under the same lock,
+      // so a phone read, a switch, or an edit to related records made while the copy ran rolls it back.
+      const dataNow = asItemData(locked.rows[0]?.data_json);
+      const layerRepeat = dataNow?.layers?.find((l) => l.id === args.layerId);
+      if (layerRepeat && layerRepeat.moveState !== undefined && layerRepeat.copyPoint !== undefined) {
+        const refused =
+          repeatRefusal(layerRepeat as never) ??
+          (await exposureRefusal((sql, params) => writer.query(sql, params) as never, args.itemId)) ??
+          (await childRefusal((sql, params) => writer.query(sql, params) as never, dataNow, args.layerId));
+        if (refused) throw new ConflictException(`${refused} Nothing was replaced.`);
       }
     }
     // The ids this load wrote are needed only to tell a replace which old

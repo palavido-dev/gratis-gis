@@ -5191,9 +5191,12 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
     setTargetFieldType(undefined);
     if (!targetLayerId || !targetFieldName) return;
     let live = true;
-    void loadPopupCodeLabels(targetLayerId, targetLayerKey).then((info) => {
-      if (live) setTargetFieldType(info.fields[targetFieldName]?.type);
-    });
+    void loadPopupCodeLabels(targetLayerId, targetLayerKey)
+      .then((info) => {
+        if (live) setTargetFieldType(info.fields[targetFieldName]?.type);
+      })
+      // Without the type the pick falls back to the typed compare, which is still correct.
+      .catch(() => undefined);
     return () => {
       live = false;
     };

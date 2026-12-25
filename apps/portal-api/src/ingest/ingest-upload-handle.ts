@@ -132,6 +132,8 @@ export interface UploadClaims {
   name: string;
   /** Expiry, ms since epoch. */
   exp: number;
+  /** SHA-256 of the whole file (lowercase hex) the sender declared at start. Checked at complete. Optional. */
+  sha?: string;
 }
 
 function b64url(buf: Buffer): string {
@@ -195,6 +197,7 @@ export function verifyUploadHandle(
     return null;
   }
   if (c.exp < now) return null;
+  if (c.sha !== undefined && (typeof c.sha !== 'string' || !/^[0-9a-f]{64}$/.test(c.sha))) return null;
   return {
     uid: c.uid,
     key: c.key,
@@ -203,5 +206,6 @@ export function verifyUploadHandle(
     part: c.part,
     name: c.name,
     exp: c.exp,
+    ...(c.sha !== undefined ? { sha: c.sha } : {}),
   };
 }
