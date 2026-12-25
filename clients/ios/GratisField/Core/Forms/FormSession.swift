@@ -35,10 +35,11 @@ final class FormSession {
 
     /// The schema the engine evaluates: the map supplies the geometry, so the form's own location question is
     /// removed, as the web field app does (`withoutMapGeometryQuestion`).
-    let engineSchema: JSONObject
+    private(set) var engineSchema: JSONObject
     /// The schema as saved, for the version gate (it walks everything, the location question included).
-    private let fullSchema: JSONObject
-    let model: FormModel
+    private var fullSchema: JSONObject
+    private(set) var model: FormModel
+    private let keepGeometryQuestion: Bool
     private let engine: FormEngine
 
     /// The ids of the questions whose answer is files kept on the device (photo, signature, audio, file): their
@@ -60,6 +61,7 @@ final class FormSession {
     /// how the person places the record.
     init(schema: JSONObject, engine: FormEngine, keepGeometryQuestion: Bool = false) {
         self.engine = engine
+        self.keepGeometryQuestion = keepGeometryQuestion
         fullSchema = schema
         let geometryId = schema["geometryQuestionId"]?.stringValue
         engineSchema = keepGeometryQuestion ? schema : FormModelParser.withoutQuestion(schema, id: geometryId)
@@ -68,6 +70,20 @@ final class FormSession {
         entryBlobQuestionIds = Set(Self.collectInRepeats(model.questions, inside: false) { Self.blobKinds.contains($0.kind) })
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
         standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })
+    }
+
+    /// The pick lists the form still refers to that have no choices in it yet (the phone did not hold them).
+    var pendingPickListIds: [String] { PickListResolver.referencedIds(fullSchema) }
+
+    /// Put in the choices of lists that arrived after the form opened. Questions that already have choices are left
+    /// alone, so the answers so far and the file questions stay as they are. The caller recalculates.
+    func fillPickLists(_ lists: [String: [FormChoice]]) {
+        guard !lists.isEmpty else { return }
+        let filled = PickListResolver.resolve(fullSchema, lists: lists)
+        fullSchema = filled
+        let geometryId = filled["geometryQuestionId"]?.stringValue
+        engineSchema = keepGeometryQuestion ? filled : FormModelParser.withoutQuestion(filled, id: geometryId)
+        model = FormModelParser.parse(filled, keepGeometryQuestion: keepGeometryQuestion)
     }
 
     /// A form stamped with, or needing, a newer engine than this build carries is not evaluated. The server

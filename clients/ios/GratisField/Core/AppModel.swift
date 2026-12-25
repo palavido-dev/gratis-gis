@@ -93,6 +93,16 @@ final class AppModel: ObservableObject {
     let storageError: String?
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
+
+    /// Asks the portal for a pick list a form needs and the phone does not hold. nil answer: it could not be had now.
+    /// Not asked at all when the phone knows it has no route.
+    var pickListFetcher: (String) async -> PickListRefs.Fetched? {
+        { [weak self] id in
+            guard let self, self.pickListNet.online, let item = try? await self.client?.getItem(id: id) else { return nil }
+            return PickListRefs.Fetched(type: item.type, data: item.data)
+        }
+    }
+    private let pickListNet = ConnectivityMonitor()
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
@@ -906,7 +916,7 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: String(localized: "msg_layer_gone")) }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher,
                                                                scannedCode: scanned, classPreset: placed.template.preset)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
@@ -1064,7 +1074,7 @@ final class AppModel: ObservableObject {
                 }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: start?.geometry, fix: start?.fix, relatedTo: parent)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeTable: { [weak self] collectionId, dataLayerId, layerKey in
@@ -1075,7 +1085,7 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: String(localized: "msg_form_gone")) }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: nil, fix: nil)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeEdit: { [weak self] collectionId, layerId, globalId in
@@ -1089,7 +1099,7 @@ final class AppModel: ObservableObject {
                 let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
                 let model = try await FormCaptureModel.prepare(
-                    setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                    setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher,
                     existingAttachments: { [weak self] in
                         // Best effort: with no answer the form simply does not say how many the record has.
                         guard let client = self?.client else { return nil }
@@ -1176,7 +1186,7 @@ final class AppModel: ObservableObject {
                     collection: collection, layer: layer, scope: scope, featureId: draft.id,
                     geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
                     fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             discardDraft: { id in

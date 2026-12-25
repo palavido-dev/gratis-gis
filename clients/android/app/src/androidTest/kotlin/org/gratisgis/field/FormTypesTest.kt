@@ -100,6 +100,7 @@ class FormTypesTest {
   private val where = """{"id":"where","type":"geopoint","label":"Where"}"""
   private val tag = """{"id":"tag","type":"barcode","label":"Asset tag"}"""
   private val soil = """{"id":"soil","type":"select-one","label":"Soil","pickListId":"pl1","choices":[]}"""
+  private val soilRequired = """{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"pl1","choices":[]}"""
   private val clip = """{"id":"clip","type":"audio","label":"Clip"}"""
   private val doc = """{"id":"doc","type":"file","label":"Document"}"""
 
@@ -311,6 +312,45 @@ class FormTypesTest {
   }
 
   // --- signature ---
+
+  @Test
+  fun aRequiredQuestionWhoseListIsMissingKeepsTheRecordAsADraftWithItsFileAndSaysSo() {
+    openForm(schema(soilRequired, signature))
+    flow.waitForTag("form.sign.pad.sig")
+    drawOnPad()
+    click("form.sign.save.sig")
+    flow.waitForTag("form.sign.saved.sig")
+    submit()
+    flow.waitForTag("form.message")
+    assertTrue("nothing was sent", queued().isEmpty())
+    flow.waitFor(what = "the draft to be kept") { drafts().isNotEmpty() }
+    val file = blobs().single()
+    assertEquals(BlobStates.HELD, file.state)
+    assertTrue("the draft still names the signature", draftHas(file.id))
+  }
+
+  @Test
+  fun aRequiredListThatArrivesAtSubmitGivesTheQuestionItsChoicesAndTheRecordGoesOnceAnswered() {
+    openForm(schema(soilRequired, signature))
+    flow.waitForTag("form.sign.pad.sig")
+    drawOnPad()
+    click("form.sign.save.sig")
+    flow.waitForTag("form.sign.saved.sig")
+    val file = blobs().single()
+    // The signal comes back and the portal has the list: Submit asks for it and the form reloads from its draft.
+    FixtureSession.portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
+    flow.goOnline()
+    submit()
+    flow.waitForTag("form.choice.soil.clay")
+    assertTrue("nothing was sent yet", queued().isEmpty())
+    assertTrue("the draft still names the signature", draftHas(file.id))
+    assertEquals(BlobStates.HELD, blobs().single { it.id == file.id }.state)
+    flow.waitForTag("form.sign.saved.sig")
+    click("form.choice.soil.sand")
+    submit()
+    assertEquals("sand", properties()["soil"]!!.jsonPrimitive.content)
+    assertEquals("one record", 1, queued().size)
+  }
 
   @Test
   fun aSignatureIsDrawnSavedAsAPngAndSentWithTheRecord() {

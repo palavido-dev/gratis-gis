@@ -16,6 +16,9 @@
     <string name="form_pick_time">Elegir una hora</string>
     <string name="form_required">Obligatorio</string>
     <string name="form_web_only">Responde esta pregunta en la web</string>
+    <string name="form_list_missing">Esta lista no está en el teléfono. Conéctese y vuelva a abrir el formulario. Si sigue sin aparecer, pregunte al propietario del formulario.</string>
+    <string name="form_saved_draft_list">Guardado como borrador. Esta pregunta necesita una lista que no está en este teléfono. Conéctese y abra el borrador para terminar. Si sigue sin aparecer, pregunte al propietario del formulario.</string>
+    <string name="form_edit_list_missing">Esta pregunta necesita una lista que no está en este teléfono, así que el cambio aún no se ha guardado. Conéctese y pulse Guardar de nuevo. Si sale de esta pantalla antes, el cambio puede perderse. Si la lista sigue sin aparecer, pregunte al propietario del formulario.</string>
     <string name="form_add_photo">Añadir foto</string>
     <string name="form_photo_unreadable">No se pudo leer esta imagen. Prueba con otra foto.</string>
     <string name="form_add_photo_gallery">Desde la galería</string>

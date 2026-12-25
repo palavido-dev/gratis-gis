@@ -16,6 +16,9 @@
     <string name="form_pick_time">Pick a time</string>
     <string name="form_required">Required</string>
     <string name="form_web_only">Fill this question on the web</string>
+    <string name="form_list_missing">This list is not on the phone. Connect, then open the form again. If it still does not show, ask the form\'s owner.</string>
+    <string name="form_saved_draft_list">Saved as a draft. This question needs a list that is not on this phone. Connect, then open the draft to finish. If it still does not show, ask the form\'s owner.</string>
+    <string name="form_edit_list_missing">This question needs a list that is not on this phone, so the change is not saved yet. Connect and press Save again. If you leave this screen first, the change may be lost. If the list still does not show, ask the form\'s owner.</string>
     <string name="form_add_photo">Add photo</string>
     <string name="form_photo_unreadable">This picture could not be read. Try another photo.</string>
     <string name="form_add_photo_gallery">From gallery</string>

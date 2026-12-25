@@ -33,7 +33,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.DraftEntity
-import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.location.GpsBanners
@@ -59,13 +58,11 @@ import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
-import org.gratisgis.field.feature.forms.model.PickListResolver
 import org.gratisgis.field.feature.forms.model.ResponsePath
 import org.gratisgis.field.feature.forms.model.SchemaDrift
 import org.gratisgis.field.feature.forms.ui.BlobInfo
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
-import org.gratisgis.field.feature.sync.PickListRefs
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.ParentCandidate
 import org.gratisgis.field.feature.sync.ParentChoices
@@ -452,15 +449,28 @@ class FormCaptureViewModel(
   }
 
   /** Fill each pick list question's choices from the lists downloaded with the collection. */
-  private suspend fun resolvePickLists(schema: JsonObject): JsonObject {
-    val ids = PickListResolver.referencedIds(schema)
-    if (ids.isEmpty()) return schema
-    val lists = ids.mapNotNull { id ->
-      val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
-      val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
-      id to PickListResolver.choicesOf(data)
-    }.toMap()
-    return PickListResolver.resolve(schema, lists)
+  private suspend fun resolvePickLists(schema: JsonObject): JsonObject = PickListSchemas.resolve(app, schema)
+
+  /**
+   * The engine refused the form and a required choice question is among the questions waiting only for a pick list the
+   * phone lacks. Ask for those lists: if they all arrived the form is rebuilt with its choices (the answers so far kept,
+   * as a draft), and the person answers as usual. If not, the record is kept as a draft and the person is told so, in
+   * plain words, next to the engine's own messages. Returns the message to show, or null when the form was reloaded or
+   * nothing waits for a list.
+   */
+  private suspend fun healAfterRefusal(): Pair<Boolean, String?> {
+    val model = _state.value.model ?: return false to null
+    val ids = WebOnlyQuestions.listsWaitedFor(WebOnlyQuestions.of(model, _state.value.snapshot))
+    if (ids.isEmpty()) return false to null
+    PickListSchemas.heal(app, ids)
+    persist()
+    if (PickListSchemas.allHeld(app, ids)) {
+      photoWatch?.cancel()
+      blobWatch?.cancel()
+      load(_state.value.draftId)
+      return true to null
+    }
+    return false to getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_saved_draft_list)
   }
 
   /** Keep [FormCaptureState.blobs] in step with the files the answers name. */
@@ -887,7 +897,10 @@ class FormCaptureViewModel(
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> {
             _state.update { it.copy(snapshot = out.snapshot) }
-            onRefused(out.snapshot.errors, null)
+            val (reloaded, note) = healAfterRefusal()
+            if (reloaded) return@launch
+            if (note != null) _state.update { it.copy(message = note) }
+            onRefused(out.snapshot.errors, note)
           }
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()

@@ -49,4 +49,22 @@ class WebOnlyQuestionsTest {
     val snap = FormSnapshot(response = response, states = mapOf(state("v", true)))
     assertTrue(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snap)).isEmpty())
   }
+
+  @Test
+  fun aRequiredChoiceQuestionWithNoListOnThePhoneWaitsForTheListAndAnOptionalOneDoesNot() {
+    val withLists = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[
+          {"id":"s","type":"select-one","label":"Soil","pickListId":"p1","choices":[]},
+          {"id":"o","type":"select-many","label":"Notes","pickListId":"p2","choices":[]},
+          {"id":"v","type":"video","label":"Clip"}
+        ]}""",
+      ).jsonObject,
+    )
+    val snap = FormSnapshot(states = mapOf(state("s", true), state("o", false), state("v", true)))
+    val entries = WebOnlyQuestions.of(withLists, snap)
+    assertEquals(listOf("Soil"), WebOnlyQuestions.waitingForList(entries))
+    assertEquals("only the list the required question waits for", setOf("p1"), WebOnlyQuestions.listsWaitedFor(entries))
+    assertEquals(listOf("Soil", "Clip"), WebOnlyQuestions.blocking(entries))
+  }
 }

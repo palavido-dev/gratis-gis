@@ -94,6 +94,7 @@ class FeatureEditViewModel(
   private val app get() = getApplication<Application>() as FieldApplication
   private val loader = FeatureLoader(app)
   private var loaded: LoadedFeature? = null
+
   private var session: FormSession? = null
 
   /** The properties the form opened with, to find what changed. */
@@ -139,7 +140,8 @@ class FeatureEditViewModel(
         _state.update { it.copy(drainOnly = true, message = form.tooNewMessage) }
         return
       }
-      val s = FormSession(form.schema, FieldEngineFormEngine(app.engine.await()))
+      // A choice question's choices come from its pick list, asked for now when the phone lacks it, as for a new record.
+      val s = FormSession(org.gratisgis.field.ui.formcapture.PickListSchemas.resolve(app, form.schema), FieldEngineFormEngine(app.engine.await()))
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
@@ -320,13 +322,42 @@ class FeatureEditViewModel(
       persist(null)
       return
     }
+    persist(editText(s))
+  }
+
+  /** The edit as it stands (answers, photos taken, record photos) as text, to keep it. */
+  private fun editText(s: FormSession): String {
     val photos = app.photoResults.photos.value
-    val out = buildJsonObject {
+    return buildJsonObject {
       put("answers", _state.value.snapshot.response)
       put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
       put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
+    }.toString()
+  }
+
+  /**
+   * The engine refused the edit and a required choice question waits only for a pick list the phone lacks. Ask for it:
+   * if it arrived, its choices go into the open form where it stands (the record and the version the edit began on are
+   * not read again, so the normal conflict check still guards the save); if not, the form stays open and the person is
+   * told the change is not saved yet.
+   */
+  private suspend fun healAfterRefusal() {
+    val s = session ?: return
+    val ids = org.gratisgis.field.feature.forms.WebOnlyQuestions.listsWaitedFor(
+      org.gratisgis.field.feature.forms.WebOnlyQuestions.of(s.model, _state.value.snapshot),
+    )
+    if (ids.isEmpty()) return
+    val schemas = org.gratisgis.field.ui.formcapture.PickListSchemas
+    schemas.heal(app, ids)
+    if (schemas.allHeld(app, ids)) {
+      answerLock.withLock {
+        s.fillPickLists(schemas.choicesOf(app, s.pendingPickListIds()))
+        val next = s.recalculate(_state.value.snapshot)
+        _state.update { it.copy(model = s.model, snapshot = next) }
+      }
+      return
     }
-    persist(out.toString())
+    _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_edit_list_missing)) }
   }
 
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
@@ -595,7 +626,10 @@ class FeatureEditViewModel(
       _state.update { it.copy(busy = true, message = null) }
       try {
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
-          is SubmitOutcome.Invalid -> _state.update { it.copy(snapshot = out.snapshot) }
+          is SubmitOutcome.Invalid -> {
+            _state.update { it.copy(snapshot = out.snapshot) }
+            healAfterRefusal()
+          }
           is SubmitOutcome.Valid -> {
             // A file still on the phone is named in its entry's answer by a placeholder, so a new file changes the
             // answer and the whole group goes; opening and saving with no change leaves the answer as it was.
