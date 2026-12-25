@@ -63,17 +63,22 @@ class FieldFlow(private val compose: ComposeTestRule) {
    * Move Compose's clock on while waiting. A `delay` in app code runs on that clock, and when the map is idle and
    * Compose has no frame to draw the clock does not move, so the delay never fires and the test waits on a
    * screen that is itself waiting (#1785, first seen as the in-view list read stalling at its 120 ms wait).
-   * Only an IllegalStateException is let go (the clock was asked to move from the main thread, or before the
-   * content was set), logged and tried again on the next look. Anything else, such as a crash in code that
-   * the step ran, goes straight up to the test.
+   * The step is skipped, and logged once, when the wait runs on the main thread, because the clock cannot be moved
+   * from there. It is otherwise taken with no catch, so anything it throws, such as a crash in code the step ran,
+   * goes straight up to the test.
    */
   private fun stepClock() {
-    try {
-      compose.mainClock.advanceTimeBy(CLOCK_STEP_MS)
-    } catch (e: IllegalStateException) {
-      android.util.Log.w("FieldFlow", "the clock could not be stepped just now, trying again on the next look", e)
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+      if (!loggedMainThreadSkip) {
+        loggedMainThreadSkip = true
+        android.util.Log.w("FieldFlow", "waiting on the main thread, so the clock is not stepped")
+      }
+      return
     }
+    compose.mainClock.advanceTimeBy(CLOCK_STEP_MS)
   }
+
+  private var loggedMainThreadSkip = false
 
   fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
