@@ -84,4 +84,35 @@ class HeldSweepTest {
     for (name in rows.keys) assertNotNull(db.blobs().get("file-of-$name"))
     assertNull(db.blobs().get("orphan"))
   }
+
+  @Test
+  fun discardingAWriteLeavesTheHeldFilesOfAnUnfinishedEditAndDeletingTheRecordTakesTheEditWithIt() = runBlocking {
+    val old = "2026-12-01T00:00:00Z"
+    val account = AccountScope("u1", "p")
+    val key = EditDraftKeys.record(account, "c1", "dl1", "points", "rec-1")
+    db.forms().upsert(FormEntity(key, "{}", null, old))
+    db.blobs().upsert(blob("held-form", "rec-1", BlobStates.HELD, old, fieldKey = "q"))
+    db.blobs().upsert(blob("queued-form", "rec-1", BlobStates.PENDING, old, fieldKey = "q"))
+
+    // The Outbox discards a refused update: the file queued with it goes, the edit's held file stays.
+    store.deleteFormPhotosForFeature(account, "c1", "dl1", "points", "rec-1")
+    assertNotNull(db.blobs().get("held-form"))
+    assertNull(db.blobs().get("queued-form"))
+    assertNotNull(db.forms().get(key))
+
+    // The record itself is deleted: its files and the kept edit go in the same step.
+    store.deleteForFeature(account, "c1", "dl1", "points", "rec-1")
+    assertNull(db.blobs().get("held-form"))
+    assertNull(db.forms().get(key))
+  }
+
+  @Test
+  fun removingAnAccountsDataTakesItsKeptEdits() = runBlocking {
+    val mine = AccountScope("u1", "p")
+    db.forms().upsert(FormEntity(EditDraftKeys.record(mine, "c1", "dl1", "points", "a"), "{}", null, "t"))
+    db.forms().upsert(FormEntity(EditDraftKeys.record(AccountScope("u2", "p"), "c1", "dl1", "points", "a"), "{}", null, "t"))
+    store.deleteForAccount(mine)
+    assertEquals(0, db.forms().countWithPrefix(EditDraftKeys.prefix(mine)))
+    assertEquals(1, db.forms().countWithPrefix(EditDraftKeys.prefix(AccountScope("u2", "p"))))
+  }
 }

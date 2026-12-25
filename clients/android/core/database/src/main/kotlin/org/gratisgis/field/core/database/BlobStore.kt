@@ -69,6 +69,8 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
       if (scope.ownsBlob(row)) delete(row.id)
     }
+    // The record is gone, so an unfinished edit kept for it goes with its files: it must not count as unsent work forever.
+    db.forms().delete(EditDraftKeys.record(scope, collectionId, dataLayerId, layerKey, globalId))
   }
 
   /**
@@ -132,13 +134,15 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
    */
   suspend fun deleteFormPhotosForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
-      if (row.fieldKey != null && scope.ownsBlob(row)) delete(row.id)
+      // A held file belongs to an unfinished edit, never to a queued write: it is left alone.
+      if (row.fieldKey != null && row.state != BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
     }
   }
 
   /** Remove everything one account captured: for removing that account's data from the device. */
   suspend fun deleteForAccount(scope: AccountScope) {
     for (row in db.blobs().forAccount(scope.userId, scope.portal)) delete(row.id)
+    db.forms().deleteWithPrefix(EditDraftKeys.prefix(scope))
     for (row in db.attachmentDeletes().forAccount(scope.userId, scope.portal)) db.attachmentDeletes().delete(row.id)
   }
 

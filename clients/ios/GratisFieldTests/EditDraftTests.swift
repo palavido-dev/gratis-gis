@@ -289,4 +289,44 @@ final class EditDraftTests: XCTestCase {
         let file = try await db.blob(id: old.record.id)
         XCTAssertNil(file)
     }
+
+    func testDiscardingAWriteLeavesTheHeldFilesOfAnUnfinishedEditAndItGetsSent() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let photo = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [photo.record.id], facts: [photo.record.id: photo.facts])
+        await first.leave()
+
+        // The Outbox throws away a refused update of the record: held files belong to the edit, not to that write.
+        await store.deleteAll(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "feat1", keepingEntryFiles: true, keepingHeld: true)
+        let still = try await db.blob(id: photo.record.id)
+        XCTAssertEqual(still?.state, BlobStates.held)
+        let keptRow = try await db.form(id: key(scope))
+        XCTAssertNotNil(keptRow)
+
+        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertEqual(second.message, String(localized: "edit_resumed"))
+        let saved = await second.submit()
+        XCTAssertTrue(saved)
+        let sent = try await db.blob(id: photo.record.id)
+        XCTAssertNotNil(sent)
+        XCTAssertNotEqual(sent?.state, BlobStates.held, "released to be sent with the edit")
+    }
+
+    func testDeletingTheRecordTakesTheKeptEditAndItsFilesWithIt() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let photo = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [photo.record.id], facts: [photo.record.id: photo.facts])
+        await first.leave()
+        await store.deleteAll(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "feat1", forgettingEditOf: scope)
+        let file = try await db.blob(id: photo.record.id)
+        XCTAssertNil(file)
+        let row = try await db.form(id: key(scope))
+        XCTAssertNil(row)
+        let n = await db.editDraftCount(prefix: EditDraft.prefix(scope: scope))
+        XCTAssertEqual(n, 0)
+    }
 }
