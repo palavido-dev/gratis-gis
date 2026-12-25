@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
 import { isFormSubmissionsTable } from '../data-layer/form-submissions-table.js';
 import { resolveOpenData } from './open-data.js';
@@ -2273,6 +2274,7 @@ export class ItemsService {
       // saving), pass it through unchanged.
       const thumbnailDesign =
         input.thumbnailDesign ?? defaultThumbnailDesign(input.type);
+      await endRepeatForMentions(this.prisma, user.orgId, input.id ?? null, resolvedData);
       row = await this.prisma.item.create({
         data: {
           ...(input.id ? { id: input.id } : {}),
@@ -4142,6 +4144,10 @@ export class ItemsService {
     // write. Only a `data` write is rebuilt on a stale read: the other
     // columns are set outright and do not depend on what was read.
     const readMs = new Date(item.updatedAt).getTime();
+    // Just before the write, after every other check: a save that is refused ends no flag. A layer whose sharing
+    // changes, or an item whose data names layers, ends their repeat flag for good.
+    if (changesSharing) await endRepeatOnExposure(this.prisma, id);
+    if (input.data !== undefined) await endRepeatForMentions(this.prisma, item.orgId, id, input.data);
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await lockItemRow(tx, id);
       if (!locked) throw new NotFoundException('Item not found');
@@ -5514,6 +5520,7 @@ export class ItemsService {
   ) {
     const id = item.id;
     const prevOwnerId = item.ownerId;
+    if (input.keepPreviousOwnerAccess) await endRepeatOnExposure(this.prisma, id);
 
     // Transaction: update ownership + optionally add a share for the
     // previous owner, in one round-trip. The share is skipped when
@@ -5747,6 +5754,8 @@ export class ItemsService {
     // one) so we only notify on first creation. An author tweaking
     // a permission or expiry on an existing share shouldn't spam
     // the recipient with another email.
+    // Shared for good as far as a repeat copy is concerned: undoing the share later does not undo this.
+    await endRepeatOnExposure(this.prisma, id);
     const existing = await this.prisma.itemShare.findFirst({
       where: {
         itemId: id,

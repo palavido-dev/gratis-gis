@@ -16,20 +16,20 @@ builds on it.
 
 ## Totals
 
-**447 sites** in 89 files. The guard counts the same 447.
+**453 sites** in 90 files. The guard counts the same 453.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 370 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
-| `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
+| `prisma` | 372 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `pg` | 58 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 223 |
+| item-scoped | 228 |
 | system | 136 |
 | external | 9 |
-| org-scoped | 27 |
+| org-scoped | 28 |
 | user-scoped | 0 |
 | UNVERIFIED | 0 |
 | GAP | 0 |
@@ -348,6 +348,12 @@ the statement they set up.
 | 50j | `data-layer/attachments.service.ts:698` | prisma | `featuresWithoutRow` | feature_attachment, observation | item and layer of a move the caller was allowed to run (all rows of the layer), scope from `scope(itemId, layerId)` | **item-scoped** | Read only: feature ids that have files and no live feature row now (latest version of the feature is a delete or there is none). Feeds the move clean-up plan. All values bound. |
 | 50k | `data-layer/attachments.service.ts:689` | prisma | `databaseNow` | none (the clock) | nothing: no caller value is used | **system** | Reads the database clock, rounded up to the millisecond, for the cut-off of a move clean-up's pages. Nothing is read from a table and no value is bound. |
 | 50l | `data-layer/attachments.service.ts:678` | prisma | `lockItemForMove` | item (`FOR NO KEY UPDATE`) | item id of a move the caller was allowed to run | **item-scoped** | Locks the item row against the move's own steps and reads its data, so the state and run id are checked again right before a clean-up removes files. `NO KEY UPDATE` so the attachment rows' foreign key checks do not wait on it. Value bound. |
+| 50m | `data-layer/move-repeat-db.ts:19` | prisma | `endFlags` (change feed read, share, access change) | item (`jsonb_path_exists`) | item and layer ids of the change feed route, after its read access check | **item-scoped** | Asks whether the layer's repeat flag is still on, so the change feed route can end it for good. Read only, ids bound; the write that follows takes the item row lock. |
+| 50n | `engine/data-layer.ts:1539` | pg | `commitCopiedLayer` | item, item_share (read only) | item id of the replace import | **item-scoped** | Hands the CopyWriter connection to the exposure check, so a repeat copy re-reads whether the layer is shared or used by another item under the item lock. Statements live in `move-repeat.ts`, values bound. |
+| 50o | `engine/data-layer.ts:1540` | pg | `commitCopiedLayer` | item (read only) | item id of the replace import | **item-scoped** | The same connection for the related layers check: edits to child layers since their own copy, under the item lock. |
+| 50p | `import-jobs/import-jobs.worker.ts:656` | pg | `assertUneditedSinceCopy` | item, item_share (read only) | job item id | **item-scoped** | The same exposure check, before a repeat copy starts. |
+| 50r | `data-layer/move-repeat-db.ts:74` | prisma | `endRepeatForMentions` | item (read only) | ids found in the data being saved, bound, and the caller's org | **org-scoped** | Finds the organization's layers that an item being created or saved names and whose repeat flag is still on, so the flag can be ended before the item is written. Read only; the write that follows takes the item row lock. |
+| 50q | `import-jobs/import-jobs.worker.ts:657` | pg | `assertUneditedSinceCopy` | item (read only) | job item id | **item-scoped** | The same related layers check, before a repeat copy starts. |
 | 50f | `engine/data-layer.ts:1570` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
 | 50g | `engine/data-layer.ts:1580` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
 | 50h | `import-jobs/import-jobs.worker.ts:664` | pg | `assertUneditedSinceCopy` | feature_attachment | item and layer of the job being copied | **item-scoped** | Counts a layer's files when it was copied before attachment changes were counted, so the guard says it cannot tell. |

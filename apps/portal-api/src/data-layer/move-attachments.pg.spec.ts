@@ -4,7 +4,7 @@
 // replace, and a person's own files that are listed and removed only with their agreement.
 
 import { join } from 'node:path';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
@@ -58,12 +58,13 @@ const SECOND_MOVE = [
   { state: 'switchedBack', from: 'switched' },
   { state: 'copying', from: 'switchedBack' },
 ];
-const itemData = (history: unknown[], state = 'copying', runId = RUN) => ({
+const itemData = (history: unknown[], state = 'copying', runId = RUN, repeat: unknown = { allowed: true }) => ({
   version: 3,
   layers: [{
     id: LAYER,
     copyPoint: { copyJobId: JOB_NOW, syncVersion: 1, copiedAt: 'x', attachmentEdits: 0 },
     moveState: { state, runId, history },
+    ...(repeat === undefined ? {} : { moveRepeat: repeat }),
   }],
 });
 
@@ -289,7 +290,7 @@ d('move attachments clean-up', () => {
     await expect(svc.moveTrashFile(ORG, ITEM, '[other layer]', file(5))).rejects.toThrow(/not in the trash/);
   });
 
-  it('counts a restored file a person added by hand as an attachment edit, and a copy\'s own as none', async () => {
+  it('counts a restored file as an attachment edit, a copy\'s own file as well', async () => {
     const edits = async () => Number((await pool.query<{ n: string | null }>(`SELECT data_json #>> '{layers,0,attachmentEdits}' AS n FROM item WHERE id = $1`, [ITEM])).rows[0]!.n ?? 0);
     const before = await edits();
     await pool.query(
@@ -301,6 +302,17 @@ d('move attachments clean-up', () => {
     expect(res.restored).toEqual([file(30)]);
     expect(await edits()).toBe(before + 1);
     await pool.query('DELETE FROM feature_attachment WHERE id = $1', [file(30)]);
+    // A copy's own file counts too: putting it back changes the layer, so a repeat copy must not run over it.
+    await pool.query(
+      `INSERT INTO feature_attachment_trash (id, org_id, item_id, layer_id, feature_id, file_name, mime, size_bytes, storage_key, storage_url, created_at, created_by, deleted_by, copy_job_id)
+       VALUES ($1, $2, $3, $4, $5, 'copy.jpg', 'image/jpeg', 1, $6, 'u', now(), $7, $7, $8)`,
+      [file(31), ORG, ITEM, LAYER, LIVE, `feature-attachment/${ORG}/k31`, OTHER, '00000000-0000-4000-8000-0000000000c1'],
+    );
+    const mid = await edits();
+    const res2 = await svc.moveRestore(ORG, ITEM, LAYER, [file(31)]);
+    expect(res2.restored).toEqual([file(31)]);
+    expect(await edits()).toBe(mid + 1);
+    await pool.query('DELETE FROM feature_attachment WHERE id = $1', [file(31)]);
   });
 
   it('drops the trash rows with their item at once', async () => {
@@ -332,8 +344,8 @@ d('move attachments clean-up', () => {
 
   // ---- who may run the plan and the clean-up, and for which move
 
-  const setMove = (history: unknown[], state = 'copying', runId = RUN) =>
-    pool.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [ITEM, JSON.stringify(itemData(history, state, runId))]);
+  const setMove = (history: unknown[], state = 'copying', runId = RUN, repeat: unknown = { allowed: true }) =>
+    pool.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [ITEM, JSON.stringify(itemData(history, state, runId, repeat))]);
 
   it('refuses a call from another run and a layer that is not copying', async () => {
     await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, 'some-other-run', JOB_NOW, ALL)).rejects.toBeInstanceOf(BadRequestException);
@@ -393,6 +405,38 @@ d('move attachments clean-up', () => {
     // Without the cutoff the new file is stale like any other of this move.
     const now = await svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL);
     expect(now.stale.map((f) => f.id)).toContain(file(30));
+  });
+
+  it('follows the repeat flag: a layer the move did not make, or one a phone has read, is never cleaned up', async () => {
+    await att(50, GONE, JOB_NOW);
+    const before = await remaining();
+    for (const repeat of [null, { allowed: false, reason: 'A phone has read this layer, so no.' }]) {
+      await setMove(SAME_MOVE, 'copying', RUN, repeat);
+      await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL)).rejects.toBeInstanceOf(ConflictException);
+      await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(ConflictException);
+      expect(await remaining()).toEqual(before);
+    }
+    await expect(svc.moveCleanUpPlan(ITEM, LAYER, ME, RUN, JOB_NOW, ALL)).rejects.toThrow('A phone has read this layer, so no.');
+    await setMove(SAME_MOVE);
+  });
+
+  it('reads the flag again under the item lock, so a phone read between the plan and the removal removes nothing', async () => {
+    await att(51, GONE, JOB_NOW);
+    const internals = svc as unknown as { featuresWithoutRow: (...a: unknown[]) => Promise<Set<string>> };
+    const real = internals.featuresWithoutRow.bind(svc);
+    try {
+      internals.featuresWithoutRow = async (...a: unknown[]) => {
+        const gone = await real(...a);
+        await setMove(SAME_MOVE, 'copying', RUN, { allowed: false, reason: 'phone' });
+        return gone;
+      };
+      const before = await remaining();
+      await expect(svc.moveCleanUp(ITEM, LAYER, ME, RUN, JOB_NOW, ALL, { staleIds: [], agreeOwnFileIds: [] })).rejects.toBeInstanceOf(ConflictException);
+      expect(await remaining()).toEqual(before);
+    } finally {
+      internals.featuresWithoutRow = real;
+      await setMove(SAME_MOVE);
+    }
   });
 
   it('reads the state and the run id again under the item lock right before removing, so a switch in between loses nothing', async () => {
