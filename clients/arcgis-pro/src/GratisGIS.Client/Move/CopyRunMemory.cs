@@ -37,6 +37,14 @@ public sealed class CopyAlreadyRunningException : Exception
     public CopyAlreadyRunningException() : base("This layer is already being copied in another window.") { }
 }
 
+/// <summary>The folder for this computer's copy notes cannot be written to. This is not "another window": the person needs to fix the folder.</summary>
+public sealed class CopyNotesFolderException : Exception
+{
+    public string Folder { get; }
+    public CopyNotesFolderException(string folder, Exception? inner = null)
+        : base($"This computer's copy notes cannot be saved in {folder}. Nothing was changed. Check that the folder can be written to and has free space, then try again.", inner) => Folder = folder;
+}
+
 public interface ICopyRunMemory
 {
     /// <summary>The saved run, or null when there is none. Throws <see cref="CopyNotesUnreadableException"/> when a file is there but cannot be read.</summary>
@@ -109,8 +117,9 @@ public sealed class FileCopyRunMemory : ICopyRunMemory
     public void Save(string key, SavedRun run)
     {
         Load(key); // never writes over a file it could not read
-        Directory.CreateDirectory(_dir);
         var path = FileFor(key);
+        try { Directory.CreateDirectory(_dir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new CopyNotesFolderException(_dir, ex); }
         var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -122,6 +131,7 @@ public sealed class FileCopyRunMemory : ICopyRunMemory
             }
             File.Move(tmp, path, overwrite: true);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new CopyNotesFolderException(_dir, ex); }
         finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } }
     }
 
@@ -142,14 +152,21 @@ public sealed class FileCopyRunMemory : ICopyRunMemory
 
     public IDisposable? TryLock(string key)
     {
-        Directory.CreateDirectory(_dir);
+        try { Directory.CreateDirectory(_dir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new CopyNotesFolderException(_dir, ex); }
         var path = FileFor(key) + ".lock";
         try
         {
-            var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-            return fs;
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
         }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Another window holding the lock is the one case that means "busy". If the folder will not even take a
+            // new file, it is the folder.
+            var probe = Path.Combine(_dir, ".probe-" + Guid.NewGuid().ToString("N"));
+            try { using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { } }
+            catch (Exception pex) when (pex is IOException or UnauthorizedAccessException) { throw new CopyNotesFolderException(_dir, ex); }
+            return null;
+        }
     }
 }
