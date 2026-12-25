@@ -76,6 +76,13 @@ d('storage key ownership against Postgres', () => {
         'utf8',
       ),
     );
+    // Size and expiry columns, added later.
+    await admin.query(
+      readFileSync(
+        join(__dirname, '..', '..', 'prisma', 'migrations', '20261224160000_upload_grant_size_expiry', 'migration.sql'),
+        'utf8',
+      ),
+    );
     await admin.query(
       `INSERT INTO item (id, storage_ref, data_json) VALUES
         ($1, NULL, '{"storageKey":"item-file/a"}'),

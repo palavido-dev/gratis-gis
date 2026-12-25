@@ -130,7 +130,7 @@ export function LayerAttachmentsActions({
               type="button"
               disabled={busy || typed !== layerName}
               onClick={() => void remove()}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-danger px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-danger px-3 text-xs font-medium text-danger-foreground hover:opacity-90 disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
               {t('layerBuilder.deleteAttachmentsConfirm', { count: n })}

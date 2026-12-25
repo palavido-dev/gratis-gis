@@ -1858,7 +1858,7 @@ function BulkTrashDialog({
             type="button"
             onClick={() => void onConfirm()}
             disabled={saving}
-            className="h-9 rounded-md bg-danger px-3 text-sm font-medium text-white hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-9 rounded-md bg-danger px-3 text-sm font-medium text-danger-foreground hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? (
               <span className="inline-flex items-center gap-1.5">
