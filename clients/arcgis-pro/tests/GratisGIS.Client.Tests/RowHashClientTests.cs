@@ -137,6 +137,26 @@ public class RowHashClientTests
     }
 
     [Fact]
+    public async Task A_page_with_no_cursor_property_is_an_error_and_not_the_end()
+    {
+        var (c, _) = Setup(r => Q(r, "limit") == "0" ? Page(2, 5, "t", false, Fields(), "", null)
+            : Page(2, 5, "t", false, Fields(), Row("a", "h1"), null).Replace(",\"nextCursor\":null", ""));
+        var ex = await Assert.ThrowsAsync<RowHashRefused>(() => c.AllRowsAsync(Item, "layer", Kinds, null, pageSize: 1));
+        Assert.Contains("did not say the list had ended", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_changed_field_list_between_pages_stops_the_check()
+    {
+        var calls = 0;
+        var (c, _) = Setup(r => Q(r, "limit") == "0" ? Page(2, 5, "t", false, Fields(), "", null)
+            : ++calls == 1 ? Page(2, 5, "t", false, Fields(), Row("a", "h1"), "c1")
+            : Page(2, 5, "t", false, Fields().Replace("\"tag\":1", "\"tag\":3"), Row("b", "h2"), null));
+        var ex = await Assert.ThrowsAsync<RowHashRefused>(() => c.AllRowsAsync(Item, "layer", Kinds, null, pageSize: 1));
+        Assert.Contains("changed", ex.Message);
+    }
+
+    [Fact]
     public async Task An_empty_layer_gives_no_rows_and_a_known_version()
     {
         var (c, _) = Setup(r => Page(2, 9, "t", false, Fields(), "", null));

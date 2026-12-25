@@ -129,10 +129,16 @@ public sealed class RowHashClient
                 throw new RowHashRefused("GratisGIS answered a later page for a different moment than the first. The check was stopped; run it again.");
             if (version != first) differs ??= version;
             last = version;
-            CheckKinds(ReadFields(page), kinds);
+            var pageFields = ReadFields(page);
+            CheckKinds(pageFields, kinds);
+            if (!pageFields.SequenceEqual(fields))
+                throw new RowHashRefused("The fields of the layer changed while the hashes were being read. The check was stopped; run it again.");
             foreach (var r in page.GetProperty("rows").EnumerateArray())
                 rows.Add(new RowHashPair(r.GetProperty("id").GetString()!, r.GetProperty("attr").GetString()!, r.GetProperty("geom").GetString()!));
-            var next = page.TryGetProperty("nextCursor", out var nc) && nc.ValueKind == JsonValueKind.String ? nc.GetString() : null;
+            // The end is a cursor that is null. A cursor that is missing, or is not text, is an answer that is not understood, never the end.
+            if (!page.TryGetProperty("nextCursor", out var nc) || (nc.ValueKind != JsonValueKind.String && nc.ValueKind != JsonValueKind.Null))
+                throw new RowHashRefused("GratisGIS gave no page cursor and did not say the list had ended. The check was stopped.");
+            var next = nc.ValueKind == JsonValueKind.String ? nc.GetString() : null;
             if (next is null) break;
             // A cursor seen before would loop forever: the portal's list is not moving.
             if (!seenCursors.Add(next)) throw new RowHashRefused("GratisGIS gave the same page cursor twice. The check was stopped.");
