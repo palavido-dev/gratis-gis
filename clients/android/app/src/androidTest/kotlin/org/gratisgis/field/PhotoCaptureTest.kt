@@ -120,6 +120,37 @@ class PhotoCaptureTest {
     waitFor(what = "form") { hasTag("form.submit") }
   }
 
+  /** The shutter is pressed and the person leaves at once, before the thumbnail shows. */
+  private fun leaveRightAfterTheShutter(leave: () -> Unit) {
+    openPhotoForm()
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "camera screen") { hasTag("screen.camera") }
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    leave()
+    // Done is off while the shot is saved, so it may still be here once the thumbnail shows: leave then.
+    waitFor(what = "the camera to close or the thumbnail") { !hasTag("screen.camera") || hasTag("camera.thumb.0") }
+    if (hasTag("screen.camera")) compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+    val rows = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+    assertEquals("the photo just taken is kept", 1, rows.size)
+    waitFor(what = "the photo in the form") { hasTag("form.photo.photo.${rows.single().id}") }
+  }
+
+  @Test
+  fun donePressedRightAfterTheShutterNeverDropsThePhoto() = leaveRightAfterTheShutter {
+    compose.onNodeWithTag("camera.done").performClick()
+  }
+
+  @Test
+  fun backPressedRightAfterTheShutterNeverDropsThePhoto() = leaveRightAfterTheShutter {
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      scenario?.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+  }
+
   @Test
   fun aPhotoTakenInTheFormIsHeldThenUploadedWithTheRecordInTheWebsShape() {
     openPhotoForm()

@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -52,6 +53,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,10 +101,19 @@ fun CameraScreen(
   fixes: FixProvider = FixProvider { null },
   /** The gallery copier while "also save photos to the gallery" is on, else null. Asked at each shot. */
   gallery: () -> GalleryCopy? = { null },
+  /**
+   * Where a shot is saved. It must outlive this screen: a photo being saved is never dropped because the screen went
+   * away (a turn of the phone, the system closing it), and it still reaches the form and its draft.
+   */
+  saveScope: CoroutineScope = ShotSaveScope,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
+  val appContext = remember { context.applicationContext }
+  // False once this screen is gone: a failed save then says so in a toast, as the screen can no longer.
+  val screenShown = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+  DisposableEffect(Unit) { onDispose { screenShown.set(false) } }
   val currentGallery by rememberUpdatedState(gallery)
   val saver = remember(store) { PhotoSaver(store) { currentGallery() } }
 
@@ -119,6 +131,8 @@ fun CameraScreen(
   var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
   var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
   var busy by remember { mutableStateOf(false) }
+  // Back pressed while a shot is being saved: the screen closes when the save is done, unless it failed.
+  var leaveWhenSaved by remember { mutableStateOf(false) }
   // Counts successful shots only, so a delete, a retake or reopening the camera never says "Saved".
   var shots by remember { mutableIntStateOf(0) }
   var problem by remember { mutableStateOf<Int?>(null) }
@@ -185,7 +199,7 @@ fun CameraScreen(
           } finally {
             image.close()
           }
-          scope.launch {
+          saveScope.launch {
             try {
               if (frame == null) error("no frame")
               val saved = saver.save(target, account, frame, rotation, fixes.current())
@@ -193,6 +207,10 @@ fun CameraScreen(
               shots += 1
             } catch (t: Throwable) {
               problem = R.string.camera_save_failed
+              // The person stays to read why.
+              leaveWhenSaved = false
+              // A photo is never lost without a word, also when the screen is already gone.
+              if (!screenShown.get()) android.widget.Toast.makeText(appContext, R.string.camera_save_failed, android.widget.Toast.LENGTH_LONG).show()
             } finally {
               busy = false
             }
@@ -201,6 +219,7 @@ fun CameraScreen(
 
         override fun onError(exception: ImageCaptureException) {
           problem = R.string.camera_save_failed
+          leaveWhenSaved = false
           busy = false
         }
       },
@@ -213,6 +232,10 @@ fun CameraScreen(
       results.remove(target.questionKey, id)
     }
   }
+
+  // Done and Back wait while a shot is being saved: leaving then would drop the photo the person has just taken.
+  BackHandler(enabled = busy) { leaveWhenSaved = true }
+  LaunchedEffect(busy, leaveWhenSaved) { if (leaveWhenSaved && !busy) onDone() }
 
   // A brief "Saved" after each shot. The camera stays open and the count climbs, so a run of
   // photos needs no trip back to the form between them.
@@ -242,7 +265,8 @@ fun CameraScreen(
     ) {
       Button(
         onClick = onDone,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+        enabled = !busy,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black, disabledContainerColor = Color.White.copy(alpha = 0.4f), disabledContentColor = Color.Black.copy(alpha = 0.6f)),
         modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 96.dp).testTag("camera.done"),
       ) { Text(stringResource(R.string.camera_done)) }
       Text(
@@ -420,3 +444,6 @@ internal suspend fun awaitCameraProvider(context: Context): ProcessCameraProvide
       ContextCompat.getMainExecutor(context),
     )
   }
+
+/** A shot being saved lives here, not on the camera screen: leaving the screen cannot cancel it. */
+internal val ShotSaveScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
