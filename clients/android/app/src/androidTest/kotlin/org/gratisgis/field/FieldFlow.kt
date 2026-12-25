@@ -103,7 +103,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
     val tags = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag)).fetchSemanticsNodes()
       .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.distinct().sorted()
     if (tags.isEmpty()) " (no tagged nodes on screen)" else " (tags on screen: ${tags.joinToString(", ")})"
-  } catch (e: Throwable) {
+  } catch (e: Exception) {
     ""
   }
 

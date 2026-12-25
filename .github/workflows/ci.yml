@@ -162,6 +162,12 @@ jobs:
       - name: Lazy context guard
         run: node scripts/check-lazy-context.mjs --self-test
 
+      # Android UI tests take their Compose rule from the shared helper and
+      # settle with fieldSettle(), so effects return to the main thread and
+      # a check cannot run before the effect it is about.
+      - name: Android Compose rule guard
+        run: node scripts/check-android-compose-rule.mjs --self-test
+
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their
       # DDL (DROP TABLE observation CASCADE, scratch databases) can
