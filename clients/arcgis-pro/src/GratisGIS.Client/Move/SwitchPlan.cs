@@ -15,6 +15,19 @@ public sealed record EditsSinceMove(bool Known, long Edited, long Added, long De
 {
     public static EditsSinceMove Unknown { get; } = new(false, 0, 0, 0, 0, 0);
     public static EditsSinceMove None { get; } = new(true, 0, 0, 0, 0, 0);
+
+    /// <summary>
+    /// Counts from the portal's history. When the history was capped (the portal kept only part of it) or any
+    /// count is missing or negative, the result is Unknown, never a smaller number that reads as "no edits".
+    /// </summary>
+    public static EditsSinceMove FromHistory(bool historyCapped, long? edited, long? added, long? deleted, long? attachmentEdits, long? childRecordEdits)
+    {
+        if (historyCapped) return Unknown;
+        if (edited is null or < 0 || added is null or < 0 || deleted is null or < 0
+            || attachmentEdits is null or < 0 || childRecordEdits is null or < 0)
+            return Unknown;
+        return new EditsSinceMove(true, edited.Value, added.Value, deleted.Value, attachmentEdits.Value, childRecordEdits.Value);
+    }
     /// <summary>True only when the counts are known and every one is zero.</summary>
     public bool IsNone => Known && Edited == 0 && Added == 0 && Deleted == 0 && AttachmentEdits == 0 && ChildRecordEdits == 0;
 }
@@ -25,7 +38,6 @@ public sealed record SwitchInputs(
     MoveState? State,
     bool DbaConfirmedReadOnly,
     SourceRecheck Recheck,
-    bool OldConnectionRecorded,
     int OtherMapsWithTheSameLayer);
 
 public enum SwitchStepKind { RecordOldConnection, Repoint, RecordSwitched, ShowRetirementChecklist, ExportChanges, TypedConfirmation }
@@ -85,8 +97,8 @@ public static class SwitchPlans
                 offerCopyAgain = true;
                 break;
         }
-        if (!i.OldConnectionRecorded)
-            blocks.Add("The layer's old connection has not been saved yet. It is saved first, so the switch can be undone.");
+        // The old connection is saved by the first step of the plan, so it is not a reason to refuse. The executor
+        // runs no later step until it has been saved and read back (see SwitchExecutor).
 
         if (i.OtherMapsWithTheSameLayer > 0)
             warnings.Add(i.OtherMapsWithTheSameLayer == 1
