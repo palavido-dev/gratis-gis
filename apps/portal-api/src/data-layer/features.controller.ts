@@ -1143,6 +1143,62 @@ export class DataLayerFeaturesController {
   }
 
   /**
+   * The shapes of up to 100 named rows at full precision, for the shape check of a move to GratisGIS (the rows whose shape hashes differ).
+   * The same access as the row hashes: the whole layer, so a share with an own-rows or area limit is refused. Nothing is rounded or simplified
+   * (15 decimals, the answer says so), and a stored shape with Z or M values says so and is still given in two dimensions, so the caller can
+   * refuse it. Read only.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  @Get('row-shapes')
+  async rowShapes(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('ids') idsRaw?: string,
+    @Query('asOf') asOfRaw?: string,
+  ) {
+    const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    if (geoLimit !== null && geoLimit !== undefined) {
+      throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to an area.');
+    }
+    if (rowScope !== 'all') {
+      throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to your own rows.');
+    }
+    if (isTable) throw new BadRequestException('A table has no shapes.');
+    const ids = (idsRaw ?? '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+    if (ids.length === 0) throw new BadRequestException('ids must name at least one row.');
+    if (ids.length > ROW_SHAPES_MAX) throw new BadRequestException(`ids names more than ${ROW_SHAPES_MAX} rows.`);
+    if (!ids.every((i) => isUuidShape(i))) throw new BadRequestException('ids must be row ids.');
+    let asOf = new Date();
+    if (asOfRaw !== undefined && asOfRaw !== '') {
+      asOf = new Date(asOfRaw);
+      if (!Number.isFinite(asOf.getTime())) throw new BadRequestException('asOf must be an RFC 3339 timestamp.');
+    }
+    const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
+    const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
+    return {
+      asOf: asOf.toISOString(),
+      syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
+      coordinateSystem: 'EPSG:4326',
+      decimals: 15,
+      simplified: false,
+      shapes: ids.map((id) => {
+        const f = byId.get(id.toLowerCase());
+        if (!f) return { id, found: false, hasShape: false, hasZ: false, hasM: false, geometry: null };
+        const zm = f.zmFlag ?? 0;
+        return {
+          id: f.id,
+          found: true,
+          hasShape: f.geometry !== null,
+          hasZ: zm === 2 || zm === 3,
+          hasM: zm === 1 || zm === 3,
+          geometry: f.geometry === null ? null : (JSON.parse(f.geometry) as unknown),
+        };
+      }),
+    };
+  }
+
+  /**
    * Grouped aggregate read for dashboard widgets.
    *
    * `?agg=count`, `?agg=sum:acres&groupBy=status`, optionally
@@ -3028,6 +3084,9 @@ function exportFilenameStem(
  * codepath; takes the minimal layer shape the assertV3Layer helper
  * surfaces.
  */
+/** The most rows one call of the shape route names. */
+const ROW_SHAPES_MAX = 100;
+
 const GEOJSON_GEOMETRY_TYPES = new Set([
   'Point',
   'MultiPoint',

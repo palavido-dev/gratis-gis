@@ -304,4 +304,40 @@ d('row hashes on a real layer', () => {
     const { page } = await hashPage();
     expect(page.rows).toHaveLength(1);
   });
+
+  it('reads the shapes of named rows at full precision, tells Z and M, and leaves out rows that are not live', async () => {
+    const exact = '41000000-0000-4000-8000-000000000001';
+    const withZ = '41000000-0000-4000-8000-000000000002';
+    const gone = '41000000-0000-4000-8000-000000000003';
+    const noShape = '41000000-0000-4000-8000-000000000004';
+    const ins = (id: string, kind: string, geomSql: string) =>
+      pool.query(
+        `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+         VALUES (gen_random_uuid(), now() - interval '5 second', now() - interval '5 second', $1, $2, $3, '{}'::jsonb, ${geomSql}, 'test', '{}'::jsonb)`,
+        [SCOPE, id, kind],
+      );
+    // A coordinate with nine decimals: a 6 decimal read would move it by about a decimetre.
+    await ins(exact, 'create', `ST_SetSRID(ST_MakePoint(-122.123456789, 37.987654321), 4326)`);
+    await ins(withZ, 'create', `ST_SetSRID(ST_MakePoint(1, 2, 3), 4326)`);
+    await ins(gone, 'create', `ST_SetSRID(ST_MakePoint(5, 5), 4326)`);
+    await pool.query(
+      `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+       VALUES (gen_random_uuid(), now() - interval '2 second', now() - interval '2 second', $1, $2, 'delete', '{}'::jsonb, NULL, 'test', '{}'::jsonb)`,
+      [SCOPE, gone],
+    );
+    await ins(noShape, 'create', 'NULL');
+    const rows = await engine.readShapes({ itemId: ITEM, layerId: LAYER, ids: [exact, withZ, gone, noShape, '41000000-0000-4000-8000-0000000000ff'], asOf: new Date() });
+    const by = new Map(rows.map((r) => [r.id, r] as const));
+    expect(by.has(gone)).toBe(false);                       // deleted
+    expect(by.has('41000000-0000-4000-8000-0000000000ff')).toBe(false);   // never existed
+    const g = JSON.parse(by.get(exact)!.geometry!) as { type: string; coordinates: number[] };
+    expect(g.type).toBe('Point');
+    expect(g.coordinates[0]).toBeCloseTo(-122.123456789, 12);
+    expect(g.coordinates[1]).toBeCloseTo(37.987654321, 12);
+    expect(by.get(exact)!.zmFlag).toBe(0);
+    // The shape with a height comes back in two dimensions, flagged.
+    expect((JSON.parse(by.get(withZ)!.geometry!) as { coordinates: number[] }).coordinates).toHaveLength(2);
+    expect(by.get(withZ)!.zmFlag).toBe(2);
+    expect(by.get(noShape)).toMatchObject({ geometry: null, zmFlag: null });
+  });
 });

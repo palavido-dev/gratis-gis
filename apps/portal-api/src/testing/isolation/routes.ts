@@ -971,6 +971,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:id/layers/:layerId/move-state': write({ body: () => ({ state: 'copying', from: 'none' }) }),
   // Row hashes of a layer for the ArcGIS Pro add-in's move check. limit 0 asks for the field list alone.
   'GET /api/items/:id/layers/:layerId/row-hashes': read({ query: { limit: '=0' } }),
+  'GET /api/items/:id/layers/:layerId/row-shapes': read({ query: { ids: '=00000000-0000-4000-8000-000000000001' } }),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
   // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
   'GET /api/items/:id/layers/:layerId/restore/available': read(),

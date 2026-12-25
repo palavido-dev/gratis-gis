@@ -3898,6 +3898,38 @@ export class DataLayerEngine {
   }
 
   /**
+   * The shapes of a few named rows, for the move's shape check, read at full double precision: each entity's latest version at `asOf`, the
+   * two dimensional shape as GeoJSON with 15 decimal places (nothing is simplified or snapped), and whether the stored shape has Z or M values
+   * (PostGIS zm flag: 0 none, 1 M, 2 Z, 3 both). An entity that is not live (no version, or its latest is a delete) is left out of the answer. Read
+   * only. The caller has already checked that the person may read every row of the layer.
+   */
+  async readShapes(args: {
+    itemId: string;
+    layerId: string;
+    ids: string[];
+    asOf: Date;
+  }): Promise<Array<{ id: string; geometry: string | null; zmFlag: number | null }>> {
+    const scope = this.scope(args.itemId, args.layerId);
+    const rows = await this.prisma.$queryRaw<
+      Array<{ entity: string; kind: string; g: string | null; zm: number | null }>
+    >`
+      SELECT s.entity::text AS entity, s.kind,
+             CASE WHEN s.geom IS NULL THEN NULL ELSE ST_AsGeoJSON(ST_Force2D(s.geom), 15)::text END AS g,
+             CASE WHEN s.geom IS NULL THEN NULL ELSE ST_Zmflag(s.geom)::int END AS zm
+      FROM (
+        SELECT DISTINCT ON (entity) entity, kind, geom
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${args.asOf}
+          AND entity = ANY(${args.ids}::uuid[])
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+      ) s
+      ORDER BY s.entity
+    `;
+    return rows.filter((r) => r.kind !== 'delete').map((r) => ({ id: r.entity, geometry: r.g, zmFlag: r.zm }));
+  }
+
+  /**
    * The organization whose rows of `feature_current` hold this layer, when
    * the table may answer a read of it now: the layer is registered, its
    * fill and its check are done, and no version dated ahead has come due
