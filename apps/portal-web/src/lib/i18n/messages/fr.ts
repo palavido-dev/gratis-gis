@@ -8167,8 +8167,9 @@ export const fr: Partial<CatalogShape> = {
     rowsOwn: 'Uniquement aux enregistrements que la personne a collectés',
     windowLabel: 'Les enregistrements peuvent être modifiés pendant',
     windowHint: 'Compté à partir du moment où le portail a reçu l\'enregistrement, et non selon l\'horloge du téléphone. Les propriétaires et les administrateurs ne sont pas limités.',
-    saveFailed: 'Impossible d\'enregistrer (statut {status}).',
+    saveFailed: 'Impossible d\'enregistrer ce paramètre. Vérifiez votre connexion ou rechargez la page, puis réessayez.',
     saved: 'Enregistré.',
+    needsEditHint: 'Utilisé seulement lorsque les collecteurs peuvent modifier des enregistrements. Choisissez « Ajouter et modifier des enregistrements » ci-dessus pour le changer.',
   },
   landingSignedIn: {
     publicItemsEmpty: 'Rien n\'est encore partagé publiquement. Vos cartes et données se trouvent dans Mes éléments.',

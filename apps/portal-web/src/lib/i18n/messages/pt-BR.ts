@@ -8155,8 +8155,9 @@ export const ptBR: Partial<CatalogShape> = {
     rowsOwn: 'Apenas os registros que a própria pessoa coletou',
     windowLabel: 'Os registros podem ser alterados por',
     windowHint: 'Contado a partir de quando o portal recebeu o registro, não pelo relógio do telefone. Proprietários e administradores não têm limite.',
-    saveFailed: 'Não foi possível salvar (status {status}).',
+    saveFailed: 'Não foi possível salvar esta configuração. Verifique sua conexão ou recarregue a página e tente novamente.',
     saved: 'Salvo.',
+    needsEditHint: 'Usado apenas quando os coletores podem editar registros. Escolha “Adicionar e editar registros” acima para alterá-lo.',
   },
   landingSignedIn: {
     publicItemsEmpty: 'Nada foi compartilhado publicamente ainda. Seus mapas e dados estão em Meus itens.',
