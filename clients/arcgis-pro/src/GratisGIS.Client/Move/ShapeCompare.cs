@@ -93,6 +93,7 @@ public static class ShapeCheck
         var differing = report.Differing.ToList();
         var cannot = report.CannotCompare.ToList();
         var waiting = new List<string>();
+        var why = report.Reasons.ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
         double? largest = report.LargestShapeDifferenceMeters;
         foreach (var id in report.ShapeToCheck)
         {
@@ -105,8 +106,8 @@ public static class ShapeCheck
             switch (r.Outcome)
             {
                 case ShapeOutcome.WithinTolerance: within++; break;
-                case ShapeOutcome.Different: differing.Add(id); break;
-                default: cannot.Add(id); break;
+                case ShapeOutcome.Different: differing.Add(id); why[id] = "its shape differs: " + (r.Why ?? "a vertex is further from its pair than the tolerance") + (r.MaxDistance is { } md ? $" (largest distance {FormatCm(md)})" : ""); break;
+                default: cannot.Add(id); why[id] = "its shape cannot be compared: " + (r.Why ?? "no reason was given"); break;
             }
         }
         return report with
@@ -116,6 +117,9 @@ public static class ShapeCheck
             CannotCompare = cannot.OrderBy(x => x, StringComparer.Ordinal).ToList(),
             MatchedWithinTolerance = within,
             LargestShapeDifferenceMeters = largest,
+            Reasons = why,
         };
     }
+
+    private static string FormatCm(double m) => m < 0.001 ? "under 1 mm" : $"{m * 100:0.0} cm";
 }

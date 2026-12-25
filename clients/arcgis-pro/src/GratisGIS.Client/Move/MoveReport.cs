@@ -34,9 +34,15 @@ public sealed record FileComparison
     /// read from the database: a stored file that was lost or damaged later would still show there as matching.
     /// </summary>
     public bool PortalFilesReread { get; }
+    /// <summary>
+    /// True when the portal has no way to re-read stored files (an older portal, without the route). Told apart from "the re-read did not confirm"
+    /// so the person knows to update the portal. Both block a move.
+    /// </summary>
+    public bool PortalCannotReread { get; }
 
-    internal FileComparison(long sourceFiles, long portalFiles, bool matches, string runId, string copyJobId, IReadOnlyList<string>? differences = null, bool portalFilesReread = false)
+    internal FileComparison(long sourceFiles, long portalFiles, bool matches, string runId, string copyJobId, IReadOnlyList<string>? differences = null, bool portalFilesReread = false, bool portalCannotReread = false)
     {
+        PortalCannotReread = portalCannotReread && !portalFilesReread;
         SourceFiles = sourceFiles; PortalFiles = portalFiles; Matches = matches; RunId = runId; CopyJobId = copyJobId;
         Differences = differences ?? Array.Empty<string>();
         PortalFilesReread = portalFilesReread;
@@ -131,7 +137,9 @@ public static class MoveReport
         {
             if (copy is not null && !Ties(i.Files.RunId, i.Files.CopyJobId)) p.Add("The file comparison is not tied to this copy (it names another run or job, or none).");
             if (!i.Files.Matches || i.Files.SourceFiles != i.Files.PortalFiles) p.Add("The files in GratisGIS do not match the files of the source by record, count and hash.");
-            else if (!i.Files.Confirmed) p.Add("The recorded hashes of the files match, but the stored files were not re-read, so a file lost or damaged since the upload would not be seen.");
+            else if (!i.Files.Confirmed) p.Add(i.Files.PortalCannotReread
+                ? "This portal cannot re-read stored files yet. Update the portal; until then the recorded hashes of the files match, but a file lost or damaged since the upload would not be seen."
+                : "The recorded hashes of the files match, but the stored files were not confirmed by a re-read, so a file lost or damaged since the upload would not be seen.");
         }
 
         // What the check itself says about the layer decides what has to be on record.
@@ -215,7 +223,7 @@ public static class MoveReport
         }
         l.Add(i.Files is null
             ? "  Files compared with the source: not done."
-            : $"  Files compared with the source: {i.Files.SourceFiles:N0} in the source, {i.Files.PortalFiles:N0} in GratisGIS, {(!i.Files.Matches ? "they do NOT match" : i.Files.Confirmed ? "all match by record and hash, and the stored files were re-read" : "their recorded hashes match; the stored files were not re-read")}.");
+            : $"  Files compared with the source: {i.Files.SourceFiles:N0} in the source, {i.Files.PortalFiles:N0} in GratisGIS, {(!i.Files.Matches ? "they do NOT match" : i.Files.Confirmed ? "all match by record and hash, and the stored files were re-read" : i.Files.PortalCannotReread ? "their recorded hashes match; this portal cannot re-read stored files yet, so they were not re-read" : "their recorded hashes match; the re-read did not confirm the stored files")}.");
         if (i.Files is not null) l.AddRange(i.Files.Differences.Select(d => "    " + d));
 
         l.Add("");
