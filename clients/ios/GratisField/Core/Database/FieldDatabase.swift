@@ -935,7 +935,7 @@ final class FieldDatabase {
         try await queue.write { db in try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [id]) }
     }
 
-    /// Every stored text that can name a file by id (kept edits and schemas, drafts, queued rows), for the leftover-files count.
+    /// Every stored text that can name a file by id: kept edits and schemas, drafts and queued rows.
     func keptTexts() async throws -> [String] {
         try await queue.read { db in
             try String.fetchAll(db, sql: """
