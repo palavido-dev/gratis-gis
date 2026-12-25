@@ -4,4 +4,5 @@
 ALTER TABLE "import_job"
   ADD COLUMN "cancel_requested_at" TIMESTAMPTZ(6),
   ADD COLUMN "copy_committed_at" TIMESTAMPTZ(6),
-  ADD COLUMN "commit_info" JSONB;
+  ADD COLUMN "commit_info" JSONB,
+  ADD COLUMN "warning" TEXT;

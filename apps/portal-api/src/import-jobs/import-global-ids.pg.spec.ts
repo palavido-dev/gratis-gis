@@ -98,6 +98,7 @@ d('an import that keeps the source ids', () => {
       cancelRequestedAt: null,
       copyCommittedAt: null,
       commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

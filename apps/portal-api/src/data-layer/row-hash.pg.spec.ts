@@ -87,6 +87,7 @@ d('row hashes on a real layer', () => {
       cancelRequestedAt: null,
       copyCommittedAt: null,
       commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

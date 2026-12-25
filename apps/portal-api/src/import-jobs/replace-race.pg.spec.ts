@@ -88,6 +88,7 @@ d('replace import racing an online edit', () => {
       cancelRequestedAt: null,
       copyCommittedAt: null,
       commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

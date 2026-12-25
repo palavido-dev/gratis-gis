@@ -235,6 +235,7 @@ export const de: Partial<CatalogShape> = {
   },
   importJobs: {
     stopping: 'Wird gestoppt. Die bisherigen Daten bleiben unverändert, bis der Import wirklich angehalten hat.',
+    committedWarning: 'Die Daten sind übernommen. Die Details der Ebene konnten nicht fertig aktualisiert werden.',
   },
   updates: {
     title: 'Updates',

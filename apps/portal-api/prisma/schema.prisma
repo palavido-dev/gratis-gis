@@ -1991,6 +1991,8 @@ model ImportJob {
   /// What the steps after the commit need (driver, source SRS, size, copy time), saved in the commit transaction so
   /// a worker that dies after the commit can have them finished.
   commitInfo        Json?           @map("commit_info")
+  /// A note shown with a job that succeeded: the data is in, but something after it did not finish.
+  warning           String?
   /// User who fired the job. Owner of the resulting observations
   /// (auth.author_sub on each row).
   createdBy         String          @map("created_by") @db.Uuid

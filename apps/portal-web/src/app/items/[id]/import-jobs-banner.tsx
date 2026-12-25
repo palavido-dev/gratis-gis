@@ -56,6 +56,8 @@ interface ImportJobWire {
   lastHeartbeatAt: string | null;
   /** True once a cancel was asked for a running job that has not stopped yet. */
   cancelRequested?: boolean;
+  /** Set when the data is in but a step after it did not finish. */
+  warning?: string | null;
 }
 
 const POLL_MS = 2500;
@@ -303,6 +305,7 @@ function ImportJobRow({ job, onCancel, terminal = false }: RowProps) {
   } else if (job.status === 'succeeded') {
     statusEl = <CheckCircle2 className="h-3.5 w-3.5 text-success" />;
     detail = `Done — loaded ${fmt.number(inserted)} features`;
+    if (job.warning) detail += ` ${t('importJobs.committedWarning')}`;
   } else if (job.status === 'failed') {
     statusEl = <AlertTriangle className="h-3.5 w-3.5 text-danger" />;
     detail = `Failed: ${job.errorMessage ?? 'unknown error'}`;

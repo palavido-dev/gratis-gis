@@ -235,6 +235,7 @@ export const fr: Partial<CatalogShape> = {
   },
   importJobs: {
     stopping: 'Arrêt en cours. Les données précédentes restent telles quelles tant que l’import ne s’est pas réellement arrêté.',
+    committedWarning: 'Les données sont en place. La mise à jour des détails de la couche n’est pas allée jusqu’au bout.',
   },
   updates: {
     title: 'Updates',

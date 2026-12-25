@@ -218,7 +218,9 @@ export class ImportJobsWorker implements OnModuleInit {
             } whose GlobalID already exists`
           : `driver: ${info.driver}`,
       sourceSrs: info.sourceSrs,
-    });
+    },
+    // Run late by the recovery sweep, this must not bring an older file's name back over a newer import.
+    { keepNewer: true });
 
     // Recompute item-level bbox so the items list and detail page
     // map preview anchor on the fresh data, and stamp per-layer
@@ -267,15 +269,18 @@ export class ImportJobsWorker implements OnModuleInit {
   async recoverCommitted(): Promise<void> {
     for (const job of await this.jobs.findStaleCommitted()) {
       const info = job.commitInfo as CommitInfo | null;
+      // The copy is in the layer, so the job always ends as succeeded. If the steps after it do not finish, the job
+      // says so in a warning instead of being called failed.
+      let warning: string | undefined;
       try {
         if (!info) throw new Error('The record of what the copy did was not saved.');
         await this.afterCommit(job, info);
-        await this.jobs.markSucceeded(job.id, job.insertedFeatures);
-        this.log.warn(`Import job ${job.id} had committed before its worker stopped; finished it as succeeded.`);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        await this.jobs.markFailed(job.id, `The copy was made, but its final steps could not be finished: ${msg}`);
+        this.log.warn(`Import job ${job.id}: steps after the commit did not finish: ${err instanceof Error ? err.message : err}`);
+        warning = COMMITTED_WARNING;
       }
+      await this.jobs.markSucceeded(job.id, job.insertedFeatures, warning);
+      this.log.warn(`Import job ${job.id} had committed before its worker stopped; finished it as succeeded.`);
     }
   }
 
@@ -674,6 +679,9 @@ export class ImportJobsWorker implements OnModuleInit {
     }
   }
 }
+
+/** Shown with a job whose data is in but whose later steps did not finish. */
+export const COMMITTED_WARNING = "The data is in. Updating the layer's details didn't finish.";
 
 /** What the steps after the commit need. Saved on the job row in the commit transaction. */
 export interface CommitInfo {

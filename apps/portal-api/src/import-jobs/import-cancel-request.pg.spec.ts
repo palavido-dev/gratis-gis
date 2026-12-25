@@ -296,4 +296,38 @@ d('cancelling a running import', () => {
     expect(await status(j.id)).toBe('succeeded');
     expect(await live()).toBe(1);
   });
+
+  it('a committed job whose later steps cannot be finished ends as succeeded with a warning, and markFailed cannot touch it', async () => {
+    const j = await newJob({
+      copyCommittedAt: new Date(),
+      insertedFeatures: 7,
+      commitInfo: null, // the record of what the copy did is missing, so the steps after the commit cannot run
+      lastHeartbeatAt: new Date(Date.now() - 3_600_000),
+    });
+    await jobs.markFailed(j.id, 'late error');
+    expect(await status(j.id)).toBe('running');
+    await worker('unused').recoverCommitted();
+    const done = await prisma.importJob.findFirstOrThrow({ where: { id: j.id } });
+    expect(done.status).toBe('succeeded');
+    expect(done.insertedFeatures).toBe(7);
+    expect(done.warning).toBe("The data is in. Updating the layer's details didn't finish.");
+    expect(jobs.toWire(done).warning).toBe(done.warning);
+  });
+
+  it('a late recovery does not put an older file name back over a newer import', async () => {
+    const copiedAt = new Date(Date.now() - 3_600_000).toISOString();
+    await pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,source}', $2::jsonb) WHERE id = $1`,
+      [ITEM, JSON.stringify({ fileName: 'newer.geojson', importedAt: new Date().toISOString() })],
+    );
+    const j = await newJob({
+      copyCommittedAt: new Date(),
+      lastHeartbeatAt: new Date(Date.now() - 3_600_000),
+      commitInfo: { driver: 'GeoJSON', sourceSrs: 'EPSG:4326', sizeBytes: 12, copiedAt, skippedDuplicates: 0 },
+    });
+    await worker('unused').recoverCommitted();
+    expect(await status(j.id)).toBe('succeeded');
+    const stored = (await pool.query(`SELECT data_json FROM item WHERE id = $1`, [ITEM])).rows[0].data_json as { layers: Array<{ source?: { fileName?: string } }> };
+    expect(stored.layers[0]?.source?.fileName).toBe('newer.geojson');
+  });
 });

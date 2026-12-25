@@ -83,6 +83,7 @@ d('COPY syncVersion through the import worker', () => {
       cancelRequestedAt: null,
       copyCommittedAt: null,
       commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

@@ -18,7 +18,7 @@ describe('ImportJobsService counter honesty', () => {
     const update = jest.fn().mockResolvedValue({});
     const findMany = jest.fn().mockResolvedValue([]);
     const prisma = {
-      importJob: { updateMany, update, findMany },
+      importJob: { updateMany, update, findMany, findFirst: jest.fn().mockResolvedValue(null) },
     } as unknown as PrismaService;
     const svc = new ImportJobsService(prisma);
     return { svc, updateMany, update, findMany };
@@ -84,12 +84,15 @@ describe('ImportJobsService counter honesty', () => {
   });
 
   it('markFailed leaves insertedFeatures untouched (post-commit failures keep real rows)', async () => {
-    const { svc, update } = build();
+    const { svc, updateMany } = build();
     await svc.markFailed('job-3', 'boom');
-    expect(update).toHaveBeenCalledTimes(1);
-    const arg = update.mock.calls[0]![0] as {
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    const arg = updateMany.mock.calls[0]![0] as {
+      where: Record<string, unknown>;
       data: Record<string, unknown>;
     };
+    // Never a job whose copy committed.
+    expect(arg.where).toEqual({ id: 'job-3', copyCommittedAt: null });
     // markFailed itself must NOT zero the counter: the worker
     // decides based on whether the COPY transaction committed.
     // A failure after commit (source-stamp write, read-back)

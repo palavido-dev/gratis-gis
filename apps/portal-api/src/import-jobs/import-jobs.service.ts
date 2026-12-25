@@ -288,6 +288,7 @@ export class ImportJobsService {
   async markSucceeded(
     jobId: string,
     insertedFeatures: number,
+    warning?: string,
   ): Promise<void> {
     // Only a job that is still running. A job that was recovered as failed while its worker lived on must not flip
     // to succeeded: a retry may already hold the unique run slot, and the update would collide with it.
@@ -297,6 +298,7 @@ export class ImportJobsService {
         status: 'succeeded',
         finishedAt: new Date(),
         insertedFeatures,
+        ...(warning ? { warning } : {}),
       },
     });
     if (changed.count === 0) {
@@ -327,14 +329,20 @@ export class ImportJobsService {
    *  detail-page banner can show it; the worker has already logged
    *  the full stack. */
   async markFailed(jobId: string, errorMessage: string): Promise<void> {
-    const done = await this.prisma.importJob.update({
-      where: { id: jobId },
+    // Never a job whose copy committed: the data is in, so such a job ends as succeeded (recoverCommitted).
+    const changed = await this.prisma.importJob.updateMany({
+      where: { id: jobId, copyCommittedAt: null },
       data: {
         status: 'failed',
         finishedAt: new Date(),
         errorMessage,
       },
     });
+    if (changed.count === 0) {
+      this.log.warn(`Import job ${jobId} was not marked failed (its copy committed, or it is gone): ${errorMessage}`);
+      return;
+    }
+    const done = await this.prisma.importJob.findFirst({ where: { id: jobId }, select: { stagingId: true } });
     if (done?.stagingId) await this.releaseHoldIfIdle(done.stagingId);
     this.log.warn(`Import job ${jobId} failed: ${errorMessage}`);
   }
@@ -483,6 +491,7 @@ export class ImportJobsService {
       processedFeatures: row.processedFeatures,
       insertedFeatures: row.insertedFeatures,
       errorMessage: row.errorMessage,
+      warning: row.warning ?? null,
       createdAt: row.createdAt.toISOString(),
       startedAt: row.startedAt?.toISOString() ?? null,
       finishedAt: row.finishedAt?.toISOString() ?? null,

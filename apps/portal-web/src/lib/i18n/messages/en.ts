@@ -295,6 +295,7 @@ export const en = {
   },
   importJobs: {
     stopping: 'Stopping. The earlier data stays as it is until the import has really stopped.',
+    committedWarning: 'The data is in. Updating the layer\'s details didn\'t finish.',
   },
   updates: {
     title: 'Updates',

@@ -237,6 +237,7 @@ export const es: Partial<CatalogShape> = {
   },
   importJobs: {
     stopping: 'Deteniendo. Los datos anteriores no cambian hasta que la importación se haya detenido de verdad.',
+    committedWarning: 'Los datos están cargados. No se terminó de actualizar los detalles de la capa.',
   },
   updates: {
     title: 'Updates',
