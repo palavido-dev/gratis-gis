@@ -57,7 +57,9 @@ public sealed record AttachmentPlan(
     {
         var m = new List<string>();
         foreach (var u in Unreadable)
-            m.Add($"Record {u.ObjectId}: the file {u.FileName} ({Size(u.SizeBytes)}) could not be read. Open the record in Pro and check that the file opens, or remove it from the record, then run the move again.");
+            m.Add(u.Sha256 is null
+                ? $"Record {u.ObjectId}: the file {u.FileName} ({Size(u.SizeBytes)}) could not be read. Open the record in Pro and check that the file opens, or remove it from the record, then run the move again."
+                : $"Record {u.ObjectId}: the file {u.FileName} ({Size(u.SizeBytes)}) came back with a blank or invalid content check, so it cannot be compared or copied safely. Nothing was sent. Run the move again; if this message comes back for the same file, open the record in Pro and check that the file opens, or remove it from the record.");
         foreach (var r in Renamed)
             m.Add($"Record {r.ObjectId}: the record already holds a file called {r.OriginalName}, so this one ({Size(r.SizeBytes)}) is stored as {r.FileName}. Nothing was lost.");
         return m;
@@ -122,7 +124,9 @@ public static class AttachmentPlanner
     {
         var ledgerList = ledger.ToList();
         var src = source.ToList();
-        var unreadable = src.Where(s => s.Sha256 is null).ToList();
+        // A missing, blank or badly formed hash counts as unreadable: such a file could never match anything, and the
+        // server refuses a copy file without a valid sha256, so the person is told about it before anything is sent.
+        var unreadable = src.Where(s => !IsSha256(s.Sha256)).ToList();
         if (unreadable.Count > 0)
             return new AttachmentPlan(Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), Array.Empty<SourceAttachment>(), unreadable, null);
 
@@ -139,10 +143,13 @@ public static class AttachmentPlanner
             var left = new List<SourceAttachment>();
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 1. Content first, whatever the names are.
+            // 1. Content first, whatever the names are. This move's own uploads are matched before a file a person added
+            //    (or another move left): the move's copy is the one that counts as done, so a person's identical file is
+            //    never the one kept while the copy is called stale and removed.
+            var heldOwnFirst = held.OrderBy(e => e.CopyJobId is not null && currentMoveJobs.Contains(e.CopyJobId) ? 0 : 1).ToList();
             foreach (var s in files)
             {
-                var m = held.FirstOrDefault(e => e.Sha256 is not null && !used.Contains(e.Id) &&
+                var m = heldOwnFirst.FirstOrDefault(e => e.Sha256 is not null && !used.Contains(e.Id) &&
                     string.Equals(e.Sha256, s.Sha256, StringComparison.OrdinalIgnoreCase));
                 if (m is null) { left.Add(s); continue; }
                 used.Add(m.Id); taken.Add(m.FileName); there.Add(s);
@@ -181,6 +188,10 @@ public static class AttachmentPlanner
         }
         return new AttachmentPlan(upload, there, renamed, Array.Empty<SourceAttachment>(), stale, replaced);
     }
+
+    /// <summary>A sha256 is 64 hexadecimal characters. Anything else (null, blank, short, not hex) is not a hash.</summary>
+    public static bool IsSha256(string? h) =>
+        h is { Length: 64 } && h.All(Uri.IsHexDigit);
 
     private static string WithNumber(string name, int n)
     {
