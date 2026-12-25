@@ -55,7 +55,7 @@ public class MoveApiTests
     public async Task The_first_step_says_none_and_a_long_note_is_cut_to_what_the_portal_takes()
     {
         var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"moveState":{"state":"copying","runId":"r9","history":[]},"incomplete":true,"next":[]}""");
-        var a = await new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null, note: new string('x', 900));
+        var a = await new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null, runId: "r9", note: new string('x', 900));
         var body = JsonDocument.Parse(h.Calls.Single().Body).RootElement;
         Assert.Equal("none", body.GetProperty("from").GetString());
         Assert.Equal(500, body.GetProperty("note").GetString()!.Length);
@@ -67,7 +67,7 @@ public class MoveApiTests
     public async Task A_409_is_a_conflict_in_the_portals_own_words()
     {
         var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"message":"Another copy of this layer is running."}""", HttpStatusCode.Conflict);
-        var ex = await Assert.ThrowsAsync<MoveConflictException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null));
+        var ex = await Assert.ThrowsAsync<MoveConflictException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null, "r9"));
         Assert.Equal("Another copy of this layer is running.", ex.Message);
     }
 
@@ -75,7 +75,15 @@ public class MoveApiTests
     public async Task Another_refusal_stays_a_portal_error()
     {
         var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"message":"no"}""", HttpStatusCode.Forbidden);
-        await Assert.ThrowsAsync<PortalException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null));
+        await Assert.ThrowsAsync<PortalException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null, "r9"));
+    }
+
+    [Fact]
+    public async Task A_copying_step_without_a_run_id_is_refused_before_anything_is_sent()
+    {
+        var h = new FakeHandler();
+        await Assert.ThrowsAsync<ArgumentException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null));
+        Assert.Empty(h.Calls);
     }
 
     [Fact]

@@ -91,6 +91,8 @@ public sealed class MoveApi
     public async Task<MoveStateAnswer> StepAsync(string itemId, string layerId, MoveState to, MoveState? from, string? runId = null,
         bool takeOver = false, string? note = null, MoveSummary? summary = null, CancellationToken ct = default)
     {
+        if (to == MoveState.Copying && string.IsNullOrWhiteSpace(runId))
+            throw new ArgumentException("A copying step needs a run id. Use StartRunAsync to begin a run.", nameof(runId));
         var body = new Dictionary<string, object?>
         {
             ["state"] = MoveStates.Wire(to),

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Diagnostics;
 using System.Text.Json;
 using GratisGIS.Client.Publish;
 
@@ -231,13 +232,16 @@ public sealed class ResumableUploader
         using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         var buf = new byte[1 << 20];
         long total = 0;
+        var lastReport = Stopwatch.StartNew();
         int n;
         while ((n = await fs.ReadAsync(buf.AsMemory(), ct).ConfigureAwait(false)) > 0)
         {
             h.AppendData(buf, 0, n);
             total += n;
-            bytesRead?.Report(total);
+            // A few reports a second is plenty; the last one always goes out.
+            if (bytesRead is not null && lastReport.ElapsedMilliseconds >= 250) { bytesRead.Report(total); lastReport.Restart(); }
         }
+        bytesRead?.Report(total);
         return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
     }
 
