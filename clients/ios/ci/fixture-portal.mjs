@@ -323,6 +323,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
 });
 server.on('tlsClientError', (err, socket) => console.log(`${stamp()} TLS handshake failed from ${plain(socket.remoteAddress)}: ${plain(err.code ?? err.message)}`));
 server.on('secureConnection', (socket) => console.log(`${stamp()} connection from ${plain(socket.remoteAddress)}`));
+// The test runner reuses one connection for its hook calls, a minute or more apart in a long test. Node closes an idle
+// connection after 5 s by default, so the next call could land on a connection the server had just dropped and fail
+// mid handshake. Keep them open for the length of a test run.
+server.keepAliveTimeout = 120_000;
+server.headersTimeout = 125_000;
+
 // No host: Node listens on both IPv6 and IPv4. The simulator tries ::1 first for localhost, and an IPv4-only
 // listener made that attempt time out on a busy runner (a flaky sign-in).
 server.listen(port, () => console.log(`fixture portal on ${base}`));

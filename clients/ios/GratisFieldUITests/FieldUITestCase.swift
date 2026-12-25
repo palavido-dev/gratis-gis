@@ -257,24 +257,70 @@ enum FixtureHooks {
 
     private static let session = URLSession(configuration: .ephemeral, delegate: TrustLocalhost(), delegateQueue: nil)
 
-    @discardableResult
-    static func call(_ hook: String, query: String = "", post: Bool = true) -> Data? {
-        guard let url = URL(string: "\(FieldUITestCase.portal)/__fixture/\(hook)\(query.isEmpty ? "" : "?" + query)") else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 10)
+    /// One try at a hook: the body, the HTTP status, and the error when there was none, with how long it took.
+    private static func attempt(_ hook: String, query: String, post: Bool) -> (data: Data?, status: Int?, error: String?, seconds: Double) {
+        guard let url = URL(string: "\(FieldUITestCase.portal)/__fixture/\(hook)\(query.isEmpty ? "" : "?" + query)") else {
+            return (nil, nil, "the hook address is not valid", 0)
+        }
+        var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = post ? "POST" : "GET"
+        let started = Date()
         let done = DispatchSemaphore(value: 0)
-        var out: Data?
-        session.dataTask(with: request) { data, _, _ in out = data; done.signal() }.resume()
-        _ = done.wait(timeout: .now() + 12)
-        return out
+        var out: (Data?, Int?, String?) = (nil, nil, nil)
+        session.dataTask(with: request) { data, response, error in
+            out = (data, (response as? HTTPURLResponse)?.statusCode, error.map { "\($0.localizedDescription) (\(($0 as NSError).code))" })
+            done.signal()
+        }.resume()
+        if done.wait(timeout: .now() + 18) == .timedOut { out = (nil, nil, "no answer in 18 s") }
+        return (out.0, out.1, out.2, Date().timeIntervalSince(started))
     }
 
-    /// Every portal request since the last reset. A request for the log that times out (a loaded runner) is asked again,
-    /// and then fails the test: an empty list from a failed read would look like "the app sent nothing".
+    /// Calls a hook, and again when the fixture portal does not answer (a busy runner can drop a TLS handshake or a
+    /// reused connection). If every try fails the test fails right here with the real reason. Before, a failed
+    /// setup call was ignored and the test failed minutes later with a message about the screen, such as "signing in
+    /// did not reach the collections list" (#1419, #1628, #1799).
+    @discardableResult
+    static func call(_ hook: String, query: String = "", post: Bool = true, file: StaticString = #filePath, line: UInt = #line) -> Data? {
+        var last = "no try was made"
+        for tryNumber in 1...4 {
+            let result = attempt(hook, query: query, post: post)
+            if let status = result.status, (200..<300).contains(status) {
+                if tryNumber > 1 || result.seconds > 3 {
+                    let note = "fixture hook \(hook): answered on try \(tryNumber) after \(String(format: "%.1f", result.seconds)) s"
+                    NSLog("GratisFieldUITests: %@", note)
+                    logLine(note)
+                }
+                return result.data
+            }
+            last = result.error ?? "HTTP \(result.status ?? 0)"
+            logLine("fixture hook \(hook): try \(tryNumber) failed after \(String(format: "%.1f", result.seconds)) s: \(last)")
+            if tryNumber < 4 { Thread.sleep(forTimeInterval: Double(tryNumber)) }
+        }
+        XCTFail("the fixture portal did not answer \(hook) after 4 tries: \(last)", file: file, line: line)
+        return nil
+    }
+
+    /// A line in the run's log (`app.log`, uploaded by CI) so a slow or failed hook call shows next to the test.
+    private static func logLine(_ text: String) {
+        let url = URL(fileURLWithPath: "\(FieldUITestCase.shotsDir)/app.log")
+        let line = "\(ISO8601DateFormatter().string(from: Date())) ==== \(text)\n"
+        try? FileManager.default.createDirectory(atPath: FieldUITestCase.shotsDir, withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Every portal request since the last reset. The call is retried (see `call`); a body that does not read as a
+    /// list is read again, and then fails the test: an empty list from a failed read would look like "the app sent
+    /// nothing".
     static func requests(file: StaticString = #filePath, line: UInt = #line) -> [Request] {
         for attempt in 1...4 {
-            if let data = call("requests", post: false), let list = try? JSONDecoder().decode([Request].self, from: data) { return list }
-            Thread.sleep(forTimeInterval: Double(attempt))
+            if let data = call("requests", post: false, file: file, line: line), let list = try? JSONDecoder().decode([Request].self, from: data) { return list }
+            if attempt < 4 { Thread.sleep(forTimeInterval: Double(attempt)) }
         }
         XCTFail("the fixture portal's request log could not be read", file: file, line: line)
         return []
