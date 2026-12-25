@@ -121,6 +121,21 @@ final class RevocationTests: XCTestCase {
         XCTAssertEqual(HeldWork.removing(list, scope: AccountScope(userId: "u1", portal: "p")).map(\.userId), ["u2"])
     }
 
+    func testClearingMarkersAreAListOneToAnAccountAndAnOldSingleMarkerIsStillRead() throws {
+        let defaults = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let a = ClearingMarker(userId: "a", portal: "p", portalHost: "h", since: Date(timeIntervalSince1970: 5), clearUnsent: false)
+        let b = ClearingMarker(userId: "b", portal: "p", portalHost: "h", since: Date(timeIntervalSince1970: 6), clearUnsent: false)
+        let a2 = ClearingMarker(userId: "a", portal: "p", portalHost: "h", since: Date(timeIntervalSince1970: 9), clearUnsent: true)
+        var list = ClearingMarker.adding(ClearingMarker.adding([], a), b)
+        XCTAssertEqual(list, [a, b])
+        XCTAssertEqual(ClearingMarker.adding(list, a2), [b, a2], "the same account again replaces its marker")
+        list = ClearingMarker.removing(list, a)
+        XCTAssertEqual(list, [b], "finishing A leaves B")
+        // A marker saved by an older version is one object, not a list.
+        defaults.set(try JSONEncoder().encode(a), forKey: ClearingMarker.key)
+        XCTAssertEqual(ClearingMarker.loadAll(defaults), [a])
+    }
+
     func testTheClearingMarkerAndHeldListSurviveBeingSaved() {
         let defaults = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
         let marker = ClearingMarker(userId: "u1", portal: "p", portalHost: "gis.example.org", since: Date(timeIntervalSince1970: 5), clearUnsent: true)
