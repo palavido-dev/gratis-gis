@@ -112,31 +112,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The picture on the sign-in screen is a USGS NAIP aerial photo of the Wax Lake Delta, Louisiana. It is in the public domain."
+            "value": "The picture on the sign-in screen is a USDA NAIP aerial photo of the Wax Lake Delta, Louisiana. It is in the public domain."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'image de l'écran de connexion est une photo aérienne USGS NAIP du delta de Wax Lake, en Louisiane. Elle est dans le domaine public."
+            "value": "L'image de l'écran de connexion est une photo aérienne USDA NAIP du delta de Wax Lake, en Louisiane. Elle est dans le domaine public."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La imagen de la pantalla de inicio de sesión es una foto aérea USGS NAIP del delta del lago Wax, en Luisiana. Es de dominio público."
+            "value": "La imagen de la pantalla de inicio de sesión es una foto aérea USDA NAIP del delta del lago Wax, en Luisiana. Es de dominio público."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Bild auf dem Anmeldebildschirm ist ein USGS-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei."
+            "value": "Das Bild auf dem Anmeldebildschirm ist ein USDA-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A imagem da tela de login é uma foto aérea USGS NAIP do delta do Wax Lake, na Louisiana. Ela é de domínio público."
+            "value": "A imagem da tela de login é uma foto aérea USDA NAIP do delta do Wax Lake, na Louisiana. Ela é de domínio público."
           }
         }
       }

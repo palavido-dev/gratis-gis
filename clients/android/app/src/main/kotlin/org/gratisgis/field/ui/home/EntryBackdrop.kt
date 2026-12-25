@@ -105,7 +105,7 @@ private fun smoothPath(points: List<Offset>): Path {
 }
 
 /**
- * The picture behind the sign-in screen: a public-domain USGS NAIP aerial photo of the Wax Lake Delta (Louisiana),
+ * The picture behind the sign-in screen: a public-domain USDA NAIP aerial photo of the Wax Lake Delta (Louisiana),
  * washed in the brand teal, with a track drawing itself along one of its channels. The photo is bundled, so it shows
  * with no connection.
  */

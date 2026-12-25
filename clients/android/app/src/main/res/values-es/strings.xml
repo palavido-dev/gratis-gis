@@ -348,7 +348,7 @@
     <string name="rules_warn_save_again">Guarde de nuevo para dejarlo como está.</string>
     <string name="about_title">Acerca de</string>
     <string name="about_license_body">GratisGIS Field es software libre bajo la licencia GNU Affero General Public License, versión 3 o posterior. Puede leer el código fuente y compilar su propia copia en la dirección de abajo.</string>
-    <string name="about_photo_credit">La imagen de la pantalla de inicio de sesión es una foto aérea USGS NAIP del delta del lago Wax, en Luisiana. Es de dominio público.</string>
+    <string name="about_photo_credit">La imagen de la pantalla de inicio de sesión es una foto aérea USDA NAIP del delta del lago Wax, en Luisiana. Es de dominio público.</string>
     <string name="about_source_code">Código fuente</string>
     <string name="about_acknowledgements">Reconocimientos de código abierto</string>
     <string name="about_field_app">App de campo</string>

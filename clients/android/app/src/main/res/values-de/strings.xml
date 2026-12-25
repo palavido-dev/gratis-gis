@@ -344,7 +344,7 @@
     <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
     <string name="about_title">Info</string>
     <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>
-    <string name="about_photo_credit">Das Bild auf dem Anmeldebildschirm ist ein USGS-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei.</string>
+    <string name="about_photo_credit">Das Bild auf dem Anmeldebildschirm ist ein USDA-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei.</string>
     <string name="about_source_code">Quellcode</string>
     <string name="about_acknowledgements">Open-Source-Hinweise</string>
     <string name="about_field_app">Feld-App</string>

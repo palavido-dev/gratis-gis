@@ -127,7 +127,9 @@ class FieldUITestCase: XCTestCase {
             XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
             shot("sign-in-screen")
             // After a relaunch the app has kept the address it was given, and typing again would add to it.
-            if (field.value as? String) != Self.portal { enter(Self.portal, into: field) }
+            // The field shows the address without its https://.
+            let shown = field.value as? String
+            if shown != Self.portal && shown != Self.portal.replacingOccurrences(of: "https://", with: "") { enter(Self.portal, into: field) }
         }
         if go.waitForExistence(timeout: 20) {
             if go.isHittable {

@@ -348,7 +348,7 @@
     <string name="rules_warn_save_again">Salve novamente para mantê-lo como está.</string>
     <string name="about_title">Sobre</string>
     <string name="about_license_body">O GratisGIS Field é software livre sob a GNU Affero General Public License, versão 3 ou posterior. Você pode ler o código-fonte e compilar sua própria cópia no endereço abaixo.</string>
-    <string name="about_photo_credit">A imagem da tela de login é uma foto aérea USGS NAIP do delta do Wax Lake, na Louisiana. Ela é de domínio público.</string>
+    <string name="about_photo_credit">A imagem da tela de login é uma foto aérea USDA NAIP do delta do Wax Lake, na Louisiana. Ela é de domínio público.</string>
     <string name="about_source_code">Código-fonte</string>
     <string name="about_acknowledgements">Créditos de código aberto</string>
     <string name="about_field_app">App de campo</string>
