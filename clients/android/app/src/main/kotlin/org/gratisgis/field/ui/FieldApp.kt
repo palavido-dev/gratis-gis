@@ -1448,7 +1448,14 @@ private suspend fun provisionLive(app: FieldApplication, collectionId: String): 
 } catch (e: kotlinx.coroutines.CancellationException) {
   throw e
 } catch (e: Throwable) {
-  // Class and message only: never a token or a URL with a query.
-  android.util.Log.w("ProvisionLive", "failed: ${e::class.java.simpleName}: ${e.message?.substringBefore('?')?.take(200)}")
+  // The diagnostics file people share carries this log, and an error body can hold a piece of the item (its title or
+  // owner): a portal error is logged by its status and code, anything else by its class name only.
+  val why = when (e) {
+    is org.gratisgis.field.core.network.PortalError.Auth -> "PortalError status=${e.status} code=${e.code ?: "-"}"
+    is org.gratisgis.field.core.network.PortalError.Conflict -> "PortalError status=${e.status} code=${e.code ?: "-"}"
+    is org.gratisgis.field.core.network.PortalError -> "PortalError status=${e.status}"
+    else -> e::class.java.simpleName
+  }
+  android.util.Log.w("ProvisionLive", "failed: $why")
   false
 }
