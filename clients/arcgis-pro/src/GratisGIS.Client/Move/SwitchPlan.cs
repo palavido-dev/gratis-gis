@@ -122,6 +122,8 @@ public static class SwitchPlans
                 blocks.Add($"{i.LayerName} has the definition query {ReportText.Clean(i.DefinitionQuery, 120)}. {t.Why}");
             else if (i.QueryProof is null)
                 blocks.Add($"{i.LayerName} has a definition query. The rows it shows have not been compared with the rows GratisGIS would show, so it is not known that they are the same.");
+            else if (!string.Equals(i.QueryProof.Where, t.Where, StringComparison.Ordinal))
+                blocks.Add("The rows were compared with a different definition query than the one that would be set. Compare them again.");
             else if (!i.QueryProof.Equal)
             {
                 var q = i.QueryProof;

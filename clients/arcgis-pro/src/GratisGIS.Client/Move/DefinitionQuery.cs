@@ -34,7 +34,7 @@ public sealed record QueryTranslation(string? Where, string? Why)
 public static class DefinitionQueryTranslator
 {
     private const string Name = @"(?:""(?<f>[A-Za-z_][A-Za-z0-9_]*)""|\[(?<f>[A-Za-z_][A-Za-z0-9_]*)\]|(?<f>[A-Za-z_][A-Za-z0-9_]*))";
-    private static readonly Regex Compare = new($@"^\s*{Name}\s*(?<op><>|!=|>=|<=|>|<|=)\s*(?<v>-?\d+(?:\.\d+)?)\s*$", RegexOptions.CultureInvariant);
+    private static readonly Regex Compare = new($@"^\s*{Name}\s*(?<op><>|!=|>=|<=|>|<|=)\s*(?<v>-?[0-9]+(?:\.[0-9]+)?)\s*$", RegexOptions.CultureInvariant);
     private static readonly Regex NullTest = new($@"^\s*{Name}\s+IS\s+(?<not>NOT\s+)?NULL\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>
@@ -62,6 +62,9 @@ public static class DefinitionQueryTranslator
         return new QueryTranslation(string.Join(joins.Count > 0 && joins[0].Equals("OR", StringComparison.OrdinalIgnoreCase) ? " OR " : " AND ", rebuilt), null);
     }
 
+    /// <summary>Every field name is quoted, so a field called DATE or IN is never read as a word of the language.</summary>
+    private static string Quote(string name) => "\"" + name + "\"";
+
     private static QueryTranslation Refuse(string why) => new(null, why + " It is not carried to GratisGIS, so the layer is not switched.");
 
     private static string? One(string part, Dictionary<string, CopyQueryField> byName, out string? why)
@@ -77,14 +80,16 @@ public static class DefinitionQueryTranslator
             if (f.Kind == QueryFieldKind.Other) { why = $"{src} is not a number field in the copy."; return null; }
             if (f.Kind == QueryFieldKind.Number && (op is "=" or "<>")) { why = $"{src} holds decimal numbers, which are not compared for equal or not equal."; return null; }
             if (f.Kind == QueryFieldKind.WholeNumber && v.Contains('.')) { why = $"{src} holds whole numbers and is compared with a decimal number."; return null; }
-            return $"{f.PortalName} {op} {v}";
+            return $"{Quote(f.PortalName)} {op} {v}";
         }
         m = NullTest.Match(part);
         if (m.Success)
         {
             var src = m.Groups["f"].Value;
             if (!byName.TryGetValue(src, out var f)) { why = $"The field {src} is not in the copy."; return null; }
-            return $"{f.PortalName} IS {(m.Groups["not"].Success ? "NOT " : "")}NULL";
+            // On text, GratisGIS may later store a cleared field as empty text where the old database held no value, and rows would move in or out unseen.
+            if (f.Kind == QueryFieldKind.Other) { why = $"{src} is not a number field in the copy, and a test for no value on other fields could change which rows show once people edit."; return null; }
+            return $"{Quote(f.PortalName)} IS {(m.Groups["not"].Success ? "NOT " : "")}NULL";
         }
         why = $"The condition \"{ReportText.Clean(part, 60)}\" is not a plain field, comparison and number, or a test for no value.";
         return null;
@@ -108,9 +113,10 @@ public static class DefinitionQueryTranslator
 /// <summary>
 /// What proves the portal shows the same rows as SDE with the query: the number of rows with and without it, and a digest of the ids of the rows
 /// with it, on both sides, taken at one moment. The ids are the move's own row ids (the pairing the row comparison already uses), so two different
-/// sets of the same size do not pass.
+/// sets of the same size do not pass. <paramref name="Where"/> is the rewritten where clause both sides were measured with; the plan requires it to be
+/// the one it would set.
 /// </summary>
-public sealed record QueryProof(long SourceWith, long SourceWithout, string SourceDigest, long PortalWith, long PortalWithout, string PortalDigest)
+public sealed record QueryProof(string Where, long SourceWith, long SourceWithout, string SourceDigest, long PortalWith, long PortalWithout, string PortalDigest)
 {
     public bool Equal => SourceWith >= 0 && SourceWithout >= 0 && SourceWith == PortalWith && SourceWithout == PortalWithout
         && SourceDigest.Length > 0 && string.Equals(SourceDigest, PortalDigest, StringComparison.Ordinal);

@@ -25,15 +25,15 @@ public class DefinitionQueryTests
     }
 
     [Theory]
-    [InlineData("STATUS = 2", "status_code = 2")]
-    [InlineData("status <> 2", "status_code <> 2")]
-    [InlineData("\"Size\" >= 10", "SIZE >= 10")]
-    [InlineData("[SIZE] < -2", "SIZE < -2")]
-    [InlineData("AREA > 2.5", "AREA > 2.5")]
-    [InlineData("NAME IS NULL", "NAME IS NULL")]
-    [InlineData("status is not null", "status_code IS NOT NULL")]
-    [InlineData("SIZE > 1 AND AREA < 9.5 and STATUS IS NOT NULL", "SIZE > 1 AND AREA < 9.5 AND status_code IS NOT NULL")]
-    [InlineData("SIZE > 1 OR SIZE < -1", "SIZE > 1 OR SIZE < -1")]
+    [InlineData("STATUS = 2", "\"status_code\" = 2")]
+    [InlineData("status <> 2", "\"status_code\" <> 2")]
+    [InlineData("\"Size\" >= 10", "\"SIZE\" >= 10")]
+    [InlineData("[SIZE] < -2", "\"SIZE\" < -2")]
+    [InlineData("AREA > 2.5", "\"AREA\" > 2.5")]
+    [InlineData("SIZE IS NULL", "\"SIZE\" IS NULL")]
+    [InlineData("status is not null", "\"status_code\" IS NOT NULL")]
+    [InlineData("SIZE > 1 AND AREA < 9.5 and STATUS IS NOT NULL", "\"SIZE\" > 1 AND \"AREA\" < 9.5 AND \"status_code\" IS NOT NULL")]
+    [InlineData("SIZE > 1 OR SIZE < -1", "\"SIZE\" > 1 OR \"SIZE\" < -1")]
     public void A_plain_query_is_rewritten_with_the_copys_field_names(string where, string expected)
     {
         var t = T(where);
@@ -58,6 +58,8 @@ public class DefinitionQueryTests
     [InlineData("AREA = 2.5")]                             // equal on a decimal field
     [InlineData("AREA <> 2.5")]
     [InlineData("SIZE = 2.5")]                             // a decimal against a whole number field
+    [InlineData("NAME IS NULL")]                           // no value tests only on number fields
+    [InlineData("NAME IS NOT NULL")]
     public void Anything_else_is_refused_with_a_reason_and_never_guessed(string where)
     {
         var t = T(where);
@@ -74,8 +76,8 @@ public class DefinitionQueryTests
     }
 
     private static readonly string Ids = QueryProof.Digest(new[] { "A", "B", "C" });
-    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null) =>
-        new(sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids);
+    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null, string where = "\"SIZE\" > 1") =>
+        new(where, sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids);
 
     private static SwitchInputs Inputs(string? query, bool read = true, QueryProof? proof = null, bool fields = true) =>
         new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, read, query, fields ? Fields : null, proof);
@@ -132,12 +134,24 @@ public class DefinitionQueryTests
     }
 
     [Fact]
+    public void A_field_called_like_a_word_of_the_language_is_quoted_and_a_proof_for_another_query_is_not_accepted()
+    {
+        var fields = new Dictionary<string, CopyQueryField> { ["DATE"] = new("DATE", QueryFieldKind.WholeNumber), ["IN"] = new("IN", QueryFieldKind.WholeNumber) };
+        Assert.Equal("\"DATE\" > 1 AND \"IN\" IS NULL", DefinitionQueryTranslator.Translate("DATE > 1 AND [IN] IS NULL", fields).Where);
+        // Measured with another where than the one that would be set.
+        var plan = SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(where: "\"SIZE\" > 2")));
+        Assert.False(plan.Allowed);
+        Assert.Contains("different definition query", Assert.Single(plan.Blocks));
+        Assert.True(SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof())).Allowed);
+    }
+
+    [Fact]
     public void A_carried_query_with_the_same_rows_adds_the_step_after_the_repoint_and_names_the_map_layer()
     {
-        var plan = SwitchPlans.ForSwitch(Inputs("status = 2", proof: Proof()));
+        var plan = SwitchPlans.ForSwitch(Inputs("status = 2", proof: Proof(where: "\"status_code\" = 2")));
         Assert.True(plan.Allowed);
         Assert.Equal(new[] { SwitchStepKind.RecordOldConnection, SwitchStepKind.Repoint, SwitchStepKind.ApplyDefinitionQuery, SwitchStepKind.RecordSwitched, SwitchStepKind.ShowRetirementChecklist }, plan.Steps.Select(s => s.Kind));
-        Assert.Equal("status_code = 2", plan.ApplyWhere);
+        Assert.Equal("\"status_code\" = 2", plan.ApplyWhere);
         Assert.Contains("portal layer itself is not filtered", plan.Steps[2].Text);
     }
 }

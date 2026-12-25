@@ -409,7 +409,7 @@ public class SwitchExecutorTests
     {
         var ids = QueryProof.Digest(new[] { "a", "b" });
         var fields = new Dictionary<string, CopyQueryField> { ["STATUS"] = new("STATUS", QueryFieldKind.WholeNumber) };
-        return SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 2", fields, new QueryProof(2, 5, ids, 2, 5, ids)));
+        return SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 2", fields, new QueryProof("\"STATUS\" = 2", 2, 5, ids, 2, 5, ids)));
     }
 
     [Fact]
@@ -419,7 +419,7 @@ public class SwitchExecutorTests
         var h = new Log();
         string? applied = null;
         await SwitchExecutor.RunSwitchAsync(plan, h.Actions() with { ApplyDefinitionQuery = (w, _) => { applied = w; h.Calls.Add("query"); return Task.CompletedTask; } });
-        Assert.Equal("STATUS = 2", applied);
+        Assert.Equal("\"STATUS\" = 2", applied);
         Assert.True(h.Calls.IndexOf("repoint") < h.Calls.IndexOf("query") && h.Calls.IndexOf("query") < h.Calls.IndexOf("record"));
     }
 
