@@ -52,7 +52,7 @@ describe('import job heartbeat', () => {
     const cutoff = where.OR[0]!.lastHeartbeatAt!.lt.getTime();
     expect(before - cutoff).toBeGreaterThanOrEqual(IMPORT_STALE_AFTER_MS - 1_000);
     expect(before - cutoff).toBeLessThanOrEqual(IMPORT_STALE_AFTER_MS + 1_000);
-    const data = (updateMany.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
+    const data = (updateMany.mock.calls.at(-1)![0] as { data: Record<string, unknown> }).data;
     expect(data.errorMessage).toBe(IMPORT_WORKER_STOPPED_MESSAGE);
     expect(IMPORT_WORKER_STOPPED_MESSAGE).toMatch(/memory/);
   });

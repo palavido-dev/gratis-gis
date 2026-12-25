@@ -95,9 +95,10 @@ export class ImportJobsWorker implements OnModuleInit {
     // outage); a fast docker restart leaves the crashed job's
     // heartbeat fresh, which the periodic sweep in the loop picks
     // up once the threshold elapses.
-    await runAsSystem('job-recover', () =>
-      this.jobs.recoverStaleRunning(),
-    ).catch((err) => {
+    await runAsSystem('job-recover', async () => {
+      await this.jobs.recoverStaleRunning();
+      await this.recoverCommitted();
+    }).catch((err) => {
       this.log.warn(
         `Stale-job recovery on boot failed: ${
           err instanceof Error ? err.message : err
@@ -124,9 +125,10 @@ export class ImportJobsWorker implements OnModuleInit {
         this.ticksSinceRecovery += 1;
         if (this.ticksSinceRecovery >= this.RECOVERY_EVERY_TICKS) {
           this.ticksSinceRecovery = 0;
-          await runAsSystem('job-recover', () =>
-            this.jobs.recoverStaleRunning(),
-          ).catch((err) => {
+          await runAsSystem('job-recover', async () => {
+            await this.jobs.recoverStaleRunning();
+            await this.recoverCommitted();
+          }).catch((err) => {
             this.log.warn(
               `Periodic stale-job recovery failed: ${
                 err instanceof Error ? err.message : err
@@ -192,6 +194,93 @@ export class ImportJobsWorker implements OnModuleInit {
       await this.runJob(job);
     } finally {
       clearInterval(beat);
+    }
+  }
+
+  /**
+   * What happens after the copy has committed: the "imported from" line, the feature counts and the extent.
+   * Safe to run twice (it only rewrites the same values), because a worker that dies after the commit has these
+   * run again from the record saved in the commit transaction.
+   */
+  private async afterCommit(job: ImportJob, info: CommitInfo): Promise<void> {
+    // Stamp source provenance on the layer (the detail page
+    // surfaces "Imported from X.gdb.zip on Y by Z").
+    await stampV3LayerSource(this.prisma, job.itemId, job.layerId, {
+      fileName: job.sourceFileName,
+      format: driverToFormat(info.driver),
+      sizeBytes: info.sizeBytes,
+      importedAt: info.copiedAt,
+      importedBy: job.createdBy,
+      note:
+        info.skippedDuplicates > 0
+          ? `driver: ${info.driver}; skipped ${info.skippedDuplicates} ${
+              info.skippedDuplicates === 1 ? 'row' : 'rows'
+            } whose GlobalID already exists`
+          : `driver: ${info.driver}`,
+      sourceSrs: info.sourceSrs,
+    },
+    // Run late by the recovery sweep, this must not bring an older file's name back over a newer import.
+    { keepNewer: true });
+
+    // Recompute item-level bbox so the items list and detail page
+    // map preview anchor on the fresh data, and stamp per-layer
+    // featureCount so clients (the QGIS plugin's feature-vs-tiles
+    // default) can judge the layer's size without counting it.
+    // Counts first: the stamp rewrites data.layers[], and doing it
+    // before the bbox read keeps this block one-directional.
+    try {
+      await this.dataLayerTables.stampFeatureCounts(job.itemId);
+      const fresh = await this.prisma.item.findFirst({
+        where: { id: job.itemId },
+        select: { data: true },
+      });
+      const layers = (
+        (fresh?.data ?? null) as { layers?: DataLayerLayerShape[] } | null
+      )?.layers;
+      if (Array.isArray(layers)) {
+        const bbox = await this.dataLayerTables.aggregateBbox(
+          job.itemId,
+          layers,
+        );
+        await this.prisma.item.update({
+          where: { id: job.itemId },
+          data: { bbox: bbox ?? [] },
+        });
+      }
+    } catch (err) {
+      this.log.warn(
+        `bbox/count recompute failed for ${job.itemId}/${job.layerId} on job ${job.id}: ${
+          err instanceof Error ? err.message : err
+        }`,
+      );
+    }
+
+    if (info.skippedDuplicates > 0) {
+      this.log.log(
+        `Job ${job.id}: skipped ${info.skippedDuplicates} append rows whose GlobalID already exists.`,
+      );
+    }
+  }
+
+  /**
+   * Jobs whose worker died after the copy committed but before it finished: run the steps that come after the
+   * commit again from the saved record and mark the job succeeded. Called with the stale sweep.
+   */
+  async recoverCommitted(): Promise<void> {
+    for (const job of await this.jobs.findStaleCommitted()) {
+      const info = job.commitInfo as CommitInfo | null;
+      // The copy is in the layer, so the job always ends as succeeded. If the steps after it do not finish, the job
+      // says so in a warning instead of being called failed.
+      let warning: string | undefined;
+      try {
+        if (!info) throw new Error('The record of what the copy did was not saved.');
+        await this.afterCommit(job, info);
+      } catch (err) {
+        this.log.warn(`Import job ${job.id}: steps after the commit did not finish: ${err instanceof Error ? err.message : err}`);
+        warning = COMMITTED_WARNING;
+      }
+      await this.jobs.markSucceeded(job.id, job.insertedFeatures, warning);
+      this.log.warn(`Import job ${job.id} had committed before its worker stopped; finished it as succeeded.`);
     }
   }
 
@@ -299,9 +388,6 @@ export class ImportJobsWorker implements OnModuleInit {
       // Append rows dropped at commit because their GlobalID already
       // had a live feature (or appeared twice in this file).
       let skippedDuplicates = 0;
-      let lastDriver = '';
-      let lastLayerName = '';
-      let lastSourceSrs: string | null = null;
       // Cancellation check cadence: every batch boundary. Cheaper
       // than per-row, immediate enough that a user clicking Cancel
       // sees the import stop within seconds.
@@ -334,6 +420,7 @@ export class ImportJobsWorker implements OnModuleInit {
       let removedEntityIds: string[] = [];
       // For a guarded replace: the layer's syncVersion when it began, checked again under the item lock.
       let expectSyncVersion: number | undefined;
+      let commitInfo: CommitInfo | undefined;
       let expectAttachmentEdits: number | undefined;
       let meta: Awaited<
         ReturnType<IngestService['streamLayerFromPath']>
@@ -501,9 +588,43 @@ export class ImportJobsWorker implements OnModuleInit {
             // The copy point is written in this same transaction, so it exists whenever the copy does.
             recordCopyPoint: job.mode === 'replace',
           });
-          await writer.commit();
-          copyClosed = true;
-          copyCommitted = true;
+          // The last look at the cancel request, under the job row lock and in this same transaction. A cancel that
+          // came before this point stops the copy and rolls it back. A cancel that comes after waits for the lock,
+          // finds copy_committed_at set and changes nothing, so "cancelled" is never said of a copy that committed.
+          const gate = await writer.query<{ cancel_requested_at: Date | null }>(
+            'SELECT cancel_requested_at FROM import_job WHERE id = $1::uuid FOR UPDATE',
+            [job.id],
+          );
+          if (gate.rows.length !== 1) {
+            // The job row is gone or not unique. Nothing can say whether a cancel was asked for, so the copy is
+            // rolled back (the finally block below) and the job fails.
+            throw new Error('The import job could not be found at the end of the copy, so the copy was rolled back.');
+          }
+          if (gate.rows[0]!.cancel_requested_at) {
+            cancelled = true;
+            await writer.abort();
+            copyClosed = true;
+          } else {
+            // What the steps after the commit need, saved in the same transaction. If this process dies before
+            // those steps finish, the recovery sweep runs them from this record.
+            commitInfo = {
+              driver: meta.driver,
+              sourceSrs: meta.sourceSrs,
+              sizeBytes: staged.sizeBytes,
+              copiedAt: new Date().toISOString(),
+              skippedDuplicates,
+            };
+            const marked = await writer.query(
+              'UPDATE import_job SET copy_committed_at = now(), commit_info = $2::jsonb, inserted_features = $3 WHERE id = $1::uuid',
+              [job.id, JSON.stringify(commitInfo), totalInserted],
+            );
+            if (marked.rowCount !== 1) {
+              throw new Error('The import job could not be updated at the end of the copy, so the copy was rolled back.');
+            }
+            await writer.commit();
+            copyClosed = true;
+            copyCommitted = true;
+          }
         }
       } finally {
         if (!copyClosed) {
@@ -515,86 +636,19 @@ export class ImportJobsWorker implements OnModuleInit {
         }
         await writer.close();
       }
-      lastDriver = meta.driver;
-      lastLayerName = meta.layerName;
-      lastSourceSrs = meta.sourceSrs;
-
       if (cancelled) {
-        // The job row is already at status='cancelled' (the user
-        // clicked Cancel). Skip the source-stamp + bbox recompute.
-        // Nothing we streamed was kept: the COPY transaction rolled
-        // back above, and for replace mode the scoped delete rolled
-        // back with it, so the layer holds exactly its pre-import
-        // rows. Zero the inserted counter so the job row (and the
-        // banner reading it) does not claim rows that never
-        // committed.
-        await this.jobs.zeroInsertedForCancelled(job.id);
+        // A cancel was asked for and the copy has been rolled back above. Skip the source-stamp + bbox
+        // recompute. Nothing we streamed was kept: for replace mode the scoped delete rolled back with it, so the
+        // layer holds exactly its pre-import rows. Only now does the job row say cancelled (and zero rows).
+        await this.jobs.markCancelled(job.id);
         this.log.log(
           `Job ${job.id} cancelled; rolled back ${totalInserted} streamed of ${meta.total}.`,
         );
         return;
       }
 
-      // Stamp source provenance on the layer (the detail page
-      // surfaces "Imported from X.gdb.zip on Y by Z").
-      await stampV3LayerSource(this.prisma, job.itemId, job.layerId, {
-        fileName: job.sourceFileName,
-        format: driverToFormat(lastDriver),
-        sizeBytes: staged.sizeBytes,
-        importedAt: new Date().toISOString(),
-        importedBy: job.createdBy,
-        note:
-          skippedDuplicates > 0
-            ? `driver: ${lastDriver}; skipped ${skippedDuplicates} ${
-                skippedDuplicates === 1 ? 'row' : 'rows'
-              } whose GlobalID already exists`
-            : `driver: ${lastDriver}`,
-        sourceSrs: lastSourceSrs,
-      });
-
-      // Recompute item-level bbox so the items list and detail page
-      // map preview anchor on the fresh data, and stamp per-layer
-      // featureCount so clients (the QGIS plugin's feature-vs-tiles
-      // default) can judge the layer's size without counting it.
-      // Counts first: the stamp rewrites data.layers[], and doing it
-      // before the bbox read keeps this block one-directional.
-      try {
-        await this.dataLayerTables.stampFeatureCounts(job.itemId);
-        const fresh = await this.prisma.item.findFirst({
-          where: { id: job.itemId },
-          select: { data: true },
-        });
-        const layers = (
-          (fresh?.data ?? null) as { layers?: DataLayerLayerShape[] } | null
-        )?.layers;
-        if (Array.isArray(layers)) {
-          const bbox = await this.dataLayerTables.aggregateBbox(
-            job.itemId,
-            layers,
-          );
-          await this.prisma.item.update({
-            where: { id: job.itemId },
-            data: { bbox: bbox ?? [] },
-          });
-        }
-      } catch (err) {
-        this.log.warn(
-          `bbox/count recompute failed for ${job.itemId}/${job.layerId} on job ${job.id}: ${
-            err instanceof Error ? err.message : err
-          }`,
-        );
-      }
-
-      if (skippedDuplicates > 0) {
-        this.log.log(
-          `Job ${job.id}: skipped ${skippedDuplicates} append rows whose GlobalID already exists.`,
-        );
-      }
+      await this.afterCommit(job, commitInfo!);
       await this.jobs.markSucceeded(job.id, totalInserted);
-      // Reference lastLayerName so TypeScript doesn't flag it as
-      // unused. We may want to surface it in the wire response in
-      // a follow-up.
-      void lastLayerName;
     } catch (err) {
       const msg =
         err instanceof Error
@@ -604,7 +658,15 @@ export class ImportJobsWorker implements OnModuleInit {
         `Job ${job.id} failed: ${msg}`,
         err instanceof Error ? err.stack : undefined,
       );
-      await this.jobs.markFailed(job.id, msg);
+      if (copyCommitted) {
+        // The copy is durable. Leave the job running with its saved record: the stale sweep finishes it (the
+        // steps after the commit are safe to repeat) rather than calling a replaced layer failed.
+        this.log.warn(`Job ${job.id} committed its copy, then hit an error; the recovery sweep will finish it.`);
+        return;
+      }
+      await this.jobs.markFailed(job.id, msg).catch((e: unknown) => {
+        this.log.error(`Job ${job.id} could not be marked failed: ${e instanceof Error ? e.message : e}`);
+      });
       // Counter honesty on failure, mirroring the cancelled path:
       // when the COPY transaction never committed, the rollback
       // erased every streamed row, so the insertedFeatures the
@@ -616,6 +678,18 @@ export class ImportJobsWorker implements OnModuleInit {
       }
     }
   }
+}
+
+/** Shown with a job whose data is in but whose later steps did not finish. */
+export const COMMITTED_WARNING = "The data is in. Updating the layer's details didn't finish.";
+
+/** What the steps after the commit need. Saved on the job row in the commit transaction. */
+export interface CommitInfo {
+  driver: string;
+  sourceSrs: string | null;
+  sizeBytes: number;
+  copiedAt: string;
+  skippedDuplicates: number;
 }
 
 /** The shape of the layer read inside the copy transaction for the edit guard. */

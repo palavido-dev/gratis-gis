@@ -231,6 +231,10 @@ export const ptBR: Partial<CatalogShape> = {
     operations: 'Operações',
     updates: 'Atualizações',
   },
+  importJobs: {
+    stopping: 'Parando. Os dados anteriores continuam como estão até a importação parar de fato.',
+    committedWarning: 'Os dados já estão na camada. A atualização dos detalhes da camada não terminou.',
+  },
   updates: {
     title: 'Updates',
     intro: 'This page only tells you what is new. It does not change the install. Take a backup, then follow the steps for this machine.',
