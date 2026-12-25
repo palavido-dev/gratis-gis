@@ -18,7 +18,7 @@ public static class FileComparer
 
     /// <param name="portalFilesReread">True only when the portal re-read the stored files at check time. Only FileCheck sets it, from the server's own answer, and the ledger's recorded hashes are not that.</param>
     /// <param name="storedProblems">Stored files the portal re-read and found lost or damaged. Each is a difference, so the layer is then not the source.</param>
-    internal static FileComparison Compare(IReadOnlyList<SourceAttachment> source, IReadOnlyList<LedgerEntry> portal, CopyIdentity copy, bool portalFilesReread = false, IReadOnlyList<string>? storedProblems = null)
+    internal static FileComparison Compare(IReadOnlyList<SourceAttachment> source, IReadOnlyList<LedgerEntry> portal, CopyIdentity copy, bool portalFilesReread = false, IReadOnlyList<string>? storedProblems = null, bool portalCannotReread = false)
     {
         var diffs = new List<string>();
         if (storedProblems is not null) diffs.AddRange(storedProblems);
@@ -55,7 +55,7 @@ public static class FileComparer
 
         var shown = diffs.Take(ShownDifferences).ToList();
         if (diffs.Count > ShownDifferences) shown.Add($"And {(diffs.Count - ShownDifferences).ToString(CultureInfo.InvariantCulture)} more differences.");
-        return new FileComparison(source.Count, portal.Count, diffs.Count == 0, copy.RunId, copy.CopyJobId, shown, portalFilesReread);
+        return new FileComparison(source.Count, portal.Count, diffs.Count == 0, copy.RunId, copy.CopyJobId, shown, portalFilesReread, portalCannotReread);
     }
 }
 
@@ -84,7 +84,7 @@ public sealed class FileCheck
             if (!SamePortalFiles(portal, portalAfter))
                 return new FileCheckOutcome(null, "the files in GratisGIS changed while they were being compared. Run the check again.");
             var stored = Reread(portal, pages);
-            return new FileCheckOutcome(FileComparer.Compare(before, portal, copy, stored.Confirmed, stored.Problems), null);
+            return new FileCheckOutcome(FileComparer.Compare(before, portal, copy, stored.Confirmed, stored.Problems, portalCannotReread: pages is null), null);
         }
         catch (OperationCanceledException)
         {
@@ -96,7 +96,7 @@ public sealed class FileCheck
         }
     }
 
-    /// <summary>The portal's re-read, every page, or null when the portal cannot do it (an older portal without the route). Anything else that goes wrong stops the check.</summary>
+    /// <summary>The portal's re-read, every page, or null when the portal has no such route (an older portal), or an empty list when the pages never ended. Anything else that goes wrong stops the check.</summary>
     private async Task<IReadOnlyList<StoredFilesPage>?> ReadStoredAsync(string itemId, string layerId, CancellationToken ct)
     {
         var pages = new List<StoredFilesPage>();
@@ -111,7 +111,7 @@ public sealed class FileCheck
             pages.Add(page);
             if (page.NextCursor is null) return pages;
             // A cursor that does not move, or a list that never ends, is a portal that cannot be trusted to finish: not re-read.
-            if (!seen.Add(page.NextCursor) || pages.Count > MaxPages) return null;
+            if (!seen.Add(page.NextCursor) || pages.Count > MaxPages) return new List<StoredFilesPage>();
             after = page.NextCursor;
         }
     }

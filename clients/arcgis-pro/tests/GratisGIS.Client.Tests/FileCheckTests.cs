@@ -272,6 +272,7 @@ public class FileCheckTests
         Assert.True(outcome.Comparison!.Matches);
         Assert.False(outcome.Comparison.PortalFilesReread);
         Assert.False(outcome.Comparison.Confirmed);
+        Assert.True(outcome.Comparison.PortalCannotReread);
     }
 
     [Fact]
@@ -371,6 +372,7 @@ public class FileCheckTests
         var api = ApiWithVerify(Entry("p1", "a", "x.jpg", H('1')), _ => FakeHandler.Json(Page(Stored("p1", "a", "x.jpg", H('1')), next: "same", complete: false, count: null)), out var h);
         var outcome = await new FileCheck(api).RunAsync(OneSource(), "item-1", "main", Copy);
         Assert.False(outcome.Comparison!.PortalFilesReread);
+        Assert.False(outcome.Comparison.PortalCannotReread);   // it can re-read, it just did not confirm
         Assert.True(h.Calls.Count(c => c.Url.EndsWith("/verify", StringComparison.Ordinal)) <= 3);
     }
 

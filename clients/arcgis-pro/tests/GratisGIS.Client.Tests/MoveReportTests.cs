@@ -137,12 +137,30 @@ public class MoveReportTests
         var recorded = Good() with { Files = Files(reread: false) };
         Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(recorded));
         var text = Text(recorded);
-        Assert.Contains("stored files were not re-read", text);
-        Assert.Contains("their recorded hashes match; the stored files were not re-read", text);
+        Assert.Contains("not confirmed by a re-read", text);
+        Assert.Contains("their recorded hashes match; the re-read did not confirm the stored files", text);
         Assert.DoesNotContain("Kept Parcels", text);
         Assert.Contains("the stored files were re-read", Text(Good()));
         // A layer without files has nothing to re-read.
         Assert.Equal(MoveVerdict.ProvenEqual, MoveReport.Verdict(Good() with { Files = Files(0, 0, reread: false) }));
+    }
+
+    [Fact]
+    public void A_portal_that_cannot_re_read_says_so_apart_from_a_re_read_that_did_not_confirm_and_both_block()
+    {
+        var old = FileComparer.Compare(Array.Empty<SourceAttachment>(), Array.Empty<LedgerEntry>(), new CopyIdentity("run1", "job1"), portalCannotReread: true);
+        var one = new SourceAttachment("a", "A", 1, "x.jpg", 10, new string('1', 64));
+        var withFile = FileComparer.Compare(new[] { one }, new[] { new LedgerEntry("p1", "a", "x.jpg", 10, new string('1', 64), "job1") }, new CopyIdentity("run1", "job1"), portalCannotReread: true);
+        Assert.True(withFile.PortalCannotReread);
+        var input = Good() with { Files = withFile };
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(input));
+        var text = Text(input);
+        Assert.Contains("This portal cannot re-read stored files yet. Update the portal", text);
+        Assert.Contains("this portal cannot re-read stored files yet, so they were not re-read", text);
+        Assert.DoesNotContain("not confirmed by a re-read", text);
+        // A re-read that confirmed overrides the flag: it cannot be both.
+        Assert.False(FileComparer.Compare(new[] { one }, new[] { new LedgerEntry("p1", "a", "x.jpg", 10, one.Sha256, "job1") }, new CopyIdentity("run1", "job1"), portalFilesReread: true, portalCannotReread: true).PortalCannotReread);
+        Assert.False(old.PortalCannotReread && !old.Confirmed);   // nothing to re-read on an empty layer: confirmed either way
     }
 
     [Fact]

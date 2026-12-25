@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 namespace GratisGIS.Client.Move;
 
-/// <summary>A shape as plain numbers: its kind (1 points, 2 lines, 3 polygons) and its parts, each a list of rings (a path for a line, one vertex for a point), each a list of vertices. In source units.</summary>
+/// <summary>A shape as plain numbers: its kind (1 a single point, 2 lines, 3 polygons, 4 a multipoint, even of one point) and its parts, each a list of rings (a path for a line, one vertex for a point), each a list of vertices. In source units.</summary>
 public sealed record ShapeParts(int Kind, IReadOnlyList<IReadOnlyList<IReadOnlyList<(double X, double Y)>>> Parts);
 
 public enum ShapeOutcome { WithinTolerance, Different, CannotCompare }
@@ -93,6 +93,7 @@ public static class ShapeCheck
         var differing = report.Differing.ToList();
         var cannot = report.CannotCompare.ToList();
         var waiting = new List<string>();
+        var why = report.Reasons.ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
         double? largest = report.LargestShapeDifferenceMeters;
         foreach (var id in report.ShapeToCheck)
         {
@@ -105,8 +106,8 @@ public static class ShapeCheck
             switch (r.Outcome)
             {
                 case ShapeOutcome.WithinTolerance: within++; break;
-                case ShapeOutcome.Different: differing.Add(id); break;
-                default: cannot.Add(id); break;
+                case ShapeOutcome.Different: differing.Add(id); why[id] = "its shape differs: " + (r.Why ?? "a vertex is further from its pair than the tolerance") + (r.MaxDistance is { } md ? $" (largest distance {FormatCm(md)})" : ""); break;
+                default: cannot.Add(id); why[id] = "its shape cannot be compared: " + (r.Why ?? "no reason was given"); break;
             }
         }
         return report with
@@ -116,6 +117,9 @@ public static class ShapeCheck
             CannotCompare = cannot.OrderBy(x => x, StringComparer.Ordinal).ToList(),
             MatchedWithinTolerance = within,
             LargestShapeDifferenceMeters = largest,
+            Reasons = why,
         };
     }
+
+    private static string FormatCm(double m) => m < 0.001 ? "under 1 mm" : $"{m * 100:0.0} cm";
 }

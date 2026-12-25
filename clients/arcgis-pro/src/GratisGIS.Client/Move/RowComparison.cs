@@ -80,6 +80,9 @@ public sealed record ComparisonReport(
     /// <summary>The largest distance, in metres, between paired vertices found while checking shapes. Null when no shape was measured.</summary>
     public double? LargestShapeDifferenceMeters { get; init; }
 
+    /// <summary>Why a row is listed as differing, missing, extra, cannot compare or still waiting for its shape, by normalized row id, in plain words. A row with no entry here has no more to say than its list.</summary>
+    public IReadOnlyDictionary<string, string> Reasons { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The layer's version on the portal as every page of the compare saw it. Null when it was not given or changed meanwhile.</summary>
     public long? PortalVersion { get; init; }
 
@@ -126,6 +129,25 @@ public sealed record ComparisonReport(
         && ExtraOnPortal.Count == 0 && CannotCompare.Count == 0 && ShapeToCheck.Count == 0
         && !PortalChanged && !SourceChanged && !SourceChangeUnknown && !PortalVersionUnknown;
 
+    private const int RowsShown = 10;
+
+    /// <summary>
+    /// The rows that are not matches, one line each with the reason, the first ten in all (differing first, then missing, extra, cannot compare, waiting
+    /// for a shape), then a count of the rest. The row is named by its id as the source gives it. Empty when every row matches.
+    /// </summary>
+    public IReadOnlyList<string> RowLines()
+    {
+        var all = new List<(string Id, string Default)>();
+        all.AddRange(Differing.Select(i => (i, "its values or its shape differ")));
+        all.AddRange(MissingOnPortal.Select(i => (i, "it is in the source and missing in GratisGIS")));
+        all.AddRange(ExtraOnPortal.Select(i => (i, "it is in GratisGIS and not in the source")));
+        all.AddRange(CannotCompare.Select(i => (i, "it cannot be compared")));
+        all.AddRange(ShapeToCheck.Select(i => (i, "its values match and its shape was not checked vertex by vertex")));
+        var lines = all.Take(RowsShown).Select(x => ReportText.Clean($"Row {ReportText.Clean(x.Id, ReportText.IdMax)}: {(Reasons.TryGetValue(x.Id, out var why) ? why : x.Default)}.")).ToList();
+        if (all.Count > RowsShown) lines.Add($"And {all.Count - RowsShown} more rows.");
+        return lines;
+    }
+
     private static string FormatMeters(double? m) => m is null ? "not measured" : m.Value < 0.001 ? "under 1 mm" : $"{m.Value * 100:0.0} cm";
 
     public IReadOnlyList<string> Lines()
@@ -139,6 +161,7 @@ public sealed record ComparisonReport(
         if (MatchedWithinTolerance > 0)
             l.Add($"{MatchedWithinTolerance} row(s) match on their values and their shapes match to within 1 cm but not exactly (the largest difference found is {FormatMeters(LargestShapeDifferenceMeters)}).");
         if (Differing.Count > 0) l.Add($"{Differing.Count} row(s) differ.");
+        l.AddRange(RowLines());
         if (MissingOnPortal.Count > 0) l.Add($"{MissingOnPortal.Count} row(s) are missing in GratisGIS.");
         if (ExtraOnPortal.Count > 0) l.Add($"{ExtraOnPortal.Count} row(s) are in GratisGIS and not in the source.");
         if (CannotCompare.Count > 0) l.Add($"{CannotCompare.Count} row(s) cannot be compared (a value does not fit, or a shape cannot be hashed). They are not counted as matching.");
@@ -177,13 +200,14 @@ public static class RowComparison
         var differing = new List<string>();
         var cannot = new List<string>();
         var shape = new List<string>();
+        var why = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (id, s) in src.OrderBy(k => k.Key, StringComparer.Ordinal))
         {
             if (!por.TryGetValue(id, out var p)) continue;
             // The values first. A row that cannot be compared is reported as that, whatever the other side says.
-            if (!RowHashes.Comparable(s.Attr) || !RowHashes.Comparable(p.Attr)) { cannot.Add(id); continue; }
-            if (!RowHashes.Matches(s.Attr, p.Attr)) { differing.Add(id); continue; }
-            if (layerHasTrueCurves) { cannot.Add(id); continue; }
+            if (!RowHashes.Comparable(s.Attr) || !RowHashes.Comparable(p.Attr)) { cannot.Add(id); why[id] = "a value does not fit the comparison on " + (RowHashes.Comparable(s.Attr) ? "the GratisGIS side" : "the source side"); continue; }
+            if (!RowHashes.Matches(s.Attr, p.Attr)) { differing.Add(id); why[id] = "its values differ"; continue; }
+            if (layerHasTrueCurves) { cannot.Add(id); why[id] = "the layer has true curves, which are not compared yet"; continue; }
             if (!RowHashes.Comparable(s.Geom) || !RowHashes.Comparable(p.Geom)) { shape.Add(id); continue; }
             if (RowHashes.Matches(s.Geom, p.Geom)) matched++;
             else shape.Add(id);
@@ -192,7 +216,7 @@ public static class RowComparison
         var extra = por.Keys.Where(k => !src.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         return new ComparisonReport(src.Count, por.Count, matched, differing, missing, extra, cannot, shape, (ignoredByDesign ?? Array.Empty<string>()).ToList(),
             portalVersions.Changed, sourceMarkers.Changed, sourceMarkers.Unknown, portalVersions.Unknown)
-        { PortalVersion = portalVersions.Unknown || portalVersions.Changed ? null : portalVersions.FirstPage };
+        { PortalVersion = portalVersions.Unknown || portalVersions.Changed ? null : portalVersions.FirstPage, Reasons = why };
     }
 
     private static Dictionary<string, RowHashPair> Index(IEnumerable<RowHashPair> rows, string side)
