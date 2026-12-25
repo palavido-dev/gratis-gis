@@ -105,7 +105,7 @@ d('cancelling a running import', () => {
     Number(
       (
         await pool.query(
-          `SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1`,
+          `SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database() AND query LIKE $1`,
           [like],
         )
       ).rows[0].n,
@@ -192,13 +192,13 @@ d('cancelling a running import', () => {
         await hold.query('SELECT 1 FROM import_job WHERE id = $1 FOR UPDATE', [j.id]);
         held = true;
       }).runJob(j);
-      await waitFor(async () => held && (await blocked('%FOR UPDATE%')) >= 1);
+      await waitFor(async () => held && (await blocked('SELECT cancel_requested_at FROM import_job%FOR UPDATE')) >= 1);
       let cancelCall: Promise<unknown> = Promise.resolve();
       if (cancelFirst) {
         await hold.query('UPDATE import_job SET cancel_requested_at = now() WHERE id = $1', [j.id]);
       } else {
         cancelCall = jobs.cancel(user, j.id); // queues behind the worker for the lock
-        await waitFor(async () => (await blocked('%cancel_requested_at%')) >= 1);
+        await waitFor(async () => (await blocked('UPDATE%"import_job"%cancel_requested_at%')) >= 1);
       }
       await hold.query('COMMIT');
       await Promise.all([run, cancelCall]);
