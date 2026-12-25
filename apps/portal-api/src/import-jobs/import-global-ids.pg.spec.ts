@@ -24,7 +24,7 @@ import type { ItemBboxRefreshService } from '../items/item-bbox-refresh.service.
 import type { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import type { AuthSyncService } from '../auth/auth-sync.service.js';
-import { endRepeatForMentions, endRepeatOnExposure, endRepeatOnPhoneRead } from '../data-layer/move-repeat-db.js';
+import { endRepeatForMentions, endRepeatForMentionsIn, endRepeatOnExposure, endRepeatOnPhoneRead } from '../data-layer/move-repeat-db.js';
 import { ImportJobsWorker } from './import-jobs.worker.js';
 import type { ImportJobsService } from './import-jobs.service.js';
 import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
@@ -242,7 +242,7 @@ d('an import that keeps the source ids', () => {
             { id: 'layer-g7', syncVersion: 0, fields: [] },
             { id: 'layer-g8', syncVersion: 0, fields: [] },
             { id: 'layer-g9', syncVersion: 0, fields: [] },
-            ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11'].map((n) => ({ id: `layer-${n}`, syncVersion: 0, fields: [] })),
+            ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11', 'm12'].map((n) => ({ id: `layer-${n}`, syncVersion: 0, fields: [] })),
             { id: 'm-parent', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['m-child'] },
             { id: 'm-child', syncVersion: 0, fields: [], geometryType: null, parentLayerId: 'm-parent', parentFkColumn: 'PARCEL_ID', recordName: 'Visit' },
             { id: 'parent-l', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['child-l'] },
@@ -719,6 +719,17 @@ d('an import that keeps the source ids', () => {
       await endRepeatForMentions(prismaClient as never, ORG, MAP, { layers: [{ itemId: '30000000-0000-4000-8000-000000000001' }] });
       await repeatCopy('layer-m10');
       expect(failures).toEqual([]);
+    });
+
+    it('ends the flag for good when an imported item names the layer, inside the importer\'s own transaction', async () => {
+      await firstThenMove('layer-m12', { allowed: true });
+      const MAP = '20000000-0000-4000-8000-0000000000ac';
+      await prismaClient.$transaction(async (tx) => {
+        await endRepeatForMentionsIn(tx, ORG, MAP, { layers: [{ itemId: ITEM }] });
+      });
+      await repeatCopy('layer-m12');
+      expect(failures[0]).toContain('was shared, or a map, app or collection began to use it');
+      expect(await live('layer-m12')).toEqual([G1]);
     });
 
     it('answers a clear try-again conflict, not a failure, when the layer is held and its flag cannot be ended', async () => {
