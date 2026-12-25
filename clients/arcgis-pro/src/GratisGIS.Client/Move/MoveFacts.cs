@@ -41,7 +41,8 @@ public sealed record PortalListMatch(string ItemId, string Title, bool SameValue
 /// <param name="Oversize">Files above the portal's per file limit, with their size. Null when the sizes were not read.</param>
 /// <param name="ZeroByte">Attachments of zero bytes. Null when not read.</param>
 /// <param name="SameNameOnOneFeature">Features that hold two files of the same name. Null when not read.</param>
-public sealed record AttachmentFacts(long Count, long? TotalBytes, IReadOnlyList<(string Name, long Bytes)>? Oversize, long? ZeroByte = null, long? SameNameOnOneFeature = null);
+/// <param name="LimitBytes">The limit <c>Oversize</c> was measured against (from the portal, see <see cref="AttachmentLimit"/>). Null means the default.</param>
+public sealed record AttachmentFacts(long Count, long? TotalBytes, IReadOnlyList<(string Name, long Bytes)>? Oversize, long? ZeroByte = null, long? SameNameOnOneFeature = null, long? LimitBytes = null);
 
 /// <summary>Something the reader tried to read and could not. It stops the move: "could not read" is never "none".</summary>
 public sealed record ReadFailure(string What, string Message);

@@ -40,6 +40,8 @@ public sealed class CopyNotAllowedException : Exception
 public sealed class CopyInterruptedException : Exception
 {
     public string RunId { get; }
+    /// <summary>True when the copy stopped because its counts did not match. Trying again adopts the same finished job and stops on the same counts until the export changes.</summary>
+    public bool CountsDisagree { get; init; }
     public CopyInterruptedException(string runId, string message, Exception? inner = null) : base(message, inner) => RunId = runId;
 }
 
@@ -91,13 +93,18 @@ public sealed class CopyRunner
         return null;
     }
 
+    /// <param name="beforeCopy">Runs first, before anything is read, sent or recorded. Throwing stops the move with nothing changed.</param>
     /// <param name="afterCopy">Runs after the rows are in and the counts agree, before the copy is recorded as done: the photos go here. It gets the run id and the copy job's id, which every file of the copy is tagged with.</param>
     public async Task<CopyRunResult> RunAsync(CopyRunRequest req, IProgress<(double Fraction, string Message)>? progress = null,
-        Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default)
+        Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default,
+        Func<CancellationToken, Task>? beforeCopy = null)
     {
         if (string.IsNullOrWhiteSpace(req.SourcePoint))
             throw new ArgumentException("The copy needs the source point, taken before the export read anything.", nameof(req));
         if (req.SourceCount < 0) throw new ArgumentException("The copy needs the source's row count.", nameof(req));
+
+        // Whatever can be known to stop the move is checked before anything is read, sent or recorded (a file the portal would refuse, for one).
+        if (beforeCopy is not null) await beforeCopy(ct).ConfigureAwait(false);
 
         var key = $"{_userKey}|{req.ItemId}|{req.LayerId}";
         // One holder per layer for the whole run, across windows.
@@ -224,7 +231,7 @@ public sealed class CopyRunner
 
         // The counts must agree before anything is recorded. If not, the layer stays in copying; starting the copy again is possible.
         if (CountProblem(count, run.StagedCount, job.InsertedFeatures) is { } problem)
-            throw new CopyInterruptedException(run.RunId, problem + " Start the copy again to try once more.");
+            throw new CopyInterruptedException(run.RunId, problem + " Starting again stops on the same counts until the export is fixed.") { CountsDisagree = true };
 
         if (afterCopy is not null) await afterCopy(run.RunId, job.Id, ct).ConfigureAwait(false);
         await _move.StepAsync(req.ItemId, req.LayerId, MoveState.Copied, MoveState.Copying, run.RunId, sourcePoint: point, ct: CancellationToken.None).ConfigureAwait(false);

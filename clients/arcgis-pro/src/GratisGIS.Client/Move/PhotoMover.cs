@@ -26,6 +26,8 @@ public sealed record PhotoResult(
 public sealed class PhotosStoppedException(IReadOnlyList<string> messages) : Exception(string.Join(" ", messages))
 {
     public IReadOnlyList<string> Messages { get; } = messages;
+    /// <summary>True when this came from the up-front check, so nothing was copied. False when it came from the photo step: the rows are already in GratisGIS and the layer stays in copying.</summary>
+    public bool BeforeAnythingCopied { get; init; }
 }
 
 /// <summary>Some files did not get across. The layer stays in copying, nothing was removed, and starting the copy again continues from what the portal holds.</summary>
@@ -49,6 +51,20 @@ public sealed class PhotoMover
     private readonly MoveApi _move;
 
     public PhotoMover(AttachmentApi api, MoveApi move) { _api = api; _move = move; }
+
+    /// <summary>
+    /// Run before the copy starts (the copy runner's <c>beforeCopy</c>): a source file over the portal's attachment limit would only be
+    /// found after the rows were already replaced. Names each one by record and size and stops, so nothing is copied.
+    /// </summary>
+    public static async Task PreflightAsync(IAttachmentSource source, long limitBytes, CancellationToken ct = default)
+    {
+        var over = AttachmentLimit.Oversize(await source.ListAsync(ct).ConfigureAwait(false), limitBytes);
+        if (over.Count == 0) return;
+        throw new PhotosStoppedException(over.Take(10).Select(f =>
+            $"Record {f.ObjectId}: the file {f.FileName} ({AttachmentPlan.Size(f.SizeBytes)}) is over the portal's limit of {AttachmentPlan.Size(limitBytes)}. Shrink it, or remove it from the record, then run the move again.")
+            .Concat(over.Count > 10 ? new[] { $"And {over.Count - 10} more files over the limit." } : Array.Empty<string>()).ToList())
+        { BeforeAnythingCopied = true };
+    }
 
     public async Task<PhotoResult> RunAsync(PhotoRequest req, IAttachmentSource source, IProgress<(double Fraction, string Message)>? progress = null, CancellationToken ct = default)
     {
@@ -92,6 +108,7 @@ public sealed class PhotoMover
         var staleRemoved = 0;
         var orphansRemoved = 0;
         var personalLeft = new List<LedgerEntry>();
+        var skippedNotes = new List<string>();
         do
         {
             ct.ThrowIfCancellationRequested();
@@ -103,14 +120,21 @@ public sealed class PhotoMover
             if (stale.Count + ownAgreed.Count + page.OrphanOwned.Count > 0)
             {
                 var done = await _api.CleanUpAsync(req.ItemId, req.LayerId, req.RunId, req.CopyJobId, after, until, stale, ownAgreed, ct).ConfigureAwait(false);
-                staleRemoved += stale.Count;
-                orphansRemoved += Math.Max(0, done.Removed - stale.Count);
+                // Counted from the portal's own list of what it removed, each by the list it came from, so a file it skipped is never counted.
+                var gone = new HashSet<string>(done.RemovedIds);
+                staleRemoved += stale.Count(gone.Contains);
+                orphansRemoved += page.OrphanOwned.Count(o => gone.Contains(o.Id)) + ownAgreed.Count(gone.Contains);
+                foreach (var (id, reason) in done.Skipped)
+                {
+                    var name = page.Stale.Concat(page.OrphanOwned).Concat(page.OrphanPersonal).FirstOrDefault(x => x.Id == id)?.FileName ?? id;
+                    skippedNotes.Add($"{name} was left in place: {reason}");
+                }
             }
             after = page.NextCursor;
         } while (after is not null);
 
         progress?.Report((1, "Files are across"));
-        return new PhotoResult(plan.Upload.Count, plan.AlreadyThere.Count, plan.Messages(), staleRemoved, orphansRemoved, personalLeft);
+        return new PhotoResult(plan.Upload.Count, plan.AlreadyThere.Count, plan.Messages().Concat(skippedNotes).ToList(), staleRemoved, orphansRemoved, personalLeft);
     }
 
     private async Task UploadOneAsync(PhotoRequest req, IAttachmentSource source, SourceAttachment f, CancellationToken ct)

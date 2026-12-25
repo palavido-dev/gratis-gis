@@ -55,6 +55,7 @@ public class PhotoMoverTests
         public readonly List<string> StalePlan = new(), OrphanOwnedPlan = new(), OrphanPersonalPlan = new();
         public readonly List<JsonElement> Registered = new();
         public readonly List<JsonElement> CleanUps = new();
+        public readonly HashSet<string> SkipOnServer = new();
         public int Presigns, Plans;
         public string History = "[{\"state\":\"copying\",\"from\":\"none\"}]";
 
@@ -83,8 +84,11 @@ public class PhotoMoverTests
             {
                 var b = JsonDocument.Parse(req.Content!.ReadAsStringAsync().Result).RootElement.Clone();
                 CleanUps.Add(b);
-                var n = b.GetProperty("staleIds").GetArrayLength() + b.GetProperty("agreeOwnFileIds").GetArrayLength() + OrphanOwnedPlan.Count;
-                return FakeHandler.Json("{\"removed\":" + n + ",\"nextCursor\":null,\"until\":\"2026-12-25T10:00:00.000Z\"}");
+                var ids = b.GetProperty("staleIds").EnumerateArray().Select(x => x.GetString()!)
+                    .Concat(b.GetProperty("agreeOwnFileIds").EnumerateArray().Select(x => x.GetString()!)).Concat(OrphanOwnedPlan).ToList();
+                var removed = ids.Where(i => !SkipOnServer.Contains(i)).ToList();
+                var skipped = ids.Where(SkipOnServer.Contains).Select(i => "{\"id\":\"" + i + "\",\"reason\":\"The photo is an answer on a form.\"}");
+                return FakeHandler.Json("{\"removed\":" + removed.Count + ",\"removedIds\":[" + string.Join(",", removed.Select(i => "\"" + i + "\"")) + "],\"skipped\":[" + string.Join(",", skipped) + "],\"nextCursor\":null,\"until\":\"2026-12-25T10:00:00.000Z\"}");
             });
             return h;
         }
@@ -270,4 +274,56 @@ public class PhotoMoverTests
     [InlineData("scan.tif", "image/tiff")]
     [InlineData("notes.xyz", "application/octet-stream")]
     public void The_content_type_is_a_plain_guess_from_the_name(string name, string mime) => Assert.Equal(mime, PhotoMover.MimeFor(name));
+
+    [Fact]
+    public async Task Removal_counts_come_from_the_portals_own_lists_so_a_skipped_file_is_never_counted()
+    {
+        var src = new Source();
+        src.Add("f1", 1, "a.jpg", "photo a");
+        var p = new Portal();
+        p.Ledger.Add(("ST1", "f1", "s1.jpg", 3, new string('1', 64), Job));
+        p.Ledger.Add(("ST2", "f1", "s2.jpg", 3, new string('2', 64), Job));
+        p.Ledger.Add(("OW", "gone", "o.jpg", 3, new string('3', 64), Job));
+        p.Ledger.Add(("PE", "gone", "p.jpg", 3, new string('4', 64), null));
+        p.StalePlan.AddRange(new[] { "ST1", "ST2" });
+        p.OrphanOwnedPlan.Add("OW");
+        p.OrphanPersonalPlan.Add("PE");
+        p.SkipOnServer.Add("ST2");
+        var (mover, _, _) = Rig(p);
+        var r = await mover.RunAsync(Req(new HashSet<string> { "PE" }), src);
+        Assert.Equal(1, r.StaleRemoved);       // ST1 only: the portal skipped ST2
+        Assert.Equal(2, r.OrphansRemoved);     // the copy's own orphan and the one the person agreed to
+        Assert.Contains(r.Notes, n => n.Contains("s2.jpg") && n.Contains("answer on a form"));
+    }
+
+    [Fact]
+    public async Task A_source_file_over_the_portals_limit_is_named_before_the_copy_starts()
+    {
+        var src = new Source();
+        src.Add("f1", 1, "small.jpg", "x");
+        var big = new SourceAttachment("f2", "F2", 2, "huge.tif", 40L * 1024 * 1024, new string('a', 64));
+        src.Files.Add(big);
+        var ex = await Assert.ThrowsAsync<PhotosStoppedException>(() => PhotoMover.PreflightAsync(src, AttachmentLimit.DefaultBytes));
+        Assert.Contains("F2", ex.Messages[0]);
+        Assert.Contains("huge.tif", ex.Messages[0]);
+        Assert.Contains("25 MB", ex.Messages[0]);
+        // A portal that allows more lets it through; one that allows less stops a smaller file.
+        await PhotoMover.PreflightAsync(src, 50L * 1024 * 1024);
+        await Assert.ThrowsAsync<PhotosStoppedException>(() => PhotoMover.PreflightAsync(src, 0));
+    }
+
+    [Fact]
+    public void The_limit_comes_from_the_portal_when_it_says_and_from_the_default_when_it_does_not()
+    {
+        Assert.Equal(AttachmentLimit.DefaultBytes, AttachmentLimit.For(T.Info));
+        Assert.Equal(AttachmentLimit.DefaultBytes, AttachmentLimit.For(null));
+        var info = PortalInfo.Parse("""
+            {"name":"Demo","version":"2.1.0","api":{"baseUrl":"https://portal.test/api/"},"auth":{"type":"oidc","issuer":"https://portal.test/auth/realms/gg/"},"limits":{"attachmentMaxBytes":52428800}}
+            """);
+        Assert.Equal(52428800, AttachmentLimit.For(info));
+        var bad = PortalInfo.Parse("""
+            {"name":"Demo","version":"2.1.0","api":{"baseUrl":"https://portal.test/api/"},"auth":{"type":"oidc","issuer":"https://portal.test/auth/realms/gg/"},"limits":{"attachmentMaxBytes":-5}}
+            """);
+        Assert.Equal(AttachmentLimit.DefaultBytes, AttachmentLimit.For(bad));
+    }
 }

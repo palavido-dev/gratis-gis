@@ -415,6 +415,17 @@ public class CopyRunTests
     }
 
     [Fact]
+    public async Task The_before_step_runs_first_and_a_stop_there_changes_nothing()
+    {
+        var p = new Portal();
+        var rig = new Rig(p);
+        await Assert.ThrowsAsync<PhotosStoppedException>(() => rig.Runner().RunAsync(Req(), null, null, CancellationToken.None, _ => throw new PhotosStoppedException(new[] { "Record A: too big." })));
+        Assert.Empty(Steps(p));
+        Assert.Equal(0, rig.Uploads);
+        Assert.Null(p.State);
+    }
+
+    [Fact]
     public async Task A_failed_copy_leaves_the_run_open_with_its_id_and_never_records_copied()
     {
         var p = new Portal { JobStatus = "failed", JobError = "Nothing was replaced." };
@@ -607,7 +618,8 @@ public class CopyRunTests
     {
         var p = new Portal { Inserted = 7 }; var rig = new Rig(p);
         var ex = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
-        Assert.Contains("Start the copy again", ex.Message);
+        Assert.Contains("until the export is fixed", ex.Message);
+        Assert.True(ex.CountsDisagree);
         // Without starting over, the same finished job is found again and fails the same way.
         await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
         Assert.Single(p.Jobs);
