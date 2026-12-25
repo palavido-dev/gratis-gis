@@ -205,6 +205,23 @@ cannot be written in its declared kind gets `attr: "unfit"` and never matches.
 
 The byte layout is the row hash spec; the shared test cases are in `packages/shared-types/fixtures/row-hash-v2.json`.
 
+### Row shapes
+
+`GET /api/items/:id/layers/:layerId/row-shapes?ids=<id>,<id>` gives the shapes of up to 100 named rows, for the shape check of a
+move (the rows whose shape hashes differ, which the add-in then compares vertex by vertex). Read only. The caller needs the same
+access as for the row hashes: the whole layer, so a share limited to an area or to the caller's own rows is refused.
+
+- The shapes are not simplified. Coordinates are written to 15 decimal places, in WGS84 (`coordinateSystem: "EPSG:4326"`, `decimals: 15`,
+  `simplified: false`), which is within 6e-11 m of the stored value but not always bit for bit. A caller that gets anything else treats the
+  shape as not comparable.
+- The answer is bounded. A shape larger than 8 MiB (two dimensional binary form) is `tooLarge: true` with `geometry: null`, and the caller
+  treats the row as not comparable. Shapes are sent in id order until a call holds 8 MiB; the rest are `notSent: true` with
+  `geometry: null`, and the caller asks for them again in a smaller call. The first shape that fits is always sent. For both, `hasShape` is true.
+- A full call is heavy, so at most two run at once on a server and one per person. A call over that is answered `429` with `Retry-After`; the caller waits and tries again.
+- A row that is not live is `found: false`. A stored shape with Z or M values is given in two dimensions with `hasZ` or `hasM` true,
+  so the caller can refuse it instead of comparing without them.
+- `asOf` (an RFC 3339 time) reads the layer as it was then; the default is now. `syncVersion` is the layer's version.
+
 ## Vector tiles
 
 Hosted (v3) layers are drawn from Mapbox Vector Tiles. Owners can tune
@@ -239,6 +256,7 @@ A file the clean-up removes is not deleted at once. Its row moves to `feature_at
 
 - list the trash with `GET move-attachments/trash?after&limit`,
 - download one trashed file with `GET move-attachments/trash/:fileId/download` (always as a download; written to the audit log as `layer.move_trash_download`), which is how a person's own file on a feature that is gone is recovered,
+- re-read the stored files with `POST move-attachments/verify {after?, limit?}` (read only; audited as `layer.move_verify_files`). The ledger holds the hash recorded at upload, read from the database; this reads each stored object and hashes it now, and answers per file `ok`, `mismatch`, `size-differs`, `missing`, `unreadable`, `no-recorded-hash` or `too-big` (only above the upload limit) with the time it was read. A call reads at most 100 MB, starts no new file after 60 seconds, and gives up on a file that shows no progress for 30 seconds. The last page answers `complete: true` with the layer's file count at that moment. One person runs one call at a time and two run at once per server; another gets 503, and a caller that disconnects stops the read,
 - put files back with `POST move-attachments/restore {ids}` (audited as `layer.move_trash_restore`). A file whose feature is gone is skipped. A file a person added by hand counts as an attachment edit again; one a copy uploaded does not.
 
 After 7 days a nightly sweep (03:30 UTC) deletes the trash row and, when no other row names the key, the object. The orphan sweep and every other delete path count trash rows as still in use. The trash rows go with their item at once (deleting an item or its organization); the objects then follow the same path as any attachment of a deleted item. The clean-up answers `removedIds`. A file a form submission still names is not trashed: its row goes and the object stays, as before.

@@ -106,6 +106,41 @@
         }
       }
     },
+    "about_photo_credit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture on the sign-in screen is a USDA NAIP aerial photo of the Wax Lake Delta, Louisiana. It is in the public domain."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'image de l'écran de connexion est une photo aérienne USDA NAIP du delta de Wax Lake, en Louisiane. Elle est dans le domaine public."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La imagen de la pantalla de inicio de sesión es una foto aérea USDA NAIP del delta del lago Wax, en Luisiana. Es de dominio público."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Bild auf dem Anmeldebildschirm ist ein USDA-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A imagem da tela de login é uma foto aérea USDA NAIP do delta do Wax Lake, na Louisiana. Ela é de domínio público."
+          }
+        }
+      }
+    },
     "about_source_code": {
       "extractionState": "manual",
       "localizations": {
@@ -6760,7 +6795,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, auch wenn du die App wechselst."
+            "value": "Sie können diesen Bildschirm verlassen. Der Download läuft weiter, auch wenn Sie die App wechseln."
           }
         },
         "pt-BR": {
@@ -6795,7 +6830,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kannst diesen Bildschirm verlassen. Lass GratisGIS geöffnet, bis der Download abgeschlossen ist."
+            "value": "Sie können diesen Bildschirm verlassen. Lassen Sie GratisGIS geöffnet, bis der Download abgeschlossen ist."
           }
         },
         "pt-BR": {
@@ -10241,6 +10276,41 @@
         }
       }
     },
+    "details_gone_on_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record is no longer on the portal, or you can no longer see it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement n'est plus sur le portail, ou vous ne pouvez plus le voir."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro ya no está en el portal, o ya no puedes verlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro não está mais no portal, ou você não pode mais vê-lo."
+          }
+        }
+      }
+    },
     "details_last_edited": {
       "extractionState": "manual",
       "localizations": {
@@ -13584,6 +13654,41 @@
         }
       }
     },
+    "edit_deleted_with_draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record is no longer on the portal, or you can no longer see it. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement n'est plus sur le portail, ou vous ne pouvez plus le voir. Vos modifications non enregistrées sont toujours sur ce téléphone. Appuyez sur Retour et abandonnez-les quand vous n'en avez plus besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro ya no está en el portal, o ya no puedes verlo. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas."
+          }
+        }
+      }
+    },
     "edit_discard_body": {
       "extractionState": "manual",
       "localizations": {
@@ -13689,6 +13794,41 @@
         }
       }
     },
+    "edit_draft_unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone. Appuyez sur Retour et abandonnez-la pour la supprimer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las."
+          }
+        }
+      }
+    },
     "edit_no_changes": {
       "extractionState": "manual",
       "localizations": {
@@ -13724,6 +13864,76 @@
         }
       }
     },
+    "edit_resumed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your earlier unsaved changes to this record are back. Press Back and discard them to start over."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos modifications non enregistrées de tout à l'heure sont de retour. Appuyez sur Retour et abandonnez-les pour recommencer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar."
+          }
+        }
+      }
+    },
+    "edit_resumed_changed_form": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your earlier unsaved changes are back. The form was updated since, so check every answer before saving."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos modifications non enregistrées de tout à l'heure sont de retour. Le formulaire a changé depuis, vérifiez donc chaque réponse avant d'enregistrer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios anteriores sin guardar han vuelto. El formulario se actualizó desde entonces, así que revisa cada respuesta antes de guardar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar."
+          }
+        }
+      }
+    },
     "edit_title": {
       "extractionState": "manual",
       "localizations": {
@@ -13755,6 +13965,251 @@
           "stringUnit": {
             "state": "translated",
             "value": "Editar %1$@"
+          }
+        }
+      }
+    },
+    "entry_continue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "entry_last_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in last time to"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière connexion à"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La última vez inició sesión en"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt angemeldet bei"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último login em"
+          }
+        }
+      }
+    },
+    "entry_other_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a different portal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser un autre portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar otro portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anderes Portal verwenden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar outro portal"
+          }
+        }
+      }
+    },
+    "entry_sign_in_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to your portal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous à votre portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie sesión en su portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Ihrem Portal anmelden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre no seu portal"
+          }
+        }
+      }
+    },
+    "entry_tagline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maps and data for the field"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartes et données pour le terrain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mapas y datos para el trabajo de campo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karten und Daten für die Feldarbeit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mapas e dados para o campo"
+          }
+        }
+      }
+    },
+    "entry_try_demo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try the public demo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essayer la démo publique"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probar la demo pública"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentliche Demo ausprobieren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentar a demo pública"
+          }
+        }
+      }
+    },
+    "entry_welcome_back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome back"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bon retour"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le damos la bienvenida de nuevo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Willkommen zurück"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bem-vindo de volta"
           }
         }
       }

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.feature.sync.OfflineDownloader
 
 /**
  * Work that was not sent when the portal removed an account, kept on the phone and counted for the person.
@@ -62,6 +63,25 @@ data class ClearingMarker(
 
   companion object {
     fun decode(text: String?): ClearingMarker? = text?.let { runCatching { Json.decodeFromString<ClearingMarker>(it) }.getOrNull() }
+
+    /**
+     * Every account still to clear. Stored as a list; a marker saved by an older version (one object) is read as a
+     * list of one, so a clear cut short by an update is still finished.
+     */
+    fun decodeAll(text: String?): List<ClearingMarker> {
+      if (text.isNullOrBlank()) return emptyList()
+      runCatching { Json.decodeFromString<List<ClearingMarker>>(text) }.getOrNull()?.let { return it }
+      return listOfNotNull(decode(text))
+    }
+
+    fun encodeAll(list: List<ClearingMarker>): String? = if (list.isEmpty()) null else Json.encodeToString(list)
+
+    /** One marker per account: a second revocation of the same account replaces the first, a different account is added. */
+    fun add(list: List<ClearingMarker>, marker: ClearingMarker): List<ClearingMarker> =
+      list.filterNot { it.userId == marker.userId && it.portal == marker.portal } + marker
+
+    /** Only the marker a clear finished: one added while it ran stays. */
+    fun drop(list: List<ClearingMarker>, marker: ClearingMarker): List<ClearingMarker> = list.filterNot { it == marker }
   }
 }
 
@@ -84,16 +104,23 @@ class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
     var photos = 0
     for (c in db.collections().all()) {
       if (!scope.ownsCollection(c)) continue
-      val preview = removal.preview(scope, c.id)
-      if (!preview.losesWork) {
-        removal.remove(scope, c.id)
-        continue
+      // Under the collection's download lock, so a download still running cannot write this account's data back after
+      // the clear. The count is taken inside it, and work that appeared during the wait is held, not deleted.
+      OfflineDownloader.withCollectionLock(c.id) {
+        val preview = removal.preview(scope, c.id)
+        if (!preview.losesWork) {
+          when (removal.removeWhileLocked(scope, c.id, confirmed = preview)) {
+            CollectionRemoval.Result.Removed, CollectionRemoval.Result.Sending -> return@withCollectionLock
+            CollectionRemoval.Result.MoreToLose -> Unit
+          }
+        }
+        val counted = removal.preview(scope, c.id)
+        edits += counted.unsentEdits
+        drafts += counted.drafts
+        photos += counted.photos
+        db.features().deleteForCollection(c.id)
+        for (pkg in db.offlinePackages().forCollection(c.id)) OfflineAreaStore.delete(db, c.id, pkg.areaId)
       }
-      edits += preview.unsentEdits
-      drafts += preview.drafts
-      photos += preview.photos
-      db.features().deleteForCollection(c.id)
-      for (pkg in db.offlinePackages().forCollection(c.id)) OfflineAreaStore.delete(db, c.id, pkg.areaId)
     }
     val held = HeldWork(scope.userId, scope.portal, portalHost, now, edits, drafts, photos, clearUnsent)
     return held.takeIf { it.any }

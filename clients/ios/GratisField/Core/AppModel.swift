@@ -1006,10 +1006,10 @@ final class AppModel: ObservableObject {
                         let children = Self.unsentChildren(of: record.globalId, in: all, scope: scope)
                         if try await db.discardUnsentRows(collectionId: collectionId, ids: (own + children).map(\.id)) {
                             await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
-                                                            layerKey: record.layer.layerKey, globalId: record.globalId)
+                                                            layerKey: record.layer.layerKey, globalId: record.globalId, forgettingEditOf: scope)
                             for child in children {
                                 await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: child.dataLayerId, layerKey: child.layerKey,
-                                                                globalId: child.globalId)
+                                                                globalId: child.globalId, forgettingEditOf: scope)
                             }
                             return
                         }
@@ -1024,7 +1024,7 @@ final class AppModel: ObservableObject {
                 // An unsent feature deleted on the phone never existed on the portal: its files go with it.
                 if outcome == .annihilated {
                     await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                                    globalId: record.globalId)
+                                                    globalId: record.globalId, forgettingEditOf: scope)
                 }
                 // Records added under it on this phone and not sent yet go with it, so they never reach the portal pointing
                 // at a feature that is gone. Sent ones go with it on the portal. Found in the queue by their key to it, so a
@@ -1038,7 +1038,7 @@ final class AppModel: ObservableObject {
                                                globalId: row.globalId, geometry: nil, properties: nil, schemaHash: row.schemaHash, scope: scope,
                                                baseObservationId: nil)
                         if (try? await queue.enqueue(drop)) == .annihilated {
-                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)
+                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId, forgettingEditOf: scope)
                         }
                     }
                 }
@@ -1055,7 +1055,7 @@ final class AppModel: ObservableObject {
                                                    schemaHash: child?.schemaHash ?? row.schemaHash, scope: scope, baseObservationId: nil)
                             if (try? await queue.enqueue(drop)) == .annihilated {
                                 await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: link.dataLayerId, layerKey: link.childLayerKey,
-                                                                globalId: row.globalId)
+                                                                globalId: row.globalId, forgettingEditOf: scope)
                             }
                         }
                     }
@@ -1095,7 +1095,12 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_edit")) }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
                       let collection = try await db.collection(id: collectionId) else {
-                    throw FormEngineError(message: String(localized: "msg_feature_gone"))
+                    // A record that is not here does not take the person's unsaved edit with it: it stays until they discard it.
+                    var dataLayerId = layerId, layerKey = ""
+                    if let slash = layerId.lastIndex(of: "/") { dataLayerId = String(layerId[..<slash]); layerKey = String(layerId[layerId.index(after: slash)...]) }
+                    let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+                    if case .none = await EditDraft.read(db: db, key: key) { throw FormEngineError(message: String(localized: "msg_feature_gone")) }
+                    throw FormEngineError(message: String(localized: "edit_deleted_with_draft"))
                 }
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }

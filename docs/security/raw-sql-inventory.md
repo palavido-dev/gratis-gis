@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**456 sites** in 90 files. The guard counts the same 456.
+**457 sites** in 90 files. The guard counts the same 457.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 373 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 374 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -361,6 +361,7 @@ the statement they set up.
 | 50t | `import-jobs/import-jobs.worker.ts:589` | pg | `runJob` | import_job (FOR UPDATE) | id of the job this worker is running | **system** | The last look at a cancel request, under the job row lock in the copy's own transaction, just before commit. |
 | 50u | `import-jobs/import-jobs.worker.ts:612` | pg | `runJob` | import_job | id of the job this worker is running | **system** | Records that the copy can no longer be rolled back, with what the steps after the commit need, in the same transaction, so a later cancel changes nothing and a dead worker can be finished. |
 | 50i | `engine/data-layer.ts:3837` | prisma | `readHashPage` | observation | scope `data_layer:<itemId>:<layerId>` from the route's item and layer, field names bound as an array | **item-scoped** | `GET items/:id/layers/:layerId/row-hashes`, after `assertV3Layer` read access, refused when the caller has an area or own-rows limit. Read only: latest live version per entity (a page stops after 32 MB of shapes), the named fields' jsonb type and text, and the shape as plain well known binary, for the row hash of a move to GratisGIS. All values bound. |
+| 50v | `engine/data-layer.ts:3913` | prisma | `readShapes` | observation | scope `data_layer:<itemId>:<layerId>` from the route's item and layer, row ids bound as a uuid array | **item-scoped** | `GET items/:id/layers/:layerId/row-shapes`, after `assertV3Layer` read access, refused when the caller has an area or own-rows limit, at most 100 ids. Read only: latest live version per named entity, its shape as two dimensional GeoJSON with 15 decimals and the zm flag, for the shape check of a move to GratisGIS. All values bound. |
 | 51 | `engine/data-layer.ts:77` | raw | `expressionSqlFragment` | n/a (fragment) | n/a | **item-scoped** | `Prisma.raw` over SQL text from the expression compiler; values stay in params. Used by ExpressionsService.tileComputed for CH-V3R tiles. Compiler output is trusted, not re-audited here. |
 | 52 | `engine/data-layer.ts:679` | prisma | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |
 | 53 | `engine/data-layer.ts:715` | raw | `compileViaFilter` | observation (parent layer keys) | parent item and layer from `?via=` | **item-scoped** | CH-VIA. L699 and L702 are `Prisma.raw` of a constant CTE name. |

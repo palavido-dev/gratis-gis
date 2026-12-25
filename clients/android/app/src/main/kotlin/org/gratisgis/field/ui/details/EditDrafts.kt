@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.details
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.EditDraftKeys
+import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.FormEntity
+import java.time.Instant
+
+/**
+ * An edit that was not saved, kept on the phone so it is still there after the app closes. One per record and person,
+ * in the form table under its own key. It holds the record as the edit began (its properties and observation id), so
+ * a resumed edit is judged against that version: if the record changed meanwhile, the normal conflict check says so.
+ */
+object EditDrafts {
+  /** What was kept: the edit as text, and the version of the record it began on. */
+  data class Draft(val edit: String, val base: String?, val properties: JsonObject, val schemaHash: String? = null)
+
+  /** What reading a record's kept edit came to: none, one that can be used, or a row that is there but cannot be read. */
+  sealed interface Found {
+    data object None : Found
+    data class Readable(val draft: Draft) : Found
+    /** The row exists and is not understood. It and the files it names are left exactly as they are. */
+    data object Unreadable : Found
+  }
+
+  private val json = Json { ignoreUnknownKeys = true }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+  fun key(account: AccountScope, ref: FeatureRef): String =
+    EditDraftKeys.record(account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+
+  /** Wait until every write asked for so far has been made, so a later change cannot be undone by an earlier one. */
+  suspend fun settle() {
+    kotlinx.coroutines.CompletableDeferred<Unit>().also { done -> scope.launch { done.complete(Unit) } }.await()
+  }
+
+  /** Write [draft], or remove the row when it is null. Writes go one after another, so the last one wins. */
+  fun keep(db: FieldDatabase, key: String, draft: Draft?) {
+    scope.launch {
+      runCatching {
+        if (draft == null) {
+          db.forms().delete(key)
+        } else {
+          val text = buildJsonObject {
+            put("edit", JsonPrimitive(draft.edit))
+            put("base", draft.base?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            put("properties", draft.properties)
+            put("schemaHash", draft.schemaHash?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+          }.toString()
+          db.forms().upsert(FormEntity(id = key, schemaJson = text, requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+        }
+      }
+    }
+  }
+
+  suspend fun find(db: FieldDatabase, key: String): Found {
+    val row = db.forms().get(key) ?: return Found.None
+    val o = runCatching { json.parseToJsonElement(row.schemaJson) as? JsonObject }.getOrNull() ?: return Found.Unreadable
+    val edit = (o["edit"] as? JsonPrimitive)?.contentOrNull ?: return Found.Unreadable
+    // The kept edit is itself text that must parse, or nothing of it could be put back.
+    if (runCatching { json.parseToJsonElement(edit) as? JsonObject }.getOrNull() == null) return Found.Unreadable
+    val props = o["properties"] as? JsonObject ?: return Found.Unreadable
+    return Found.Readable(Draft(edit, (o["base"] as? JsonPrimitive)?.contentOrNull, props, (o["schemaHash"] as? JsonPrimitive)?.contentOrNull))
+  }
+}

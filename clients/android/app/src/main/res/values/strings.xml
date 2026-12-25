@@ -115,6 +115,7 @@
     <string name="details_close">Close</string>
     <string name="details_loading">Loading</string>
     <string name="details_missing">This feature is no longer on this device.</string>
+    <string name="details_gone_on_portal">This record is no longer on the portal, or you can no longer see it.</string>
     <string name="details_unreachable_title">Couldn\'t reach the portal</string>
     <string name="details_unreachable_body">This feature is not stored on this phone, so it has to be read from the portal. Check the connection and try again.</string>
     <string name="details_try_again">Try again</string>
@@ -147,6 +148,10 @@
     <string name="details_delete_body">It leaves the map now and is deleted on the portal when it uploads.</string>
     <string name="edit_title">Edit %1$s</string>
     <string name="edit_no_changes">Nothing was changed.</string>
+    <string name="edit_resumed">Your earlier unsaved changes to this record are back. Press Back and discard them to start over.</string>
+    <string name="edit_resumed_changed_form">Your earlier unsaved changes are back. The form was updated since, so check every answer before saving.</string>
+    <string name="edit_draft_unreadable">An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them.</string>
+    <string name="edit_deleted_with_draft">This record is no longer on the portal, or you can no longer see it. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
@@ -353,9 +358,17 @@
     <string name="rules_warn_save_again">Save again to keep it as it is.</string>
     <string name="about_title">About</string>
     <string name="about_license_body">GratisGIS Field is free software under the GNU Affero General Public License, version 3 or later. You can read the source code, and build your own copy, at the address below.</string>
+    <string name="about_photo_credit">The picture on the sign-in screen is a USDA NAIP aerial photo of the Wax Lake Delta, Louisiana. It is in the public domain.</string>
     <string name="about_source_code">Source code</string>
     <string name="about_acknowledgements">Open-source acknowledgements</string>
     <string name="about_field_app">Field app</string>
+    <string name="entry_tagline">Maps and data for the field</string>
+    <string name="entry_sign_in_portal">Sign in to your portal</string>
+    <string name="entry_welcome_back">Welcome back</string>
+    <string name="entry_last_portal">Signed in last time to</string>
+    <string name="entry_continue">Continue</string>
+    <string name="entry_other_portal">Use a different portal</string>
+    <string name="entry_try_demo">Try the public demo</string>
     <string name="signin_scan">Scan a QR code</string>
     <string name="signin_local">Emergency admin sign-in</string>
     <string name="link_bad_code">That QR code is not a GratisGIS collection link.</string>

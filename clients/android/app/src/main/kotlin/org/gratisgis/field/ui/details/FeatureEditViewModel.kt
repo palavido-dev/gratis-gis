@@ -32,6 +32,7 @@ import org.gratisgis.field.feature.camera.UnreadablePhotoException
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
+import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
@@ -88,8 +89,42 @@ class FeatureEditViewModel(
    * as text whenever it changes, and with null when it ends. The screen
    * keeps the text in saved state, so a killed process does not lose it.
    */
-  private val persist: (String?) -> Unit = {},
+  private val persistState: (String?) -> Unit = {},
 ) : AndroidViewModel(application) {
+
+  /** Where the edit in progress is kept on the phone, once the record is known; null before that. */
+  private var draftKey: String? = null
+
+  /** The record as the edit began, kept with the edit so a resumed one is judged against that version. */
+  private var draftBase: Pair<String?, JsonObject>? = null
+
+  /**
+   * Keep the edit in progress (text) or clear it (null): in saved state for a rotation or a killed process, and in the
+   * database so it is still there after the app is closed.
+   */
+  private fun persist(text: String?) {
+    persistState(text)
+    // Once the save is queued the kept edit is on its way out: a late change must not write it back.
+    if (saving && text != null) return
+    val key = draftKey ?: return
+    val base = draftBase
+    EditDrafts.keep(app.db, key, if (text == null || base == null) null else EditDrafts.Draft(text, base.first, base.second, draftHash))
+  }
+
+  /** The form's version when the kept edit began, so a form that changed since can be said. */
+  private var draftHash: String? = null
+
+  /** The save has started: nothing writes the kept edit again. */
+  @Volatile private var saving = false
+
+  /** A kept edit is there but could not be read: it and its files are left exactly as they are. */
+  private var draftUnreadable = false
+
+  /** The key of the unreadable kept edit: a confirmed discard removes it. */
+  private var unreadableKey: String? = null
+
+  /** The portal confirmed the record is deleted and the person's unsaved edit is still held: it goes only when they say so. */
+  private var deletedDraft: Pair<AccountScope, String>? = null
 
   private val app get() = getApplication<Application>() as FieldApplication
   private val loader = FeatureLoader(app)
@@ -132,7 +167,38 @@ class FeatureEditViewModel(
 
   private suspend fun load() {
     try {
-      val feature = loader.load(ref) ?: error(app.getString(R.string.details_missing))
+      val result = loader.loadResult(ref)
+      val current = (result as? FeatureResult.Found)?.feature
+      if (current == null) {
+        // Not loaded is not deleted: a removed download, no account, a download under way or no connection all keep the
+        // person's unsaved edit. Only the portal saying the record is gone is told, and even then it stays until they say.
+        val account = app.accountScope()
+        if (result is FeatureResult.Deleted && account != null) {
+          val key = EditDrafts.key(account, ref)
+          if (EditDrafts.find(app.db, key) != EditDrafts.Found.None) {
+            deletedDraft = account to key
+            _state.update { it.copy(message = app.getString(R.string.edit_deleted_with_draft)) }
+            return
+          }
+        }
+        error(app.getString(R.string.details_missing))
+      }
+      // An edit left unsaved when the screen or the app closed comes back, with the version of the record it began on.
+      val key = EditDrafts.key(current.account, ref)
+      // The row is always read, also when the screen comes back from saved state after the system closed the app: an
+      // unreadable row is then still never taken over. A readable one is not used then, the restored text is newer.
+      val read = EditDrafts.find(app.db, key)
+      val found = if (restored == null || read is EditDrafts.Found.Unreadable) read else EditDrafts.Found.None
+      draftUnreadable = found is EditDrafts.Found.Unreadable
+      if (draftUnreadable) {
+        unreadableKey = key
+      }
+      // A kept edit that cannot be read is never overwritten or removed.
+      if (!draftUnreadable) draftKey = key
+      val kept = (found as? EditDrafts.Found.Readable)?.draft
+      draftHash = kept?.schemaHash ?: current.layer.schemaHash
+      val feature = if (kept != null) current.copy(properties = kept.properties, observationId = kept.base) else current
+      draftBase = feature.observationId to feature.properties
       loaded = feature
       val form = FormSchemas.forLayer(app, feature.layer)
       _state.update { it.copy(layerLabel = feature.layer.label, canAttach = feature.layer.attachmentsEnabled) }
@@ -145,8 +211,13 @@ class FeatureEditViewModel(
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
-      val back = restored?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-      if (back == null) {
+      val back = (restored ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      if (draftUnreadable) _state.update { it.copy(message = app.getString(R.string.edit_draft_unreadable)) }
+      if (kept != null && back != null) {
+        val changed = kept.schemaHash != null && kept.schemaHash != feature.layer.schemaHash
+        _state.update { it.copy(message = app.getString(if (changed) R.string.edit_resumed_changed_form else R.string.edit_resumed)) }
+      }
+      if (back == null && !draftUnreadable) {
         // A photo left over from an edit that was never saved is not this edit's.
         app.blobStore.deleteHeldFormPhotos(
           feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId,
@@ -304,6 +375,10 @@ class FeatureEditViewModel(
 
   /** True when the person has changed an answer or added a photo since the form opened. */
   fun isDirty(): Boolean = !closed && (
+    // A kept edit for a record the portal deleted: Back asks before it is thrown away.
+    deletedDraft != null ||
+    // An unreadable kept edit goes only after the person confirms.
+    draftUnreadable ||
     touched ||
       _state.value.snapshot.response != baseline ||
       _state.value.attachments.isNotEmpty() ||
@@ -600,7 +675,23 @@ class FeatureEditViewModel(
       persist(null)
       photoWatch?.cancel()
       blobWatch?.cancel()
+      // The person chose to throw away the edit held for a record the portal deleted: now it and its files go.
+      deletedDraft?.let { (account, key) ->
+        runCatching {
+          EditDrafts.keep(app.db, key, null)
+          EditDrafts.settle()
+          app.blobStore.deleteHeldFormPhotos(account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+          app.blobStore.deleteHeldAttachments(account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        }
+      }
       val feature = loaded
+      // An unreadable kept edit reaches here only after Back asked and the person confirmed: it goes with its files.
+      unreadableKey?.let { key ->
+        runCatching {
+          EditDrafts.keep(app.db, key, null)
+          EditDrafts.settle()
+        }
+      }
       if (feature != null) {
         runCatching {
           app.blobStore.deleteHeldFormPhotos(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
@@ -651,7 +742,14 @@ class FeatureEditViewModel(
             // update without them; and not apart from it, or a failed queue write
             // would leave the photos going up for a save that showed an error.
             val release: suspend () -> Unit = {
-              app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+              // With a kept edit that could not be read, files of the record held for it are not this edit's and stay held:
+              // only the files taken on this screen go, by their ids, never by reading the broken row.
+              if (!draftUnreadable) {
+                app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+              } else {
+                val taken = app.photoResults.photos.value.values.flatten().toSet() + _state.value.attachments
+                app.blobStore.releaseOnly(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId, taken)
+              }
             }
             // Photos alone change no property: they go up as attachments, with no update to queue.
             // A question that gets new photos carries the descriptors the form opened with, so what the portal holds
@@ -687,8 +785,11 @@ class FeatureEditViewModel(
                 ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }
               }
             }
+            saving = true
+            EditDrafts.settle()
             if (changed.isNotEmpty() || newFiles(out.blobs).isNotEmpty() || trimmed.isNotEmpty()) {
-              loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release)
+              // The kept edit is removed in the same write that queues the save, so closing the app between cannot bring it back.
+              loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release, draftKey = draftKey)
             } else {
               release()
               // Photos alone queue no update, so note them for Recent by hand: a failed upload still shows there.
@@ -704,6 +805,7 @@ class FeatureEditViewModel(
             }
             closed = true
             persist(null)
+            EditDrafts.settle()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()
@@ -711,6 +813,7 @@ class FeatureEditViewModel(
           }
         }
       } catch (t: Throwable) {
+        saving = false
         _state.update { it.copy(message = t.message ?: t.toString()) }
       } finally {
         _state.update { it.copy(busy = false) }
