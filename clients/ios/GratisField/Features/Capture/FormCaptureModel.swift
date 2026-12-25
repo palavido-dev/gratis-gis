@@ -796,7 +796,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // The photos may go now, in the step that queues the update: never before it is a choice, never after,
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
-            await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
+            // Beside a kept edit that could not be read, held files of the record are not this edit's to prune.
+            if !draftUnreadable { await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 })) }
             let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos, only: onlyThisScreen(newFiles))
             if changed.isEmpty && !addedAnswerPhotos {
                 // Photos alone queue no update; they go up as attachments of the record.
