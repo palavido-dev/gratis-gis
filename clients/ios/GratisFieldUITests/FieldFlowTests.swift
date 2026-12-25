@@ -62,7 +62,7 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 60), "the sign-in server question did not appear")
         shot("sign-in-question")
         alert.buttons["Cancel"].tap()
-        XCTAssertTrue(waitFor(field, 10), "Cancel should leave the person on the sign-in screen")
+        XCTAssertTrue(waitForSheet(field, "Cancel should leave the person on the sign-in screen"), "Cancel should leave the person on the sign-in screen")
         XCTAssertFalse(app.staticTexts["Fixture field survey"].exists)
         XCTAssertFalse(element("signin.error").exists, "Cancel should not show an error")
 
@@ -76,7 +76,7 @@ final class FieldFlowTests: FieldUITestCase {
     func testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap() {
         launchAndSignIn()
         openMap()
-        XCTAssertTrue(waitFor(app.buttons["Live"], 15), "the map should say it is live from the portal")
+        XCTAssertTrue(waitForSheet(app.buttons["Live"], "the map should say it is live from the portal"), "the map should say it is live from the portal")
         // The layer tiles are requested from the portal, not read from the phone.
         let tiles = FixtureHooks.requests().filter { $0.path.contains("/tile/") }
         XCTAssertFalse(tiles.isEmpty, "the live map never asked the portal for a tile")
@@ -88,12 +88,12 @@ final class FieldFlowTests: FieldUITestCase {
         openMap()
         app.buttons["More"].tap()
         let row = element("more.voice_points")
-        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
         row.tap()
         // One point layer starts the session; several ask which first.
         let pick = button(startingWith: "Sample points")
         if waitFor(pick, 3) { pick.tap() }
-        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        XCTAssertTrue(waitForSheet(element("voice.points.bar"), "the session bar did not appear"), "the session bar did not appear")
         startPointForm()
         // Name is required: a Submit with it empty is refused and the form stays open.
         let name = app.textFields.firstMatch
@@ -115,7 +115,7 @@ final class FieldFlowTests: FieldUITestCase {
         // Leave the menu by opening "Saved today" and closing it: a swipe does not close a sheet on an iPad.
         app.buttons["Saved today"].tap()
         let close = app.buttons["Close"].firstMatch
-        XCTAssertTrue(waitFor(close, 15), "the saved-today list did not open")
+        XCTAssertTrue(waitForSheet(close, "the saved-today list did not open"), "the saved-today list did not open")
         close.tap()
         // Both sheets must be gone before Stop is pressed: while one is up a press lands on its backdrop, not on Stop.
         let menuGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
@@ -138,12 +138,12 @@ final class FieldFlowTests: FieldUITestCase {
             openMap()
             app.buttons["More"].tap()
             let row = element("more.voice_points")
-            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points (\(outcome))")
+            XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points (\(outcome))"), "the More menu did not offer hands-free voice points (\(outcome))")
             row.tap()
             let pick = button(startingWith: "Sample points")
             if waitFor(pick, 3) { pick.tap() }
             let alert = app.alerts.firstMatch
-            XCTAssertTrue(waitFor(alert, 10), "tapping voice points ended in silence (\(outcome))")
+            XCTAssertTrue(waitForSheet(alert, "tapping voice points ended in silence (\(outcome))"), "tapping voice points ended in silence (\(outcome))")
             XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", words)).count > 0, "the message did not say what is wrong (\(outcome))")
             XCTAssertEqual(alert.buttons["Open settings"].exists, settings, "the Settings button for \(outcome)")
             XCTAssertFalse(element("voice.points.bar").exists, "a session started anyway (\(outcome))")
@@ -163,13 +163,13 @@ final class FieldFlowTests: FieldUITestCase {
             openMap()
             app.buttons["More"].tap()
             let row = element("more.voice_points")
-            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+            XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
             row.tap()
             let pick = button(startingWith: "Sample points")
             if waitFor(pick, 3) { pick.tap() }
-            XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+            XCTAssertTrue(waitForSheet(element("voice.points.bar"), "the session bar did not appear"), "the session bar did not appear")
             startPointForm()
-            XCTAssertTrue(waitFor(element("voice.stopped"), 15), "the form did not say that listening stopped")
+            XCTAssertTrue(waitForSheet(element("voice.stopped"), "the form did not say that listening stopped"), "the form did not say that listening stopped")
             let name = app.textFields.firstMatch
             if name.exists { enter("UI test point", into: name) }
             app.buttons["Submit"].tap()
@@ -188,18 +188,18 @@ final class FieldFlowTests: FieldUITestCase {
         openMap()
         app.buttons["More"].tap()
         let row = element("more.voice_points")
-        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
         row.tap()
         let pick = button(startingWith: "Sample points")
         if waitFor(pick, 3) { pick.tap() }
         let first = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(first, 10), "the location alert did not show")
+        XCTAssertTrue(waitForSheet(first, "the location alert did not show"), "the location alert did not show")
         // Give the stop time to arrive while that alert is still up.
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(first.staticTexts["Voice points stopped"].exists, "the stop replaced the location alert")
         first.buttons.firstMatch.tap()
         let stop = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(stop, 10), "the stop was lost behind the location alert")
+        XCTAssertTrue(waitForSheet(stop, "the stop was lost behind the location alert"), "the stop was lost behind the location alert")
         XCTAssertTrue(stop.staticTexts["Voice points stopped"].exists, "the alert after the location one did not say the session stopped")
         app.terminate()
     }
@@ -212,19 +212,19 @@ final class FieldFlowTests: FieldUITestCase {
         openMap()
         app.buttons["More"].tap()
         let row = element("more.voice_points")
-        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
         row.tap()
         let pick = button(startingWith: "Sample points")
         if waitFor(pick, 3) { pick.tap() }
-        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        XCTAssertTrue(waitForSheet(element("voice.points.bar"), "the session bar did not appear"), "the session bar did not appear")
         app.buttons["Layers"].tap()
         let close = element("layers.close")
-        XCTAssertTrue(waitFor(close, 10), "the Layers sheet did not open")
+        XCTAssertTrue(waitForSheet(close, "the Layers sheet did not open"), "the Layers sheet did not open")
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the stop was shown over the sheet")
         close.tap()
         let alert = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(alert, 15), "the stop was lost behind the sheet")
+        XCTAssertTrue(waitForSheet(alert, "the stop was lost behind the sheet"), "the stop was lost behind the sheet")
         XCTAssertTrue(alert.staticTexts["Voice points stopped"].exists, "the alert did not say the session stopped")
         app.terminate()
     }
@@ -236,16 +236,16 @@ final class FieldFlowTests: FieldUITestCase {
         launchAndSignIn()
         openMap()
         let list = element("map.list")
-        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        XCTAssertTrue(waitForSheet(list, "the map has no list button"), "the map has no list button")
         list.tap()
         let close = element("inview.close")
-        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        XCTAssertTrue(waitForSheet(close, "the list sheet did not open"), "the list sheet did not open")
         // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the alert was asked for from under the sheet")
         close.tap()
         let alert = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(alert, 15), "the location alert was lost: it was never shown after the sheet closed")
+        XCTAssertTrue(waitForSheet(alert, "the location alert was lost: it was never shown after the sheet closed"), "the location alert was lost: it was never shown after the sheet closed")
         app.terminate()
     }
 
@@ -258,27 +258,27 @@ final class FieldFlowTests: FieldUITestCase {
         openMap()
         app.buttons["More"].tap()
         let row = element("more.voice_points")
-        XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+        XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
         row.tap()
         let pick = button(startingWith: "Sample points")
         if waitFor(pick, 3) { pick.tap() }
-        XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+        XCTAssertTrue(waitForSheet(element("voice.points.bar"), "the session bar did not appear"), "the session bar did not appear")
         let list = element("map.list")
-        XCTAssertTrue(waitFor(list, 10), "the map has no list button")
+        XCTAssertTrue(waitForSheet(list, "the map has no list button"), "the map has no list button")
         list.tap()
         let close = element("inview.close")
-        XCTAssertTrue(waitFor(close, 10), "the list sheet did not open")
+        XCTAssertTrue(waitForSheet(close, "the list sheet did not open"), "the list sheet did not open")
         // My location sits under the list sheet on a phone, so the alert is asked for by the test mode as the sheet opens.
         // The stop arrives about a second and a half after the sheet opened.
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(app.alerts.firstMatch.exists, "an alert was shown over the sheet")
         close.tap()
         let first = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(first, 15), "neither alert was shown once the sheet was closed")
+        XCTAssertTrue(waitForSheet(first, "neither alert was shown once the sheet was closed"), "neither alert was shown once the sheet was closed")
         // Both have one button here (no Settings): the one on screen is answered, then the other must follow.
         first.buttons.firstMatch.tap()
         let second = app.alerts.firstMatch
-        XCTAssertTrue(waitFor(second, 15), "the second alert was lost")
+        XCTAssertTrue(waitForSheet(second, "the second alert was lost"), "the second alert was lost")
         app.terminate()
     }
 
@@ -312,7 +312,7 @@ final class FieldFlowTests: FieldUITestCase {
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(app.alerts.firstMatch.exists, "the stop message was shown over the details sheet")
         let close = app.buttons["Close"].firstMatch
-        XCTAssertTrue(waitFor(close, 10), "the details sheet has no Close button")
+        XCTAssertTrue(waitForSheet(close, "the details sheet has no Close button"), "the details sheet has no Close button")
         close.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(waitFor(alert, 20), "the stop message was lost on the way back from the visit form")
@@ -344,16 +344,16 @@ final class FieldFlowTests: FieldUITestCase {
         if handsFreeSession {
             app.buttons["More"].tap()
             let row = element("more.voice_points")
-            XCTAssertTrue(waitFor(row, 10), "the More menu did not offer hands-free voice points")
+            XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
             row.tap()
             let pick = button(startingWith: "Sample points")
             if waitFor(pick, 3) { pick.tap() }
-            XCTAssertTrue(waitFor(element("voice.points.bar"), 10), "the session bar did not appear")
+            XCTAssertTrue(waitForSheet(element("voice.points.bar"), "the session bar did not appear"), "the session bar did not appear")
         }
         // Centre the camera on the one point, so the tap goes where it is drawn.
         app.buttons["Layers"].tap()
         let zoom = app.buttons["Zoom to Sample points"]
-        XCTAssertTrue(waitFor(zoom, 10), "the Layers sheet has no zoom button for Sample points")
+        XCTAssertTrue(waitForSheet(zoom, "the Layers sheet has no zoom button for Sample points"), "the Layers sheet has no zoom button for Sample points")
         zoom.tap()
         sleep(5)
         shot("centred-on-point")
@@ -439,7 +439,7 @@ final class FieldFlowTests: FieldUITestCase {
         for _ in 0..<6 where !remove.exists { app.swipeUp() }
         XCTAssertTrue(waitFor(remove, 20, "the edit form does not list the stored files with a Remove"))
         // Listed with their Remove, but their names can still be on their way on a slow runner: wait for each.
-        XCTAssertTrue(waitFor(app.staticTexts["survey-1.pdf"], 15) && waitFor(app.staticTexts["survey-2.pdf"], 15), "the stored files are not listed by name")
+        XCTAssertTrue(waitForSheet(app.staticTexts["survey-1.pdf"], 15) && waitFor(app.staticTexts["survey-2.pdf"], "the stored files are not listed by name"), "the stored files are not listed by name")
         shot("stored-files-listed")
         // Keep leaves the file where it is.
         remove.tap()
@@ -613,7 +613,7 @@ final class FieldFlowTests: FieldUITestCase {
         openMap()
         app.buttons["Layers"].tap()
         let lines = app.switches["layers.switch.Sample lines"]
-        XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
+        XCTAssertTrue(waitForSheet(lines, "the Layers sheet has no switch for Sample lines"), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
         // Wait until the sheet has stopped moving and the row has a real frame, then tap the switch itself (the toggle
         // inside the row), so the tap lands on the knob and not on the row's label. A frame of zero height is a row that
@@ -649,13 +649,13 @@ final class FieldFlowTests: FieldUITestCase {
 
         app.buttons["More"].tap()
         let outbox = app.buttons["Outbox"]
-        XCTAssertTrue(waitFor(outbox, 10), "the More menu has no Outbox")
+        XCTAssertTrue(waitForSheet(outbox, "the More menu has no Outbox"), "the More menu has no Outbox")
         outbox.tap()
-        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 15), "the Outbox did not open")
+        XCTAssertTrue(waitForSheet(app.staticTexts["Nothing waiting"], "the Outbox did not open"), "the Outbox did not open")
         shot("outbox")
         app.buttons["Back"].firstMatch.tap()
 
-        XCTAssertTrue(waitFor(element("capture.add"), 15), "did not return to the map")
+        XCTAssertTrue(waitForSheet(element("capture.add"), "did not return to the map"), "did not return to the map")
         app.buttons["Layers"].tap()
         let after = app.switches["layers.switch.Sample lines"]
         XCTAssertTrue(waitFor(after, 10))
