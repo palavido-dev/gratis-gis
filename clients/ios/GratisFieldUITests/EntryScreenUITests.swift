@@ -37,8 +37,8 @@ final class EntryScreenUITests: FieldUITestCase {
         if !signOut.isHittable { shot("entry-sign-out-not-tappable") }
         XCTAssertTrue(signOut.isHittable, "Sign out was not tappable on the account page after 15 seconds")
         signOut.tap()
-        // The confirmation's own Sign out button, the second one on screen.
-        let confirm = app.buttons.matching(identifier: "Sign out").element(boundBy: 1)
+        // The confirmation's own Sign out button, looked up inside the dialog.
+        let confirm = app.sheets.buttons["Sign out"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the sign out confirmation did not open")
         confirm.tap()
 
