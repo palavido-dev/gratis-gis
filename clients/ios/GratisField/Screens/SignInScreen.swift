@@ -116,7 +116,7 @@ struct SignInScreen: View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text("signin_portal_url").font(FieldFont.label).foregroundStyle(.white.opacity(0.9))
             TextField("", text: Binding(get: { model.portalUrl.hasPrefix("https://") ? String(model.portalUrl.dropFirst(8)) : model.portalUrl }, set: model.setPortalUrl),
-                      prompt: Text("portal.example.org").foregroundStyle(.white.opacity(0.6)))
+                      prompt: Text("portal.example.org").foregroundColor(Color.white.opacity(0.6)))
                 .textContentType(.URL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)

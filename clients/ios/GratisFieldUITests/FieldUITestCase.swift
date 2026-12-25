@@ -129,7 +129,14 @@ class FieldUITestCase: XCTestCase {
             // After a relaunch the app has kept the address it was given, and typing again would add to it.
             // The field shows the address without its https://.
             let shown = field.value as? String
-            if shown != Self.portal && shown != Self.portal.replacingOccurrences(of: "https://", with: "") { enter(Self.portal, into: field) }
+            if shown != Self.portal && shown != Self.portal.replacingOccurrences(of: "https://", with: "") {
+                // Another address left there by an earlier step is cleared first, so the typing does not land on the end of it.
+                if let old = shown, !old.isEmpty, old != "portal.example.org" {
+                    field.tap()
+                    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+                }
+                enter(Self.portal, into: field)
+            }
         }
         if go.waitForExistence(timeout: 20) {
             if go.isHittable {
