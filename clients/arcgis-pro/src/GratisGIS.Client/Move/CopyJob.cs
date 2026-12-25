@@ -58,6 +58,7 @@ public sealed class CopyJobs
     /// <summary>Waits until the job succeeds. Throws <see cref="CopyJobFailedException"/> for a job that did not, and cancels the job when <paramref name="ct"/> is cancelled.</summary>
     public async Task<ImportJob> WaitAsync(ImportJob job, TimeSpan pollEvery, IProgress<(double Fraction, string Message)>? progress = null, CancellationToken ct = default)
     {
+        progress = SafeProgress<(double Fraction, string Message)>.Wrap(progress);
         var failures = 0;
         while (true)
         {

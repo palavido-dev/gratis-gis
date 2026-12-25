@@ -135,6 +135,7 @@ public sealed class ResumableUploader
 
     public async Task<StageResult> UploadAsync(string filePath, IProgress<UploadProgress>? progress = null, CancellationToken ct = default)
     {
+        progress = SafeProgress<UploadProgress>.Wrap(progress);
         var info = new FileInfo(filePath);
         if (!info.Exists) throw new FileNotFoundException("The file to upload is not there.", filePath);
         // The file's own SHA-256 is part of the key, so a file rewritten under the same name, size and time never

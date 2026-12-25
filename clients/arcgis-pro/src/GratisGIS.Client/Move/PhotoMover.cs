@@ -73,6 +73,7 @@ public sealed class PhotoMover
 
     public async Task<PhotoResult> RunAsync(PhotoRequest req, IAttachmentSource source, IProgress<(double Fraction, string Message)>? progress = null, CancellationToken ct = default)
     {
+        progress = SafeProgress<(double Fraction, string Message)>.Wrap(progress);
         progress?.Report((0, "Reading the files on the portal"));
         var state = await _move.GetAsync(req.ItemId, req.LayerId, ct).ConfigureAwait(false);
         var jobs = MoveRuns.CurrentMoveJobs(state.History.Select(h => new MoveStepInfo(h.State, h.From, h.CopyJobId)).ToList(), req.CopyJobId);
