@@ -1058,7 +1058,7 @@ jobs:
   android-emulator:
     name: Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     needs: changes
     if: needs.changes.outputs.android == 'true'
     permissions:
