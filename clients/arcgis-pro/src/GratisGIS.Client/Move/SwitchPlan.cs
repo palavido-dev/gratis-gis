@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+namespace GratisGIS.Client.Move;
+
+// ====================================================================================================
+// The switch and switching back, as a plan and text only. Nothing here repoints a layer, writes to a
+// database or calls the portal: the screens read the plan, show its words and ask. The repoint itself
+// is Pro work and is built later, on the PC.
+// ====================================================================================================
+
+/// <summary>Whether the source was hashed again right before the switch, and what it showed.</summary>
+public enum SourceRecheck { NotRun, Unchanged, Changed }
+
+/// <summary>What people changed in the GratisGIS copy since the move, from the portal's own history (counts only). Unknown counts are never zero.</summary>
+public sealed record EditsSinceMove(bool Known, long Edited, long Added, long Deleted, long AttachmentEdits, long ChildRecordEdits)
+{
+    public static EditsSinceMove Unknown { get; } = new(false, 0, 0, 0, 0, 0);
+    public static EditsSinceMove None { get; } = new(true, 0, 0, 0, 0, 0);
+    /// <summary>True only when the counts are known and every one is zero.</summary>
+    public bool IsNone => Known && Edited == 0 && Added == 0 && Deleted == 0 && AttachmentEdits == 0 && ChildRecordEdits == 0;
+}
+
+/// <summary>What the switch plan needs to know. Everything not known counts against the switch.</summary>
+public sealed record SwitchInputs(
+    string LayerName,
+    MoveState? State,
+    bool DbaConfirmedReadOnly,
+    SourceRecheck Recheck,
+    bool OldConnectionRecorded,
+    int OtherMapsWithTheSameLayer);
+
+public enum SwitchStepKind { RecordOldConnection, Repoint, RecordSwitched, ShowRetirementChecklist, ExportChanges, TypedConfirmation }
+
+public sealed record SwitchStep(SwitchStepKind Kind, string Text);
+
+/// <summary>The plan for one switch or one switch back. <see cref="Blocks"/> are plain reasons it cannot go ahead; when there are none, <see cref="Steps"/> is what would happen, in order.</summary>
+public sealed record SwitchPlan(
+    bool Allowed,
+    IReadOnlyList<string> Blocks,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<SwitchStep> Steps,
+    string Summary,
+    string? TypedConfirmationPhrase = null,
+    bool ExportChangesFirst = false,
+    bool OfferCopyAgain = false)
+{
+    /// <summary>True when the typed words match the phrase the plan asks for (spaces at the ends and letter case do not matter).</summary>
+    public bool TypedConfirmationOk(string? typed) =>
+        TypedConfirmationPhrase is null || string.Equals((typed ?? "").Trim(), TypedConfirmationPhrase, StringComparison.OrdinalIgnoreCase);
+}
+
+public static class SwitchPlans
+{
+    /// <summary>The words the person types to switch back over edits made since the move.</summary>
+    public const string SwitchBackPhrase = "SWITCH BACK";
+
+    /// <summary>The plan for switching a verified layer to the GratisGIS copy in this map.</summary>
+    public static SwitchPlan ForSwitch(SwitchInputs i)
+    {
+        var blocks = new List<string>();
+        var warnings = new List<string>();
+        var offerCopyAgain = false;
+
+        if (i.State != MoveState.Verified)
+        {
+            blocks.Add(i.State switch
+            {
+                null => $"{i.LayerName} has not been copied yet, so there is nothing to switch to.",
+                MoveState.Copying => $"{i.LayerName} is still being copied. A layer in that state is incomplete and is never switched.",
+                MoveState.Copied => $"{i.LayerName} is copied but not checked yet. Check it first; nothing switches until every row has been compared.",
+                MoveState.Switched => $"{i.LayerName} was already switched to GratisGIS.",
+                MoveState.SwitchedBack => $"{i.LayerName} was switched back. Copy and check it again before switching.",
+                MoveState.Abandoned => $"{i.LayerName} was abandoned. Copy and check it again before switching.",
+                _ => $"{i.LayerName} cannot be switched from here.",
+            });
+        }
+        if (!i.DbaConfirmedReadOnly)
+            blocks.Add("Confirm that your database administrator has made the SDE layer read-only. Until then other projects, services and scripts can still edit SDE, and their edits never reach GratisGIS.");
+        switch (i.Recheck)
+        {
+            case SourceRecheck.NotRun:
+                blocks.Add("The source has not been checked again just before the switch. It is checked right before, so a late edit is not lost.");
+                break;
+            case SourceRecheck.Changed:
+                blocks.Add("The source changed after it was copied. Copy it again, check it, and then switch.");
+                offerCopyAgain = true;
+                break;
+        }
+        if (!i.OldConnectionRecorded)
+            blocks.Add("The layer's old connection has not been saved yet. It is saved first, so the switch can be undone.");
+
+        if (i.OtherMapsWithTheSameLayer > 0)
+            warnings.Add(i.OtherMapsWithTheSameLayer == 1
+                ? "One other map in this project holds the same SDE layer. It is listed so you can choose whether it is switched too."
+                : $"{i.OtherMapsWithTheSameLayer} other maps in this project hold the same SDE layer. They are listed so you can choose which are switched too.");
+
+        var steps = new List<SwitchStep>
+        {
+            new(SwitchStepKind.RecordOldConnection, "Save the layer's old connection: its data source, the version it read and its own definition query. It is kept in the project folder and on the portal item."),
+            new(SwitchStepKind.Repoint, $"Point {i.LayerName} at the GratisGIS copy in this map. Its pop-up, symbols and labels stay. The project changes, the database does not."),
+            new(SwitchStepKind.RecordSwitched, "Record the switch on the portal."),
+            new(SwitchStepKind.ShowRetirementChecklist, "Show the retirement checklist for your database administrator."),
+        };
+
+        var allowed = blocks.Count == 0;
+        var summary = allowed
+            ? $"Use the GratisGIS copy of {i.LayerName} in this map. Your SDE data has not been changed."
+            : $"{i.LayerName} cannot be switched yet.";
+        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, OfferCopyAgain: offerCopyAgain);
+    }
+
+    /// <summary>
+    /// The plan for switching back to SDE. It is only a repoint in the project: nothing is written to either database.
+    /// With edits made in GratisGIS since the move (or counts that are not known) the person must type <see cref="SwitchBackPhrase"/>
+    /// and the changes are exported to a file geodatabase first.
+    /// </summary>
+    public static SwitchPlan ForSwitchBack(string layerName, MoveState? state, EditsSinceMove edits, bool oldSourceCanBeOpened, string? retiredOn, DateTimeOffset movedAt)
+    {
+        var blocks = new List<string>();
+        if (state != MoveState.Switched)
+            blocks.Add($"{layerName} is not switched to GratisGIS, so there is nothing to switch back.");
+        if (!oldSourceCanBeOpened)
+            blocks.Add(retiredOn is { Length: > 0 }
+                ? $"The SDE layer was retired on {retiredOn}, so it cannot be switched back to."
+                : "The old SDE connection cannot be opened, so the layer cannot be switched back to it.");
+
+        var since = movedAt.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture);
+        string summary;
+        string? phrase = null;
+        var export = false;
+        var warnings = new List<string>();
+        if (edits.IsNone)
+        {
+            summary = $"Nobody edited the GratisGIS copy of {layerName} since {since}, so switching back loses nothing.";
+        }
+        else
+        {
+            phrase = SwitchBackPhrase;
+            export = true;
+            summary = edits.Known
+                ? $"You are switching back to the SDE layer. People who edited the GratisGIS copy since {since} made {N(edits.Edited)} edits, added {N(edits.Added)} and deleted {N(edits.Deleted)} features"
+                  + (edits.AttachmentEdits > 0 ? $", and changed {N(edits.AttachmentEdits)} attachments" : "")
+                  + (edits.ChildRecordEdits > 0 ? $" and {N(edits.ChildRecordEdits)} related records" : "")
+                  + ". Those edits stay in GratisGIS and will not appear in SDE. The add-in has not changed SDE. If you switch back and edit there, the two copies will differ."
+                : $"You are switching back to the SDE layer. The add-in could not count the edits made to the GratisGIS copy since {since}, so it assumes there are some. Any such edits stay in GratisGIS and will not appear in SDE. If you switch back and edit there, the two copies will differ.";
+            warnings.Add("A file geodatabase with the changes since the move is made first, so your database administrator can load them if they are needed.");
+        }
+        warnings.Add("A frozen SDE layer stays read-only until your database administrator opens it again.");
+
+        var steps = new List<SwitchStep>();
+        if (export) steps.Add(new(SwitchStepKind.ExportChanges, "Export the changes made in GratisGIS since the move to a file geodatabase."));
+        if (phrase is not null) steps.Add(new(SwitchStepKind.TypedConfirmation, $"Type {phrase} to confirm."));
+        steps.Add(new(SwitchStepKind.Repoint, $"Point {layerName} back at its old SDE connection. The project changes, neither database does."));
+        steps.Add(new(SwitchStepKind.RecordSwitched, "Record on the portal that the layer was switched back."));
+
+        var allowed = blocks.Count == 0;
+        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, phrase, export);
+    }
+
+    private static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The list for the database administrator, shown after a switch. The add-in never changes SDE; every line is theirs to do.</summary>
+    public static IReadOnlyList<string> RetirementChecklist(string layerName, bool hasVersions)
+    {
+        var l = new List<string>
+        {
+            $"Your SDE data for {layerName} has not been changed by the add-in. To retire it, your database administrator does the following, in this order.",
+            "1. Make the SDE layer read-only. Until then other projects, services and scripts can still edit it, and their edits never reach GratisGIS.",
+            "2. Check that no other project, web service or script still uses the SDE layer.",
+            "3. Rename the SDE layer so anything still using it fails loudly instead of quietly editing old data.",
+            "4. Wait for the period your organization chose, then delete it. Keep a backup until then.",
+        };
+        if (hasVersions)
+            l.Add("Versions in SDE are not copied. Keep them until the waiting period ends.");
+        l.Add("To go back before step 3, switch the layer back in the add-in. That only changes the Pro project.");
+        return l;
+    }
+}
