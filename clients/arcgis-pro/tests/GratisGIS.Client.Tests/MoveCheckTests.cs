@@ -37,12 +37,12 @@ public class MoveCheckTests
     }
 
     [Fact]
-    public void ADefinitionQueryNoneReadIsClearAndOneThatIsSetIsWarned()
+    public void ADefinitionQueryNoneReadIsClearAndOneThatIsSetStops()
     {
-        Assert.DoesNotContain("definition-query", Codes(Ev(Clean() with { DefinitionQuery = "  " }), Severity.Warning));
+        Assert.DoesNotContain("definition-query", Codes(Ev(Clean() with { DefinitionQuery = "  " }), Severity.Stop));
         var r = Ev(Clean() with { DefinitionQuery = "STATUS = 'Open'" });
-        Assert.True(r.Ready);
-        Assert.Contains("definition-query", Codes(r, Severity.Warning));
+        Assert.False(r.Ready);
+        Assert.Contains("definition-query", Codes(r, Severity.Stop));
     }
 
     [Fact]
