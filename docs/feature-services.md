@@ -211,8 +211,12 @@ The byte layout is the row hash spec; the shared test cases are in `packages/sha
 move (the rows whose shape hashes differ, which the add-in then compares vertex by vertex). Read only. The caller needs the same
 access as for the row hashes: the whole layer, so a share limited to an area or to the caller's own rows is refused.
 
-- The shapes are not rounded or simplified: 15 decimal places, in WGS84 (`coordinateSystem: "EPSG:4326"`, `decimals: 15`,
-  `simplified: false`). A caller that gets anything else treats the shape as not comparable.
+- The shapes are not simplified. Coordinates are written to 15 decimal places, in WGS84 (`coordinateSystem: "EPSG:4326"`, `decimals: 15`,
+  `simplified: false`), which is within 6e-11 m of the stored value but not always bit for bit. A caller that gets anything else treats the
+  shape as not comparable.
+- The answer is bounded. A shape larger than 16 MiB (two dimensional binary form) is `tooLarge: true` with `geometry: null`, and the caller
+  treats the row as not comparable. Shapes are sent in id order until a call holds 16 MiB; the rest are `notSent: true` with
+  `geometry: null`, and the caller asks for them again in a smaller call. The first shape that fits is always sent. For both, `hasShape` is true.
 - A row that is not live is `found: false`. A stored shape with Z or M values is given in two dimensions with `hasZ` or `hasM` true,
   so the caller can refuse it instead of comparing without them.
 - `asOf` (an RFC 3339 time) reads the layer as it was then; the default is now. `syncVersion` is the layer's version.

@@ -1207,6 +1207,9 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  */
 /** The most shape bytes one row hash page carries before it stops and hands back a cursor. */
 const HASH_PAGE_WKB_BYTES = 32 * 1024 * 1024;
+/** The row shapes read: the shapes of one call, and one shape, in bytes of two dimensional binary (GeoJSON at 15 places is about 2.5 times as large). */
+const SHAPES_BATCH_WKB_BYTES = 16 * 1024 * 1024;
+const SHAPES_ONE_WKB_BYTES = 16 * 1024 * 1024;
 
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
@@ -3899,34 +3902,60 @@ export class DataLayerEngine {
 
   /**
    * The shapes of a few named rows, for the move's shape check, read at full double precision: each entity's latest version at `asOf`, the
-   * two dimensional shape as GeoJSON with 15 decimal places (nothing is simplified or snapped), and whether the stored shape has Z or M values
-   * (PostGIS zm flag: 0 none, 1 M, 2 Z, 3 both). An entity that is not live (no version, or its latest is a delete) is left out of the answer. Read
-   * only. The caller has already checked that the person may read every row of the layer.
+   * two dimensional shape as GeoJSON with 15 decimal places (nothing is simplified or snapped; 15 places is within 6e-11 m of the stored
+   * value, which is not always bit for bit), and whether the stored shape has Z or M values (PostGIS zm flag: 0 none, 1 M, 2 Z, 3 both). An
+   * entity that is not live (no version, or its latest is a delete) is left out of the answer. Read only. The caller has already checked that
+   * the person may read every row of the layer.
+   *
+   * The answer is bounded, so a few huge polygons cannot take the server down. A shape whose two dimensional binary form is larger than
+   * `maxShapeBytes` is answered with `tooLarge` and no geometry. Shapes are added in id order until their binary sizes pass `maxBatchBytes`;
+   * the rest are answered with `notSent` and no geometry, and the caller asks for them again in a smaller call. The first shape that fits
+   * always comes, so asking again always makes progress. The text is only built for the shapes that are sent.
    */
   async readShapes(args: {
     itemId: string;
     layerId: string;
     ids: string[];
     asOf: Date;
-  }): Promise<Array<{ id: string; geometry: string | null; zmFlag: number | null }>> {
+    maxBatchBytes?: number;
+    maxShapeBytes?: number;
+  }): Promise<Array<{ id: string; geometry: string | null; zmFlag: number | null; tooLarge: boolean; notSent: boolean }>> {
     const scope = this.scope(args.itemId, args.layerId);
+    const batchCap = Math.max(1, Math.floor(args.maxBatchBytes ?? SHAPES_BATCH_WKB_BYTES));
+    const shapeCap = Math.max(1, Math.floor(args.maxShapeBytes ?? SHAPES_ONE_WKB_BYTES));
     const rows = await this.prisma.$queryRaw<
-      Array<{ entity: string; kind: string; g: string | null; zm: number | null }>
+      Array<{ entity: string; kind: string; g: string | null; zm: number | null; too_large: boolean; not_sent: boolean }>
     >`
-      SELECT s.entity::text AS entity, s.kind,
-             CASE WHEN s.geom IS NULL THEN NULL ELSE ST_AsGeoJSON(ST_Force2D(s.geom), 15)::text END AS g,
-             CASE WHEN s.geom IS NULL THEN NULL ELSE ST_Zmflag(s.geom)::int END AS zm
-      FROM (
+      WITH heads AS (
         SELECT DISTINCT ON (entity) entity, kind, geom
         FROM observation
         WHERE scope = ${scope}
           AND valid_from <= ${args.asOf}
           AND entity = ANY(${args.ids}::uuid[])
         ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
-      ) s
-      ORDER BY s.entity
+      ),
+      sized AS (
+        SELECT h.*,
+               CASE WHEN h.geom IS NULL THEN 0 ELSE octet_length(ST_AsBinary(ST_Force2D(h.geom))) END AS len
+        FROM heads h
+      ),
+      running AS (
+        SELECT s.*,
+               SUM(CASE WHEN s.len <= ${shapeCap} THEN s.len ELSE 0 END) OVER (ORDER BY s.entity) AS used
+        FROM sized s
+      )
+      SELECT r.entity::text AS entity, r.kind,
+             CASE WHEN r.geom IS NULL OR r.len > ${shapeCap} OR (r.used > ${batchCap} AND r.used - r.len > 0) THEN NULL
+                  ELSE ST_AsGeoJSON(ST_Force2D(r.geom), 15)::text END AS g,
+             CASE WHEN r.geom IS NULL THEN NULL ELSE ST_Zmflag(r.geom)::int END AS zm,
+             (r.geom IS NOT NULL AND r.len > ${shapeCap}) AS too_large,
+             (r.geom IS NOT NULL AND r.len <= ${shapeCap} AND r.used > ${batchCap} AND r.used - r.len > 0) AS not_sent
+      FROM running r
+      ORDER BY r.entity
     `;
-    return rows.filter((r) => r.kind !== 'delete').map((r) => ({ id: r.entity, geometry: r.g, zmFlag: r.zm }));
+    return rows
+      .filter((r) => r.kind !== 'delete')
+      .map((r) => ({ id: r.entity, geometry: r.g, zmFlag: r.zm, tooLarge: r.too_large, notSent: r.not_sent }));
   }
 
   /**

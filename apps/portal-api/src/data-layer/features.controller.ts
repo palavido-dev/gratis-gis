@@ -1184,12 +1184,15 @@ export class DataLayerFeaturesController {
       simplified: false,
       shapes: ids.map((id) => {
         const f = byId.get(id.toLowerCase());
-        if (!f) return { id, found: false, hasShape: false, hasZ: false, hasM: false, geometry: null };
+        if (!f) return { id, found: false, hasShape: false, hasZ: false, hasM: false, tooLarge: false, notSent: false, geometry: null };
         const zm = f.zmFlag ?? 0;
         return {
           id: f.id,
           found: true,
-          hasShape: f.geometry !== null,
+          // A shape that was not sent (too large, or the call was full) still exists: hasShape says so, geometry is null.
+          hasShape: f.geometry !== null || f.tooLarge || f.notSent,
+          tooLarge: f.tooLarge,
+          notSent: f.notSent,
           hasZ: zm === 2 || zm === 3,
           hasM: zm === 1 || zm === 3,
           geometry: f.geometry === null ? null : (JSON.parse(f.geometry) as unknown),

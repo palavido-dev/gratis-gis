@@ -9,8 +9,8 @@ const ID1 = '51000000-0000-4000-8000-000000000001';
 const ID2 = '51000000-0000-4000-8000-000000000002';
 const ID3 = '51000000-0000-4000-8000-000000000003';
 
-function make(access: { geoLimit?: unknown; rowScope?: string; isTable?: boolean } = {}, found: Array<{ id: string; geometry: string | null; zmFlag: number | null }> = []) {
-  const readShapes = jest.fn(async () => found);
+function make(access: { geoLimit?: unknown; rowScope?: string; isTable?: boolean } = {}, found: Array<{ id: string; geometry: string | null; zmFlag: number | null; tooLarge?: boolean; notSent?: boolean }> = []) {
+  const readShapes = jest.fn(async () => found.map((f) => ({ tooLarge: false, notSent: false, ...f })));
   const c = Object.create(DataLayerFeaturesController.prototype) as DataLayerFeaturesController;
   const bag = c as unknown as Record<string, unknown>;
   bag['assertV3Layer'] = jest.fn(async () => ({ geoLimit: null, rowScope: 'all', isTable: false, layer: { syncVersion: 7 }, ...access }));
@@ -49,6 +49,16 @@ describe('the row shapes route', () => {
     expect(a.shapes[1]).toMatchObject({ found: true, hasShape: true, hasZ: false, hasM: false });
     expect((a.shapes[1]!.geometry as { coordinates: number[] }).coordinates[0]).toBe(1.123456789012345);
     expect(a.shapes[2]).toMatchObject({ hasZ: true, hasM: true });
+  });
+
+  it('says a shape that is too large or was not sent still exists, with no geometry', async () => {
+    const { c } = make({}, [
+      { id: ID1, geometry: null, zmFlag: 0, tooLarge: true },
+      { id: ID2, geometry: null, zmFlag: 0, notSent: true },
+    ]);
+    const a = await c.rowShapes(user, 'item', 'lyr', `${ID1},${ID2}`);
+    expect(a.shapes[0]).toMatchObject({ found: true, hasShape: true, tooLarge: true, notSent: false, geometry: null });
+    expect(a.shapes[1]).toMatchObject({ found: true, hasShape: true, tooLarge: false, notSent: true, geometry: null });
   });
 
   it('says found with no shape for a row that has none', async () => {
