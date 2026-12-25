@@ -6,6 +6,7 @@ jest.mock('node:dns/promises', () => ({
   lookup: jest.fn(async () => ({ address: '151.101.1.1', family: 4 })),
 }));
 
+import type { ExportAgoMessage } from '@gratis-gis/shared-types';
 import { Readable } from 'node:stream';
 import { randomBytes } from 'node:crypto';
 
@@ -27,6 +28,8 @@ beforeAll(() => {
 });
 
 // ------------------------------------------------------------ conversion
+
+const messageText = (messages: ExportAgoMessage[]): string => messages.map((m) => m.text).join(' ');
 
 describe('esri conversion', () => {
   it('turns polygon rings the way Esri wants: outer clockwise, holes counter-clockwise', () => {
@@ -94,7 +97,7 @@ describe('esri conversion', () => {
     expect(byName['seen']!.field.type).toBe('esriFieldTypeDate');
     expect(byName['tags']!.field.type).toBe('esriFieldTypeString');
     expect((byName['kind']!.field.domain as { type: string }).type).toBe('codedValue');
-    expect(plan.notes.join(' ')).toMatch(/several choices/);
+    expect(messageText(plan.notes)).toMatch(/several choices/);
     expect(esriFieldName('1abc', new Set())).toBe('f_1abc');
   });
 
@@ -113,7 +116,7 @@ describe('esri conversion', () => {
     expect(by['cond']!.domain).toMatchObject({ type: 'codedValue', codedValues: [{ name: 'Good', code: 'g' }, { name: 'p', code: 'p' }] });
     expect(by['gone']!.domain).toBeUndefined();
     expect(by['empty']!.domain).toBeUndefined();
-    expect(plan.notes.filter((n) => /shared list item/.test(n))).toHaveLength(2);
+    expect(plan.notes.filter((n) => /shared list item/.test(n.text))).toHaveLength(2);
   });
 
   it('drops a fractional-code list on a whole-number field, counts values outside a list, and warns about a very long list', () => {
@@ -131,14 +134,14 @@ describe('esri conversion', () => {
     const by = Object.fromEntries(plan.fields.map((x) => [x.source, x.field]));
     expect(by['whole']!.domain).toBeUndefined();
     expect(by['long']!.domain).toBeDefined();
-    expect(plan.notes.join(' ')).toMatch(/not whole numbers/);
-    expect(plan.notes.join(' ')).toMatch(/1001 entries/);
+    expect(messageText(plan.notes)).toMatch(/not whole numbers/);
+    expect(messageText(plan.notes)).toMatch(/1001 entries/);
     const stats = newConvertStats();
     for (const grade of ['a', 'b', 'z', null]) {
       toEsriFeature({ type: 'Feature', id: 'x', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { grade } } as never, plan, stats);
     }
     expect(stats.notInList.get('grade')).toBe(2);
-    expect(statNotes(stats, (t) => t).join(' ')).toMatch(/2 value\(s\) of "grade" are not in its pick list/);
+    expect(messageText(statNotes(stats, (t) => t))).toMatch(/2 value\(s\) of "grade" are not in its pick list/);
   });
 
   it('writes a field description the way Map Viewer keeps it', () => {
@@ -179,7 +182,7 @@ describe('esri conversion', () => {
     const f = plan.fields[0]!.field;
     expect(f.domain).toBeUndefined();
     expect(f.description).toBe('Choices: r = Root damage; b = Broken limb');
-    expect(plan.notes.join(' ')).toMatch(/listed in the field description/);
+    expect(messageText(plan.notes)).toMatch(/listed in the field description/);
   });
 
   it('cuts long text and blanks out-of-range integers, and counts both', () => {
@@ -545,7 +548,7 @@ describe('export to ArcGIS against the fixture server', () => {
     expect(plan.files[0]).toMatchObject({ title: 'Manual', status: 'create' });
     expect(plan.totals).toMatchObject({ layerItems: 1, features: 5, attachments: 1, files: 1 });
     // The map item is named as not sent, not dropped quietly.
-    expect(plan.notSent).toEqual([{ type: 'map', count: 1, reason: expect.stringMatching(/not selected/) }]);
+    expect(plan.notSent).toEqual([{ type: 'map', count: 1, reason: expect.objectContaining({ text: expect.stringMatching(/not selected/) }) }]);
   });
 
   it('counts match per layer after a run, with attachments and the file', async () => {
@@ -577,7 +580,7 @@ describe('export to ArcGIS against the fixture server', () => {
     ago.log.length = 0;
     const second = await run();
     expect(second.sent).toEqual([]);
-    expect(second.skipped.map((s) => s.reason)).toEqual(['Already sent and unchanged.', 'Already sent and unchanged.']);
+    expect(second.skipped.map((s) => s.reason.text)).toEqual(['Already sent and unchanged.', 'Already sent and unchanged.']);
     expect(writes()).toHaveLength(0);
     expect(ago.services.size).toBe(1);
   });
@@ -587,7 +590,7 @@ describe('export to ArcGIS against the fixture server', () => {
     mem.layers.get(`${LAYER_ITEM}:main`)!.push(feature('f4', { name: 'H4', psi: 40 }, [-103, 43]));
     ago.log.length = 0;
     const skipped = await run();
-    expect(skipped.skipped[0]!.reason).toMatch(/changed since/);
+    expect(skipped.skipped[0]!.reason.text).toMatch(/changed since/);
     expect(writes()).toHaveLength(0);
 
     const planned = await planExport({ orgId: ORG, source: mem.source(), selection: { ...SELECTION, onChanged: 'replace' }, store: mem.store(), client });
@@ -608,7 +611,7 @@ describe('export to ArcGIS against the fixture server', () => {
     const it = mem.items[0]!;
     (it.data as { layers: Array<{ fields: unknown[] }> }).layers[0]!.fields.push({ name: 'extra', label: 'Extra', type: 'string', nullable: true });
     const res = await run({ ...SELECTION, onChanged: 'replace' });
-    expect(res.skipped[0]!.reason).toMatch(/fields changed/);
+    expect(res.skipped[0]!.reason.text).toMatch(/fields changed/);
   });
 
   it('an interrupted replace refills the same ArcGIS item instead of deleting it', async () => {
@@ -652,7 +655,7 @@ describe('export to ArcGIS against the fixture server', () => {
       cancelled: async () => false,
     });
     expect(res.sent.map((s) => s.title)).toEqual(['Manual']);
-    expect(res.notes.join(' ')).toMatch(/Hydrants.*added after the dry run/);
+    expect(messageText(res.notes)).toMatch(/Hydrants.*added after the dry run/);
   });
 
   it('rebuilds a layer an earlier run left half done, without a second copy', async () => {
@@ -724,7 +727,7 @@ describe('export to ArcGIS against the fixture server', () => {
       cancelled: async () => ++calls > 1,
     });
     expect(result.sent.map((s) => s.title)).toEqual(['Hydrants']);
-    expect(result.notes.join(' ')).toMatch(/cancelled/);
+    expect(messageText(result.notes)).toMatch(/cancelled/);
   });
 
   it('refuses a service address on a server the portal does not list, and cleans up', async () => {
@@ -758,7 +761,7 @@ describe('export to ArcGIS against the fixture server', () => {
     mem.objects.set(`item-file/o/${ORG}/bin`, Buffer.from('x'));
     const plan = await planExport({ orgId: ORG, source: mem.source(), selection: SELECTION, store: mem.store(), client });
     expect(plan.files.filter((f) => f.status === 'blocked').map((f) => f.title).sort()).toEqual(['Binary', 'Other org']);
-    expect(plan.warnings.join(' ')).toMatch(/not stored where files are kept/);
+    expect(messageText(plan.warnings)).toMatch(/not stored where files are kept/);
     const res = await run();
     expect(res.sent.filter((s) => s.kind === 'file')).toHaveLength(1);
   });
@@ -852,10 +855,10 @@ describe('web maps, groups and sharing', () => {
     expect(ago.log.slice(before).filter((r) => /addItem|createGroup|share|createService/.test(r.path))).toHaveLength(0);
     expect(p.webMaps).toHaveLength(1);
     expect(p.webMaps[0]).toMatchObject({ title: 'A map', status: 'create', layers: 2 });
-    expect(p.webMaps[0]!.notes.join(' ')).toMatch(/labels/);
+    expect(messageText(p.webMaps[0]!.notes)).toMatch(/labels/i);
     expect(p.groups).toEqual([expect.objectContaining({ title: 'Field crew', status: 'create' })]);
     expect(p.sharing).toMatchObject({ org: 2, groupShares: 1 });
-    expect(p.sharing!.notes.join(' ')).toMatch(/not with everyone/);
+    expect(messageText(p.sharing!.notes)).toMatch(/not with everyone/);
     // Maps and groups are no longer in the not-sent list.
     expect(p.notSent.map((n) => n.type)).not.toContain('map');
     expect(p.notSent.map((n) => n.type)).not.toContain('group');
@@ -883,7 +886,7 @@ describe('web maps, groups and sharing', () => {
     const sg = made.doc.initialState.viewpoint.targetGeometry;
     expect((sg.xmax - sg.xmin) / 1000).toBeCloseTo((Math.round(591657550.5 / 32) * 0.0254) / 96, 6);
     // Labels are named as not carried over.
-    expect(r.notes.join(' ')).toMatch(/Hydrants: labels not carried over/);
+    expect(messageText(r.notes)).toMatch(/Hydrants: Labels are not carried over/);
     expect(r.sent.map((s) => s.kind).sort()).toEqual(['feature_layer', 'file', 'group', 'web_map']);
   });
 
@@ -891,7 +894,7 @@ describe('web maps, groups and sharing', () => {
     const r = await run({ ...ALL, excludeItemIds: [LAYER_ITEM] });
     const layers = sentMap()!.doc.operationalLayers as Array<Record<string, any>>;
     expect(layers.map((l) => l.title)).toEqual(['Outside data']);
-    expect(r.notes.join(' ')).toMatch(/Hydrants: its data layer "Hydrants" was not sent/);
+    expect(messageText(r.notes)).toMatch(/Hydrants: Its data layer "Hydrants" was not sent/);
   });
 
   it('makes no web map when none of its layers could be sent', async () => {
@@ -900,7 +903,7 @@ describe('web maps, groups and sharing', () => {
     expect(p.webMaps[0]!.status).toBe('blocked');
     const r = await run({ ...ALL, categories: ['web_maps'] });
     expect(sentMap()).toBeNull();
-    expect(r.skipped[0]).toMatchObject({ kind: 'web_map', reason: expect.stringMatching(/nothing to show/) });
+    expect(r.skipped[0]).toMatchObject({ kind: 'web_map', reason: expect.objectContaining({ text: expect.stringMatching(/nothing to show/) }) });
   });
 
   it('runs again without doing it twice, and only updates a changed map when asked', async () => {
@@ -911,11 +914,11 @@ describe('web maps, groups and sharing', () => {
     const second = await run();
     expect(adds()).toBe(first);
     expect(ago.groups.size).toBe(groupsMade);
-    expect(second.skipped.filter((s) => s.kind === 'web_map' || s.kind === 'group').map((s) => s.reason)).toEqual(['Already sent and unchanged.', 'Already sent and unchanged.']);
+    expect(second.skipped.filter((s) => s.kind === 'web_map' || s.kind === 'group').map((s) => s.reason.text)).toEqual(['Already sent and unchanged.', 'Already sent and unchanged.']);
 
     mem.items.find((i) => i.id === MAP_ITEM)!.title = 'Renamed map';
     const skip = await run();
-    expect(skip.skipped.find((s) => s.kind === 'web_map')!.reason).toMatch(/left as it is/);
+    expect(skip.skipped.find((s) => s.kind === 'web_map')!.reason.text).toMatch(/left as it is/);
     expect(sentMap()!.item.title).toBe('A map');
 
     const replace = await run({ ...ALL, onChanged: 'replace' });
@@ -937,8 +940,8 @@ describe('web maps, groups and sharing', () => {
     expect(file.org).toBe(true);
     expect(file.groups).toEqual([]);
     expect(ago.calls('/share').every((c) => c.params.everyone === 'false')).toBe(true);
-    expect(r.notes.join(' ')).toMatch(/1 item\(s\) are public here/);
-    expect(r.notes.join(' ')).toMatch(/only you as a member/);
+    expect(messageText(r.notes)).toMatch(/1 item\(s\) are public here/);
+    expect(messageText(r.notes)).toMatch(/only you as a member/);
   });
 
   it('takes a group off an item when the share was removed here, and says what it cannot undo', async () => {
@@ -952,18 +955,18 @@ describe('web maps, groups and sharing', () => {
     layer.shares = [];
     layer.access = 'private';
     const planned = await plan();
-    expect(planned.sharing!.notes.join(' ')).toMatch(/shared in ArcGIS more widely than they are here/);
-    expect(planned.sharing!.notes.join(' ')).toMatch(/everyone in/);
+    expect(messageText(planned.sharing!.notes)).toMatch(/shared in ArcGIS more widely than they are here/);
+    expect(messageText(planned.sharing!.notes)).toMatch(/everyone in/);
     ago.log.length = 0;
     const r = await run();
     expect(ago.calls('/unshare')).toHaveLength(1);
     expect(ago.calls('/unshare')[0]!.params.groups).toBe(group.id);
     expect(layerItem.groups).toEqual([]);
     // The organization share is not removed by the API; it is named, every run, until fixed.
-    expect(r.notes.join(' ')).toMatch(/Still shared with your ArcGIS organization.*Hydrants/);
+    expect(messageText(r.notes)).toMatch(/Still shared with your ArcGIS organization.*Hydrants/);
     const again = await run();
     expect(ago.calls('/unshare')).toHaveLength(1);
-    expect(again.notes.join(' ')).toMatch(/Still shared with your ArcGIS organization.*Hydrants/);
+    expect(messageText(again.notes)).toMatch(/Still shared with your ArcGIS organization.*Hydrants/);
   });
 
   it('puts no credential from a basemap or service address into what it sends', async () => {
@@ -972,7 +975,7 @@ describe('web maps, groups and sharing', () => {
     (data.layers[1] as { source: { url: string } }).source.url += '?token=SECRET2';
     mem.items.find((i) => i.id === MAP_ITEM)!.data = data;
     const p = await plan();
-    expect(p.webMaps[0]!.notes.join(' ')).toMatch(/credential was taken out of the basemap/);
+    expect(messageText(p.webMaps[0]!.notes)).toMatch(/credential was taken out of the basemap/);
     const r = await run();
     expect(r.failed).toEqual([]);
     const text = JSON.stringify([...ago.items.values()]);

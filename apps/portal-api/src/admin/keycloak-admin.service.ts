@@ -1709,6 +1709,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const have = client.protocolMappers?.find((m) => m.name === attribute);
     if (have && have.protocolMapper === body.protocolMapper) return;
     const replace = have?.id !== undefined;
+    if (replace) {
+      this.logger.warn(
+        `Replacing the ${attribute} mapper on ${clientId}: it was ${have?.protocolMapper ?? 'an unknown kind'}, and this build needs ${body.protocolMapper}.`,
+      );
+    }
     const res = await fetch(
       this.adminUrl(
         replace
