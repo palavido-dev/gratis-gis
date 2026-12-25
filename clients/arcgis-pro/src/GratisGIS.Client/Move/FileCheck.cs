@@ -16,8 +16,8 @@ public static class FileComparer
 {
     private const int ShownDifferences = 10;
 
-    /// <param name="portalFilesReread">True only when the portal's hashes came from re-reading the stored files at check time. The ledger's recorded hashes are not that, and the result then says so.</param>
-    public static FileComparison Compare(IReadOnlyList<SourceAttachment> source, IReadOnlyList<LedgerEntry> portal, CopyIdentity copy, bool portalFilesReread = false)
+    /// <param name="portalFilesReread">True only when the portal re-read the stored files at check time. Only FileCheck sets it, from the server's own answer, and the ledger's recorded hashes are not that.</param>
+    internal static FileComparison Compare(IReadOnlyList<SourceAttachment> source, IReadOnlyList<LedgerEntry> portal, CopyIdentity copy, bool portalFilesReread = false)
     {
         var diffs = new List<string>();
         // Record keys are matched the way rows are: trimmed, no braces, lower case, on both sides.
