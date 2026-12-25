@@ -10,7 +10,7 @@ describe('creating a relationship ends the repeat flag of both layers', () => {
     const order: string[] = [];
     const PARENT = '10000000-0000-4000-8000-000000000001';
     const CHILD = '10000000-0000-4000-8000-000000000002';
-    const item = (id: string) => ({ id, orgId: '20000000-0000-4000-8000-000000000001', type: 'data_layer', shares: [] });
+    const item = (id: string, rels: unknown[] = []) => ({ id, orgId: '20000000-0000-4000-8000-000000000001', type: 'data_layer', shares: [], data: { relationships: rels } });
     const prisma = {
       $queryRaw: async (_s: unknown, ...v: unknown[]) => {
         order.push('mention-lookup');
@@ -34,5 +34,21 @@ describe('creating a relationship ends the repeat flag of both layers', () => {
     expect(order[1]).toContain(CHILD);
     expect(order.indexOf('column')).toBeGreaterThan(0);
     expect(order.indexOf('write')).toBeGreaterThan(order.indexOf('mention-lookup'));
+  });
+
+  it('ends no flag when the relationship already exists', async () => {
+    let looked = false;
+    const PARENT = '10000000-0000-4000-8000-000000000001';
+    const CHILD = '10000000-0000-4000-8000-000000000002';
+    const rels = [{ id: 'r', relatedItemId: CHILD, fkColumn: 'parent_global_id' }];
+    const prisma = { $queryRaw: async () => { looked = true; return []; }, $transaction: async () => undefined };
+    const c = new RelationshipsController(
+      { tableExists: async () => true, addParentKeyColumn: async () => undefined } as never,
+      { get: async (_u: unknown, id: string) => ({ id, orgId: 'o', type: 'data_layer', shares: [], data: { relationships: id === PARENT ? rels : [] } }) } as never,
+      { canConfigure: () => true } as never,
+      prisma as never,
+    );
+    await expect(c.create({ id: 'u' } as never, PARENT, { relatedItemId: CHILD, label: 'x' } as never)).rejects.toThrow(/already exists/);
+    expect(looked).toBe(false);
   });
 });

@@ -26,7 +26,9 @@ async function endFlags(prisma: Db, itemId: string, layerId: string | null, next
     await writeFlags(prisma, itemId, layerId, next);
   } catch (err) {
     // Always keep the real cause in the log. Only a lock or a timeout is "try again"; anything else is a real failure.
-    log.warn(`Ending the repeat flag of item ${itemId} failed: ${err instanceof Error ? err.message : String(err)}`);
+    // Only the name and code: a validation error's message can hold the item's whole data.
+    const e = err as { name?: unknown; code?: unknown } | null;
+    log.warn(`Ending the repeat flag of item ${itemId} failed: ${String(e?.name ?? 'Error')} ${String(e?.code ?? '')}`.trim());
     if (err instanceof ConflictException) throw err;
     if (isLockOrTimeout(err)) {
       throw new ConflictException('A layer this uses is being copied right now. Try again in a moment.');
