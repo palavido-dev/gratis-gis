@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
@@ -58,6 +58,15 @@ class ReceiverTest {
 
   private fun waitForTag(tag: String) = waitFor(what = "tag $tag") {
     compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+  }
+
+  /** Every root of the screen printed, not one: a dialog or popup on top is a second root, and asking for the root then fails and hides the reason. */
+  private fun everyRoot(): String {
+    val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true)
+    val count = roots.fetchSemanticsNodes().size
+    return "roots=$count\n" + (0 until count).joinToString("\n--- root ---\n") { i ->
+      runCatching { roots[i].printToString(maxDepth = 40) }.getOrElse { "unreadable: ${it.message}" }
+    }
   }
 
   private fun sentence(body: String): String {
@@ -119,7 +128,7 @@ class ReceiverTest {
       }
     } catch (e: AssertionError) {
       // The CI log is all there is to go on: say what the app thought.
-      val tree = compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)
+      val tree = everyRoot()
       throw AssertionError("${e.message}\nlink=${app.gnssReceiver.link.value}\nstate=${app.locationSource.state.value}\n$tree", e)
     }
     compose.onNodeWithTag("capture.gps_banner").assertTextContains("0.02", substring = true)
@@ -139,7 +148,7 @@ class ReceiverTest {
       compose.onNodeWithTag("instruments.receiver_summary").assertTextContains("18 satellites", substring = true)
     } catch (e: AssertionError) {
       // The CI log is all there is to go on: say what the app thought.
-      val tree = compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)
+      val tree = everyRoot()
       throw AssertionError(
         "${e.message}\nlink=${app.gnssReceiver.link.value}\nstate=${app.locationSource.state.value}\n$tree",
         e,
