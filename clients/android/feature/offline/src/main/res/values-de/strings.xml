@@ -74,7 +74,6 @@
     <string name="account_legend_unsent">Wartet auf Versand</string>
     <string name="account_legend_other">Andere Konten</string>
     <string name="account_storage_note">Wartende Änderungen und Fotos bleiben auf diesem Gerät, bis sie das Portal erreichen.</string>
-    <string name="account_leftover_files">Verwaiste Dateien: %1$d, %2$s</string>
     <string name="account_collections_title">Nach Sammlung</string>
     <string name="account_collection_parts">Karten %1$s, Daten %2$s, wartend %3$s</string>
     <string name="account_diagnostics_title">Diagnose</string>

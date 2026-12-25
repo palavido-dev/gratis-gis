@@ -40,6 +40,24 @@ class LeftoverFilesTest {
     assertEquals(LeftoverReport(0, 0), LeftoverFiles.count(emptyList(), listOf(pkg("a.pmtiles")), setOf("/p/c1/a.pmtiles"), emptyList(), now))
   }
 
+  @Test fun aFileWhoseTimeCannotBeReadIsNotCounted() {
+    val files = listOf(DiskFile("/b/acct/p1.jpg", 100, null))
+    assertEquals(LeftoverReport(0, 0), LeftoverFiles.count(files, files.map { it.copy(path = "/p/c1/a.pmtiles.part") }, emptySet(), emptyList(), now))
+  }
+
+  @Test fun aFailedReadGivesNotCountedAndNotASmallerNumber() {
+    val dir = java.nio.file.Files.createTempDirectory("leftover").toFile()
+    try {
+      java.io.File(dir, "stray.jpg").writeText("x").also { java.io.File(dir, "stray.jpg").setLastModified(1000L) }
+      val failing: suspend () -> LeftoverFiles.Owners = { throw java.io.IOException("cannot read") }
+      assertEquals(null, kotlinx.coroutines.runBlocking { LeftoverFiles.scanWith(failing, dir, dir, now) })
+      val reads: suspend () -> LeftoverFiles.Owners = { LeftoverFiles.Owners(emptySet(), emptyList()) }
+      assertEquals(1, kotlinx.coroutines.runBlocking { LeftoverFiles.scanWith(reads, dir, java.io.File(dir, "none"), now) }?.count)
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
   @Test fun countsAddUp() {
     val r = LeftoverFiles.count(listOf(photo("p1"), photo("p2")), listOf(pkg("a.pmtiles")), emptySet(), emptyList(), now)
     assertEquals(LeftoverReport(3, 1200), r)

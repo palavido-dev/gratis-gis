@@ -74,7 +74,6 @@
     <string name="account_legend_unsent">Aguardando envio</string>
     <string name="account_legend_other">Outras contas</string>
     <string name="account_storage_note">As edições e fotos aguardando envio ficam neste dispositivo até chegarem ao portal.</string>
-    <string name="account_leftover_files">Arquivos órfãos: %1$d, %2$s</string>
     <string name="account_collections_title">Por coleção</string>
     <string name="account_collection_parts">mapas %1$s, dados %2$s, aguardando %3$s</string>
     <string name="account_diagnostics_title">Diagnóstico</string>

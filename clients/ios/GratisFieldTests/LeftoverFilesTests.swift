@@ -41,6 +41,16 @@ final class LeftoverFilesTests: XCTestCase {
                        LeftoverReport(count: 0, bytes: 0))
     }
 
+    /// A failed read gives "not counted" (nil), never a smaller number.
+    func testScanGivesNilWhenTheDatabaseCannotBeRead() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("leftover-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("blobs"), withIntermediateDirectories: true)
+        let db = try FieldDatabase()
+        try db.queue.close()
+        let report = await LeftoverFiles.scan(db: db, supportDir: dir)
+        XCTAssertNil(report)
+    }
+
     /// The real folders: a rowless old file is counted, one a row names is not, and nothing is removed.
     func testScanCountsOnlyRowlessOldFilesAndRemovesNothing() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("leftover-\(UUID().uuidString)")

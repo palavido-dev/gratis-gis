@@ -127,8 +127,8 @@ interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
   @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
-  /** Every stored text (schemas and kept edits), for the leftover-files count, which only searches them for file ids. */
-  @Query("SELECT schemaJson FROM form") suspend fun allTexts(): List<String>
+  /** Every kept edit's text (not the cached form definitions), for the leftover-files count, which only searches them for file ids. */
+  @Query("SELECT schemaJson FROM form WHERE substr(id, 1, 10) = 'editdraft/'") suspend fun keptEditTexts(): List<String>
   @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
   /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
   @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>

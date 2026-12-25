@@ -465,14 +465,6 @@ private fun StorageCard(report: StorageReport?, removeEnabled: Boolean = true, o
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      report.leftover?.takeIf { it.count > 0 }?.let { left ->
-        Text(
-          stringResource(R.string.account_leftover_files, left.count, StorageModel.formatBytes(left.bytes)),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.testTag("account.leftover"),
-        )
-      }
       if (report.collections.any { it.totalBytes > 0 }) {
         Text(stringResource(R.string.account_collections_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Spacing.s8))
         report.collections.filter { it.totalBytes > 0 }.forEach { c ->

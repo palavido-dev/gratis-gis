@@ -74,7 +74,6 @@
     <string name="account_legend_unsent">Waiting to send</string>
     <string name="account_legend_other">Other accounts</string>
     <string name="account_storage_note">Edits and photos waiting to send stay on this device until they reach the portal.</string>
-    <string name="account_leftover_files">Leftover files: %1$d, %2$s</string>
     <string name="account_collections_title">By collection</string>
     <string name="account_collection_parts">maps %1$s, data %2$s, waiting %3$s</string>
     <string name="account_diagnostics_title">Diagnostics</string>

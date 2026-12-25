@@ -5,7 +5,8 @@ import org.gratisgis.field.core.database.FieldDatabase
 import java.io.File
 
 /** One file found in the app's photo or offline-map folders. */
-data class DiskFile(val path: String, val bytes: Long, val modifiedMs: Long)
+/** [modifiedMs] is null when the file's time could not be read: such a file is unknown, never "very old". */
+data class DiskFile(val path: String, val bytes: Long, val modifiedMs: Long?)
 
 /** How many files nothing names, and how much room they take. Report only: nothing here deletes anything. */
 data class LeftoverReport(val count: Int, val bytes: Long)
@@ -17,9 +18,11 @@ data class LeftoverReport(val count: Int, val bytes: Long)
  * A file counts only if all of these hold, and any doubt means it does not count:
  * - no photo row and no offline-map row names its path;
  * - for a photo, its id appears in no kept edit, draft or queued row (a kept edit that names the file still owns it);
- * - it is old enough that it cannot belong to a capture or download in progress: 7 days, or 1 day for a `.part` file.
+ * - it is old enough that it cannot belong to a capture or download in progress: 7 days, or 1 day for a `.part` file
+ *   (a file whose time cannot be read is not counted).
  *
- * When any part of the database cannot be read the answer is null ("not checked"), never a smaller number.
+ * When any part of the database cannot be read, or the task is cancelled, nothing is counted: a failed read gives null ("not
+ * checked"), never a smaller number, and a cancellation is passed on.
  */
 object LeftoverFiles {
   const val OLD_MS = 7L * 24 * 60 * 60 * 1000
@@ -39,31 +42,43 @@ object LeftoverFiles {
     var n = 0
     var bytes = 0L
     for (f in photos) {
-      if (nowMs - f.modifiedMs < OLD_MS) continue
+      val modified = f.modifiedMs ?: continue
+      if (nowMs - modified < OLD_MS) continue
       if (f.path in namedPaths) continue
       val id = File(f.path).nameWithoutExtension
       if (id.isEmpty() || texts.any { it.contains(id) }) continue
       n++; bytes += f.bytes
     }
     for (f in packages) {
+      val modified = f.modifiedMs ?: continue
       val limit = if (f.path.endsWith(".part")) OLD_PART_MS else OLD_MS
-      if (nowMs - f.modifiedMs < limit) continue
+      if (nowMs - modified < limit) continue
       if (f.path in namedPaths) continue
       n++; bytes += f.bytes
     }
     return LeftoverReport(n, bytes)
   }
 
+  /** What the database says owns a file: the paths rows name, and every text that can name a file by id. */
+  class Owners(val namedPaths: Set<String>, val texts: List<String>)
+
+  /** Reads the owners from the database: photo rows, offline map rows, kept edits, drafts and queued rows. */
+  suspend fun ownersOf(db: FieldDatabase): Owners {
+    val named = (db.blobs().all().map { it.filePath } + db.offlinePackages().all().map { it.filePath }).map { canonical(it) }.toSet()
+    return Owners(named, db.forms().keptEditTexts() + db.drafts().allTexts() + db.queue().allTexts())
+  }
+
   /** Looks at the folders and the database. Null when anything could not be read. */
   suspend fun scan(db: FieldDatabase, blobsRoot: File, packagesRoot: File, nowMs: Long = System.currentTimeMillis()): LeftoverReport? =
+    scanWith({ ownersOf(db) }, blobsRoot, packagesRoot, nowMs)
+
+  /** [scan] with the owners read by [owners], so a failing read can be tested without a database. */
+  suspend fun scanWith(owners: suspend () -> Owners, blobsRoot: File, packagesRoot: File, nowMs: Long): LeftoverReport? =
     try {
-      val blobRows = db.blobs().all()
-      val packageRows = db.offlinePackages().all()
-      val named = (blobRows.map { it.filePath } + packageRows.map { it.filePath }).map { canonical(it) }.toSet()
-      val texts = db.forms().allTexts() + db.drafts().allTexts() + db.queue().allTexts()
+      val read = owners()
       val photos = list(blobsRoot) ?: return null
       val packages = list(packagesRoot) ?: return null
-      count(photos, packages, named, texts, nowMs)
+      count(photos, packages, read.namedPaths, read.texts, nowMs)
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -76,7 +91,7 @@ object LeftoverFiles {
     val out = mutableListOf<DiskFile>()
     val all = root.walkTopDown().onFail { _, _ -> throw java.io.IOException("cannot list") }
     return try {
-      for (f in all) if (f.isFile) out += DiskFile(canonical(f.path), f.length(), f.lastModified())
+      for (f in all) if (f.isFile) out += DiskFile(canonical(f.path), f.length(), f.lastModified().takeIf { it > 0L })
       out
     } catch (e: java.io.IOException) {
       null

@@ -74,7 +74,6 @@
     <string name="account_legend_unsent">Pendiente de enviar</string>
     <string name="account_legend_other">Otras cuentas</string>
     <string name="account_storage_note">Las ediciones y fotos pendientes de enviar se quedan en este dispositivo hasta llegar al portal.</string>
-    <string name="account_leftover_files">Archivos huérfanos: %1$d, %2$s</string>
     <string name="account_collections_title">Por colección</string>
     <string name="account_collection_parts">mapas %1$s, datos %2$s, pendiente %3$s</string>
     <string name="account_diagnostics_title">Diagnóstico</string>
