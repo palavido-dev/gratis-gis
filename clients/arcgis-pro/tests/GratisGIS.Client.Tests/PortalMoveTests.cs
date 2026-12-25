@@ -538,6 +538,53 @@ public class CopyJobTests
     }
 
     [Fact]
+    public async Task Stopping_keeps_waiting_past_a_minute_while_the_cancel_is_pending_and_the_worker_is_alive()
+    {
+        var beats = 0;
+        var asks = 0;
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/import-jobs/j1/cancel", Job("running"))
+            .On(HttpMethod.Get, "/import-jobs/j1", _ =>
+            {
+                asks++;
+                return FakeHandler.Json(asks < 200
+                    ? $$"""{"id":"j1","status":"running","cancelRequested":true,"lastHeartbeatAt":"beat-{{++beats}}","processedFeatures":0}"""
+                    : Job("cancelled"));
+            });
+        using var cts = new CancellationTokenSource();
+        var jobs = new CopyJobs(C(h), (d, ct) => { cts.Cancel(); return Task.CompletedTask; });
+        var ex = await Assert.ThrowsAsync<CopyStoppedException>(() => jobs.WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero, null, cts.Token));
+        Assert.Equal(StopOutcome.Stopped, ex.Outcome);
+        Assert.True(asks > 60);
+    }
+
+    [Fact]
+    public async Task A_pending_cancel_with_a_worker_that_stays_alive_ends_as_still_stopping_after_the_longest_wait()
+    {
+        var beats = 0;
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/import-jobs/j1/cancel", Job("running"))
+            .On(HttpMethod.Get, "/import-jobs/j1", _ => FakeHandler.Json($$"""{"id":"j1","status":"running","cancelRequested":true,"lastHeartbeatAt":"beat-{{++beats}}","processedFeatures":0}"""));
+        using var cts = new CancellationTokenSource();
+        var jobs = new CopyJobs(C(h), (d, ct) => { cts.Cancel(); return Task.CompletedTask; });
+        var ex = await Assert.ThrowsAsync<CopyStoppedException>(() => jobs.WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero, null, cts.Token));
+        Assert.Equal(StopOutcome.StillStopping, ex.Outcome);
+        Assert.StartsWith("Still stopping", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_pending_cancel_whose_heartbeat_stopped_is_unknown_after_a_minute()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/import-jobs/j1/cancel", Job("running"))
+            .On(HttpMethod.Get, "/import-jobs/j1", """{"id":"j1","status":"running","cancelRequested":true,"lastHeartbeatAt":"frozen","processedFeatures":0}""");
+        using var cts = new CancellationTokenSource();
+        var jobs = new CopyJobs(C(h), (d, ct) => { cts.Cancel(); return Task.CompletedTask; });
+        var ex = await Assert.ThrowsAsync<CopyStoppedException>(() => jobs.WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero, null, cts.Token));
+        Assert.Equal(StopOutcome.Unknown, ex.Outcome);
+    }
+
+    [Fact]
     public async Task Stopping_without_a_final_answer_names_the_job()
     {
         var h = new FakeHandler()
