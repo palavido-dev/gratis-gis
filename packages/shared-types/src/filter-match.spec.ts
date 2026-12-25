@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { looseText, matchesFilter } from './filter-match.js';
+import { looseSqlExpr, looseText, matchesFilter } from './filter-match.js';
 import type { MapLayerFilter } from './map.js';
 
 /**
@@ -228,5 +228,15 @@ describe('matchesFilter: equals-loose', () => {
       expect(matchesFilter({ n: a }, filter)).toBe(true);
     }
     expect(looseText('\u0142')).toBe('l');
+  });
+});
+
+describe('looseSqlExpr', () => {
+  it('spells out the ae ligature on a database that is not UTF8 too', () => {
+    const sql = looseSqlExpr('col', { utf8: false });
+    expect(sql).toContain("'\u00c6', 'AE'");
+    expect(sql).toContain("'\u00e6', 'ae'");
+    // The letters that need UTF8 stay out of the shorter list.
+    expect(sql).not.toContain('\u0142');
   });
 });

@@ -548,7 +548,7 @@ export class PostgisLiveService_ {
     const pool = await this.getPool(itemId, data);
     const known = this.encodings.get(pool);
     if (known !== undefined) return known;
-    let utf8 = true;
+    let utf8: boolean;
     try {
       const res = await pool.query<{ server_encoding: string }>('SHOW server_encoding');
       utf8 = (res.rows[0]?.server_encoding ?? 'UTF8').toUpperCase() === 'UTF8';

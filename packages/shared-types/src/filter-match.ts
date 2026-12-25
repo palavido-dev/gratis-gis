@@ -66,8 +66,10 @@ export const LOOSE_COMBINING_MARKS = '[\u0300-\u036f]';
  */
 export function looseSqlExpr(expr: string, opts: { utf8?: boolean } = {}): string {
   // A database that is not UTF8 (older Windows installs often use WIN1252 or LATIN1) cannot take letters like
-  // l-stroke in a query, so it keeps the shorter list and nothing else.
-  if (opts.utf8 === false) return `lower(translate(${expr}, '${LOOSE_FROM_BASIC}', '${LOOSE_TO_BASIC}'))`;
+  // l-stroke in a query, so it keeps the shorter list. The ae ligature is in LATIN1 and WIN1252 too, so it is still spelled out.
+  if (opts.utf8 === false) {
+    return `lower(replace(replace(translate(${expr}, '${LOOSE_FROM_BASIC}', '${LOOSE_TO_BASIC}'), '\u00c6', 'AE'), '\u00e6', 'ae'))`;
+  }
   return `lower(regexp_replace(replace(replace(translate(${expr}, '${LOOSE_FROM}', '${LOOSE_TO}'), '\u00c6', 'AE'), '\u00e6', 'ae'), '${LOOSE_COMBINING_MARKS}', '', 'g'))`;
 }
 
