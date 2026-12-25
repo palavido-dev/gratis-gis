@@ -4,7 +4,6 @@ package org.gratisgis.field
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -27,7 +26,7 @@ import org.junit.runner.RunWith
 class EntryScreenTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -41,7 +40,7 @@ class EntryScreenTest {
   }
 
   private fun shot(name: String) {
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen(name)
   }
 
