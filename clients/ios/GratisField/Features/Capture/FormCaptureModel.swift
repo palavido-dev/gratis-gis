@@ -620,6 +620,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Validate and, when the form is valid, stamp the record and queue the insert, dropping the draft in the same
     /// step. Returns true when queued; an invalid form keeps its messages on the screen and returns false.
     func submit() async -> Bool {
+        // A second submit while one runs (voice "done" said twice) sends nothing more: one record, once.
+        if saving { return false }
         saving = true
         message = nil
         defer { saving = false }
