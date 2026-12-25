@@ -77,6 +77,7 @@ class FeatureEditTest {
 
   @After
   fun tearDown() {
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
     portal.existingAttachments = 0
     scenario?.close()
     app.useLocationSource(null)
@@ -749,14 +750,25 @@ class FeatureEditTest {
     id
   }
 
+  /**
+   * Edit models made by these tests live in a store that is cleared after each test. One that stayed alive would go on
+   * watching the app-wide photo list and write its own kept edit for the same record when a later test adds a photo.
+   */
+  private val modelStore = androidx.lifecycle.ViewModelStore()
+
   private fun openEditModel(restored: String?): org.gratisgis.field.ui.details.FeatureEditViewModel {
     lateinit var vm: org.gratisgis.field.ui.details.FeatureEditViewModel
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
-      vm = org.gratisgis.field.ui.details.FeatureEditViewModel(
-        app,
-        org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
-        restored,
-      )
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.details.FeatureEditViewModel(
+            app,
+            org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
+            restored,
+          ) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.details.FeatureEditViewModel::class.java]
     }
     flow.waitFor(what = "the edit form to load") { !vm.state.value.busy && vm.state.value.model != null }
     return vm
