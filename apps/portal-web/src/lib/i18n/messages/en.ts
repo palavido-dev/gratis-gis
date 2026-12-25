@@ -293,6 +293,9 @@ export const en = {
     jobs: 'Jobs',
     operations: 'Operations',
   },
+  importJobs: {
+    stopping: 'Stopping. The earlier data stays as it is until the import has really stopped.',
+  },
   updates: {
     title: 'Updates',
     intro:

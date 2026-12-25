@@ -56,8 +56,9 @@ describe('ImportJobsService counter honesty', () => {
     const { svc, updateMany, findMany } = build();
     findMany.mockResolvedValue([{ id: 'dead-1' }, { id: 'dead-2' }]);
     await svc.recoverStaleRunning(1);
-    expect(updateMany).toHaveBeenCalledTimes(1);
-    const arg = updateMany.mock.calls[0]![0] as {
+    // First the stale jobs with a pending cancel (cancelled), then the rest (failed).
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    const arg = updateMany.mock.calls.at(-1)![0] as {
       where: unknown;
       data: Record<string, unknown>;
     };
@@ -101,7 +102,9 @@ describe('ImportJobsService counter honesty', () => {
     const update = jest.fn().mockResolvedValue({ id: 'job-4', stagingId: 'stage-4' });
     const count = jest.fn().mockResolvedValue(0);
     const releasePurpose = jest.fn().mockResolvedValue(undefined);
-    const prisma = { importJob: { update, count } } as unknown as PrismaService;
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const findFirst = jest.fn().mockResolvedValue({ id: 'job', stagingId: 'stage-4' });
+    const prisma = { importJob: { update, updateMany, findFirst, count } } as unknown as PrismaService;
     const svc = new ImportJobsService(prisma, {
       releasePurpose,
     } as unknown as ConstructorParameters<typeof ImportJobsService>[1]);
@@ -116,7 +119,9 @@ describe('ImportJobsService counter honesty', () => {
     const update = jest.fn().mockResolvedValue({ id: 'job-5', stagingId: 'stage-5' });
     const count = jest.fn().mockResolvedValue(1);
     const releasePurpose = jest.fn().mockResolvedValue(undefined);
-    const prisma = { importJob: { update, count } } as unknown as PrismaService;
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const findFirst = jest.fn().mockResolvedValue({ id: 'job', stagingId: 'stage-5' });
+    const prisma = { importJob: { update, updateMany, findFirst, count } } as unknown as PrismaService;
     const svc = new ImportJobsService(prisma, {
       releasePurpose,
     } as unknown as ConstructorParameters<typeof ImportJobsService>[1]);

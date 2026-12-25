@@ -89,6 +89,8 @@ d('an import that keeps the source ids', () => {
       idColumn,
       guardEdits,
       runId: null,
+      cancelRequestedAt: null,
+      copyCommittedAt: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
@@ -131,6 +133,7 @@ d('an import that keeps the source ids', () => {
         markFailed: async (_id: string, message: string) => {
           failures.push(message);
         },
+        markCancelled: async () => undefined,
         zeroInsertedForCancelled: async () => undefined,
         zeroInsertedForFailed: async () => undefined,
       } as unknown as ImportJobsService,
@@ -373,6 +376,7 @@ d('an import that keeps the source ids', () => {
         markFailed: async (_id: string, m: string) => {
           failures.push(m);
         },
+        markCancelled: async () => undefined,
         zeroInsertedForCancelled: async () => undefined,
         zeroInsertedForFailed: async () => undefined,
       } as unknown as ImportJobsService,

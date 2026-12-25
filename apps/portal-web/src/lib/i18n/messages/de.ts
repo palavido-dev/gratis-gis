@@ -233,6 +233,9 @@ export const de: Partial<CatalogShape> = {
     operations: 'Betrieb',
     updates: 'Aktualisierungen',
   },
+  importJobs: {
+    stopping: 'Wird gestoppt. Die bisherigen Daten bleiben unverändert, bis der Import wirklich angehalten hat.',
+  },
   updates: {
     title: 'Updates',
     intro: 'This page only tells you what is new. It does not change the install. Take a backup, then follow the steps for this machine.',

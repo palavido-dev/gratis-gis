@@ -182,25 +182,41 @@ export class ImportJobsService {
   }
 
   /**
-   * Caller-initiated cancel. Only meaningful while the job is queued;
-   * a running job's cancel is a flag the worker checks at each batch
-   * boundary (we don't kill mid-COPY because that leaves the row
-   * counters out of sync with reality). Already-terminal jobs no-op.
+   * Caller-initiated cancel. A queued job is cancelled at once. A running job gets a cancel request: its status
+   * stays `running` until the worker has really stopped and rolled back, because until then the copy can still
+   * commit. A cancel that arrives after the worker passed the point of no return (copyCommittedAt) changes
+   * nothing, and the job ends as succeeded. Already-terminal jobs no-op.
    */
   async cancel(user: AuthUser, jobId: string): Promise<ImportJob> {
     const row = await this.get(user, jobId);
-    if (row.status === 'queued' || row.status === 'running') {
-      const updated = await this.prisma.importJob.update({
-        where: { id: jobId },
-        data: {
-          status: 'cancelled',
-          finishedAt: new Date(),
-        },
+    if (row.status === 'queued') {
+      const queued = await this.prisma.importJob.updateMany({
+        where: { id: jobId, status: 'queued' },
+        data: { status: 'cancelled', finishedAt: new Date() },
       });
-      await this.releaseHoldIfIdle(updated.stagingId);
-      return updated;
+      if (queued.count === 1) await this.releaseHoldIfIdle(row.stagingId);
     }
-    return row;
+    // Running now, or claimed by the worker an instant ago. Waits for the worker's row lock when it is at the
+    // commit gate, then sees copyCommittedAt and does nothing.
+    await this.prisma.importJob.updateMany({
+      where: { id: jobId, status: 'running', copyCommittedAt: null, cancelRequestedAt: null },
+      data: { cancelRequestedAt: new Date() },
+    });
+    return (await this.prisma.importJob.findFirst({ where: { id: jobId } })) ?? row;
+  }
+
+  /**
+   * The worker has stopped and rolled the copy back: the job is now cancelled. Guarded on a still-running,
+   * uncommitted job, so it can never undo a copy that did commit.
+   */
+  async markCancelled(jobId: string): Promise<void> {
+    const r = await this.prisma.importJob.updateMany({
+      where: { id: jobId, status: 'running', copyCommittedAt: null },
+      data: { status: 'cancelled', finishedAt: new Date(), insertedFeatures: 0 },
+    });
+    if (r.count === 0) return;
+    const row = await this.prisma.importJob.findFirst({ where: { id: jobId }, select: { stagingId: true } });
+    if (row?.stagingId) await this.releaseHoldIfIdle(row.stagingId);
   }
 
   /**
@@ -273,14 +289,21 @@ export class ImportJobsService {
     jobId: string,
     insertedFeatures: number,
   ): Promise<void> {
-    const done = await this.prisma.importJob.update({
-      where: { id: jobId },
+    // Only a job that is still running. A job that was recovered as failed while its worker lived on must not flip
+    // to succeeded: a retry may already hold the unique run slot, and the update would collide with it.
+    const changed = await this.prisma.importJob.updateMany({
+      where: { id: jobId, status: 'running' },
       data: {
         status: 'succeeded',
         finishedAt: new Date(),
         insertedFeatures,
       },
     });
+    if (changed.count === 0) {
+      this.log.error(`Import job ${jobId} finished its copy but is no longer running; its status was left as it is.`);
+      return;
+    }
+    const done = await this.prisma.importJob.findFirst({ where: { id: jobId } });
     if (done?.stagingId) await this.releaseHoldIfIdle(done.stagingId);
     this.log.log(
       `Import job ${jobId} succeeded with ${insertedFeatures} features.`,
@@ -356,9 +379,9 @@ export class ImportJobsService {
   async isCancelled(jobId: string): Promise<boolean> {
     const row = await this.prisma.importJob.findFirst({
       where: { id: jobId },
-      select: { status: true },
+      select: { status: true, cancelRequestedAt: true },
     });
-    return row?.status === 'cancelled';
+    return row?.status === 'cancelled' || row?.cancelRequestedAt != null;
   }
 
   /**
@@ -394,6 +417,14 @@ export class ImportJobsService {
       select: { id: true },
     });
     if (stale.length === 0) return;
+    // A cancel was pending and the worker died before the copy committed: its transaction rolled back, so the
+    // layer is as it was. The job ends cancelled, never stopping for ever.
+    const ids = stale.map((s) => s.id);
+    const cancelled = await this.prisma.importJob.updateMany({
+      where: { id: { in: ids }, status: 'running', cancelRequestedAt: { not: null }, copyCommittedAt: null },
+      data: { status: 'cancelled', finishedAt: new Date(), insertedFeatures: 0 },
+    });
+    if (cancelled.count > 0) this.log.warn(`Recovered ${cancelled.count} stale import job(s) with a pending cancel as cancelled.`);
     await this.prisma.importJob.updateMany({
       // Guard on status: 'running'. A job that completes between the
       // findMany above and this update is now 'succeeded'/'failed' and
@@ -433,6 +464,8 @@ export class ImportJobsService {
       sourceLayerName: row.sourceLayerName,
       mode: row.mode,
       status: row.status,
+      // A cancel was asked for and the worker has not stopped yet; the screen says Stopping.
+      cancelRequested: row.status === 'running' && row.cancelRequestedAt != null,
       totalFeatures: row.totalFeatures,
       processedFeatures: row.processedFeatures,
       insertedFeatures: row.insertedFeatures,

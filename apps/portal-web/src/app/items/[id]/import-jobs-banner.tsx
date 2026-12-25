@@ -2,6 +2,7 @@
 'use client';
 
 import { useFormat } from '@/lib/i18n/format';
+import { useT } from '@/lib/i18n/locale-context';
 import { importJobPhase } from '@/lib/import-job-phase';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -53,6 +54,8 @@ interface ImportJobWire {
   startedAt: string | null;
   finishedAt: string | null;
   lastHeartbeatAt: string | null;
+  /** True once a cancel was asked for a running job that has not stopped yet. */
+  cancelRequested?: boolean;
 }
 
 const POLL_MS = 2500;
@@ -267,6 +270,7 @@ interface RowProps {
 
 function ImportJobRow({ job, onCancel, terminal = false }: RowProps) {
   const fmt = useFormat();
+  const t = useT();
   const total = job.totalFeatures ?? 0;
   const inserted = job.insertedFeatures;
   const pct =
@@ -284,7 +288,10 @@ function ImportJobRow({ job, onCancel, terminal = false }: RowProps) {
       total > 0 ? `Queued (${fmt.number(total)} features)` : 'Queued';
   } else if (job.status === 'running') {
     statusEl = <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />;
-    if (finishing) {
+    if (job.cancelRequested) {
+      // Cancel is a request: the row says Cancelled only once the import has really stopped.
+      detail = t('importJobs.stopping');
+    } else if (finishing) {
       detail = `Finishing up: saving ${fmt.number(inserted)} features. This can take a few minutes on a large layer.`;
     } else if (pct !== null) {
       detail = `Loaded ${fmt.number(inserted)} of ${fmt.number(total)} (${pct}%)`;
@@ -329,7 +336,8 @@ function ImportJobRow({ job, onCancel, terminal = false }: RowProps) {
           {!terminal &&
           job.status === 'running' &&
           pct !== null &&
-          !finishing ? (
+          !finishing &&
+          !job.cancelRequested ? (
             <div className="mt-1 h-1 w-full overflow-hidden rounded bg-surface-2">
               <div
                 className="h-full bg-accent transition-[width] duration-500"
@@ -340,7 +348,7 @@ function ImportJobRow({ job, onCancel, terminal = false }: RowProps) {
         </div>
         {/* The worker stops only at batch boundaries, and there are no
             batches left once it is finishing, so Cancel would not stop it. */}
-        {onCancel && !finishing ? (
+        {onCancel && !finishing && !job.cancelRequested ? (
           <button
             type="button"
             onClick={onCancel}

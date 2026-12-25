@@ -501,9 +501,23 @@ export class ImportJobsWorker implements OnModuleInit {
             // The copy point is written in this same transaction, so it exists whenever the copy does.
             recordCopyPoint: job.mode === 'replace',
           });
-          await writer.commit();
-          copyClosed = true;
-          copyCommitted = true;
+          // The last look at the cancel request, under the job row lock and in this same transaction. A cancel that
+          // came before this point stops the copy and rolls it back. A cancel that comes after waits for the lock,
+          // finds copy_committed_at set and changes nothing, so "cancelled" is never said of a copy that committed.
+          const gate = await writer.query<{ cancel_requested_at: Date | null }>(
+            'SELECT cancel_requested_at FROM import_job WHERE id = $1::uuid FOR UPDATE',
+            [job.id],
+          );
+          if (gate.rows[0]?.cancel_requested_at) {
+            cancelled = true;
+            await writer.abort();
+            copyClosed = true;
+          } else {
+            await writer.query('UPDATE import_job SET copy_committed_at = now() WHERE id = $1::uuid', [job.id]);
+            await writer.commit();
+            copyClosed = true;
+            copyCommitted = true;
+          }
         }
       } finally {
         if (!copyClosed) {
@@ -520,15 +534,10 @@ export class ImportJobsWorker implements OnModuleInit {
       lastSourceSrs = meta.sourceSrs;
 
       if (cancelled) {
-        // The job row is already at status='cancelled' (the user
-        // clicked Cancel). Skip the source-stamp + bbox recompute.
-        // Nothing we streamed was kept: the COPY transaction rolled
-        // back above, and for replace mode the scoped delete rolled
-        // back with it, so the layer holds exactly its pre-import
-        // rows. Zero the inserted counter so the job row (and the
-        // banner reading it) does not claim rows that never
-        // committed.
-        await this.jobs.zeroInsertedForCancelled(job.id);
+        // A cancel was asked for and the copy has been rolled back above. Skip the source-stamp + bbox
+        // recompute. Nothing we streamed was kept: for replace mode the scoped delete rolled back with it, so the
+        // layer holds exactly its pre-import rows. Only now does the job row say cancelled (and zero rows).
+        await this.jobs.markCancelled(job.id);
         this.log.log(
           `Job ${job.id} cancelled; rolled back ${totalInserted} streamed of ${meta.total}.`,
         );
