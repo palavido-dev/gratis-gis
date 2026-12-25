@@ -117,6 +117,7 @@ d('job queues take turns between organizations', () => {
     await admin.end();
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 2 });
+    pool.on('error', () => undefined);
     client = new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: 2 }) });
   });
 
@@ -127,8 +128,20 @@ d('job queues take turns between organizations', () => {
     else process.env.GRATIS_TENANCY = before;
     resetTenancyModeForTests();
     if (TEST_URL) {
+      // No FORCE: it terminates sessions that have only just been told to
+      // end, and a session that hears the terminate while closing emits an
+      // error nobody listens for, which fails the suite after its tests
+      // passed. Wait until the closed sessions have left instead.
       const admin = new Pool({ connectionString: TEST_URL, max: 1 });
-      await admin.query(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await admin.query(`DROP DATABASE IF EXISTS ${DB}`);
+          break;
+        } catch (err) {
+          if ((err as { code?: string }).code !== '55006' || attempt >= 50) throw err;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
       await admin.end();
     }
   });
