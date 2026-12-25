@@ -68,7 +68,9 @@ public sealed class PortalShapeReader : IShapeReader, IPreparesShapes
                     // The portal reads only a few shapes at a time and says to come back: wait and ask again, a few times, never for ever.
                     if (++busy >= BusyTries)
                     {
-                        foreach (var id in batch) _cache[id] = new ShapeRead(null, "GratisGIS was too busy to give the shape, so it was not compared. Try again later");
+                        // A portal that stayed busy through every try is not asked again for the rest: they are settled the same way at once.
+                        foreach (var id in batch.Concat(pending)) _cache[id] = new ShapeRead(null, "GratisGIS was too busy to give the shape, so it was not compared. Try again later");
+                        pending.Clear();
                         break;
                     }
                     await _wait(BusyPause, ct).ConfigureAwait(false);

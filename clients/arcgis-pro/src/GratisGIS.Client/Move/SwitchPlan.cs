@@ -43,8 +43,10 @@ public sealed record SwitchInputs(
     bool DefinitionQueryRead = false,
     /// <summary>The layer's active definition query. Empty or null means none (only when <see cref="DefinitionQueryRead"/> is true).</summary>
     string? DefinitionQuery = null,
-    /// <summary>Row counts with and without the query on both sides. Needed when there is a query; null blocks.</summary>
-    QueryRowCounts? QueryCounts = null);
+    /// <summary>The copy's fields, keyed by the source field name, for rewriting the query with the copy's names. Needed when there is a query; null blocks.</summary>
+    IReadOnlyDictionary<string, CopyQueryField>? CopyFields = null,
+    /// <summary>The ids and counts each side shows with the query, taken at one moment. Needed when there is a query; null blocks.</summary>
+    QueryProof? QueryProof = null);
 
 /// <summary>Whether a plan is for switching to GratisGIS or for switching back to SDE.</summary>
 public enum SwitchDirection { Switch, SwitchBack }
@@ -64,8 +66,8 @@ public sealed record SwitchPlan(
     bool ExportChangesFirst = false,
     bool OfferCopyAgain = false,
     SwitchDirection Direction = SwitchDirection.Switch,
-    /// <summary>The filter to set on the GratisGIS layer after the repoint, when the old layer had a definition query.</summary>
-    QueryFilter? ApplyFilter = null)
+    /// <summary>The definition query to set on this map's layer after the repoint (with the copy's field names), when the old layer had one. It is the map's own query, never a filter on the portal layer.</summary>
+    string? ApplyWhere = null)
 {
     /// <summary>True when the typed words match the phrase the plan asks for (spaces at the ends and letter case do not matter).</summary>
     public bool TypedConfirmationOk(string? typed) =>
@@ -110,23 +112,25 @@ public static class SwitchPlans
                 break;
         }
         // The copy holds every row of the feature class. A definition query the map applied has to come across, or the map shows more rows after the switch.
-        QueryFilter? applyFilter = null;
+        string? applyWhere = null;
         if (!i.DefinitionQueryRead)
             blocks.Add("The layer's definition query was not read, so it is not known whether the map shows all of its rows. Check the layer again from the map.");
         else if (!string.IsNullOrWhiteSpace(i.DefinitionQuery))
         {
-            var t = DefinitionQueryTranslator.Translate(i.DefinitionQuery);
+            var t = DefinitionQueryTranslator.Translate(i.DefinitionQuery, i.CopyFields);
             if (!t.Ok)
                 blocks.Add($"{i.LayerName} has the definition query {ReportText.Clean(i.DefinitionQuery, 120)}. {t.Why}");
-            else if (i.QueryCounts is null)
-                blocks.Add($"{i.LayerName} has a definition query. The rows it shows have not been counted on both sides yet, so it is not known that GratisGIS would show the same rows.");
-            else if (!i.QueryCounts.Equal)
+            else if (i.QueryProof is null)
+                blocks.Add($"{i.LayerName} has a definition query. The rows it shows have not been compared with the rows GratisGIS would show, so it is not known that they are the same.");
+            else if (!i.QueryProof.Equal)
             {
-                var q = i.QueryCounts;
-                blocks.Add($"With the definition query SDE shows {q.SourceWith:N0} rows and GratisGIS would show {q.PortalWith:N0}; without it SDE has {q.SourceWithout:N0} and GratisGIS {q.PortalWithout:N0}. The query is not carried over until the counts agree.");
+                var q = i.QueryProof;
+                blocks.Add(q.SourceWith != q.PortalWith || q.SourceWithout != q.PortalWithout
+                    ? $"With the definition query SDE shows {q.SourceWith:N0} rows and GratisGIS would show {q.PortalWith:N0}; without it SDE has {q.SourceWithout:N0} and GratisGIS {q.PortalWithout:N0}. The query is not carried over until they agree."
+                    : "SDE and GratisGIS show the same number of rows with the definition query, but not the same rows. The query is not carried over.");
             }
             else
-                applyFilter = t.Filter;
+                applyWhere = t.Where;
         }
         // The old connection is saved by the first step of the plan, so it is not a reason to refuse. The executor
         // runs no later step until it has been saved and read back (see SwitchExecutor).
@@ -144,18 +148,18 @@ public static class SwitchPlans
             new(SwitchStepKind.ShowRetirementChecklist, "Show the retirement checklist for your database administrator."),
         };
 
-        if (applyFilter is not null)
+        if (applyWhere is not null && applyWhere.Length > 0)
         {
-            var q = i.QueryCounts!;
+            var q = i.QueryProof!;
             steps.Insert(2, new(SwitchStepKind.ApplyDefinitionQuery,
-                $"Show only the rows that match the layer's definition query on the GratisGIS layer. Both sides showed {q.SourceWith:N0} rows with it and {q.SourceWithout:N0} without it."));
+                $"Give this map's layer the definition query {applyWhere}, so it shows the same rows as before. Both sides showed the same {q.SourceWith:N0} rows with it and {q.SourceWithout:N0} without it. The portal layer itself is not filtered."));
         }
 
         var allowed = blocks.Count == 0;
         var summary = allowed
             ? $"Use the GratisGIS copy of {i.LayerName} in this map. Your SDE data has not been changed."
             : $"{i.LayerName} cannot be switched yet.";
-        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, OfferCopyAgain: offerCopyAgain, ApplyFilter: allowed ? applyFilter : null);
+        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, OfferCopyAgain: offerCopyAgain, ApplyWhere: allowed && applyWhere is { Length: > 0 } ? applyWhere : null);
     }
 
     /// <summary>

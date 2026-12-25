@@ -224,4 +224,17 @@ public class PortalShapeReaderTests
         Assert.Equal(PortalShapeReader.BusyTries, h.Calls.Count);
         Assert.Equal(PortalShapeReader.BusyTries - 1, pauses);
     }
+
+    [Fact]
+    public async Task Once_a_batch_has_given_up_on_a_busy_portal_the_rest_are_settled_at_once()
+    {
+        var ids = Enumerable.Range(0, 250).Select(n => $"51000000-0000-4000-8000-{n:x12}").ToList();
+        var h = new FakeHandler();
+        h.On(HttpMethod.Get, "/row-shapes", _ => FakeHandler.Json("{\"message\":\"busy\"}", (HttpStatusCode)429));
+        var reader = new PortalShapeReader(Client(h), "item-1", "main", null, (_, _) => Task.CompletedTask);
+        await reader.PrepareAsync(ids, default);
+        Assert.Equal(PortalShapeReader.BusyTries, h.Calls.Count);   // one batch's tries, not three batches'
+        Assert.Contains("too busy", (await reader.ReadAsync(ids[249], default)).Why);
+        Assert.Equal(PortalShapeReader.BusyTries, h.Calls.Count);
+    }
 }

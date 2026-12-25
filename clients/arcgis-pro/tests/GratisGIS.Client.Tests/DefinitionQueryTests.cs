@@ -6,64 +6,87 @@ namespace GratisGIS.Client.Tests;
 
 public class DefinitionQueryTests
 {
-    [Fact]
-    public void No_query_is_a_filter_with_no_clauses()
+    /// <summary>A copy that renamed STATUS to status_code and kept the rest.</summary>
+    private static readonly Dictionary<string, CopyQueryField> Fields = new(StringComparer.OrdinalIgnoreCase)
     {
-        Assert.Empty(DefinitionQueryTranslator.Translate(null).Filter!.Clauses);
-        Assert.Empty(DefinitionQueryTranslator.Translate("  ").Filter!.Clauses);
+        ["STATUS"] = new("status_code", QueryFieldKind.WholeNumber),
+        ["SIZE"] = new("SIZE", QueryFieldKind.WholeNumber),
+        ["AREA"] = new("AREA", QueryFieldKind.Number),
+        ["NAME"] = new("NAME", QueryFieldKind.Other),
+    };
+
+    private static QueryTranslation T(string? where) => DefinitionQueryTranslator.Translate(where, Fields);
+
+    [Fact]
+    public void No_query_is_an_empty_where()
+    {
+        Assert.Equal("", T(null).Where);
+        Assert.Equal("", T("  ").Where);
     }
 
     [Theory]
-    [InlineData("STATUS = 'Open'", "all", "STATUS", "==", "Open")]
-    [InlineData("\"Size\" >= 10", "all", "Size", ">=", "10")]
-    [InlineData("[AREA] < -2.5", "all", "AREA", "<", "-2.5")]
-    [InlineData("NAME = 'O''Brien'", "all", "NAME", "==", "O'Brien")]
-    [InlineData("NOTES IS NULL", "all", "NOTES", "is-null", "")]
-    [InlineData("notes is not null", "all", "notes", "is-not-null", "")]
-    [InlineData("NAME LIKE '%oak%'", "all", "NAME", "contains", "oak")]
-    public void A_plain_condition_becomes_one_clause(string where, string combinator, string field, string op, string value)
+    [InlineData("STATUS = 2", "status_code = 2")]
+    [InlineData("status <> 2", "status_code <> 2")]
+    [InlineData("\"Size\" >= 10", "SIZE >= 10")]
+    [InlineData("[SIZE] < -2", "SIZE < -2")]
+    [InlineData("AREA > 2.5", "AREA > 2.5")]
+    [InlineData("NAME IS NULL", "NAME IS NULL")]
+    [InlineData("status is not null", "status_code IS NOT NULL")]
+    [InlineData("SIZE > 1 AND AREA < 9.5 and STATUS IS NOT NULL", "SIZE > 1 AND AREA < 9.5 AND status_code IS NOT NULL")]
+    [InlineData("SIZE > 1 OR SIZE < -1", "SIZE > 1 OR SIZE < -1")]
+    public void A_plain_query_is_rewritten_with_the_copys_field_names(string where, string expected)
     {
-        var t = DefinitionQueryTranslator.Translate(where);
+        var t = T(where);
         Assert.True(t.Ok, t.Why);
-        Assert.Equal(combinator, t.Filter!.Combinator);
-        Assert.Equal(new QueryClause(field, op, value), Assert.Single(t.Filter.Clauses));
-    }
-
-    [Fact]
-    public void Conditions_joined_by_one_kind_of_word_become_all_or_any_and_a_word_inside_text_is_not_a_join()
-    {
-        var all = DefinitionQueryTranslator.Translate("A = 1 AND B = 'x and y' and C > 3").Filter!;
-        Assert.Equal("all", all.Combinator);
-        Assert.Equal(3, all.Clauses.Count);
-        Assert.Equal("x and y", all.Clauses[1].Value);
-        var any = DefinitionQueryTranslator.Translate("A = 1 OR B = 2").Filter!;
-        Assert.Equal("any", any.Combinator);
+        Assert.Equal(expected, t.Where);
     }
 
     [Theory]
     [InlineData("A = 1 AND B = 2 OR C = 3")]               // mixed
-    [InlineData("(A = 1 OR B = 2) AND C = 3")]             // brackets
+    [InlineData("(SIZE = 1 OR SIZE = 2) AND AREA > 3")]    // brackets
     [InlineData("UPPER(NAME) = 'X'")]                      // function
-    [InlineData("STATUS <> 'Closed'")]                     // rows without a value are read differently
-    [InlineData("STATUS != 'Closed'")]
-    [InlineData("NAME NOT LIKE '%x%'")]
-    [InlineData("TYPE IN ('a', 'b')")]
-    [InlineData("N BETWEEN 1 AND 5")]
-    [InlineData("NAME LIKE 'oak%'")]                       // only "contains" is carried
-    [InlineData("D > DATE '2020-01-01'")]
-    [InlineData("A = 1; DROP TABLE x")]
-    [InlineData("A = 'open")]                              // unclosed quote
-    [InlineData("A = B")]                                  // field to field
+    [InlineData("NAME = 'Open'")]                          // text is compared differently by the two sides
+    [InlineData("NAME = ''")]
+    [InlineData("NAME LIKE '%oak%'")]
+    [InlineData("SIZE IN (1, 2)")]
+    [InlineData("SIZE BETWEEN 1 AND 5")]
+    [InlineData("SIZE > DATE '2020-01-01'")]
+    [InlineData("SIZE = 1; DROP TABLE x")]
+    [InlineData("SIZE = SIZE")]                            // field to field
+    [InlineData("MISSING = 1")]                            // not in the copy
+    [InlineData("NAME = 5")]                               // a number against a text field
+    [InlineData("AREA = 2.5")]                             // equal on a decimal field
+    [InlineData("AREA <> 2.5")]
+    [InlineData("SIZE = 2.5")]                             // a decimal against a whole number field
     public void Anything_else_is_refused_with_a_reason_and_never_guessed(string where)
     {
-        var t = DefinitionQueryTranslator.Translate(where);
+        var t = T(where);
         Assert.False(t.Ok);
         Assert.False(string.IsNullOrWhiteSpace(t.Why));
         Assert.Contains("not carried", t.Why);
     }
 
-    private static SwitchInputs Inputs(string? query, bool read = true, QueryRowCounts? counts = null) =>
-        new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, read, query, counts);
+    [Fact]
+    public void Without_the_copys_fields_nothing_is_translated()
+    {
+        Assert.False(DefinitionQueryTranslator.Translate("SIZE = 1", null).Ok);
+        Assert.True(DefinitionQueryTranslator.Translate("", null).Ok);
+    }
+
+    private static readonly string Ids = QueryProof.Digest(new[] { "A", "B", "C" });
+    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null) =>
+        new(sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids);
+
+    private static SwitchInputs Inputs(string? query, bool read = true, QueryProof? proof = null, bool fields = true) =>
+        new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, read, query, fields ? Fields : null, proof);
+
+    [Fact]
+    public void The_digest_is_the_same_whatever_the_order_and_capitals_and_differs_for_another_set()
+    {
+        Assert.Equal(Ids, QueryProof.Digest(new[] { "c", "{B}", "a" }));
+        Assert.NotEqual(Ids, QueryProof.Digest(new[] { "A", "B", "D" }));
+        Assert.NotEqual(Ids, QueryProof.Digest(new[] { "A", "B" }));
+    }
 
     [Fact]
     public void A_layer_whose_query_was_not_read_cannot_switch()
@@ -80,35 +103,41 @@ public class DefinitionQueryTests
         var plan = SwitchPlans.ForSwitch(Inputs(""));
         Assert.True(plan.Allowed);
         Assert.DoesNotContain(plan.Steps, s => s.Kind == SwitchStepKind.ApplyDefinitionQuery);
-        Assert.Null(plan.ApplyFilter);
+        Assert.Null(plan.ApplyWhere);
     }
 
     [Fact]
-    public void A_query_that_cannot_be_translated_blocks_and_says_why()
+    public void A_query_that_cannot_be_carried_blocks_and_says_why()
     {
-        var plan = SwitchPlans.ForSwitch(Inputs("STATUS <> 'Closed'", counts: new(5, 9, 5, 9)));
+        var plan = SwitchPlans.ForSwitch(Inputs("NAME = 'Open'", proof: Proof()));
         Assert.False(plan.Allowed);
-        Assert.Contains("STATUS <> 'Closed'", Assert.Single(plan.Blocks));
+        Assert.Contains("NAME = 'Open'", Assert.Single(plan.Blocks));
+        Assert.False(SwitchPlans.ForSwitch(Inputs("SIZE = 1", proof: Proof(), fields: false)).Allowed);
     }
 
     [Fact]
-    public void A_translated_query_blocks_until_the_rows_are_counted_on_both_sides()
+    public void A_carried_query_blocks_until_the_rows_match_by_count_and_by_id()
     {
-        Assert.False(SwitchPlans.ForSwitch(Inputs("STATUS = 'Open'")).Allowed);
-        var off = SwitchPlans.ForSwitch(Inputs("STATUS = 'Open'", counts: new(5, 9, 6, 9)));
+        Assert.False(SwitchPlans.ForSwitch(Inputs("SIZE > 1")).Allowed);   // nothing compared yet
+        var off = SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(pw: 4)));
         Assert.False(off.Allowed);
-        Assert.Contains("5 rows", off.Blocks[0]);
-        Assert.Contains("6", off.Blocks[0]);
-        Assert.False(SwitchPlans.ForSwitch(Inputs("STATUS = 'Open'", counts: new(5, 9, 5, 10))).Allowed);
-        Assert.False(SwitchPlans.ForSwitch(Inputs("STATUS = 'Open'", counts: new(-1, -1, -1, -1))).Allowed);   // a count that was not read
+        Assert.Contains("3 rows", off.Blocks[0]);
+        Assert.False(SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(pwo: 10))).Allowed);
+        Assert.False(SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(sw: -1, pw: -1))).Allowed);
+        // The same count, other rows.
+        var other = SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(pd: QueryProof.Digest(new[] { "A", "B", "D" }))));
+        Assert.False(other.Allowed);
+        Assert.Contains("not the same rows", other.Blocks[0]);
+        Assert.False(SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(sd: "", pd: ""))).Allowed);
     }
 
     [Fact]
-    public void A_translated_query_with_equal_counts_adds_the_step_after_the_repoint()
+    public void A_carried_query_with_the_same_rows_adds_the_step_after_the_repoint_and_names_the_map_layer()
     {
-        var plan = SwitchPlans.ForSwitch(Inputs("STATUS = 'Open'", counts: new(5, 9, 5, 9)));
+        var plan = SwitchPlans.ForSwitch(Inputs("status = 2", proof: Proof()));
         Assert.True(plan.Allowed);
         Assert.Equal(new[] { SwitchStepKind.RecordOldConnection, SwitchStepKind.Repoint, SwitchStepKind.ApplyDefinitionQuery, SwitchStepKind.RecordSwitched, SwitchStepKind.ShowRetirementChecklist }, plan.Steps.Select(s => s.Kind));
-        Assert.Equal(new QueryClause("STATUS", "==", "Open"), Assert.Single(plan.ApplyFilter!.Clauses));
+        Assert.Equal("status_code = 2", plan.ApplyWhere);
+        Assert.Contains("portal layer itself is not filtered", plan.Steps[2].Text);
     }
 }
