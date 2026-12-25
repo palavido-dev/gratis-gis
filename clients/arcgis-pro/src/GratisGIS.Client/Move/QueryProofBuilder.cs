@@ -17,6 +17,13 @@ public interface IQueryRowSide
     /// <summary>How many rows the where clause shows, counted by the side itself (not by counting the ids), so a cut or paged answer is caught.</summary>
     Task<long> CountShownAsync(string where, CancellationToken ct);
 
+    /// <summary>
+    /// The ids of every row this side holds without any query, read to the end like <see cref="IdsShownAsync"/>. The proof checks the count against
+    /// <see cref="CountAllAsync"/>, checks that the shown ids are among them, and compares the two sides' lists, so a total nobody verified (one that
+    /// counts rows the reader cannot see) cannot make a wrong rewrite look like "some rows".
+    /// </summary>
+    Task<IReadOnlyCollection<string>> IdsAllAsync(CancellationToken ct);
+
     /// <summary>How many rows this side holds without any query.</summary>
     Task<long> CountAllAsync(CancellationToken ct);
 }
@@ -28,7 +35,7 @@ public interface IQueryRowSide
 /// throws or is cancelled: the error goes to the caller, never to a "matches". Each side is read with the where clause the proof records (the layer's own
 /// query for the source, the rewritten one for the portal), and the number of ids must equal the count the side itself gives for that clause. Even then,
 /// whether the rows are enough to prove the rewrite is a separate question (<see cref="QueryProof.Informative"/>). The proof holds only up to its second
-/// read: after the switch sets the query, the move step reads the portal side once more with the clause it set and compares it with this proof.
+/// read. Re-reading the portal side after the switch sets the query, with the clause it set, is NOT built yet: it is on the Pro list for the move step.
 /// </summary>
 public static class QueryProofBuilder
 {
@@ -42,10 +49,10 @@ public static class QueryProofBuilder
         var steady = s1 == s2 && p1 == p2;
         // A digest of nothing is not a proof either: "no rows" on both sides still has to come from a good read, but a bad read must never look like it.
         var ok = steady && s1.Good && p1.Good;
-        return new QueryProof(rewrittenWhere, s1.Count, s1.All, ok ? s1.Digest : "", p1.Count, p1.All, ok ? p1.Digest : "", sourceWhere.Trim());
+        return new QueryProof(rewrittenWhere, s1.Count, s1.All, ok ? s1.Digest : "", p1.Count, p1.All, ok ? p1.Digest : "", sourceWhere.Trim(), ok ? s1.AllDigest : "", ok ? p1.AllDigest : "");
     }
 
-    private readonly record struct Side(long Count, long All, string Digest, bool Good);
+    private readonly record struct Side(long Count, long All, string Digest, string AllDigest, bool Good);
 
     private static async Task<Side> Read(IQueryRowSide side, string where, CancellationToken ct)
     {
@@ -53,15 +60,23 @@ public static class QueryProofBuilder
         var ids = await side.IdsShownAsync(where, ct).ConfigureAwait(false);
         var shown = await side.CountShownAsync(where, ct).ConfigureAwait(false);
         var all = await side.CountAllAsync(ct).ConfigureAwait(false);
+        var everyId = await side.IdsAllAsync(ct).ConfigureAwait(false);
+        var good = all >= 0 && ids.Count <= all && shown == ids.Count && everyId.Count == all;
+        var shownIds = Normalize(ids, ref good);
+        var allIds = Normalize(everyId, ref good);
+        // Every shown row must be one of the rows the side holds: otherwise the two reads do not describe the same layer.
+        if (!shownIds.IsSubsetOf(allIds)) good = false;
+        return new Side(ids.Count, all, QueryProof.Digest(shownIds), QueryProof.Digest(allIds), good);
+    }
+
+    private static HashSet<string> Normalize(IReadOnlyCollection<string> raw, ref bool good)
+    {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var good = all >= 0 && ids.Count <= all && shown == ids.Count;
-        var normalized = new List<string>(ids.Count);
-        foreach (var raw in ids)
+        foreach (var r in raw)
         {
-            var id = RowComparison.NormalizeId(raw ?? "");
-            if (!Guid.TryParse(id, out _) || !seen.Add(id)) { good = false; continue; }
-            normalized.Add(id);
+            var id = RowComparison.NormalizeId(r ?? "");
+            if (!Guid.TryParse(id, out _) || !seen.Add(id)) good = false;
         }
-        return new Side(ids.Count, all, QueryProof.Digest(normalized), good);
+        return seen;
     }
 }

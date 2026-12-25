@@ -76,8 +76,8 @@ public class DefinitionQueryTests
     }
 
     private static readonly string Ids = QueryProof.Digest(new[] { "A", "B", "C" });
-    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null, string where = "\"SIZE\" > 1", string src = "SIZE > 1") =>
-        new(where, sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids, src);
+    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null, string where = "\"SIZE\" > 1", string src = "SIZE > 1", string? ad = null, string? pad = null) =>
+        new(where, sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids, src, ad ?? Ids, pad ?? Ids);
 
     private static SwitchInputs Inputs(string? query, bool read = true, QueryProof? proof = null, bool fields = true) =>
         new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, read, query, fields ? Fields : null, proof);

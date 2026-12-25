@@ -14,6 +14,14 @@ public class QueryProofBuilderTests
         public long All = all;
         public int Calls;
         public Exception? Throws;
+        public IReadOnlyCollection<string>? EveryId;
+        public Task<IReadOnlyCollection<string>> IdsAllAsync(CancellationToken ct)
+        {
+            if (EveryId is not null) return Task.FromResult(EveryId);
+            var l = Reads[0].ToList();
+            for (var n = 0; l.Count < All; n++) l.Add(Id(1000 + n));
+            return Task.FromResult<IReadOnlyCollection<string>>(l);
+        }
         public string? LastWhere;
         public long? Shown;
         public Task<long> CountShownAsync(string where, CancellationToken ct) => Task.FromResult(Shown ?? Reads[Math.Min(Math.Max(Calls - 1, 0), Reads.Count - 1)].Count);
@@ -139,5 +147,25 @@ public class QueryProofBuilderTests
         var plan = SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "SIZE > 1", fields, proof));
         Assert.True(plan.Allowed, string.Join(" ", plan.Blocks));
         Assert.Equal(Where, plan.ApplyWhere);
+    }
+
+    [Fact]
+    public async Task A_total_that_counts_rows_the_other_side_does_not_have_is_not_equal_even_when_the_numbers_agree()
+    {
+        // Same counts everywhere, but the portal total holds a row the reader of SDE does not: an unverified total must not pass.
+        var src = new Side(new[] { Id(1), Id(2) }, 9);
+        var por = new Side(new[] { Id(1), Id(2) }, 9);
+        var other = Enumerable.Range(1, 7).Select(n => Id(2000 + n)).Concat(new[] { Id(1), Id(2) }).ToList();
+        por.EveryId = other;
+        Assert.False((await QueryProofBuilder.BuildAsync("SIZE > 1", Where, src, por, default)).Equal);
+    }
+
+    [Fact]
+    public async Task All_ids_must_match_the_total_and_contain_the_shown_rows()
+    {
+        var short1 = new Side(new[] { Id(1), Id(2) }, 9) { EveryId = new[] { Id(1), Id(2), Id(3) } };   // total says 9, only 3 ids came back
+        Assert.False((await QueryProofBuilder.BuildAsync("SIZE > 1", Where, short1, new Side(new[] { Id(1), Id(2) }, 9), default)).Equal);
+        var lost = new Side(new[] { Id(1), Id(2) }, 3) { EveryId = new[] { Id(5), Id(6), Id(7) } };    // a shown row is not among all the rows
+        Assert.False((await QueryProofBuilder.BuildAsync("SIZE > 1", Where, lost, new Side(new[] { Id(1), Id(2) }, 3), default)).Equal);
     }
 }
