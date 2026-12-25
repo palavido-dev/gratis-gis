@@ -50,12 +50,12 @@ function validPin(v: unknown): RulePin | null {
 export function pinsForLayer(data: unknown, layerId: string): LayerPins {
   const all = asData(asData(data)[RULE_PINS_KEY]);
   const mine = asData(all[layerId]);
-  const out: LayerPins = {};
+  const out: Array<[string, RulePin]> = [];
   for (const [name, v] of Object.entries(mine)) {
     const pin = validPin(v);
-    if (pin) out[name.toLowerCase()] = pin;
+    if (pin) out.push([name.toLowerCase(), pin]);
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 /** The data with any client-sent pins removed (same object when there are none). */
@@ -99,15 +99,17 @@ export function stampRulePins(input: {
 }): Data {
   const next: Data = { ...asData(input.nextData) };
   delete next[RULE_PINS_KEY];
-  const out: Record<string, LayerPins> = {};
+  // Names and layer ids come from the saved rules and layers, so they are never used as a property name on an
+  // object being built (`__proto__` would change its prototype). Entries are collected as pairs and turned into
+  // objects with `Object.fromEntries`, which defines each key as an own property.
+  const out: Array<[string, LayerPins]> = [];
   for (const layer of layersOf(next)) {
     const names = new Set(ruleSourceNames(layer.rules).map((n) => n.toLowerCase()));
     if (names.size === 0) continue;
     const source = input.fresh.get(layer.id) ?? pinsForLayer(input.prevData, layer.id);
-    const kept: LayerPins = {};
-    for (const [name, pin] of Object.entries(source)) if (names.has(name)) kept[name] = pin;
-    if (Object.keys(kept).length > 0) out[layer.id] = kept;
+    const kept = Object.entries(source).filter(([name]) => names.has(name));
+    if (kept.length > 0) out.push([layer.id, Object.fromEntries(kept)]);
   }
-  if (Object.keys(out).length > 0) next[RULE_PINS_KEY] = out;
+  if (out.length > 0) next[RULE_PINS_KEY] = Object.fromEntries(out);
   return next;
 }

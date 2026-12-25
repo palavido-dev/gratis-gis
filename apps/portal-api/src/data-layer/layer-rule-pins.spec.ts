@@ -235,3 +235,19 @@ describe('recording pins on save', () => {
     expect(out[RULE_PINS_KEY]).toEqual({ L1: { species: pin } });
   });
 });
+
+describe('a rule source named like an object property', () => {
+  it('keeps a pin under that name as plain data and does not touch any prototype', () => {
+    const odd = "exists(layer('__proto__'), 'code', {{s}})";
+    const data = { version: 3, layers: [{ id: '__proto__', label: 'Odd', rules: [rule(odd)], fields: [] }] };
+    const fresh = new Map<string, LayerPins>([['__proto__', Object.fromEntries([['__proto__', pin]])]]);
+    const stamped = stampRulePins({ prevData: {}, nextData: data, fresh });
+    const pins = stamped[RULE_PINS_KEY] as Record<string, Record<string, unknown>>;
+    expect(Object.getPrototypeOf(pins)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(pins, '__proto__')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(pins['__proto__'], '__proto__')).toBe(true);
+    expect(({} as Record<string, unknown>).itemId).toBeUndefined();
+    // Read back from stored data, the same pin is found.
+    expect(pinsForLayer(JSON.parse(JSON.stringify(stamped)), '__proto__')).toEqual(Object.fromEntries([['__proto__', pin]]));
+  });
+});
