@@ -405,12 +405,33 @@ final class BlobCleanupTests: XCTestCase {
         return (store, db)
     }
 
-    /// An error is never an empty list: when the rows cannot be read, no file goes, whatever its age.
-    func testTheLaunchSweepRemovesNothingWhenTheRowsCannotBeRead() async throws {
+    /// An error is never an empty list: when the photo rows cannot be read, no file goes, whatever its age. Only the
+    /// `blob` table is made unreadable, so the other guards could not be what holds the sweep back.
+    func testTheLaunchSweepRemovesNothingWhenThePhotoRowsCannotBeRead() async throws {
         let (store, db) = try await sweepSetup(strayAge: 30 * 24 * 3600)
-        try db.queue.close()
+        try await db.queue.write { try $0.execute(sql: "ALTER TABLE blob RENAME TO blob_away") }
         await store.sweep()
         XCTAssertNotNil(store.data("stray"))
+        XCTAssertNotNil(store.data("kept"))
+    }
+
+    /// The photo rows read fine (so the table is not empty) and the old stray file is unowned, but the kept edits cannot be
+    /// read: the sweep must not take the file, because it cannot tell whether an edit names it.
+    func testTheLaunchSweepRemovesNothingWhenTheKeptEditsCannotBeRead() async throws {
+        let (store, db) = try await sweepSetup(strayAge: 30 * 24 * 3600)
+        try await db.queue.write { try $0.execute(sql: "ALTER TABLE form RENAME TO form_away") }
+        await store.sweep()
+        XCTAssertNotNil(store.data("stray"))
+        XCTAssertNotNil(store.data("kept"))
+    }
+
+    /// The launch task is cancelled at once (a sign-out right at launch). A cancelled read throws, and a file that a row
+    /// names is never taken, whichever way the race goes.
+    func testTheLaunchSweepKeepsEveryFileARowNamesWhenItsTaskIsCancelled() async throws {
+        let (store, _) = try await sweepSetup(strayAge: 30 * 24 * 3600)
+        let task = Task { await store.sweep() }
+        task.cancel()
+        await task.value
         XCTAssertNotNil(store.data("kept"))
     }
 
