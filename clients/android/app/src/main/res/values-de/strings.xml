@@ -142,7 +142,7 @@
     <string name="edit_no_changes">Es wurde nichts geändert.</string>
     <string name="edit_resumed">Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen.</string>
     <string name="edit_resumed_changed_form">Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern.</string>
-    <string name="edit_draft_unreadable">Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen.</string>
+    <string name="edit_draft_unreadable">Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen. Die Änderungen, die Sie jetzt vornehmen, bleiben nur erhalten, bis die App geschlossen wird.</string>
     <string name="edit_deleted_with_draft">Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d Foto</item>
