@@ -654,11 +654,16 @@ export class DataLayerAttachmentsService {
    * computer) must not touch this one's files.
    */
   private moveJobsFromData(data: unknown, layerId: string, runId: string, copyJobId: string): Set<string> {
-    const layers = (data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string }; moveState?: { state?: string; runId?: string; history?: MoveHistoryStep[] } }> } | null)?.layers;
+    const layers = (data as { layers?: Array<{ id?: string; copyPoint?: { copyJobId?: string }; moveRepeat?: { allowed?: boolean; reason?: string }; moveState?: { state?: string; runId?: string; history?: MoveHistoryStep[] } }> } | null)?.layers;
     const layer = layers?.find((l) => l.id === layerId);
     const move = layer?.moveState;
     if (move?.state !== 'copying' || move.runId !== runId || layer?.copyPoint?.copyJobId !== copyJobId) {
       throw new BadRequestException('This layer is not being copied under that run id, so nothing is cleaned up.');
+    }
+    // The same flag as a repeat copy: a layer the move did not create, or one that has been switched, read by a phone or
+    // shared, is never cleaned up. Removed files go to the trash, never straight to deletion.
+    if (layer?.moveRepeat?.allowed !== true) {
+      throw new ConflictException(layer?.moveRepeat?.reason ?? 'This layer was not made by this move, so its files are not cleaned up.');
     }
     return currentMoveJobs(move.history ?? [], copyJobId);
   }

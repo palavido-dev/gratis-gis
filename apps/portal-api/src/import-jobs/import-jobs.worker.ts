@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { childRefusal, exposureRefusal, repeatRefusal } from '../data-layer/move-repeat.js';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import type { ImportJob } from '@prisma/client';
 
@@ -623,6 +624,8 @@ type GuardLayer = {
   syncVersion?: number;
   attachmentEdits?: number;
   copyPoint?: { syncVersion?: number; copiedAt?: string; attachmentEdits?: number };
+  moveState?: { state?: string };
+  moveRepeat?: { allowed?: boolean; reason?: string };
   // Older copies recorded the point here, after the commit.
   source?: { importedAt?: string; fileName?: string; copySyncVersion?: number; copiedAt?: string };
 };
@@ -646,6 +649,14 @@ async function assertUneditedSinceCopy(
   const editsNow = typeof layer?.attachmentEdits === 'number' ? layer.attachmentEdits : 0;
   const point = layer?.copyPoint;
   const copied = point?.syncVersion ?? layer?.source?.copySyncVersion;
+  // A repeat of a move's own copy: the flag has to be on, and the related layers must be as the copy left them.
+  if (layer && layer.moveState !== undefined && point !== undefined) {
+    const refused =
+      repeatRefusal(layer as never) ??
+      (await exposureRefusal((sql, params) => writer.query(sql, params) as never, job.itemId)) ??
+      (await childRefusal((sql, params) => writer.query(sql, params) as never, data, job.layerId));
+    if (refused) throw new ImportGuardError(refused);
+  }
   if (copied === undefined) {
     if (liveFeatures === 0) return { syncVersion: now, attachmentEdits: editsNow };
     // A layer with an import recorded on it was copied before copy points existed: its edits cannot be told.

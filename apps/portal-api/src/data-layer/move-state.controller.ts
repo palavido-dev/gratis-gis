@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
-import type { DataLayerMoveState } from '@gratis-gis/shared-types';
+import type { DataLayerMoveRepeat, DataLayerMoveState } from '@gratis-gis/shared-types';
+import { repeatAfterStep, repeatAtStart } from './move-repeat.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -65,6 +66,7 @@ interface LayerJson {
   syncVersion?: number;
   attachmentEdits?: number;
   copyPoint?: { copyJobId?: string };
+  moveRepeat?: DataLayerMoveRepeat;
 }
 
 /**
@@ -190,7 +192,11 @@ export class MoveStateController {
         throw e;
       }
       if (moved.changed) {
-        layers[at] = { ...cur, moveState: moved.state };
+        // The repeat flag: decided once, when the move starts on a brand new layer; ended for good by switching or abandoning.
+        const started = cur.moveState === undefined && dto.state === 'copying';
+        const withFlag: LayerJson = started ? { ...cur, moveRepeat: repeatAtStart(cur as never, await this.liveRows(tx, itemId, layerId)) } : cur;
+        const flag = repeatAfterStep(withFlag as never, dto.state);
+        layers[at] = { ...withFlag, moveState: moved.state, ...(flag ? { moveRepeat: flag } : {}) };
         await tx.item.update({
           where: { id: itemId },
           data: { data: { ...(data as object), layers } as never },

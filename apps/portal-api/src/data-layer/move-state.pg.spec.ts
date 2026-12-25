@@ -14,6 +14,8 @@ import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { MoveStateController } from './move-state.controller.js';
+import { endRepeatOnPhoneRead } from './move-repeat-db.js';
+import { carryLayerSyncVersionsFrom, dropServerOwnedLayerKeys } from '../items/item-data-lock.js';
 import { isOpenToOthers } from './move-start-check.js';
 import { MoveExposureWarningService } from './move-exposure-warning.service.js';
 
@@ -284,5 +286,54 @@ d('move state route', () => {
     await pool.query(`DELETE FROM item WHERE id = $1`, [ids[3]]);
     expect(await prismaClient.$transaction((tx) => isOpenToOthers(tx, row, 2))).toBe(false);
     await pool.query(`DELETE FROM item WHERE id = ANY($1::uuid[])`, [ids.slice(0, 3)]);
+  });
+
+  describe('the repeat flag', () => {
+    const flagOf = async (layer: string) => (await stored()).layers.find((l) => l.id === layer) as { moveRepeat?: { allowed: boolean; reason?: string }; moveState?: { runId?: string } };
+
+    it('is off for a layer that already had rows and a copy, and on for a layer nobody had used', async () => {
+      expect((await flagOf('one')).moveRepeat).toMatchObject({ allowed: false });
+      const a = await controller.set(user, ITEM, 'two', { state: 'copying', from: 'none' } as never);
+      expect(a.moveState?.state).toBe('copying');
+      expect((await flagOf('two')).moveRepeat).toEqual({ allowed: true });
+    });
+
+    it('ends for good when the move is abandoned, and a new copy does not turn it back on', async () => {
+      const run = (await flagOf('two')).moveState?.runId;
+      await controller.set(user, ITEM, 'two', { state: 'abandoned', from: 'copying', runId: run } as never);
+      const off = (await flagOf('two')).moveRepeat;
+      expect(off).toMatchObject({ allowed: false });
+      expect(off?.reason).toMatch(/switched or abandoned/);
+      await controller.set(user, ITEM, 'two', { state: 'copying', from: 'abandoned' } as never);
+      expect((await flagOf('two')).moveRepeat).toEqual(off);
+    });
+
+    it('ends for good when a phone reads the layer, writes once, and then does nothing', async () => {
+      await pool.query(
+        `UPDATE item SET data_json = jsonb_set(data_json, '{layers}', (data_json->'layers') || '[{"id":"three","syncVersion":0,"fields":[]}]'::jsonb) WHERE id = $1`,
+        [ITEM],
+      );
+      await controller.set(user, ITEM, 'three', { state: 'copying', from: 'none' } as never);
+      expect((await flagOf('three')).moveRepeat).toEqual({ allowed: true });
+      // Another layer's read changes nothing.
+      await endRepeatOnPhoneRead(prismaClient as never, ITEM, 'two');
+      expect((await flagOf('three')).moveRepeat).toEqual({ allowed: true });
+      await endRepeatOnPhoneRead(prismaClient as never, ITEM, 'three');
+      const ended = (await flagOf('three')).moveRepeat;
+      expect(ended).toMatchObject({ allowed: false });
+      expect(ended?.reason).toMatch(/phone has read/);
+      const before = await pool.query(`SELECT updated_at FROM item WHERE id = $1`, [ITEM]);
+      await endRepeatOnPhoneRead(prismaClient as never, ITEM, 'three');
+      expect((await pool.query(`SELECT updated_at FROM item WHERE id = $1`, [ITEM])).rows[0]).toEqual(before.rows[0]);
+    });
+
+    it('cannot be written by a client: a settings save keeps the stored flag, and a new layer starts without one', () => {
+      const saved = carryLayerSyncVersionsFrom({ layers: [{ id: 'x', moveRepeat: { allowed: false, reason: 'no' } }] }, { layers: [{ id: 'x', moveRepeat: { allowed: true } }] } as never) as { layers: Array<{ moveRepeat?: unknown }> };
+      expect(saved.layers[0]!.moveRepeat).toEqual({ allowed: false, reason: 'no' });
+      const fresh = dropServerOwnedLayerKeys({ layers: [{ id: 'x', moveRepeat: { allowed: true } }] }) as { layers: Array<Record<string, unknown>> };
+      expect('moveRepeat' in fresh.layers[0]!).toBe(false);
+      const kept = carryLayerSyncVersionsFrom({ layers: [{ id: 'x' }] }, { layers: [{ id: 'x', moveRepeat: { allowed: true } }] } as never) as { layers: Array<{ moveRepeat?: unknown }> };
+      expect(kept.layers[0]!.moveRepeat).toBeUndefined();
+    });
   });
 });
