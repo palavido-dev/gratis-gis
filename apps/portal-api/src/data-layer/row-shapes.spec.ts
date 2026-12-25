@@ -2,7 +2,7 @@
 //
 // The row shapes route (GET .../row-shapes): who may call it, what it refuses, and what the answer says about precision, Z and M.
 
-import { BadRequestException, ForbiddenException, HttpException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, StreamableFile } from '@nestjs/common';
 import { DataLayerFeaturesController } from './features.controller.js';
 
 const ID1 = '51000000-0000-4000-8000-000000000001';
@@ -34,8 +34,13 @@ type Shape = { id: string; found: boolean; hasShape: boolean; hasZ: boolean; has
 /** Calls the route and returns what it sent, parsed. */
 async function ask(c: DataLayerFeaturesController, ids: string | undefined, asOf?: string) {
   const { res, out } = fakeRes();
-  await c.rowShapes(user, 'item', 'lyr', ids, asOf, res);
-  return { out, body: JSON.parse(out.text!) as { coordinateSystem: string; decimals: number; simplified: boolean; syncVersion: number; shapes: Shape[] } };
+  const sent = await c.rowShapes(user, 'item', 'lyr', ids, asOf, res);
+  const chunks: Buffer[] = [];
+  for await (const ch of sent.getStream()) chunks.push(Buffer.from(ch as Buffer));
+  out.text = Buffer.concat(chunks).toString('utf8');
+  out.type = sent.getHeaders().type;
+  out.status = 200;
+  return { out, body: JSON.parse(out.text) as { coordinateSystem: string; decimals: number; simplified: boolean; syncVersion: number; shapes: Shape[] } };
 }
 const call = (c: DataLayerFeaturesController, ids: string | undefined, asOf?: string) => c.rowShapes(user, 'item', 'lyr', ids, asOf, fakeRes().res);
 
@@ -112,6 +117,6 @@ describe('the row shapes route', () => {
     release();
     await first; await second;
     // Both places are free again.
-    await expect(call(slow.c, ID1)).resolves.toBeUndefined();
+    await expect(call(slow.c, ID1)).resolves.toBeInstanceOf(StreamableFile);
   });
 });

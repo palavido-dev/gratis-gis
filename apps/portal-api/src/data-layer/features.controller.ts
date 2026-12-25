@@ -20,6 +20,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { createReadStream } from 'node:fs';
@@ -1156,8 +1157,8 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Query('ids') idsRaw: string | undefined,
     @Query('asOf') asOfRaw: string | undefined,
-    @Res() res: Response,
-  ): Promise<void> {
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
     const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
     if (geoLimit !== null && geoLimit !== undefined) {
       throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to an area.');
@@ -1210,7 +1211,8 @@ export class DataLayerFeaturesController {
           decimals: 15,
           simplified: false,
         }).slice(0, -1) + `,"shapes":[${shapes.join(',')}]}`;
-      res.status(200).type('application/json').send(text);
+      // Sent as a file of type application/json, so the text goes out exactly as built and is never read as a page.
+      return new StreamableFile(Buffer.from(text, 'utf8'), { type: 'application/json' });
     } finally {
       shapesUsers.delete(user.id);
       shapesRunning--;
