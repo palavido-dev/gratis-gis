@@ -556,7 +556,11 @@ class FeatureEditViewModel(
     globalId = ref.globalId,
     questionKey = questionKey,
     maxPhotos = photoRoom(questionKey),
+    entryCounts = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
   )
+
+  /** Where a recording goes if it finishes after this form has closed (see [org.gratisgis.field.ui.formcapture.LateClips]). */
+  val lateClips: org.gratisgis.field.ui.formcapture.LateClips by lazy { org.gratisgis.field.ui.formcapture.LateClips(app) }
 
   /** How many more photos question [questionKey] takes (its cap less what the record already has), or null for no cap. */
   private fun photoRoom(questionKey: String): Int? {

@@ -166,6 +166,12 @@ data class PhotoTarget(
   val stamp: Boolean = false,
   /** The most photos this question may hold, or null for no cap. */
   val maxPhotos: Int? = null,
+  /**
+   * For a question inside a repeating group's entry: how many entries each group on its path held when this target was
+   * made, by group path. A clip that arrives after the form closed is only put into an entry if the count is the same,
+   * because an index alone can point at the wrong entry once another has been removed.
+   */
+  val entryCounts: Map<String, Int> = emptyMap(),
 ) {
   /** Names the record the photo is for, to tell its form from another record's that shares the question. */
   val recordKey: String get() = recordKey(collectionId, dataLayerId, layerKey, globalId)

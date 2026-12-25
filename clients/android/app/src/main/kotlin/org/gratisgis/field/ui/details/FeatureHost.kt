@@ -249,7 +249,7 @@ fun FeatureHost(
                 results = vm.photoResults,
                 onDone = { audioFor = null },
                 maxSeconds = vm.question(recording)?.maxDurationSec,
-                saveScope = vm.saveScope,
+                late = vm.lateClips,
               )
             }
           }

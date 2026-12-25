@@ -599,7 +599,11 @@ class FormCaptureViewModel(
     globalId = _state.value.draftId,
     questionKey = questionKey,
     maxPhotos = _state.value.model?.photoCap(questionKey),
+    entryCounts = if (questionKey.contains('[')) LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
   )
+
+  /** Where a recording goes if it finishes after this form has closed (see [LateClips]). */
+  val lateClips: LateClips by lazy { LateClips(app) }
 
   /** Make each photo question's answer the holder's list for it. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {

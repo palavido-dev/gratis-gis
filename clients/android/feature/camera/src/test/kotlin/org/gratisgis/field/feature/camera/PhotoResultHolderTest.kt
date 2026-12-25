@@ -67,4 +67,41 @@ class PhotoResultHolderTest {
     h.shotEnded("rec-a", next)
     assertTrue("nothing is pending", h.awaitShots("rec-a", 20))
   }
+
+  private fun target(globalId: String, question: String = "voice") = PhotoTarget("c", "dl", "pts", globalId, question)
+
+  @Test
+  fun aClipNeverGoesIntoAnotherRecordsOpenForm() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    val b = target("record-b")
+    // The clip is recorded for record A; the person has left A and opened B, which has the same question.
+    val shot = h.shotStarted(a.recordKey)
+    h.openRecord(b.recordKey)
+    val late = mutableListOf<String>()
+    val added = AudioDelivery.deliver(h, shot, a, "clip-1") { _, id -> late += id; true }
+    assertTrue("the late sink took it", added)
+    assertEquals("it went through the sink, for record A", listOf("clip-1"), late)
+    assertTrue("and B's form holds nothing", h.photos.value["voice"].isNullOrEmpty())
+  }
+
+  @Test
+  fun aClipGoesIntoTheOpenFormWhenItsRecordWasReopenedWhileItWasSaving() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    val shot = h.shotStarted(a.recordKey)
+    h.openRecord(a.recordKey)
+    val added = AudioDelivery.deliver(h, shot, a, "clip-1") { _, _ -> error("the form is open: the sink is not used") }
+    assertTrue(added)
+    assertEquals(listOf("clip-1"), h.photos.value["voice"])
+  }
+
+  @Test
+  fun aClipWithNowhereToGoIsReportedNotAdded() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    val shot = h.shotStarted(a.recordKey)
+    assertEquals(false, AudioDelivery.deliver(h, shot, a, "clip-1") { _, _ -> false })
+    assertTrue(h.photos.value["voice"].isNullOrEmpty())
+  }
 }

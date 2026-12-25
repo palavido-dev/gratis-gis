@@ -63,13 +63,16 @@ fun AudioRecorderScreen(
   modifier: Modifier = Modifier,
   maxSeconds: Int? = null,
   /**
-   * Where a stopped clip is saved. It must outlive this screen: Done and
-   * Back close the screen the instant they stop the recorder, and a clip
-   * saved on this screen's own scope would be dropped with it.
+   * Where a stopped clip is saved. It must outlive this screen, and the form behind it: Done and Back close the screen
+   * the instant they stop the recorder, and the form can be gone too (the record deleted, the person signed out), so
+   * a clip saved on either's own scope would be dropped with it.
    */
-  saveScope: CoroutineScope,
+  saveScope: CoroutineScope = ShotSaveScope,
+  /** Where a clip goes when its record's form is no longer open (see [AudioLateSink]). Nowhere, by default. */
+  late: AudioLateSink = AudioLateSink { _, _ -> false },
 ) {
   val context = LocalContext.current
+  val appContext = remember(context) { context.applicationContext }
   val saver = remember(store) { MediaSaver(store) }
   var granted by remember {
     mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -103,13 +106,20 @@ fun AudioRecorderScreen(
       problem = R.string.audio_save_failed
       return
     }
+    // From the moment the clip stops until it is in the form or its draft, the form waits for it before it sends or leaves.
+    val shot = results.shotStarted(target.recordKey)
     saveScope.launch {
+      var added = true
       try {
         val row = saver.register(rec.id, rec.file, target, account, "audio/mp4", rec.fileName, rec.startedAt)
-        results.add(target.questionKey, row.id)
+        added = AudioDelivery.deliver(results, shot, target, row.id, late)
       } catch (t: Throwable) {
         problem = R.string.audio_save_failed
+      } finally {
+        results.shotEnded(target.recordKey, shot)
       }
+      // Said even when this screen is gone: the person must not think the recording is in the record.
+      if (!added) android.widget.Toast.makeText(appContext, R.string.audio_not_added, android.widget.Toast.LENGTH_LONG).show()
     }
   }
 
@@ -203,3 +213,23 @@ private fun newRecorder(context: Context): MediaRecorder =
   if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
 
 private val FILE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
+
+/**
+ * Where a finished clip goes when the form of the record it was recorded for is no longer open: into that record's
+ * stored draft or kept edit, so reopening it shows the clip. Returns false when there is nowhere to put it; the sink
+ * then removes the clip itself (or leaves it with its account, after a sign-out) and the person is told.
+ */
+fun interface AudioLateSink {
+  suspend fun add(target: PhotoTarget, blobId: String): Boolean
+}
+
+/** What happens to a clip once it is saved. Split out so it can be tested without a recorder. */
+object AudioDelivery {
+  /**
+   * Into the form of the record the clip was recorded for if that form is open now (the same form, or the record
+   * reopened meanwhile), otherwise through [late]. Never into another record's form: the holder is shared, and a
+   * clip is only added when the open record is the one it started on.
+   */
+  suspend fun deliver(results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink): Boolean =
+    results.addIfOpen(shot, target.recordKey, target.questionKey, blobId) || late.add(target, blobId)
+}

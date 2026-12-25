@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobEntity
+import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.core.database.FormEntity
+import org.gratisgis.field.core.testing.FixturePortal
+import org.gratisgis.field.feature.camera.MediaSaver
+import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.ui.details.EditDrafts
+import org.gratisgis.field.ui.details.FeatureRef
+import org.gratisgis.field.ui.formcapture.LateClips
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * A recording that finishes after the form of its record was closed goes into the record's stored draft or kept edit,
+ * and is removed (and reported) when there is nowhere to put it.
+ */
+@RunWith(AndroidJUnit4::class)
+class LateClipsTest {
+
+  private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
+  private val ids = FixturePortal.Ids
+  private lateinit var me: AccountScope
+  private val late by lazy { LateClips(app) }
+
+  @Before
+  fun signIn() {
+    FixtureSession.install(signedIn = true)
+    me = checkNotNull(app.accountScope())
+  }
+
+  private fun target(globalId: String, question: String = "voice", counts: Map<String, Int> = emptyMap()) =
+    PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryCounts = counts)
+
+  private fun clip(target: PhotoTarget, owner: AccountScope = me): BlobEntity = runBlocking(Dispatchers.IO) {
+    MediaSaver(app.blobStore).saveBytes(target, owner, byteArrayOf(1, 2, 3), "m4a", "audio/mp4", "clip.m4a")
+  }
+
+  private fun draft(globalId: String, response: String) = DraftEntity(
+    id = globalId, collectionId = ids.COLLECTION, formId = "f", layerKey = "points", dataLayerId = ids.DATA_LAYER,
+    responseJson = response, updatedAt = "2026-12-25T10:00:00Z", ownerUserId = me.userId, portal = me.portal,
+  )
+
+  private fun answerIds(text: String, question: String = "voice") =
+    Json.parseToJsonElement(text).jsonObject[question]?.jsonArray?.map { (it as JsonPrimitive).content }.orEmpty()
+
+  @Test
+  fun aClipRecordedForANewRecordGoesIntoItsStoredDraft() = runBlocking(Dispatchers.IO) {
+    app.db.drafts().upsert(draft("rec-1", """{"name":"Outfall"}"""))
+    val t = target("rec-1")
+    val row = clip(t)
+    assertTrue(late.add(t, row.id))
+    val saved = checkNotNull(app.db.drafts().get("rec-1"))
+    assertEquals(listOf(row.id), answerIds(saved.responseJson))
+    assertEquals("the other answers are untouched", "Outfall", Json.parseToJsonElement(saved.responseJson).jsonObject["name"].let { (it as JsonPrimitive).content })
+    assertEquals("and the clip is still held", BlobStates.HELD, app.db.blobs().get(row.id)?.state)
+  }
+
+  @Test
+  fun aClipRecordedForAnEditGoesIntoItsKeptEdit() = runBlocking(Dispatchers.IO) {
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-1")
+    val key = EditDrafts.key(me, ref)
+    EditDrafts.keep(app.db, key, EditDrafts.Draft("""{"answers":{"name":"x"},"photos":{},"attachments":[]}""", "base", JsonObject(emptyMap())))
+    EditDrafts.settle()
+    val t = target("feat-1")
+    val row = clip(t)
+    assertTrue(late.add(t, row.id))
+    val kept = (EditDrafts.find(app.db, key) as EditDrafts.Found.Readable).draft
+    val photos = Json.parseToJsonElement(kept.edit).jsonObject["photos"]!!.jsonObject
+    assertEquals(listOf(row.id), photos["voice"]!!.jsonArray.map { (it as JsonPrimitive).content })
+    assertEquals("the base version is kept", "base", kept.base)
+  }
+
+  @Test
+  fun aClipForARecordThatWasSentOrDiscardedIsRemovedAndReportedNotAdded() = runBlocking(Dispatchers.IO) {
+    val t = target("gone-1")
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertNull("the file and its row are gone", app.db.blobs().get(row.id))
+  }
+
+  @Test
+  fun aKeptEditThatCannotBeReadIsLeftAloneAndTheClipIsRemoved() = runBlocking(Dispatchers.IO) {
+    val key = EditDrafts.key(me, FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-2"))
+    app.db.forms().upsert(FormEntity(key, "not an edit", null, "t"))
+    val t = target("feat-2")
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertEquals("not an edit", app.db.forms().get(key)?.schemaJson)
+    assertNull(app.db.blobs().get(row.id))
+  }
+
+  @Test
+  fun aClipOfAnAccountThatIsNoLongerSignedInStaysWithItsAccount() = runBlocking(Dispatchers.IO) {
+    val other = AccountScope("someone-else", me.portal)
+    val t = target("rec-3")
+    val row = clip(t, owner = other)
+    assertFalse(late.add(t, row.id))
+    assertNotNull("it is left with its account, like that account's other held files", app.db.blobs().get(row.id))
+  }
+
+  @Test
+  fun aClipInARepeatingEntryOnlyGoesInWhenTheGroupStillHasTheSameNumberOfEntries() = runBlocking(Dispatchers.IO) {
+    val response = """{"visits":[{"note":"a"},{"note":"b"}]}"""
+    app.db.drafts().upsert(draft("rec-4", response))
+    // Recorded for entry 1 of 2; an entry was removed meanwhile, so the index could now point at another one.
+    val stale = target("rec-4", "visits[1].voice", counts = mapOf("visits" to 3))
+    val lost = clip(stale)
+    assertFalse(late.add(stale, lost.id))
+    assertEquals("the draft is unchanged", response, app.db.drafts().get("rec-4")?.responseJson)
+    // The same count: the clip goes into that entry.
+    val ok = target("rec-4", "visits[1].voice", counts = mapOf("visits" to 2))
+    val row = clip(ok)
+    assertTrue(late.add(ok, row.id))
+    val visits = Json.parseToJsonElement(checkNotNull(app.db.drafts().get("rec-4")).responseJson).jsonObject["visits"]!!.jsonArray
+    assertEquals(listOf(row.id), visits[1].jsonObject["voice"]!!.jsonArray.map { (it as JsonPrimitive).content })
+    assertNull("the other entry has none", visits[0].jsonObject["voice"])
+  }
+}
