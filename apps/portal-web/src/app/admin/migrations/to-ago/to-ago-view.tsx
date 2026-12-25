@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, Loader2, LogIn } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api-error';
 import type { StoredExportAgoMessage } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
-import { exportMessageText, jobErrorText } from './export-message';
+import { exportMessageText, jobErrorText, messageOf, messagesOf } from './export-message';
 
 const BASE = '/api/portal/admin/export-ago';
 const CATEGORIES = ['feature_layers', 'files', 'web_maps', 'groups', 'sharing'] as const;
@@ -265,10 +265,10 @@ export function ToAgoView() {
       {plan && (
         <section className="rounded-lg border border-border bg-surface-1 p-4">
           <h2 className="text-sm font-semibold">{t('adminExportAgo.planHeading')}</h2>
-          {plan.blockers.map((b, i) => (
+          {messagesOf(plan, 'blockers').map((b, i) => (
             <p key={i} className="mt-2 text-sm text-danger">{exportMessageText(t, b)}</p>
           ))}
-          {plan.warnings.map((w, i) => (
+          {messagesOf(plan, 'warnings').map((w, i) => (
             <p key={i} className="mt-2 text-sm text-warn">{exportMessageText(t, w)}</p>
           ))}
           <table className="mt-3 w-full text-left text-sm">
@@ -288,7 +288,7 @@ export function ToAgoView() {
                   </td>
                   <td className="py-1.5">
                     {statusLabel(e.status)}
-                    {e.notes.map((n, i) => (
+                    {messagesOf(e, 'notes').map((n, i) => (
                       <p key={i} className="text-xs text-muted">{exportMessageText(t, n)}</p>
                     ))}
                   </td>
@@ -299,7 +299,7 @@ export function ToAgoView() {
           {plan.sharing && (
             <div className="mt-3 text-sm">
               <p>{t('adminExportAgo.sharingSummary', { org: plan.sharing.org, groups: plan.sharing.groupShares })}</p>
-              {plan.sharing.notes.map((n, i) => (
+              {messagesOf(plan.sharing, 'notes').map((n, i) => (
                 <p key={i} className="text-xs text-muted">{exportMessageText(t, n)}</p>
               ))}
             </div>
@@ -309,7 +309,7 @@ export function ToAgoView() {
               <h3 className="text-xs font-medium text-muted">{t('adminExportAgo.notSentHeading')}</h3>
               <ul className="mt-1 text-sm text-muted">
                 {plan.notSent.map((n) => (
-                  <li key={n.type}>{notSentTypeLabel(t, n.type)} × {n.count}: {exportMessageText(t, n.reason)}</li>
+                  <li key={n.type}>{notSentTypeLabel(t, n.type)} × {n.count}: {exportMessageText(t, messageOf(n, 'reason'))}</li>
                 ))}
               </ul>
             </div>
@@ -376,9 +376,9 @@ export function ToAgoView() {
             <p key={f.title} className="mt-1 text-sm text-danger">{f.title}: {f.error}</p>
           ))}
           {job.report.skipped.map((s) => (
-            <p key={s.title} className="mt-1 text-xs text-muted">{s.title}: {exportMessageText(t, s.reason)}</p>
+            <p key={s.title} className="mt-1 text-xs text-muted">{s.title}: {exportMessageText(t, messageOf(s, 'reason'))}</p>
           ))}
-          {job.report.notes.map((n, i) => (
+          {messagesOf(job.report, 'notes').map((n, i) => (
             <p key={i} className="mt-1 text-xs text-muted">{exportMessageText(t, n)}</p>
           ))}
         </section>

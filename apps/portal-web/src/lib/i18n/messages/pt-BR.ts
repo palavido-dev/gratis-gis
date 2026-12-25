@@ -6050,6 +6050,14 @@ export const ptBR: Partial<CatalogShape> = {
       cancelled:
         'Cancelado',
     },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'as camadas de feições',
+      files: 'os arquivos',
+      web_maps: 'os mapas web',
+      groups: 'os grupos',
+      sharing: 'o compartilhamento',
+    },
     msg: {
       layerNoDefinition:
         'Esta camada não tem uma definição de camada salva, então não há nada para enviar.',

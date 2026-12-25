@@ -15,7 +15,13 @@ export function exportMessageText(t: Translate, message: StoredExportAgoMessage)
   if (typeof message === 'string') return message;
   if (message.code === 'raw') return message.text;
   const key = `adminExportAgo.msg.${message.code}`;
-  const body = t(key, message.params);
+  // A sentence that names what is being sent carries the category's id; its name is translated here.
+  const category = message.params?.category;
+  const params =
+    typeof category === 'string' && message.params
+      ? { ...message.params, what: t(`adminExportAgo.catName.${category}`) }
+      : message.params;
+  const body = t(key, params);
   // `t` hands back the key itself when no catalog has it.
   if (body === key) return message.text;
   return message.scope ? `${message.scope}: ${body}` : body;
@@ -29,4 +35,23 @@ export function exportMessageText(t: Translate, message: StoredExportAgoMessage)
 export function jobErrorText(t: Translate, errorMessage: string): string {
   const code = exportAgoCodeForSentence(errorMessage);
   return code ? t(`adminExportAgo.msg.${code}`) : errorMessage;
+}
+
+/**
+ * The messages of one list (`notes`, `warnings`, `blockers`) in a plan or report. The server sends the
+ * English sentences in the list itself, for a page that is still the old one, and the structured messages
+ * beside it as `<name>Messages`. A report saved before that has sentences only.
+ */
+export function messagesOf(holder: object, name: string): StoredExportAgoMessage[] {
+  const h = holder as Record<string, unknown>;
+  const structured = h[`${name}Messages`];
+  if (Array.isArray(structured)) return structured as StoredExportAgoMessage[];
+  const plain = h[name];
+  return Array.isArray(plain) ? (plain as StoredExportAgoMessage[]) : [];
+}
+
+/** One message of a plan or report: `reason`, with `reasonMessage` beside it. */
+export function messageOf(holder: object, name: string): StoredExportAgoMessage {
+  const h = holder as Record<string, unknown>;
+  return (h[`${name}Message`] ?? h[name] ?? '') as StoredExportAgoMessage;
 }

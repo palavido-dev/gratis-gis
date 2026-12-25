@@ -28,6 +28,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { createExportSource } from '../org-export/org-export-source.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgoTokenError, AgoWriteClient } from './ago-write-client.js';
+import { withEnglishText } from './export-messages-dto.js';
 import {
   STATE_TTL_MS,
   buildCodeAuthorizeUrl,
@@ -105,8 +106,8 @@ function toDto(row: AgoExportJob): AgoExportJobDto {
     targetUsername: row.targetUsername,
     consent: row.consent,
     selection: row.selection,
-    plan: (row.plan as PlanReport | null) ?? null,
-    report: (row.report as RunResult | null) ?? null,
+    plan: withEnglishText((row.plan as PlanReport | null) ?? null),
+    report: withEnglishText((row.report as RunResult | null) ?? null),
     total: row.total,
     done: row.done,
     currentItem: row.currentItem,
@@ -566,7 +567,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       if (Array.isArray(privileges)) {
         for (const cat of selection.categories) {
           for (const p of PRIVILEGES[cat]) {
-            if (!privileges.includes(p)) report.blockers.push(exportAgoMessage('privilegeMissing', { user: job.targetUsername, privilege: p, what: cat.replace('_', ' ') }));
+            if (!privileges.includes(p)) report.blockers.push(exportAgoMessage('privilegeMissing', { user: job.targetUsername, privilege: p, what: cat.replace('_', ' '), category: cat }));
           }
         }
       } else {

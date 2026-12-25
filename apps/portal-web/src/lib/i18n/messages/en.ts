@@ -6467,6 +6467,14 @@ export const en = {
         'Cancelled',
     },
     /** The sentences the server writes for the ArcGIS export (#958): one table, shared with the server. */
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'feature layers',
+      files: 'files',
+      web_maps: 'web maps',
+      groups: 'groups',
+      sharing: 'sharing',
+    },
     msg: EXPORT_AGO_MESSAGES,
   },
 

@@ -6062,6 +6062,14 @@ export const fr: Partial<CatalogShape> = {
       cancelled:
         'Annulé',
     },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'les couches d\'entités',
+      files: 'les fichiers',
+      web_maps: 'les cartes web',
+      groups: 'les groupes',
+      sharing: 'le partage',
+    },
     msg: {
       layerNoDefinition:
         'Aucune définition de couche n\'est enregistrée pour cette couche, il n\'y a donc rien à envoyer.',

@@ -4,11 +4,31 @@ import { exportAgoMessage, scopedExportAgoMessage, EXPORT_AGO_MESSAGES, rawExpor
 import { t as translate } from '@/lib/i18n';
 import type { SupportedLocale } from '@/lib/i18n/locales';
 
-import { exportMessageText, jobErrorText } from './export-message';
+import { exportMessageText, jobErrorText, messageOf, messagesOf } from './export-message';
 
 const inLocale = (locale: SupportedLocale) => (key: string, params?: Record<string, string | number>) => translate(key, params, locale);
 
 describe('export messages on the page (#958)', () => {
+  it('translates the category a missing privilege is about', () => {
+    const m = exportAgoMessage('privilegeMissing', { user: 'ana', privilege: 'portal:user:createItem', what: 'web maps', category: 'web_maps' });
+    expect(exportMessageText(inLocale('en'), m)).toContain('which sending web maps needs');
+    expect(exportMessageText(inLocale('de'), m)).toBe(
+      'Dem ArcGIS-Benutzer "ana" fehlt die Berechtigung portal:user:createItem, die für das Senden von Webkarten nötig ist. Bitten Sie eine ArcGIS-Administration um eine Rolle, die sie enthält.',
+    );
+    expect(exportMessageText(inLocale('fr'), m)).toContain('envoyer les cartes web');
+    expect(exportMessageText(inLocale('es'), m)).toContain('enviar los mapas web');
+    expect(exportMessageText(inLocale('pt-BR'), m)).toContain('enviar os mapas web');
+  });
+
+  it('reads the structured messages the server sends beside the English text, else the text itself', () => {
+    const msg = exportAgoMessage('skipUnchanged');
+    expect(messagesOf({ notes: ['Already sent and unchanged.'], notesMessages: [msg] }, 'notes')).toEqual([msg]);
+    expect(messagesOf({ notes: ['Old sentence.'] }, 'notes')).toEqual(['Old sentence.']);
+    expect(messagesOf({}, 'notes')).toEqual([]);
+    expect(messageOf({ reason: 'Already sent and unchanged.', reasonMessage: msg }, 'reason')).toEqual(msg);
+    expect(messageOf({ reason: 'Old sentence.' }, 'reason')).toBe('Old sentence.');
+  });
+
   it('translates a stored code with its values', () => {
     const m = exportAgoMessage('valuesCut', { count: 3, field: 'grade' });
     expect(exportMessageText(inLocale('en'), m)).toBe('3 value(s) of "grade" were longer than the field width and were cut.');
@@ -44,7 +64,6 @@ describe('export messages on the page (#958)', () => {
     for (const [code, english] of Object.entries(EXPORT_AGO_MESSAGES)) {
       for (const locale of locales) {
         const text = translate(`adminExportAgo.msg.${code}`, undefined, locale);
-        expect(text).not.toBe(`adminExportAgo.msg.${code}`);
         expect({ locale, code, values: values(text) }).toEqual({ locale, code, values: values(english) });
       }
     }

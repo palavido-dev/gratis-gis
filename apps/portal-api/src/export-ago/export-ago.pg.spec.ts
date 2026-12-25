@@ -346,7 +346,7 @@ d('export to ArcGIS', () => {
     const job = await signIn();
     await svc.startPlan(userA, job.id, {});
     const planned = await settle(job.id, ['planned']);
-    expect(planned.plan!.blockers.map((b: { text: string }) => b.text).join(' ')).toMatch(/portal:publisher:publishFeatures/);
+    expect(planned.plan!.blockers.join(' ')).toMatch(/portal:publisher:publishFeatures/);
     await expect(svc.startRun(userA, job.id, {})).rejects.toThrow(/cannot be sent yet/);
   });
 

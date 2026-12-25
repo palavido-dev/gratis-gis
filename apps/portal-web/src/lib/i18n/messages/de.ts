@@ -6073,6 +6073,14 @@ export const de: Partial<CatalogShape> = {
       cancelled:
         'Abgebrochen',
     },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'Feature-Layern',
+      files: 'Dateien',
+      web_maps: 'Webkarten',
+      groups: 'Gruppen',
+      sharing: 'Freigaben',
+    },
     msg: {
       layerNoDefinition:
         'Für diesen Layer ist keine Layerdefinition gespeichert, es gibt also nichts zu senden.',

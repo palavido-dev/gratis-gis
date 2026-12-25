@@ -6131,6 +6131,14 @@ export const es: Partial<CatalogShape> = {
       cancelled:
         'Cancelado',
     },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'las capas de entidades',
+      files: 'los archivos',
+      web_maps: 'los mapas web',
+      groups: 'los grupos',
+      sharing: 'el uso compartido',
+    },
     msg: {
       layerNoDefinition:
         'Esta capa no tiene una definición de capa guardada, así que no hay nada que enviar.',
