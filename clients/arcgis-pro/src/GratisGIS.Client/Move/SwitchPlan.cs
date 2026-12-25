@@ -40,6 +40,9 @@ public sealed record SwitchInputs(
     SourceRecheck Recheck,
     int OtherMapsWithTheSameLayer);
 
+/// <summary>Whether a plan is for switching to GratisGIS or for switching back to SDE.</summary>
+public enum SwitchDirection { Switch, SwitchBack }
+
 public enum SwitchStepKind { RecordOldConnection, Repoint, RecordSwitched, ShowRetirementChecklist, ExportChanges, TypedConfirmation }
 
 public sealed record SwitchStep(SwitchStepKind Kind, string Text);
@@ -53,7 +56,8 @@ public sealed record SwitchPlan(
     string Summary,
     string? TypedConfirmationPhrase = null,
     bool ExportChangesFirst = false,
-    bool OfferCopyAgain = false)
+    bool OfferCopyAgain = false,
+    SwitchDirection Direction = SwitchDirection.Switch)
 {
     /// <summary>True when the typed words match the phrase the plan asks for (spaces at the ends and letter case do not matter).</summary>
     public bool TypedConfirmationOk(string? typed) =>
@@ -165,7 +169,7 @@ public static class SwitchPlans
         steps.Add(new(SwitchStepKind.RecordSwitched, "Record on the portal that the layer was switched back."));
 
         var allowed = blocks.Count == 0;
-        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, phrase, export);
+        return new SwitchPlan(allowed, blocks, warnings, allowed ? steps : Array.Empty<SwitchStep>(), summary, phrase, export, false, SwitchDirection.SwitchBack);
     }
 
     private static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
