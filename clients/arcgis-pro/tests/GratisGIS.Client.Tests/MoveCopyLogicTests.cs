@@ -223,6 +223,36 @@ public class AttachmentPlannerTests
     }
 
     [Fact]
+    public void Two_identical_photos_on_one_record_each_use_up_one_ledger_entry()
+    {
+        var two = new[] { S("a", "IMG.jpg", 10, "h1"), S("a", "IMG.jpg", 10, "h1") };
+        // Only one of them is on the portal: the other is uploaded, not skipped as the same file.
+        var one = Plan(two, new[] { L("a", "IMG.jpg", 10, "h1") });
+        Assert.Single(one.AlreadyThere);
+        Assert.Single(one.Upload);
+        // Both are there: nothing is uploaded and nothing is stale.
+        var both = Plan(two, new[] { L("a", "IMG.jpg", 10, "h1"), L("a", "IMG (2).jpg", 10, "h1") });
+        Assert.Equal(2, both.AlreadyThere.Count);
+        Assert.Empty(both.Upload);
+        Assert.Empty(both.StaleIds());
+        // A third copy on the portal (the source lost one) is the only stale file.
+        var extra = Plan(two, new[] { L("a", "IMG.jpg", 10, "h1"), L("a", "IMG (2).jpg", 10, "h1"), L("a", "IMG (3).jpg", 10, "h1") });
+        Assert.Empty(extra.Upload);
+        Assert.Single(extra.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_renamed_in_the_source_matches_by_content_and_keeps_its_old_portal_name()
+    {
+        var there = L("a", "old name.jpg", 10, "h1");
+        var p = Plan(new[] { S("a", "new name.jpg", 10, "h1") }, new[] { there });
+        Assert.Empty(p.Upload);
+        Assert.Single(p.AlreadyThere);
+        Assert.Empty(p.StaleIds());
+        Assert.Empty(p.Renamed);
+    }
+
+    [Fact]
     public void A_source_file_that_could_not_be_read_stops_the_plan_and_uploads_nothing()
     {
         var p = Plan(new[] { S("a", "ok.jpg", 1, "h1"), S("a", "bad.jpg", 1, null) }, Array.Empty<LedgerEntry>());
