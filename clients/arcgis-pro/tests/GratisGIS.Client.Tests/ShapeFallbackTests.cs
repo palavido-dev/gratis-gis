@@ -198,6 +198,10 @@ public class ShapeFallbackTests
         Assert.Equal("ab", ReportText.Clean("ab  \u0000 "));
         // Invisible direction marks, joiners and the byte order mark are dropped, so a line cannot read in another order than it is written.
         Assert.Equal("Row abc: x", ReportText.Clean("Row \u202Eabc\u202C: \u200Fx\u200B\uFEFF"));
+        // Tag characters sit outside the basic plane (two UTF-16 units each) and carry invisible text.
+        Assert.Equal("ab", ReportText.Clean("a" + char.ConvertFromUtf32(0xE0041) + "b" + char.ConvertFromUtf32(0xE007F)));
+        // A visible character outside the basic plane stays whole.
+        Assert.Equal("a" + char.ConvertFromUtf32(0x1F600) + "b", ReportText.Clean("a" + char.ConvertFromUtf32(0x1F600) + "b"));
         Assert.Equal("a b", ReportText.Clean("a\u2028b"));
     }
 

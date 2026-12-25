@@ -36,10 +36,10 @@ internal static class MoveCheckReader
             // A join or a query layer gives a virtual class, not the feature class itself: say so instead of checking the wrong thing.
             if (layer.GetDataConnection() is not CIMStandardDataConnection)
                 throw new InvalidOperationException($"\"{layer.Name}\" is a joined or query layer. Check the feature class itself, not a layer built on it.");
-            if (!string.IsNullOrWhiteSpace(layer.DefinitionQuery))
-            {
-                // The check reads the whole table on purpose: a move copies the feature class, not the filtered view.
-            }
+            // The check reads the whole table on purpose: a move copies the feature class, not the filtered view. The query the map applies is read
+            // from the layer itself (the saved layer definition does not hold it) and handed on, so a layer with a query is stopped, never missed.
+            // Untested in Pro: see the Pro test list, item 9.
+            var definitionQuery = layer.DefinitionQuery ?? "";
 
             var ct = progressor.CancellationToken;
             using var fc = layer.GetFeatureClass();
@@ -127,6 +127,8 @@ internal static class MoveCheckReader
             return new LayerFacts
             {
                 Name = layer.Name,
+                DefinitionQuery = definitionQuery,
+                DefinitionQueryRead = true,
                 FeatureCount = rows,
                 Fields = fieldFacts,
                 Domains = domainFacts,

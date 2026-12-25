@@ -151,4 +151,51 @@ public class PortalShapeReaderTests
         Assert.Equal(ShapeOutcome.Different, results[B].Outcome);   // 0.001 degrees of latitude is about 111 m
         Assert.Single(h.Calls);
     }
+
+    private static string Flagged(string id, string flag) =>
+        "{\"id\":\"" + id + "\",\"found\":true,\"hasShape\":true,\"hasZ\":false,\"hasM\":false,\"" + flag + "\":true,\"geometry\":null}";
+
+    [Fact]
+    public async Task The_moment_the_hashes_were_read_at_is_sent_with_every_shape_read()
+    {
+        var h = Portal(_ => Answer(Shape(A)));
+        await new PortalShapeReader(Client(h), "item-1", "main", "2026-12-25T10:00:00.000Z").ReadAsync(A, default);
+        Assert.Contains("asOf=2026-12-25T10%3A00%3A00.000Z", h.Calls[0].Url);
+        var h2 = Portal(_ => Answer(Shape(A)));
+        await new PortalShapeReader(Client(h2), "item-1", "main").ReadAsync(A, default);
+        Assert.DoesNotContain("asOf", h2.Calls[0].Url);
+    }
+
+    [Fact]
+    public async Task A_shape_the_portal_says_is_too_large_is_not_comparable()
+    {
+        var r = await new PortalShapeReader(Client(Portal(_ => Answer(Flagged(A, "tooLarge")))), "item-1", "main").ReadAsync(A, default);
+        Assert.Null(r.Shape);
+        Assert.Contains("too large", r.Why);
+    }
+
+    [Fact]
+    public async Task Rows_the_portal_did_not_send_because_its_answer_was_full_are_asked_for_again_in_smaller_calls()
+    {
+        var ids = new[] { A, B, "51000000-0000-4000-8000-00000000000c", "51000000-0000-4000-8000-00000000000d" };
+        var h = Portal(r =>
+        {
+            var asked = Uri.UnescapeDataString(r.RequestUri!.Query).Replace("?ids=", "").Split('&')[0].Split(',');
+            // The portal sends only the first row of any call and leaves the rest.
+            return Answer(Shape(asked[0]) + string.Concat(asked.Skip(1).Select(i => "," + Flagged(i, "notSent"))));
+        });
+        var reader = new PortalShapeReader(Client(h), "item-1", "main");
+        await reader.PrepareAsync(ids, default);
+        foreach (var id in ids) Assert.NotNull((await reader.ReadAsync(id, default)).Shape);
+        Assert.True(h.Calls.Count >= 3 && h.Calls.Count <= ids.Length);
+    }
+
+    [Fact]
+    public async Task A_row_left_out_even_when_asked_alone_is_not_comparable()
+    {
+        var h = Portal(_ => Answer(Flagged(A, "notSent")));
+        var r = await new PortalShapeReader(Client(h), "item-1", "main").ReadAsync(A, default);
+        Assert.Null(r.Shape);
+        Assert.Single(h.Calls);
+    }
 }

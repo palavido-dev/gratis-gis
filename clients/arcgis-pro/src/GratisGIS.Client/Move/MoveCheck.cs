@@ -137,7 +137,7 @@ public static class MoveCheck
         if (!f.DefinitionQueryRead)
             Stop("definition-query-not-read", "The definition query of the layer was not read", "The map may show only some rows. The copy would hold every row, so it could differ from what the map shows.", "Run the check again from the map, so the add-in can read the query from the layer.");
         else if (!string.IsNullOrWhiteSpace(f.DefinitionQuery))
-            Stop("definition-query", "The layer has a definition query", $"The map shows only the rows that match: {ReportText.Clean(f.DefinitionQuery)}. The copy holds every row of the feature class, so the map would show more rows after a switch.", "Wait until the switch can carry the query over, or move a copy that holds only those rows.");
+            Stop("definition-query", "The layer has a definition query", $"The map shows only the rows that match the active definition query: {ReportText.Clean(f.DefinitionQuery)}. The copy holds every row of the feature class, so the map would show more rows after a switch.", "Wait until the switch can carry the query over, or move a copy that holds only those rows.");
         if (f.InTopology is null) NotChecked("topology-not-read", "Topology was not read", "Whether the layer is part of a topology is not known.");
         if (f.InNetwork is null) NotChecked("network-not-read", "Network membership was not read", "Whether the layer is part of a utility or geometric network is not known.");
         if (f.IsArchiveClass is null) NotChecked("archive-not-read", "Archiving was not read", "Whether the layer keeps its history as an archive class is not known.");

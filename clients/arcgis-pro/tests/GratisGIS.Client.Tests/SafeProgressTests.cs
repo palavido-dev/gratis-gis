@@ -18,7 +18,7 @@ public class SafeProgressTests
         var inner = new Throwing<int>();
         var safe = (SafeProgress<int>)SafeProgress<int>.Wrap(inner)!;
         for (var i = 0; i < 5; i++) safe.Report(i);   // no exception reaches the caller
-        Assert.Equal(5, inner.Calls);                  // the handler is still given every report
+        Assert.Equal(1, inner.Calls);                  // the handler that threw is not called again
         Assert.Equal(5, safe.Dropped);
     }
 
