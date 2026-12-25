@@ -549,8 +549,9 @@ export async function downloadDeployment(
   // The org's time zone for rules (#1669). Rules use it for today() and the
   // like, and a device that has only ever been offline would otherwise
   // run them as UTC until the first online form open. Asking now stores
-  // it with the rule pick lists below. Best effort: a layer with no
-  // answer simply keeps the UTC fallback, as before.
+  // it in the browser's storage (localStorage, apart from the pick lists
+  // below). Best effort: a failed request keeps the zone already stored,
+  // and a layer with no answer keeps the UTC fallback, as before.
   for (const layer of input.layers) {
     throwIfAborted(signal);
     await ruleTimeZoneFor({ dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, online: true });
