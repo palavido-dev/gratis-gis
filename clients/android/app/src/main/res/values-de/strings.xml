@@ -344,6 +344,7 @@
     <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
     <string name="about_title">Info</string>
     <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>
+    <string name="about_photo_credit">Das Bild auf dem Anmeldebildschirm ist ein USGS-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei.</string>
     <string name="about_source_code">Quellcode</string>
     <string name="about_acknowledgements">Open-Source-Hinweise</string>
     <string name="about_field_app">Feld-App</string>
@@ -355,6 +356,13 @@
     <string name="link_unreachable">Das Portal war nicht erreichbar und die Sammlung ist noch nicht auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
     <string name="link_not_available">Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen.</string>
     <string name="link_other_portal">Dieser Link gehört zu einem anderen Portal (%1$s). Melden Sie sich zuerst ab und öffnen Sie den Link dann erneut.</string>
+    <string name="entry_tagline">Karten und Daten für die Feldarbeit</string>
+    <string name="entry_sign_in_portal">Bei Ihrem Portal anmelden</string>
+    <string name="entry_welcome_back">Willkommen zurück</string>
+    <string name="entry_last_portal">Zuletzt angemeldet bei</string>
+    <string name="entry_continue">Weiter</string>
+    <string name="entry_other_portal">Anderes Portal verwenden</string>
+    <string name="entry_try_demo">Öffentliche Demo ausprobieren</string>
     <string name="signin_scan">QR-Code scannen</string>
     <string name="signin_local">Notfall-Anmeldung für Administratoren</string>
     <string name="link_bad_code">Dieser QR-Code ist kein GratisGIS-Sammlungslink.</string>

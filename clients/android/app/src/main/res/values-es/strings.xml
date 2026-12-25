@@ -348,6 +348,7 @@
     <string name="rules_warn_save_again">Guarde de nuevo para dejarlo como está.</string>
     <string name="about_title">Acerca de</string>
     <string name="about_license_body">GratisGIS Field es software libre bajo la licencia GNU Affero General Public License, versión 3 o posterior. Puede leer el código fuente y compilar su propia copia en la dirección de abajo.</string>
+    <string name="about_photo_credit">La imagen de la pantalla de inicio de sesión es una foto aérea USGS NAIP del delta del lago Wax, en Luisiana. Es de dominio público.</string>
     <string name="about_source_code">Código fuente</string>
     <string name="about_acknowledgements">Reconocimientos de código abierto</string>
     <string name="about_field_app">App de campo</string>
@@ -359,6 +360,13 @@
     <string name="link_unreachable">No se pudo contactar con el portal y esa colección aún no está en este teléfono. Inténtalo de nuevo cuando tengas conexión.</string>
     <string name="link_not_available">Esa colección no está disponible para esta cuenta. Pide a quien te envió el enlace que la comparta contigo.</string>
     <string name="link_other_portal">Este enlace es de otro portal (%1$s). Cierra sesión primero y abre el enlace de nuevo.</string>
+    <string name="entry_tagline">Mapas y datos para el trabajo de campo</string>
+    <string name="entry_sign_in_portal">Inicie sesión en su portal</string>
+    <string name="entry_welcome_back">Le damos la bienvenida de nuevo</string>
+    <string name="entry_last_portal">La última vez inició sesión en</string>
+    <string name="entry_continue">Continuar</string>
+    <string name="entry_other_portal">Usar otro portal</string>
+    <string name="entry_try_demo">Probar la demo pública</string>
     <string name="signin_scan">Escanear un código QR</string>
     <string name="signin_local">Acceso de emergencia para administradores</string>
     <string name="link_bad_code">Ese código QR no es un enlace de colección de GratisGIS.</string>

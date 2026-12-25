@@ -25,6 +25,7 @@ struct AboutScreen: View {
                     Text(AppVersion.current).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
                 Text("about_license_body").font(FieldFont.secondary)
+                Text("about_photo_credit").font(FieldFont.secondary)
                 Link(destination: Self.sourceURL) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("about_source_code").font(FieldFont.rowTitle)

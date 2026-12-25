@@ -38,6 +38,20 @@ class FieldUITestCase: XCTestCase {
     /// Any element with this accessibility identifier.
     func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
+    /// The sign-in screen keeps the address behind "Sign in to your portal" (a new install) or "Use a different portal" (someone who
+    /// has signed in before). Open it when it is closed, then return the address field.
+    func portalField() -> XCUIElement {
+        let field = element("signin.portal_url")
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline && !field.exists {
+            let start = element("signin.start"), other = element("signin.other")
+            if start.exists { start.tap(); break }
+            if other.exists { other.tap(); break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return field
+    }
+
     /// The system's location question, answered at once if it is up. The interruption monitor only runs when a tap is
     /// blocked, and on a slow runner the alert can land between taps; answering it here removes that race.
     func dismissLocationAlert() {
@@ -109,7 +123,7 @@ class FieldUITestCase: XCTestCase {
         let list = app.staticTexts["Fixture field survey"]
         let go = element("signin.button")
         if enterPortal {
-            let field = element("signin.portal_url")
+            let field = portalField()
             XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
             shot("sign-in-screen")
             // After a relaunch the app has kept the address it was given, and typing again would add to it.
