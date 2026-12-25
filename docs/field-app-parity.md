@@ -103,6 +103,7 @@ comment and not a failure.
 | Feature | Android | iOS | Platform limit |
 |---|---|---|---|
 | Sign in to a portal (PKCE) and saved portals | yes | yes | |
+| Sign-in goes straight to the portal's required identity provider, with an emergency local sign-in and plain words for a refused password sign-in | yes | yes | |
 | Portal address set by device management (managed app configuration), with an optional lock | yes | yes | |
 | Clear a removed account's data on a managed phone (confirmed twice, unsent work held, two switches off by default) | yes | yes | |
 | Collections list with search and previews | yes | yes | |

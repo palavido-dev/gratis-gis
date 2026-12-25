@@ -32,6 +32,24 @@ function databaseUrl(base: string, name: string): string {
   return url.toString();
 }
 
+/**
+ * The reader as the product runs it, except that a transaction may take
+ * up to 20 s to start. The product keeps Prisma's default wait; only
+ * this suite, which shares a loaded runner with hundreds of others, needs
+ * the slack.
+ */
+function patientReader(prisma: PrismaService): JobMetricsReader {
+  return new JobMetricsReader(
+    {
+      $transaction: ((fn: Parameters<PrismaService['$transaction']>[0]) =>
+        prisma.$transaction(fn as never, { maxWait: 20_000, timeout: 30_000 })) as PrismaService['$transaction'],
+      $executeRawUnsafe: prisma.$executeRawUnsafe.bind(prisma),
+      $queryRawUnsafe: prisma.$queryRawUnsafe.bind(prisma),
+    },
+    0,
+  );
+}
+
 d('job queue metrics against the real schema', () => {
   const dbName = 'gg_metrics_jobs';
   let dbUrl = '';
@@ -48,6 +66,11 @@ d('job queue metrics against the real schema', () => {
     process.env.DATABASE_URL = dbUrl;
     prisma = new PrismaService();
     await prisma.$connect();
+    // Open a few pool connections now. Prisma gives a transaction two
+    // seconds to start, and a first connection to a fresh database on a
+    // busy CI runner can take longer, which made the first read below
+    // fail with "Unable to start a transaction in the given time".
+    await Promise.all([1, 2, 3].map(() => prisma.$queryRaw`SELECT 1`));
   });
 
   afterAll(async () => {
@@ -57,7 +80,7 @@ d('job queue metrics against the real schema', () => {
   });
 
   it('reads zero everywhere on an empty database', async () => {
-    const snap = await new JobMetricsReader(prisma, 0).read();
+    const snap = await patientReader(prisma).read();
     expect(snap).not.toBeNull();
     expect(Object.values(snap!.queued).every((n) => n === 0)).toBe(true);
     expect(Object.values(snap!.failedRecent).every((n) => n === 0)).toBe(true);
@@ -107,7 +130,7 @@ d('job queue metrics against the real schema', () => {
       data: { scriptId: ITEM, orgId: ORG, userId: USER, state: 'failed', finishedAt: new Date() },
     });
 
-    const snap = (await new JobMetricsReader(prisma, 0).read())!;
+    const snap = (await patientReader(prisma).read())!;
     expect(snap.queued.import).toBe(2);
     expect(snap.running.import).toBe(1);
     expect(snap.failedRecent.import).toBe(1);

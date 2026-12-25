@@ -23,6 +23,14 @@ export interface LayerLegend {
  *
  * Empty classes means a single symbol: the caller draws one swatch.
  */
+/** A bin edge as people read it: an ISO timestamp at midnight UTC shows as its date, any other keeps date and time without seconds. */
+function legendBoundary(edge: string | number | undefined): string {
+  const text = edge === undefined ? '' : String(edge);
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+  if (!m) return text;
+  return m[2] === '00' && m[3] === '00' ? (m[1] ?? text) : `${m[1]} ${m[2]}:${m[3]}`;
+}
+
 export function layerLegend(layer: MapLayer, otherLabel: string): LayerLegend {
   const r = layer.renderer;
   if (!r) return { field: null, classes: [] };
@@ -64,10 +72,10 @@ export function layerLegend(layer: MapLayer, otherLabel: string): LayerLegend {
         label:
           bin.label ||
           (i === 0
-            ? `< ${r.boundaries[0]}`
+            ? `< ${legendBoundary(r.boundaries[0])}`
             : i === r.bins.length - 1
-              ? `≥ ${r.boundaries[r.boundaries.length - 1]}`
-              : `${r.boundaries[i - 1]} to < ${r.boundaries[i]}`),
+              ? `≥ ${legendBoundary(r.boundaries[r.boundaries.length - 1])}`
+              : `${legendBoundary(r.boundaries[i - 1])} to < ${legendBoundary(r.boundaries[i])}`),
       })),
     };
   }

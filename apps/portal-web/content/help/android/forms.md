@@ -62,6 +62,14 @@ Also supported:
   under it. Allow the microphone when asked.
 - **Files.** **Add file** attaches a file, up to the limit set for that
   question.
+- **Consent.** The text is shown in full, with a box under it. Ticking
+  the box saves that you agreed, when, and the words you saw. The date
+  and time appear beside the box in your phone's own time and language.
+- **Names and addresses.** One box for each part the form asks for, such
+  as **First name** and **Last name**, or **Street address**, **City**,
+  **State / region**, **Postal code** and **Country**. Parts you leave
+  empty are not saved, and a question with every part empty counts as
+  unanswered.
 - **Barcodes and QR codes.** **Scan** opens the camera, which reads the
   code by itself.
 - **Signatures.** Draw, then **Save signature**. Clearing one asks first.
@@ -74,11 +82,12 @@ Also supported:
 ![A repeating group with two entries](/help/android/form-repeat-two-entries.png)
 
 A few question types cannot be answered on the phone yet: grids
-(matrix questions), ranking, name and address, the "I agree" consent box, video, sketch, image choice
-and hotspot, and the line, area, route and feature-pick questions. They say
-**Fill this question on the web**. If one of them is required, the form
-cannot be sent from the phone yet, and a note at the top of the form names
-the question as soon as you open it. If an optional one is skipped, the
+(matrix questions), ranking, video, sketch, image choice, image and
+hotspot, and the path, area, area (buffer), route and feature-pick
+questions (the last five cannot be answered on the web either). They say **Fill this
+question on the web**. If one of them is required, the form cannot be
+sent from the phone yet, and a note at the top of the form names the
+question as soon as you open it. If an optional one is skipped, the
 confirmation after **Submit** names it as left blank.
 
 ## Photos

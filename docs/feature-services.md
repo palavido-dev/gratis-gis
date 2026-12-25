@@ -219,6 +219,30 @@ item id. At render time the canvas passes the `/geojson` URL straight
 to MapLibre's geojson source, so authorization passes through the
 normal portal proxy and nothing new is invented.
 
+### Move attachments (the files side of a move to GratisGIS)
+
+Routes under `items/:id/layers/:layerId/move-attachments`, all needing the right a replace import needs (change every row of the layer):
+
+- `GET ?after&limit` is the ledger: every file on the layer a page at a time (feature id, name, size, `sha256`, which copy job uploaded it). The add-in plans its uploads from it, so a re-run uploads only what is missing.
+- `POST plan {runId, copyJobId, until, after, limit}` says what the clean-up would do with one page of files (default 500, at most 1000) and removes nothing. It answers `nextCursor` while more pages remain.
+- `POST clean-up {runId, copyJobId, until, after, limit, staleIds, agreeOwnFileIds}` does one page, so a big layer finishes over several calls and carries on after a stop. It removes files an earlier copy of the same person uploaded to a feature that is gone. A **stale** file (an earlier copy's file on a feature that still exists) is removed only when its id is in `staleIds`, which the add-in sends from its own comparison with the source. A file a person added by hand to a feature that is gone is removed only when its id is in `agreeOwnFileIds`, after the person has seen it listed. An id that is not in this page for its kind is refused and nothing is removed. Photos named by a form are skipped, and running it again is safe.
+
+The plan and the clean-up run only while the layer is `copying` under the `runId` the add-in's copying step made (the one in the move state); any other run id, or any other state, is refused. They only ever treat files of the **move in progress** as the copy's own: its copy jobs are the ones the move history names since the last start from nothing, abandoned or switched back, plus the job in the call. Files an earlier move uploaded (one that was switched and switched back) are never stale and are never removed as the copy's own orphans; a gone feature's file from them is listed with a person's own and goes only with their agreement. The pages cover the files that existed when the first page was read: the first answer carries `until`, and the add-in sends it back on every later page, so a file added meanwhile can neither shift a page nor be removed unseen. The cut-off is the database's own clock, and a value in the future is refused. Right before a clean-up removes anything it locks the item and checks the move state, run id and copy job again, so a switch, an abandon or a new run at that moment loses nothing. Every removal of a page runs inside that locked transaction, so a lock that is lost or a time limit that runs out rolls the whole page back and removes nothing.
+
+The copy job must be the caller's own finished, guarded replace job that wrote the layer's current copy point. Clean-up removals are not counted as edits: a copy's replace is what made the files stale or orphaned, and a person's file on a feature that is gone leaves nothing a guard could protect.
+
+`register` accepts an optional `sha256` (64 hex characters), and **requires** it on a file that is part of a copy (a `copyJobId`). The server reads the stored object itself (files are at most 25 MB), computes the hash, and refuses and removes the upload on a mismatch, so the column means "checked by the portal". A row from before has no hash, which means unknown, never a match.
+
+#### Undo for a move's clean-up
+
+A file the clean-up removes is not deleted at once. Its row moves to `feature_attachment_trash` (locked to the organization like every table with an org id) and the stored object stays for 7 days. Anyone who may change every row of the layer can:
+
+- list the trash with `GET move-attachments/trash?after&limit`,
+- download one trashed file with `GET move-attachments/trash/:fileId/download` (always as a download; written to the audit log as `layer.move_trash_download`), which is how a person's own file on a feature that is gone is recovered,
+- put files back with `POST move-attachments/restore {ids}` (audited as `layer.move_trash_restore`). A file whose feature is gone is skipped. A file a person added by hand counts as an attachment edit again; one a copy uploaded does not.
+
+After 7 days a nightly sweep (03:30 UTC) deletes the trash row and, when no other row names the key, the object. The orphan sweep and every other delete path count trash rows as still in use. The trash rows go with their item at once (deleting an item or its organization); the objects then follow the same path as any attachment of a deleted item. The clean-up answers `removedIds`. A file a form submission still names is not trashed: its row goes and the object stays, as before.
+
 ### Sharing while a layer is being moved
 
 A layer whose move state is `copying`, `copied`, `verified` or `abandoned` may be incomplete (an abandoned copy can be partial), so it stays private to the person moving it. Two layers of protection:

@@ -8,6 +8,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Upgrading: one small database change runs on upgrade (three columns on the organization, for the new sign-in switch). New settings are listed in the lines below and are off by default. Defaults that change: `deploy.sh` now verifies the signed release manifest for every release tag and stops the upgrade if the check fails (it needs Docker and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev, and `GG_VERIFY_RELEASE=0` skips it); and request limits now count each signed-in person on their own (set `RATE_LIMIT_PER_PERSON=false` to count by address as before), Keycloak now records its own sign-in and admin events for 90 days (`KEYCLOAK_EVENTS_RETENTION_DAYS`). If you keep your own Caddyfile, copy the `servers` block and the `import` lines from `infra/Caddyfile`. The Keycloak, storage, Caddy and script-runner containers no longer hold the NET_RAW capability. `deploy.sh` and `restore-golden.sh` no longer reset the phone and plugin sign-in idle limit to 30 days on every run.
 
+Help pages
+
+- Docs: the question types page now covers sliders, ratings, likert and NPS scales, name, address and consent questions, grids and ranking, and which question types work on the web and on the phones. The phone forms page says consent, name and address can be answered on the phone.
+
 Self-hosted installs on Azure and on company networks
 
 - Azure: a reference template (Bicep) and guide for running a self-hosted install on one Azure VM, with a data disk, Key Vault for the install's secrets, a Blob container for database backups, logging, VM backup, and Bastion for admin access. Draft until it has been deployed and measured on a real subscription. See docs/cloud/azure.md.

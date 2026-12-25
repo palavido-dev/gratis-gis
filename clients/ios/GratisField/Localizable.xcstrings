@@ -13139,6 +13139,41 @@
         }
       }
     },
+    "error_provider_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization requires signing in through its identity provider, not with a password. Sign out and sign in again. Your unsent work stays on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation exige de se connecter avec son fournisseur d’identité, et non avec un mot de passe. Déconnectez-vous puis reconnectez-vous. Votre travail non envoyé reste sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu organización exige iniciar sesión con su proveedor de identidad, no con una contraseña. Cierra sesión e inicia sesión de nuevo. Tu trabajo sin enviar se queda en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation verlangt die Anmeldung über ihren Identitätsanbieter, nicht mit einem Passwort. Melden Sie sich ab und erneut an. Ihre nicht gesendete Arbeit bleibt auf diesem Telefon."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua organização exige entrar pelo provedor de identidade dela, não com senha. Saia e entre novamente. Seu trabalho não enviado continua neste telefone."
+          }
+        }
+      }
+    },
     "error_server_busy": {
       "extractionState": "manual",
       "localizations": {
@@ -32299,6 +32334,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O login precisa de um endereço seguro (https)."
+          }
+        }
+      }
+    },
+    "signin_local": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency admin sign-in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion de secours pour administrateur"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceso de emergencia para administradores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notfall-Anmeldung für Administratoren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login de emergência do administrador"
           }
         }
       }

@@ -955,6 +955,14 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/expressions/sources': read(),
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
+  // The attachment side of a move to GratisGIS: ledger, clean-up plan and clean-up (all need the replace-import right).
+  'GET /api/items/:id/layers/:layerId/move-attachments': read(),
+  'POST /api/items/:id/layers/:layerId/move-attachments/plan': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
+  // Files a move's clean-up removed, kept for 7 days.
+  'GET /api/items/:id/layers/:layerId/move-attachments/trash': read(),
+  'GET /api/items/:id/layers/:layerId/move-attachments/trash/:fileId/download': read({ params: { fileId: 'trashFile' } }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/restore': write({ body: () => ({ ids: ['00000000-0000-4000-8000-000000000001'] }) }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/clean-up': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
   // Where a layer stands in a move to GratisGIS (the ArcGIS Pro add-in).
   'GET /api/items/:id/layers/:layerId/move-state': read(),
   'POST /api/items/:id/layers/:layerId/move-state/release': write({ body: () => ({ confirm: true }) }),

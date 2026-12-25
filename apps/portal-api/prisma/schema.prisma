@@ -463,6 +463,10 @@ model StorageUploadGrant {
   key       String   @id
   userId    String   @map("user_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Bytes the upload was issued for (0 for kinds that are not capped by size).
+  sizeBytes BigInt   @default(0) @map("size_bytes")
+  /// When the signed URL or upload handle stops being usable; an upload past this no longer counts as open.
+  expiresAt DateTime @default(dbgenerated("(now() + '00:10:00'::interval)")) @map("expires_at") @db.Timestamptz(6)
 
   @@index([createdAt])
   @@map("storage_upload_grant")
@@ -1022,6 +1026,7 @@ model Item {
   owner           User                @relation("ItemOwner", fields: [ownerId], references: [id])
   shares          ItemShare[]
   attachments     FeatureAttachment[]
+  attachmentTrash FeatureAttachmentTrash[]
   snapshots       ItemDataSnapshot[]
   credential      ItemCredential?
   feedRefreshes   FeedRefresh[]
@@ -1536,6 +1541,34 @@ model ItemShare {
 /// PostGIS table per layer (fs_<itemId>_<layerId>), which Prisma can't
 /// model directly. Item-level cascade still catches the common case
 /// when an item is purged — app-level cleanup handles feature deletes.
+/// A file a move's clean-up removed, kept for 7 days so the removal can be undone. The stored object stays
+/// until the sweep deletes the row; every "is this key still used" check counts these rows.
+model FeatureAttachmentTrash {
+  id         String   @id @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  layerId    String   @map("layer_id")
+  featureId  String   @map("feature_id") @db.Uuid
+  fileName   String   @map("file_name")
+  mime       String
+  sizeBytes  Int      @map("size_bytes")
+  storageKey String   @map("storage_key")
+  storageUrl String   @map("storage_url")
+  createdAt  DateTime @map("created_at")
+  createdBy  String   @map("created_by") @db.Uuid
+  copyJobId  String?  @map("copy_job_id") @db.Uuid
+  sha256     String?
+  deletedAt  DateTime @default(now()) @map("deleted_at")
+  deletedBy  String   @map("deleted_by") @db.Uuid
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([deletedAt], map: "feature_attachment_trash_deleted_idx")
+  @@index([storageKey], map: "feature_attachment_trash_key_idx")
+  @@index([itemId, layerId], map: "feature_attachment_trash_layer_idx")
+  @@map("feature_attachment_trash")
+}
+
 model FeatureAttachment {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   itemId     String   @map("item_id") @db.Uuid
@@ -1557,6 +1590,9 @@ model FeatureAttachment {
   /// part of the copy. The guard that refuses a replace after edits ignores these, and only these.
   /// Only the job's own creator can set it, on a job for this layer. Not a foreign key: job rows are pruned.
   copyJobId  String?  @map("copy_job_id") @db.Uuid
+  /// SHA-256 of the file's bytes (lowercase hex), when the uploader said. A move's ledger key; never used to
+  /// decide what to delete.
+  sha256     String?
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
 

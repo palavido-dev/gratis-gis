@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**443 sites** in 89 files. The guard counts the same 443.
+**447 sites** in 89 files. The guard counts the same 447.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 366 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 370 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 54 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 221 |
-| system | 135 |
+| item-scoped | 223 |
+| system | 136 |
 | external | 9 |
 | org-scoped | 27 |
 | user-scoped | 0 |
@@ -250,7 +250,7 @@ Classes:
 - **item-scoped**: filtered by an item id or `data_layer:` scope that
   the caller checked. The check or chain is named.
 - **org-scoped**: filtered by `org_id` from the caller's user.
-- **user-scoped**: filtered by the caller's own user id. (None today.)
+- **user-scoped**: filtered by the caller's own user id. (`storage/key-ownership.ts` `withLargeGrantLock` only.)
 - **system**: cron, worker, queue claim, migration helper, metrics,
   health, or SQL that reads no table at all (pure PostGIS on bound
   values, session settings, advisory locks). Must run in `runAsSystem`
@@ -273,7 +273,7 @@ the statement they set up.
 | 6 | `admin/housekeeping.service.ts:855` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
 | 7 | `admin/housekeeping.service.ts:968` | prisma | `queryDatabaseSize` | none (pg_database_size) | none | **system** | Storage metrics, `OperatorOrgGuard`. |
 | 8 | `admin/housekeeping.service.ts:1033` | prisma | `expiringShares` | item_share, item, user, group | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `expiring-shares`. |
-| 9 | `admin/housekeeping.service.ts:1394` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
+| 9 | `admin/housekeeping.service.ts:1399` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
 | 10 | `admin/readiness.service.ts:112` | prisma | `pingDatabase` | none (SELECT 1) | none | **system** | Readiness probe. |
 | 11 | `admin/resource-quota.service.ts:43` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
 | 12 | `admin/resource-quota.service.ts:47` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
@@ -345,6 +345,9 @@ the statement they set up.
 | 50c | `import-jobs/import-jobs.worker.ts:678` | pg | `assertUneditedSinceCopy` | observation | scope from the job | **item-scoped** | Counts, dates and authors of edits since the last copy, to put in the refusal message. |
 | 50d | `import-jobs/import-jobs.worker.ts:687` | pg | `assertUneditedSinceCopy` | user | author ids read from this layer's observations | **item-scoped** | Turns author ids into usernames for that message. |
 | 50e | `data-layer/attachments.service.ts:609` | prisma | `attachmentEditCount` | item (the layer's `attachmentEdits` in data_json) | item and layer of an attachment the caller was just allowed to add or remove | **item-scoped** | Adds one to the layer's count of attachment changes, in the same transaction as the file row added or removed (or alone, before a delete-all), so the edit guard of a replace import sees it. All values bound. |
+| 50j | `data-layer/attachments.service.ts:698` | prisma | `featuresWithoutRow` | feature_attachment, observation | item and layer of a move the caller was allowed to run (all rows of the layer), scope from `scope(itemId, layerId)` | **item-scoped** | Read only: feature ids that have files and no live feature row now (latest version of the feature is a delete or there is none). Feeds the move clean-up plan. All values bound. |
+| 50k | `data-layer/attachments.service.ts:689` | prisma | `databaseNow` | none (the clock) | nothing: no caller value is used | **system** | Reads the database clock, rounded up to the millisecond, for the cut-off of a move clean-up's pages. Nothing is read from a table and no value is bound. |
+| 50l | `data-layer/attachments.service.ts:678` | prisma | `lockItemForMove` | item (`FOR NO KEY UPDATE`) | item id of a move the caller was allowed to run | **item-scoped** | Locks the item row against the move's own steps and reads its data, so the state and run id are checked again right before a clean-up removes files. `NO KEY UPDATE` so the attachment rows' foreign key checks do not wait on it. Value bound. |
 | 50f | `engine/data-layer.ts:1570` | pg | `commitCopiedLayer` | item (FOR UPDATE) | item id of the replace import | **item-scoped** | Locks the item when a replace changed nothing, so its copy point can still be recorded. |
 | 50g | `engine/data-layer.ts:1580` | pg | `commitCopiedLayer` | item | item id of the replace import | **item-scoped** | Writes the copy point on the layer in the import's own transaction. |
 | 50h | `import-jobs/import-jobs.worker.ts:664` | pg | `assertUneditedSinceCopy` | feature_attachment | item and layer of the job being copied | **item-scoped** | Counts a layer's files when it was copied before attachment changes were counted, so the guard says it cannot tell. |
@@ -550,6 +553,7 @@ the statement they set up.
 | 238 | `storage/feature-usage.ts:203` | prisma | `runFeatureUsagePass` | layer_storage_usage | none | **system** | Count of layers left for the next run. |
 | 239 | `storage/feature-usage.ts:220` | prisma | `markMeasureFailed` | layer_storage_usage | item id and layer key from the work list | **system** | Nightly pass, `runAsSystem`: stamps a layer whose measure failed, with the error text bound as a parameter. |
 | 239a | `storage/key-ownership.ts:113` | prisma | `assertGrantRate` | storage_upload_grant, storage_object | caller's own user id from the session | **system** | Counts the caller's presign grants from the last hour that no stored object answers to, and refuses a presign over the cap (#1236). Returns only a count. Runs as system work (`runAsSystem('upload-grant-rate')`) because it joins storage_upload_grant, which has no org column, to storage_object. It filters on the caller's user id and reads nothing but the count. |
+| 239b | `storage/key-ownership.ts:153` | prisma | `withLargeGrantLock` | none (advisory lock) | caller's own user id from the session | **user-scoped** | Takes a transaction-scoped Postgres advisory lock named after the caller's user id, so two large-upload presigns from one person run one after the other and the open-upload cap (#1896) cannot be passed by parallel requests. Reads and writes no table. |
 | 240 | `storage/key-ownership.ts:213` | prisma | `isKeyReferencedElsewhere` | item, feature_attachment | storage key | **system** | Cross-org reference check before deleting an object. Runs inside user delete requests and returns only a boolean. It runs as system work (`runAsSystem('key-referenced-elsewhere')`) since the org lock on item (RB-06 step 6): it must see every org or it may delete an object another org still references. |
 | 241 | `storage/storage-ledger.service.ts:160` | prisma | `orgOfKey` | storage_object | object key | **system** | Owner check for keys in the older layout: the org found is only compared with the org that authorised the call, never returned. Needs every org's rows once row-level security is on (system connection). |
 | 242 | `storage/storage-ledger.service.ts:224` | prisma | `touchRead` | storage_object | object key of a cached embedding the caller was just served | **item-scoped** | Notes the read time for the per-item embedding cap. The key comes from the imagery item the caller can read (after the read check and the storage owner check); at most one write per key every ten minutes. |
