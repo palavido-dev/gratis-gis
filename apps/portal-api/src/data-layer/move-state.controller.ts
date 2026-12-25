@@ -49,6 +49,8 @@ class SetMoveStateDto {
   @IsOptional() @IsUUID() runId?: string;
   /** Continue another person's copy that was active in the last hour. */
   @IsOptional() @IsBoolean() takeOver?: boolean;
+  /** The id the add-in proposes for the new run when it repeats a copy from copied or verified. */
+  @IsOptional() @IsUUID() nextRunId?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   /** Where the source stood before the export read anything (copied only). */
   @IsOptional() @IsString() @MaxLength(200) sourcePoint?: string;
@@ -175,6 +177,7 @@ export class MoveStateController {
             from: dto.from,
             ...(dto.takeOver ? { takeOver: true } : {}),
             ...(dto.runId ? { runId: dto.runId } : {}),
+            ...(dto.nextRunId ? { nextRunId: dto.nextRunId } : {}),
             ...(dto.note ? { note: dto.note } : {}),
             ...(dto.sourcePoint ? { sourcePoint: dto.sourcePoint } : {}),
             ...(dto.summary ? { summary: dto.summary } : {}),

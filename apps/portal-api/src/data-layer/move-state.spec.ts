@@ -64,6 +64,16 @@ describe('move state', () => {
     expect(none.state.history.at(-1)!.sourcePoint).toBeUndefined();
   });
 
+  it('a repeat from copied names the run it leaves and takes the new run id it proposes, once', () => {
+    const copying = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done()).state;
+    const copied = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine' }, me, mins(5), done()).state;
+    const again = stepMoveState(copied, { to: 'copying', from: 'copied', runId: 'mine', nextRunId: 'second' }, me, mins(9), done());
+    expect(again.state.runId).toBe('second');
+    expect(() => stepMoveState(copied, { to: 'copying', from: 'copied', runId: 'mine', nextRunId: 'mine' }, me, mins(9), done())).not.toThrow();
+    const ended = stepMoveState(again.state, { to: 'abandoned', from: 'copying', runId: 'second' }, me, mins(12), done());
+    expect(() => stepMoveState(ended.state, { to: 'copying', from: 'abandoned', nextRunId: 'mine' }, me, mins(15), done())).toThrow(/already used/);
+  });
+
   it('refuses a proposed run id the layer has used before', () => {
     const first = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done());
     const abandoned = stepMoveState(first.state, { to: 'abandoned', from: 'copying', runId: 'mine' }, me, mins(5), done());

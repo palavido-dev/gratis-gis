@@ -109,6 +109,8 @@ export interface MoveRequest {
   summary?: DataLayerMoveSummary;
   /** Where the source stood before the export read anything. Kept on the copied step. */
   sourcePoint?: string;
+  /** A repeat from copied or verified names the run it leaves in runId and may propose the id of the new run here. */
+  nextRunId?: string;
 }
 
 function who(step: DataLayerMoveStep | undefined): string {
@@ -237,7 +239,8 @@ export function stepMoveState(
   // A new run takes the id the add-in proposed, so it can tell its own run from someone else's; a proposal that is
   // the current run's id (a take-over) never counts, and the server picks its own. An id the layer has used before
   // is refused, so a run id never names two runs.
-  const proposed = req.runId && req.runId !== current?.runId ? req.runId : undefined;
+  const proposedRun = req.nextRunId ?? req.runId;
+  const proposed = proposedRun && proposedRun !== current?.runId ? proposedRun : undefined;
   if (req.to === 'copying' && proposed && (current?.history ?? []).some((h) => h.runId === proposed)) {
     throw new MoveTransitionError('That copy run id was already used on this layer. Start again with a new one.');
   }
