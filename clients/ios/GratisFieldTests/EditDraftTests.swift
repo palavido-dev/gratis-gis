@@ -329,4 +329,18 @@ final class EditDraftTests: XCTestCase {
         let n = await db.editDraftCount(prefix: EditDraft.prefix(scope: scope))
         XCTAssertEqual(n, 0)
     }
+
+    /// The collection page counts and lists drafts of new records. A kept edit is a different thing and is not one.
+    func testAKeptEditIsNotCountedOrListedAsADraft() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        first.controller.answer("name", .string("B"))
+        await first.leave()
+        let row = try await db.form(id: key(scope))
+        XCTAssertNotNil(row, "the edit is kept")
+        let listed = try await db.drafts(collectionId: "c1")
+        XCTAssertTrue(listed.isEmpty, "not in the Drafts list")
+        let all = try await db.allDrafts()
+        XCTAssertTrue(AppModel.draftCounts(all, scope: scope).isEmpty, "not in the Drafts tile or the card chip")
+    }
 }

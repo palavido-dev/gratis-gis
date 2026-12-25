@@ -115,4 +115,13 @@ class HeldSweepTest {
     assertEquals(0, db.forms().countWithPrefix(EditDraftKeys.prefix(mine)))
     assertEquals(1, db.forms().countWithPrefix(EditDraftKeys.prefix(AccountScope("u2", "p"))))
   }
+
+  @Test
+  fun aKeptEditIsNotADraftOfTheCollectionPage() = runBlocking {
+    // The collection page's Drafts tile and list read the draft table; a kept edit lives in the form table and stays out of both.
+    val mine = AccountScope("u1", "p")
+    db.forms().upsert(FormEntity(EditDraftKeys.record(mine, "c1", "dl1", "points", "a"), "{}", null, "t"))
+    assertEquals(0, db.drafts().forCollection("c1").size)
+    assertEquals(0, db.drafts().all().size)
+  }
 }
