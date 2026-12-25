@@ -31,6 +31,8 @@ public sealed class PortalException : Exception
     public int? StatusCode { get; }
     /// <summary>True when the portal refused a sign-in it should have accepted because this portal does not allow the add-in's sign-in client. Signing in again cannot help.</summary>
     public bool ClientNotAllowed { get; init; }
+    /// <summary>The portal's stable error code (for example upload_content_mismatch), when the answer carried one. Match on this, never on the text.</summary>
+    public string? Code { get; init; }
     public const string ClientNotAllowedMessage =
         "This portal is not set up for the ArcGIS Pro add-in yet. An administrator has to allow the add-in sign-in client (arcgis-pro-addin). " +
         "Until then, sign in with a personal API key instead.";

@@ -46,6 +46,27 @@ public sealed class MoveConflictException : Exception
     public MoveConflictException(string message, Exception? inner = null) : base(message, inner) { }
 }
 
+/// <summary>The portal does not know a field the add-in sent (it answered 400 "should not exist"), so it is older than the move feature.</summary>
+public sealed class PortalTooOldException : Exception
+{
+    public const string Text = "This portal is too old for moving layers.";
+    public PortalTooOldException(Exception? inner = null) : base(Text, inner) { }
+
+    /// <summary>True for the answer an older portal gives to a field it does not know.</summary>
+    public static bool IsUnknownField(PortalException ex) =>
+        ex.StatusCode == 400 && ex.Message.Contains("should not exist", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Someone else's copy run is on the layer. The text says who began it and when, when the portal knows.</summary>
+public sealed class MoveForeignRunException : Exception
+{
+    public string? ByName { get; }
+    public string? At { get; }
+    public MoveForeignRunException(string? byName, string? at) : base(MessageFor(byName, at)) { ByName = byName; At = at; }
+    private static string MessageFor(string? by, string? at) =>
+        "Another copy run is on this layer" + (by is { Length: > 0 } ? $", started by {by}" : "") + (at is { Length: > 0 } ? $" at {at}" : "") + ". Nothing was changed. Ask them, or look at the layer in the portal.";
+}
+
 /// <summary>What was compared when a copy is marked verified.</summary>
 public sealed record MoveSummary(long RowsCompared, long RowsDiffering, string HashSpec);
 
@@ -105,6 +126,24 @@ public sealed class MoveApi
     }
 
     private static bool IsTransient(PortalException ex) => ex.StatusCode is null or 408 or 429 or >= 500;
+
+    /// <summary>
+    /// Begin a copy run with an id of the add-in's own. The portal keeps the proposed id, so an answer that carries a
+    /// different one means someone else's run is on the layer: that is a <see cref="MoveForeignRunException"/> and the add-in goes no further.
+    /// </summary>
+    public async Task<(MoveStateAnswer Answer, string RunId)> StartRunAsync(string itemId, string layerId, MoveState? from, string? note = null, CancellationToken ct = default)
+    {
+        var runId = Guid.NewGuid().ToString();
+        MoveStateAnswer a;
+        try { a = await StepAsync(itemId, layerId, MoveState.Copying, from, runId, false, note, null, ct).ConfigureAwait(false); }
+        catch (PortalException ex) when (PortalTooOldException.IsUnknownField(ex)) { throw new PortalTooOldException(ex); }
+        if (a.RunId != runId)
+        {
+            var who = a.History.LastOrDefault(h => h.State == MoveState.Copying);
+            throw new MoveForeignRunException(who?.ByName, who?.At);
+        }
+        return (a, runId);
+    }
 
     /// <summary>Let go of an abandoned copy on purpose, after the person confirmed that it may be missing rows.</summary>
     public async Task<MoveStateAnswer> ReleaseAsync(string itemId, string layerId, CancellationToken ct = default)

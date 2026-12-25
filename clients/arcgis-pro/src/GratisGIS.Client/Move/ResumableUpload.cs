@@ -89,7 +89,8 @@ public sealed class HttpPartPutter : IPartPutter
     }
 }
 
-public sealed record UploadProgress(long BytesUploaded, long TotalBytes, bool Resumed);
+/// <summary>Progress of an upload. <see cref="Checking"/> is true while the file is read to check it (before anything is sent).</summary>
+public sealed record UploadProgress(long BytesUploaded, long TotalBytes, bool Resumed, bool Checking = false);
 
 /// <summary>
 /// The portal's resumable import upload (the same one the web app uses): ask for an upload, send the file in
@@ -103,6 +104,8 @@ public sealed class ResumableUploader
     /// <summary>Presigned addresses last an hour. Ask again well before that.</summary>
     public static readonly TimeSpan UrlMaxAge = TimeSpan.FromMinutes(45);
     private const int SignBatch = 16;
+    /// <summary>The portal's stable code for a finished file whose SHA-256 differs from the one declared at start.</summary>
+    public const string UploadContentMismatchCode = "upload_content_mismatch";
 
     private readonly PortalClient _c;
     private readonly IPartPutter _put;
@@ -129,7 +132,7 @@ public sealed class ResumableUploader
         if (!info.Exists) throw new FileNotFoundException("The file to upload is not there.", filePath);
         // The file's own SHA-256 is part of the key, so a file rewritten under the same name, size and time never
         // continues an upload that holds parts of the older bytes. The portal checks the finished file against it too.
-        var sha = await Sha256Async(info.FullName, ct).ConfigureAwait(false);
+        var sha = await Sha256Async(info.FullName, ct, progress is null ? null : new Progress<long>(n => progress.Report(new UploadProgress(n, info.Length, false, Checking: true)))).ConfigureAwait(false);
         var key = $"{_c.PortalUrl}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{sha}";
         Started? up = null;
         var done = new HashSet<int>();
@@ -160,7 +163,9 @@ public sealed class ResumableUploader
 
         if (up is null)
         {
-            var s = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/start", new { fileName = info.Name, sizeBytes = info.Length, sha256 = sha }, null, ct).ConfigureAwait(false);
+            JsonElement s;
+            try { s = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/start", new { fileName = info.Name, sizeBytes = info.Length, sha256 = sha }, null, ct).ConfigureAwait(false); }
+            catch (PortalException ex) when (PortalTooOldException.IsUnknownField(ex)) { throw new PortalTooOldException(ex); }
             up = new Started(S(s, "handle") ?? throw new FormatException("The portal did not return an upload handle."), info.Length, L(s, "partSize"), (int)L(s, "partCount"));
             if (up.PartSize <= 0 || up.PartCount <= 0) throw new FormatException("The portal did not say how to split the upload.");
             _memory.Save(key, new SavedUpload(up.Handle));
@@ -200,7 +205,7 @@ public sealed class ResumableUploader
 
             JsonElement r;
             try { r = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/complete", new { handle = up.Handle }, null, ct).ConfigureAwait(false); }
-            catch (PortalException ex) when (ex.StatusCode == 409 && ex.Message.Contains("not the file that was sent", StringComparison.Ordinal))
+            catch (PortalException ex) when (ex.StatusCode == 409 && ex.Code == UploadContentMismatchCode)
             {
                 _memory.Clear(key); // the stored parts do not make this file: the next try starts from the beginning
                 throw;
@@ -220,11 +225,20 @@ public sealed class ResumableUploader
     }
 
     /// <summary>SHA-256 of the whole file as 64 lowercase hex digits.</summary>
-    public static async Task<string> Sha256Async(string path, CancellationToken ct = default)
+    public static async Task<string> Sha256Async(string path, CancellationToken ct = default, IProgress<long>? bytesRead = null)
     {
         await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
-        var hash = await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct).ConfigureAwait(false);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buf = new byte[1 << 20];
+        long total = 0;
+        int n;
+        while ((n = await fs.ReadAsync(buf.AsMemory(), ct).ConfigureAwait(false)) > 0)
+        {
+            h.AppendData(buf, 0, n);
+            total += n;
+            bytesRead?.Report(total);
+        }
+        return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
     }
 
     private sealed record Signed(string Url, DateTimeOffset At);

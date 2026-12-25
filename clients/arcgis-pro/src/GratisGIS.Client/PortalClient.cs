@@ -166,7 +166,7 @@ public sealed class PortalClient
                 continue;
             }
             if (res.IsSuccessStatusCode) return res;
-            var detail = await ReadErrorAsync(res, ct).ConfigureAwait(false);
+            var (detail, code) = await ReadErrorAsync(res, ct).ConfigureAwait(false);
             var status = (int)res.StatusCode;
             res.Dispose();
             // The API names this case: a valid token from a client the portal does not allow.
@@ -178,19 +178,24 @@ public sealed class PortalClient
                 403 => $"You do not have permission to do that. {detail}".Trim(),
                 404 => $"The portal could not find that. {detail}".Trim(),
                 _ => $"The portal answered HTTP {status}. {detail}".Trim(),
-            }, status);
+            }, status) { Code = code };
         }
     }
 
-    private static async Task<string> ReadErrorAsync(HttpResponseMessage res, CancellationToken ct)
+    private static async Task<(string Message, string? Code)> ReadErrorAsync(HttpResponseMessage res, CancellationToken ct)
     {
         try
         {
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("message", out var m))
-                return m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : string.Join(" ", m.EnumerateArray().Select(x => x.ToString()));
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                var code = doc.RootElement.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                if (doc.RootElement.TryGetProperty("message", out var m))
+                    return (m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : string.Join(" ", m.EnumerateArray().Select(x => x.ToString())), code);
+                return ("", code);
+            }
         }
         catch (JsonException) { }
-        return "";
+        return ("", null);
     }
 }

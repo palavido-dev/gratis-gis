@@ -79,6 +79,37 @@ public class MoveApiTests
     }
 
     [Fact]
+    public async Task A_run_starts_with_the_add_ins_own_id_and_keeps_it()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state", req =>
+        {
+            var id = JsonDocument.Parse(req.Content!.ReadAsStringAsync().Result).RootElement.GetProperty("runId").GetString();
+            return FakeHandler.Json($$"""{"moveState":{"state":"copying","runId":"{{id}}","history":[]},"incomplete":true,"next":[]}""");
+        });
+        var (a, run) = await new MoveApi(Client(h)).StartRunAsync(Item, "main", null);
+        Assert.Equal(run, a.RunId);
+        Assert.True(Guid.TryParse(run, out _));
+    }
+
+    [Fact]
+    public async Task Someone_elses_run_is_never_carried_on_with_and_the_message_names_who_and_when()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state",
+            """{"moveState":{"state":"copying","runId":"theirs","history":[{"state":"copying","at":"2026-12-24T10:00:00Z","byName":"sam"}]},"incomplete":true,"next":[]}""");
+        var ex = await Assert.ThrowsAsync<MoveForeignRunException>(() => new MoveApi(Client(h)).StartRunAsync(Item, "main", null));
+        Assert.Contains("sam", ex.Message);
+        Assert.Contains("2026-12-24T10:00:00Z", ex.Message);
+    }
+
+    [Fact]
+    public async Task An_older_portal_that_does_not_know_the_run_id_is_called_too_old()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"message":["property runId should not exist"]}""", HttpStatusCode.BadRequest);
+        var ex = await Assert.ThrowsAsync<PortalTooOldException>(() => new MoveApi(Client(h)).StartRunAsync(Item, "main", null));
+        Assert.Equal("This portal is too old for moving layers.", ex.Message);
+    }
+
+    [Fact]
     public async Task A_step_whose_answer_was_lost_counts_as_done_when_the_layer_is_already_there_in_this_run()
     {
         var h = new FakeHandler()
@@ -254,11 +285,48 @@ public class ResumableUploadTests : IDisposable
         var path = File10();
         var mem = new InMemoryUploadMemory();
         var h = Portal(3);
-        h.On(HttpMethod.Post, "/ingest/upload/complete", """{"message":"The file that arrived is not the file that was sent: its content check differs."}""", System.Net.HttpStatusCode.Conflict);
+        h.On(HttpMethod.Post, "/ingest/upload/complete", """{"message":"Some other wording.","code":"upload_content_mismatch"}""", System.Net.HttpStatusCode.Conflict);
         await Assert.ThrowsAsync<PortalException>(() => new ResumableUploader(C(h), new Putter(), mem, delay: NoWait).UploadAsync(path));
         var start = JsonDocument.Parse(h.Calls.First(c => c.Url.EndsWith("/ingest/upload/start")).Body).RootElement;
         Assert.Equal(await ResumableUploader.Sha256Async(path), start.GetProperty("sha256").GetString());
         Assert.Null(mem.Load(Key(path)));
+    }
+
+    [Fact]
+    public async Task Hashing_reports_checking_progress_before_anything_is_sent()
+    {
+        var path = File10();
+        var seen = new List<UploadProgress>();
+        await new ResumableUploader(C(Portal(3)), new Putter(), new InMemoryUploadMemory(), concurrency: 1, delay: NoWait).UploadAsync(path, new SyncProgress(seen.Add));
+        Assert.True(seen.First().Checking);
+        Assert.Equal(10, seen.First().BytesUploaded);
+        Assert.Contains(seen, p => !p.Checking);
+    }
+
+    private sealed class SyncProgress : IProgress<UploadProgress>
+    {
+        private readonly Action<UploadProgress> _a;
+        public SyncProgress(Action<UploadProgress> a) => _a = a;
+        public void Report(UploadProgress v) { lock (this) _a(v); }
+    }
+
+    [Fact]
+    public async Task An_older_portal_that_does_not_know_the_sha256_is_called_too_old()
+    {
+        var h = Portal(3);
+        h.On(HttpMethod.Post, "/ingest/upload/start", """{"message":["property sha256 should not exist"]}""", System.Net.HttpStatusCode.BadRequest);
+        await Assert.ThrowsAsync<PortalTooOldException>(() => new ResumableUploader(C(h), new Putter(), new InMemoryUploadMemory(), delay: NoWait).UploadAsync(File10()));
+    }
+
+    [Fact]
+    public async Task A_mismatch_is_recognised_by_its_code_not_its_words()
+    {
+        var path = File10();
+        var mem = new InMemoryUploadMemory();
+        var h = Portal(3);
+        h.On(HttpMethod.Post, "/ingest/upload/complete", """{"message":"The file that arrived is not the file that was sent: its content check differs."}""", System.Net.HttpStatusCode.Conflict);
+        await Assert.ThrowsAsync<PortalException>(() => new ResumableUploader(C(h), new Putter(), mem, delay: NoWait).UploadAsync(path));
+        Assert.NotNull(mem.Load(Key(path))); // same words, no code: the handle stays for a resume
     }
 
     [Fact]
@@ -310,7 +378,7 @@ public class ResumableUploadTests : IDisposable
         Assert.Equal(new byte[] { 8, 9 }, put.Puts[0].Body);
         Assert.DoesNotContain(h.Calls, c => c.Url.EndsWith("/ingest/upload/start"));
         await Task.Delay(50);
-        Assert.True(seen.First().Resumed);
+        Assert.True(seen.First(p => !p.Checking).Resumed);
     }
 
     [Fact]
@@ -472,6 +540,13 @@ public class CopyJobTests
         var ex = await Assert.ThrowsAsync<CopyStoppedException>(() => jobs.WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero, null, cts.Token));
         Assert.Equal(StopOutcome.Unknown, ex.Outcome);
         Assert.Contains("j1", ex.Message);
+    }
+
+    [Fact]
+    public async Task An_older_portal_that_does_not_know_the_run_id_is_called_too_old_when_the_copy_starts()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/import-jobs", """{"message":["property runId should not exist"]}""", System.Net.HttpStatusCode.BadRequest);
+        await Assert.ThrowsAsync<PortalTooOldException>(() => new CopyJobs(C(h), NoWait).StartAsync("i", "main", "stg", "Parcels", "GlobalID", "run-9"));
     }
 
     [Fact]

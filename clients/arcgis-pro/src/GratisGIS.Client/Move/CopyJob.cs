@@ -48,8 +48,11 @@ public sealed class CopyJobs
         _delay = delay ?? ((d, ct) => Task.Delay(d, ct));
     }
 
-    public Task<ImportJob> StartAsync(string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, string? runId = null, CancellationToken ct = default) =>
-        PublishApi.EnqueueMoveCopyAsync(_c, itemId, layerId, stagingId, sourceLayerName, idColumn, runId, ct);
+    public async Task<ImportJob> StartAsync(string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, string? runId = null, CancellationToken ct = default)
+    {
+        try { return await PublishApi.EnqueueMoveCopyAsync(_c, itemId, layerId, stagingId, sourceLayerName, idColumn, runId, ct).ConfigureAwait(false); }
+        catch (PortalException ex) when (PortalTooOldException.IsUnknownField(ex)) { throw new PortalTooOldException(ex); }
+    }
 
     /// <summary>Waits until the job succeeds. Throws <see cref="CopyJobFailedException"/> for a job that did not, and cancels the job when <paramref name="ct"/> is cancelled.</summary>
     public async Task<ImportJob> WaitAsync(ImportJob job, TimeSpan pollEvery, IProgress<(double Fraction, string Message)>? progress = null, CancellationToken ct = default)
