@@ -353,6 +353,7 @@
     <string name="rules_warn_save_again">Enregistrez à nouveau pour le garder tel quel.</string>
     <string name="about_title">À propos</string>
     <string name="about_license_body">GratisGIS Field est un logiciel libre sous licence GNU Affero General Public License, version 3 ou ultérieure. Vous pouvez lire le code source et compiler votre propre copie à l\'adresse ci-dessous.</string>
+    <string name="about_photo_credit">L\'image de l\'écran de connexion est une photo aérienne USDA NAIP du delta de Wax Lake, en Louisiane. Elle est dans le domaine public.</string>
     <string name="about_source_code">Code source</string>
     <string name="about_acknowledgements">Remerciements open source</string>
     <string name="about_field_app">Application terrain</string>
@@ -364,6 +365,13 @@
     <string name="link_unreachable">Le portail est injoignable et cette collection n\'est pas encore sur ce téléphone. Réessayez quand vous aurez une connexion.</string>
     <string name="link_not_available">Cette collection n\'est pas disponible pour ce compte. Demandez à la personne qui a envoyé le lien de la partager avec vous.</string>
     <string name="link_other_portal">Ce lien concerne un autre portail (%1$s). Déconnectez-vous d\'abord, puis rouvrez le lien.</string>
+    <string name="entry_tagline">Cartes et données pour le terrain</string>
+    <string name="entry_sign_in_portal">Connectez-vous à votre portail</string>
+    <string name="entry_welcome_back">Bon retour</string>
+    <string name="entry_last_portal">Dernière connexion à</string>
+    <string name="entry_continue">Continuer</string>
+    <string name="entry_other_portal">Utiliser un autre portail</string>
+    <string name="entry_try_demo">Essayer la démo publique</string>
     <string name="signin_scan">Scanner un code QR</string>
     <string name="signin_local">Connexion de secours pour administrateur</string>
     <string name="link_bad_code">Ce code QR n\'est pas un lien de collection GratisGIS.</string>
