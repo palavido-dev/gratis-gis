@@ -709,7 +709,10 @@ private fun MapTab(
           layers = readLayers()
           offer(layers)
         } else if (layers.isEmpty()) {
-          Toast.makeText(context, context.getString(R.string.capture_live_unavailable), Toast.LENGTH_LONG).show()
+          // Always on the main thread: a toast needs a Looper, and this may resume elsewhere.
+          withContext(Dispatchers.Main) {
+            runCatching { Toast.makeText(context, context.getString(R.string.capture_live_unavailable), Toast.LENGTH_LONG).show() }
+          }
         }
       }
     }
@@ -1432,6 +1435,11 @@ private suspend fun provisionLive(app: FieldApplication, collectionId: String): 
   val client = app.portal
   val downloader = app.offlineEnvironment.downloader()
   if (account == null || client == null || downloader == null) {
+    // Which one was missing, so a collection that will not open live can be told apart in the log.
+    android.util.Log.w(
+      "ProvisionLive",
+      "not ready: account=${account != null} portal=${client != null} downloader=${downloader != null}",
+    )
     false
   } else {
     downloader.provision(client.getItem(collectionId), account)
@@ -1440,5 +1448,7 @@ private suspend fun provisionLive(app: FieldApplication, collectionId: String): 
 } catch (e: kotlinx.coroutines.CancellationException) {
   throw e
 } catch (e: Throwable) {
+  // Class and message only: never a token or a URL with a query.
+  android.util.Log.w("ProvisionLive", "failed: ${e::class.java.simpleName}: ${e.message?.substringBefore('?')?.take(200)}")
   false
 }
