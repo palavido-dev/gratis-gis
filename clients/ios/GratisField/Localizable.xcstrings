@@ -12824,6 +12824,41 @@
         }
       }
     },
+    "edit_deleted_with_draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record was deleted on the portal. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement a été supprimé sur le portail. Vos modifications non enregistrées sont toujours sur ce téléphone. Appuyez sur Retour et abandonnez-les quand vous n'en avez plus besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro se eliminó en el portal. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datensatz wurde im Portal gelöscht. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este registro foi excluído no portal. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas."
+          }
+        }
+      }
+    },
     "edit_discard_body": {
       "extractionState": "manual",
       "localizations": {
@@ -12929,6 +12964,41 @@
         }
       }
     },
+    "edit_draft_unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas."
+          }
+        }
+      }
+    },
     "edit_no_changes": {
       "extractionState": "manual",
       "localizations": {
@@ -12995,6 +13065,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar."
+          }
+        }
+      }
+    },
+    "edit_resumed_changed_form": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your earlier unsaved changes are back. The form was updated since, so check every answer before saving."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos modifications non enregistrées de tout à l'heure sont de retour. Le formulaire a changé depuis, vérifiez donc chaque réponse avant d'enregistrer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios anteriores sin guardar han vuelto. El formulario se actualizó desde entonces, así que revisa cada respuesta antes de guardar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar."
           }
         }
       }

@@ -151,4 +151,77 @@ final class EditDraftTests: XCTestCase {
         let third = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
         XCTAssertNil(third.message)
     }
+
+    func testAKeptEditThatCannotBeReadIsLeftAloneWithItsFiles() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(first.photos)
+        let top = try await support.add(questionKey: "pics", image: try png())
+        first.controller.setBlobs("pics", ids: [top.record.id], facts: [top.record.id: top.facts])
+        await first.leave()
+        // The row is damaged but still names the file.
+        let broken = "not an edit, but it names \(top.record.id)"
+        try await db.upsert(FormRecord(id: key(scope), schemaJson: broken, requiredEngineVersion: nil, cachedAt: "t"))
+
+        let second = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertTrue(second.draftUnreadable)
+        XCTAssertEqual(second.message, String(localized: "edit_draft_unreadable"))
+        second.controller.answer("name", .string("typed over it"))
+        await second.leave()
+        let row = try await db.form(id: key(scope))
+        XCTAssertEqual(row?.schemaJson, broken, "never overwritten or removed")
+        let file = try await db.blob(id: top.record.id)
+        XCTAssertNotNil(file, "its files are kept")
+        XCTAssertEqual(file?.state, BlobStates.held)
+        let far = ISO8601DateFormatter().string(from: Date().addingTimeInterval(30 * 24 * 3600))
+        let swept = try await db.orphanedFormBlobIds(before: far)
+        XCTAssertFalse(swept.contains(top.record.id))
+    }
+
+    func testAFormThatChangedSinceIsSaidWhenTheEditComesBack() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        first.controller.answer("name", .string("B"))
+        await first.leave()
+        var changed = setup
+        changed.layer.schemaHash = "h2"
+        let second = try await FormCaptureModel.prepare(changed, db: db, engine: try engine(), blobs: store)
+        XCTAssertEqual(second.message, String(localized: "edit_resumed_changed_form"))
+    }
+
+    func testTheSaveAndTheRemovalOfTheKeptEditAreOneWrite() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        first.controller.answer("name", .string("B"))
+        await first.leave()
+        let kept = try await db.form(id: key(scope))
+        XCTAssertNotNil(kept)
+        let edit = FeatureEdit(collectionId: "c1", op: "update", dataLayerId: "dl", layerKey: "pts", globalId: "feat1",
+                               geometry: nil, properties: .object(["name": .string("B")]), schemaHash: "h1", scope: scope,
+                               baseObservationId: "obs1", clearingForm: key(scope))
+        _ = try await FeatureQueue(db: db, engine: FieldEngineFold(engine: try engine())).enqueue(edit)
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.count, 1)
+        let gone = try await db.form(id: key(scope))
+        XCTAssertNil(gone, "queued and cleared together")
+    }
+
+    func testUnfinishedEditsAreCountedAndGoWithTheCollectionWhenRemoved() async throws {
+        let (db, setup, store) = try await world()
+        let first = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        first.controller.answer("name", .string("B"))
+        await first.leave()
+        let signOutCount = await db.editDraftCount(prefix: EditDraft.prefix(scope: scope))
+        XCTAssertEqual(signOutCount, 1)
+        let other = await db.editDraftCount(prefix: EditDraft.prefix(scope: AccountScope(userId: "u2", portal: scope.portal)))
+        XCTAssertEqual(other, 0)
+        let removal = CollectionRemoval(db: db, blobs: store, supportDir: tmp)
+        let preview = await removal.preview(scope: scope, collectionId: "c1")
+        XCTAssertEqual(preview.drafts, 1)
+        XCTAssertTrue(preview.losesWork)
+        let removed = try await removal.remove(scope: scope, collectionId: "c1")
+        XCTAssertTrue(removed)
+        let left = await db.editDraftCount(prefix: EditDraft.prefix(scope: scope))
+        XCTAssertEqual(left, 0)
+    }
 }

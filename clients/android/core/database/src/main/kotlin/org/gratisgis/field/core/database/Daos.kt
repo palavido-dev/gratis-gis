@@ -130,6 +130,9 @@ interface FormDao {
   @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
   /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
   @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>
+  /** How many rows start with [prefix], kept up to date. */
+  @Query("SELECT COUNT(*) FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") fun observeCountWithPrefix(prefix: String): kotlinx.coroutines.flow.Flow<Int>
+  @Query("SELECT COUNT(*) FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun countWithPrefix(prefix: String): Int
 }
 
 @Dao

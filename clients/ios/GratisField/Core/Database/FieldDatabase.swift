@@ -578,6 +578,31 @@ final class FieldDatabase {
         }
     }
 
+    /// How many unfinished edits of records are kept under [prefix] (see `EditDraft.prefix`).
+    func editDraftCount(prefix: String) async -> Int {
+        (try? await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+        }) ?? 0
+    }
+
+    /// The same count, again after every change.
+    func observeEditDraftCount(prefix: String) -> AsyncStream<Int> {
+        AsyncStream { continuation in
+            let watch = ValueObservation.tracking { db in
+                try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix]) ?? 0
+            }
+            .start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
+        }
+    }
+
+    /// Remove every kept edit under [prefix].
+    func deleteEditDrafts(prefix: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+        }
+    }
+
     func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     func deleteDraft(id: String) async throws {
@@ -1001,7 +1026,7 @@ extension FieldDatabase {
     /// (same status and attempt time). Returns false when they moved, so the caller reads again.
     @discardableResult
     func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
-                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil) async throws -> Bool {
+                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil, clearingForm: String? = nil) async throws -> Bool {
         try await queue.write { db in
             for row in read {
                 guard let now = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [row.collectionId, row.id]),
@@ -1015,6 +1040,7 @@ extension FieldDatabase {
                 if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true) }
             }
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
+            if let clearingForm { try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm]) }
             if let edit {
                 // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.
                 try db.execute(sql: "DELETE FROM submission WHERE id = ?",

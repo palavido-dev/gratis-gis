@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.core.database
+
+/** Where an unfinished edit of a record is kept (the form table): one row per person, portal and record. */
+object EditDraftKeys {
+  const val ROOT = "editdraft/"
+
+  /** Every unfinished edit of one person on one portal, or of one collection of theirs. */
+  fun prefix(account: AccountScope, collectionId: String? = null): String =
+    "$ROOT${account.portal}/${account.userId}/" + (collectionId?.let { "$it/" } ?: "")
+}
