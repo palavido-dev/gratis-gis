@@ -185,7 +185,10 @@ class FeatureEditViewModel(
       }
       // An edit left unsaved when the screen or the app closed comes back, with the version of the record it began on.
       val key = EditDrafts.key(current.account, ref)
-      val found = if (restored == null) EditDrafts.find(app.db, key) else EditDrafts.Found.None
+      // The row is always read, also when the screen comes back from saved state after the system closed the app: an
+      // unreadable row is then still never taken over. A readable one is not used then, the restored text is newer.
+      val read = EditDrafts.find(app.db, key)
+      val found = if (restored == null || read is EditDrafts.Found.Unreadable) read else EditDrafts.Found.None
       draftUnreadable = found is EditDrafts.Found.Unreadable
       if (draftUnreadable) {
         unreadableKey = key
