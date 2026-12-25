@@ -33,6 +33,8 @@ public sealed class PortalException : Exception
     public bool ClientNotAllowed { get; init; }
     /// <summary>The portal's stable error code (for example upload_content_mismatch), when the answer carried one. Match on this, never on the text.</summary>
     public string? Code { get; init; }
+    /// <summary>True when the portal did not answer in time. The request may or may not have been carried out, so the caller asks the portal what it holds before deciding anything.</summary>
+    public bool TimedOut { get; init; }
     public const string ClientNotAllowedMessage =
         "This portal is not set up for the ArcGIS Pro add-in yet. An administrator has to allow the add-in sign-in client (arcgis-pro-addin). " +
         "Until then, sign in with a personal API key instead.";
