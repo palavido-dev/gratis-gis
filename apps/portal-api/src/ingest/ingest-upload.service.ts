@@ -100,6 +100,9 @@ function isMissingUpload(err: unknown): boolean {
  * completed object is deleted right after it is staged, and a cron
  * removes any that a crash left behind.
  */
+/** Stable code for a finished upload whose SHA-256 differs from the one declared at start. Clients match on this, not on the text. */
+export const UPLOAD_CONTENT_MISMATCH = 'upload_content_mismatch';
+
 @Injectable()
 export class IngestUploadService {
   private readonly log = new Logger(IngestUploadService.name);
@@ -393,9 +396,11 @@ export class IngestUploadService {
       });
       if (hash && hash.digest('hex') !== claims.sha) {
         await this.staging.dropStaging(staged.stagingId).catch(() => {});
-        throw new ConflictException(
-          'The file that arrived is not the file that was sent: its content check differs. Nothing was staged. Send the file again from the start.',
-        );
+        throw new ConflictException({
+          message:
+            'The file that arrived is not the file that was sent: its content check differs. Nothing was staged. Send the file again from the start.',
+          code: UPLOAD_CONTENT_MISMATCH,
+        });
       }
       if (staged.sizeBytes !== claims.size) {
         await this.staging.dropStaging(staged.stagingId).catch(() => {});

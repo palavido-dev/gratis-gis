@@ -88,6 +88,7 @@ d('an import that keeps the source ids', () => {
       mode,
       idColumn,
       guardEdits,
+      runId: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

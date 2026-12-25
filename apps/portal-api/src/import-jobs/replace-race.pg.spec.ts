@@ -78,6 +78,7 @@ d('replace import racing an online edit', () => {
       mode,
       idColumn: null,
       guardEdits: false,
+      runId: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

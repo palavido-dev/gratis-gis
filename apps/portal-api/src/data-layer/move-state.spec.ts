@@ -44,6 +44,15 @@ function walk(...steps: Step[]): DataLayerMoveState {
 }
 
 describe('move state', () => {
+  it('a new run takes the run id the add-in proposed, and a take-over never reuses the old run id', () => {
+    const first = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done());
+    expect(first.state.runId).toBe('mine');
+    const plain = stepMoveState(undefined, { to: 'copying', from: 'none' }, me, t0, done());
+    expect(plain.state.runId).toBe('run-new');
+    const taken = stepMoveState(first.state, { to: 'copying', from: 'copying', runId: 'mine', takeOver: true }, you, mins(90), done());
+    expect(taken.state.runId).toBe('run-new');
+  });
+
   it('starts only by copying, and goes forward one step at a time', () => {
     expect(nextMoveStates(undefined)).toEqual(['copying']);
     const s = walk(['copying'], ['copied'], ['verified'], ['switched']);

@@ -73,6 +73,7 @@ d('COPY syncVersion through the import worker', () => {
       mode,
       idColumn: null,
       guardEdits: false,
+      runId: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',

@@ -33,8 +33,8 @@ class CreateImportJobDto {
    */
   @IsOptional() @IsBoolean() replaceOnlyIfUnedited?: boolean;
   /**
-   * A move's run id. When given, asking again for the same layer and staged file returns the job that is already
-   * queued or running instead of queuing a second replace, so a request whose answer was lost can be repeated safely.
+   * A move's run id. It is stored on the job. Asking again for the same layer, staged file and run returns that job,
+   * finished or not, instead of queuing a second replace, so a request whose answer was lost can be repeated safely.
    */
   @IsOptional() @IsUUID() runId?: string;
 }
@@ -133,11 +133,11 @@ export class ImportJobsController {
     const totalFeatures = staged.layerCounts?.get(dto.sourceLayerName) ?? null;
 
     if (dto.runId) {
-      const live = await this.jobs.findLive({
+      const live = await this.jobs.findByRun({
         itemId,
         layerId,
         stagingId: dto.stagingId,
-        sourceLayerName: dto.sourceLayerName,
+        runId: dto.runId,
         userId: user.id,
         orgId: user.orgId,
       });
@@ -152,6 +152,7 @@ export class ImportJobsController {
       mode: dto.mode ?? 'replace',
       ...(dto.idColumn?.trim() ? { idColumn: dto.idColumn.trim() } : {}),
       ...(dto.replaceOnlyIfUnedited ? { guardEdits: true } : {}),
+      ...(dto.runId ? { runId: dto.runId } : {}),
       totalFeatures,
       userId: user.id,
       orgId: user.orgId,

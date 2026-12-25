@@ -241,8 +241,11 @@ export function stepMoveState(
   const history = [...(current?.history ?? []), step].slice(-HISTORY_LIMIT);
   // A copying step starts a run, unless this person is resuming their own.
   const resuming = here === 'copying' && req.to === 'copying' && !tookOver && current?.runId;
+  // A new run takes the id the add-in proposed, so it can tell its own run from someone else's; a proposal that is
+  // the current run's id (a take-over) never counts, and the server picks its own.
+  const proposed = req.runId && req.runId !== current?.runId ? req.runId : undefined;
   const runId =
-    req.to === 'copying' ? (resuming ? current!.runId! : facts.newRunId) : current?.runId;
+    req.to === 'copying' ? (resuming ? current!.runId! : (proposed ?? facts.newRunId)) : current?.runId;
   const endsRun = req.to === 'switchedBack' || req.to === 'abandoned';
   return {
     state: { state: req.to, ...(runId && !endsRun ? { runId } : {}), history },

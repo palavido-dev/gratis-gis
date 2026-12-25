@@ -57,12 +57,12 @@ export class ImportJobsService {
   ) {}
 
   /** Enqueue a new ingest job. Worker will pick it up on the next poll. */
-  /** A queued or running job for the same layer, staged file and user, newest first, or null. */
-  async findLive(q: {
+  /** The job already made for this run, layer and staged file by this user, in any state, or null. */
+  async findByRun(q: {
     itemId: string;
     layerId: string;
     stagingId: string;
-    sourceLayerName: string;
+    runId: string;
     userId: string;
     orgId: string;
   }): Promise<ImportJob | null> {
@@ -71,10 +71,9 @@ export class ImportJobsService {
         itemId: q.itemId,
         layerId: q.layerId,
         stagingId: q.stagingId,
-        sourceLayerName: q.sourceLayerName,
+        runId: q.runId,
         createdBy: q.userId,
         orgId: q.orgId,
-        status: { in: ['queued', 'running'] },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -91,6 +90,8 @@ export class ImportJobsService {
     idColumn?: string;
     /** Refuse a replace when the layer was edited since the last copy. */
     guardEdits?: boolean;
+    /** The move's run id; makes a repeated request return this job. */
+    runId?: string;
     totalFeatures: number | null;
     userId: string;
     orgId: string;
@@ -117,6 +118,7 @@ export class ImportJobsService {
           mode: input.mode,
           ...(input.idColumn ? { idColumn: input.idColumn } : {}),
           ...(input.guardEdits ? { guardEdits: true } : {}),
+          ...(input.runId ? { runId: input.runId } : {}),
           createdBy: input.userId,
           orgId: input.orgId,
           totalFeatures: input.totalFeatures,

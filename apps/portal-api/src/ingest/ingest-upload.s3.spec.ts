@@ -172,7 +172,7 @@ d('resumable import upload against S3', () => {
     await putParts(uploads, alice.id, started.handle, newer, started.partSize, [1, 2]);
     await expect(
       uploads.completeToStaging(uploads.claimsFor(alice.id, started.handle)),
-    ).rejects.toThrow(/not the file that was sent/);
+    ).rejects.toMatchObject({ response: { code: 'upload_content_mismatch' } });
 
     const ok = await uploads.start(alice.id, alice.orgId, 'b.gpkg', older.length, sha(older).toUpperCase());
     await putParts(uploads, alice.id, ok.handle, older, ok.partSize, [1, 2]);
