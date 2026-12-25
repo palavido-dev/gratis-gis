@@ -628,4 +628,24 @@ public class CopyRunTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public async Task A_notes_folder_that_cannot_be_written_says_so_and_is_not_called_another_window()
+    {
+        var dir = TempDir(); Directory.CreateDirectory(dir);
+        var blocked = Path.Combine(dir, "copyruns");
+        File.WriteAllText(blocked, "a file where the folder should be");
+        try
+        {
+            var mem = new FileCopyRunMemory(blocked);
+            var ex = Assert.Throws<CopyNotesFolderException>(() => mem.TryLock(Key));
+            Assert.Contains(blocked, ex.Message);
+            Assert.DoesNotContain("another window", ex.Message);
+            Assert.Throws<CopyNotesFolderException>(() => mem.Save(Key, new SavedRun("r")));
+            var p = new Portal();
+            await Assert.ThrowsAsync<CopyNotesFolderException>(() => new Rig(p, mem).Runner().RunAsync(Req()));
+            Assert.Empty(p.Order);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

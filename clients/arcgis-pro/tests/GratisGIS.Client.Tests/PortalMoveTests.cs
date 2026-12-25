@@ -468,9 +468,8 @@ public class CopyJobTests
         var answers = new Queue<string>(new[] { Job("running", 10), Job("running", 60), Job("succeeded", 100) });
         var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", _ => FakeHandler.Json(answers.Dequeue()));
         var fractions = new List<double>();
-        var job = await new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("queued", 0)).RootElement), TimeSpan.FromSeconds(2), new Progress<(double, string)>(p => fractions.Add(p.Item1)));
+        var job = await new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("queued", 0)).RootElement), TimeSpan.FromSeconds(2), new SyncProgress<(double, string)>(p => fractions.Add(p.Item1)));
         Assert.Equal("succeeded", job.Status);
-        await Task.Delay(50);
         Assert.Equal(1.0, fractions.Max());
     }
 
@@ -613,4 +612,12 @@ public class CopyJobTests
         Assert.True(b.GetProperty("replaceOnlyIfUnedited").GetBoolean());
         Assert.Equal("run-9", b.GetProperty("runId").GetString());
     }
+}
+
+/// <summary>Reports on the calling thread, so a test reads the values without waiting for a thread pool callback.</summary>
+internal sealed class SyncProgress<T> : IProgress<T>
+{
+    private readonly Action<T> _a;
+    public SyncProgress(Action<T> a) => _a = a;
+    public void Report(T value) => _a(value);
 }
