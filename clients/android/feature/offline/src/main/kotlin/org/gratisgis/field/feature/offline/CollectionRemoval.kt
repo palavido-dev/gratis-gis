@@ -163,12 +163,16 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
     db.features().deleteForCollection(collectionId)
     val held = db.layers().forCollection(collectionId)
+    val pickLists = org.gratisgis.field.feature.sync.PickListRefs.namedBy(db, collectionId)
     db.layers().deleteForCollection(collectionId)
     // The rule pick lists are kept per sublayer, shared by every collection that holds it: drop a sublayer's when the last one goes.
     for (l in held) {
       if (db.layers().holders(l.dataLayerId, l.layerKey) == 0) db.forms().deleteWithPrefix(org.gratisgis.field.feature.sync.RuleLists.prefix(l.dataLayerId, l.layerKey))
     }
     db.collections().delete(collectionId)
+    // The person's own pick lists that only this collection named go with it. A sweep that cannot read what the person
+    // still holds deletes nothing and leaves a list behind, which does no harm.
+    org.gratisgis.field.feature.sync.PickListRefs.dropUnused(db, scope, pickLists)
     return Result.Removed
   }
 }

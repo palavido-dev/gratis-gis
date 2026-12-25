@@ -157,6 +157,129 @@ final class PickListHealTests: XCTestCase {
         return db
     }
 
+    func testAMoveKeepsAListThePersonAlreadyHasUnderTheirOwnKey() async throws {
+        let db = try await oldListDatabase()
+        try await db.upsert(FormRecord(id: PickListRefs.key(scope, "pl1"), schemaJson: #"{"entries":[{"code":"newer","label":"N"}]}"#, requiredEngineVersion: nil, cachedAt: "t2"))
+        let moved = await PickListRefs.migrate(db: db)
+        XCTAssertTrue(moved)
+        let kept = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertEqual(kept?.cachedAt, "t2", "the newer list stays")
+        let left = try await db.forms(idPrefix: PickListRefs.keyPrefix)
+        XCTAssertTrue(left.isEmpty, "the shared copy is gone")
+    }
+
+    private func ownLists(_ db: FieldDatabase, _ other: AccountScope) async throws {
+        for (who, id) in [(scope, "pl1"), (scope, "pl-other"), (other, "pl1")] {
+            try await db.upsert(FormRecord(id: PickListRefs.key(who, id), schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        }
+    }
+
+    func testRemovingTheCollectionDropsThePersonsOwnListsItNamedAndNoOneElses() async throws {
+        let db = try await oldListDatabase()
+        let other = AccountScope(userId: "u2", portal: scope.portal)
+        try await ownLists(db, other)
+        let removal = CollectionRemoval(db: db, blobs: nil, supportDir: FileManager.default.temporaryDirectory)
+        let result = try await removal.removeConfirmed(scope: scope, collectionId: "c1", confirmed: nil)
+        XCTAssertEqual(result, .removed)
+        let named = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNil(named, "the list the removed collection named is gone")
+        let unnamed = try await db.form(id: PickListRefs.key(scope, "pl-other"))
+        XCTAssertNotNil(unnamed, "a list it did not name is left")
+        let theirs = try await db.form(id: PickListRefs.key(other, "pl1"))
+        XCTAssertNotNil(theirs, "another person's list is never touched")
+    }
+
+    func testDroppingUnusedListsKeepsOnesAStillOwnedCollectionNamesAndNoOnesElse() async throws {
+        let db = try await oldListDatabase()
+        let other = AccountScope(userId: "u2", portal: scope.portal)
+        try await ownLists(db, other)
+        await PickListRefs.dropUnused(db: db, scope: scope)
+        let named = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNotNil(named, "a list a collection it still owns names stays")
+        let unnamed = try await db.form(id: PickListRefs.key(scope, "pl-other"))
+        XCTAssertNil(unnamed, "a list nothing names goes")
+        let theirs = try await db.form(id: PickListRefs.key(other, "pl1"))
+        XCTAssertNotNil(theirs, "another person's list is never touched")
+    }
+
+    func testASweepThatCannotReadAFormTheCollectionIsBoundToDeletesNothing() async throws {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal))
+        try await db.upsert(LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                        fieldsJson: "[]", schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: "form-1"))
+        try await db.upsert(FormRecord(id: "form-1", schemaJson: "this is not a form", requiredEngineVersion: nil, cachedAt: "t"))
+        try await db.upsert(FormRecord(id: PickListRefs.key(scope, "pl-other"), schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        let finished = await PickListRefs.dropUnused(db: db, scope: scope)
+        XCTAssertFalse(finished, "the sweep says it was stopped")
+        let kept = try await db.form(id: PickListRefs.key(scope, "pl-other"))
+        XCTAssertNotNil(kept, "so the list nothing names is still there")
+    }
+
+    /// Work of this person in collections someone else owns and in one nobody owns, and a draft started on the live map
+    /// (no layers), each of which names its own pick list.
+    private func othersCollections(_ db: FieldDatabase) async throws {
+        let fields = { (id: String) in #"[{"name":"a","domain":{"type":"coded-value-ref","pickListItemId":"\#(id)"}}]"# }
+        for (cid, owner, portal, list) in [("c2", Optional("u2"), Optional(scope.portal), "plShared"), ("c3", nil, nil, "plNoOwner")] as [(String, String?, String?, String)] {
+            try await db.upsert(CollectionRecord(id: cid, title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: owner, portal: portal))
+            try await db.upsert(LayerRecord(collectionId: cid, dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
+                                            fieldsJson: fields(list), schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil))
+            try await db.saveDraft(DraftRecord(id: "d-\(cid)", collectionId: cid, formId: "f", layerKey: "pts", dataLayerId: "dl", responseJson: "{}",
+                                            updatedAt: "t", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
+        }
+        try await db.upsert(FormRecord(id: "live-form", schemaJson: #"{"questions":[{"id":"q","type":"select-one","pickListId":"plLive"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        try await db.saveDraft(DraftRecord(id: "d-live", collectionId: "gone", formId: "live-form", layerKey: nil, dataLayerId: nil, responseJson: "{}",
+                                        updatedAt: "t", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
+        for id in ["plShared", "plNoOwner", "plLive", "pl-other"] {
+            try await db.upsert(FormRecord(id: PickListRefs.key(scope, id), schemaJson: #"{"entries":[{"code":"a","label":"A"}]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        }
+    }
+
+    func testAnOpenDraftKeepsItsListInACollectionSomeoneElseOwnsOrNoOneOwnsOrNoneAtAll() async throws {
+        let db = try await oldListDatabase()
+        try await othersCollections(db)
+        let finished = await PickListRefs.dropUnused(db: db, scope: scope)
+        XCTAssertTrue(finished)
+        for id in ["plShared", "plNoOwner", "plLive"] {
+            let kept = try await db.form(id: PickListRefs.key(scope, id))
+            XCTAssertNotNil(kept, "\(id) is kept for the draft that uses it")
+        }
+        let gone = try await db.form(id: PickListRefs.key(scope, "pl-other"))
+        XCTAssertNil(gone, "a list nothing names goes")
+    }
+
+    func testAnUnsentRecordWithNoDraftKeepsItsListInACollectionSomeoneElseOwns() async throws {
+        let db = try await oldListDatabase()
+        try await othersCollections(db)
+        for cid in ["c2", "c3"] { try await db.deleteDraft(id: "d-\(cid)") }
+        for cid in ["c2", "c3"] {
+            try await db.saveQueueRow(QueueRecord(id: "q-\(cid)", collectionId: cid, op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "g-\(cid)",
+                                            geometryJson: nil, propertiesJson: "{}", queuedAt: "t", schemaHash: "h", syncStatus: "pending",
+                                            failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: scope.userId,
+                                            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal))
+        }
+        let finished = await PickListRefs.dropUnused(db: db, scope: scope)
+        XCTAssertTrue(finished)
+        for id in ["plShared", "plNoOwner"] {
+            let kept = try await db.form(id: PickListRefs.key(scope, id))
+            XCTAssertNotNil(kept, "\(id) is kept for the unsent record that uses it")
+        }
+    }
+
+    func testRemovingACollectionKeepsAListAnotherPersonsCollectionWithMyDraftNames() async throws {
+        let db = try await oldListDatabase()
+        try await othersCollections(db)
+        try await db.upsert(FormRecord(id: PickListRefs.key(scope, "pl1"), schemaJson: #"{"entries":[]}"#, requiredEngineVersion: nil, cachedAt: "t"))
+        // c2 (someone else's) also names pl1, with my draft in it.
+        try await db.upsert(LayerRecord(collectionId: "c2", dataLayerId: "dl", layerKey: "two", label: "Two", geometryType: "Point",
+                                        fieldsJson: #"[{"name":"a","domain":{"type":"coded-value-ref","pickListItemId":"pl1"}}]"#,
+                                        schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil))
+        let removal = CollectionRemoval(db: db, blobs: nil, supportDir: FileManager.default.temporaryDirectory)
+        let result = try await removal.removeConfirmed(scope: scope, collectionId: "c1", confirmed: nil)
+        XCTAssertEqual(result, .removed)
+        let kept = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        XCTAssertNotNil(kept, "pl1 is still named by the collection my draft belongs to")
+    }
+
     func testAReadDuringTheMoveWaitsForItAndSeesTheList() async throws {
         let db = try await oldListDatabase()
         db.pickListsMigrated = Task {
