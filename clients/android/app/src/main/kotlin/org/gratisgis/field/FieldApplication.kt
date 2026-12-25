@@ -647,8 +647,9 @@ class FieldApplication : Application() {
 class PortalSettings(context: Context) {
   private val prefs = context.getSharedPreferences("gratisgis.field.settings", Context.MODE_PRIVATE)
 
+  /** The portal this phone signs in to. Blank on a new install: the sign-in screen asks, and offers the public demo by name. */
   var portalUrl: String
-    get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
+    get() = prefs.getString("portalUrl", "") ?: ""
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
   /** Unsent work held after the portal removed accounts (see HeldWork), as a JSON list. */
@@ -815,8 +816,4 @@ class PortalSettings(context: Context) {
       prefs.edit().putInt("sendMinutes", v).apply()
       _sendMinutes.value = v
     }
-
-  companion object {
-    const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
-  }
 }
