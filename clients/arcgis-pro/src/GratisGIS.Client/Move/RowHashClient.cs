@@ -104,7 +104,7 @@ public sealed class RowHashClient
 
     /// <summary>Every row's hashes. <paramref name="grid"/> is the export's grid and is needed when the layer has shapes.</summary>
     public async Task<PortalRowHashes> AllRowsAsync(
-        string itemId, string layerId, IReadOnlyDictionary<string, HashKind>? kinds, Grid? grid, int pageSize = 2000, CancellationToken ct = default)
+        string itemId, string layerId, IReadOnlyDictionary<string, HashKind>? kinds, Grid? grid, int pageSize = 2000, int? maxRows = null, CancellationToken ct = default)
     {
         var (fields, hasGeometry, listVersion) = await FieldsAsync(itemId, layerId, kinds, ct).ConfigureAwait(false);
         if (hasGeometry && grid is null) throw new RowHashRefused("This layer has shapes, so the grid of the export is needed to hash them.");
@@ -135,6 +135,7 @@ public sealed class RowHashClient
                 throw new RowHashRefused("The fields of the layer changed while the hashes were being read. The check was stopped; run it again.");
             foreach (var r in page.GetProperty("rows").EnumerateArray())
                 rows.Add(new RowHashPair(r.GetProperty("id").GetString()!, r.GetProperty("attr").GetString()!, r.GetProperty("geom").GetString()!));
+            if (maxRows is { } cap && rows.Count > cap) throw new RowHashRefused(CheckRun.TooMany("GratisGIS"));
             // The end is a cursor that is null. A cursor that is missing, or is not text, is an answer that is not understood, never the end.
             if (!page.TryGetProperty("nextCursor", out var nc) || (nc.ValueKind != JsonValueKind.String && nc.ValueKind != JsonValueKind.Null))
                 throw new RowHashRefused("GratisGIS gave no page cursor and did not say the list had ended. The check was stopped.");
