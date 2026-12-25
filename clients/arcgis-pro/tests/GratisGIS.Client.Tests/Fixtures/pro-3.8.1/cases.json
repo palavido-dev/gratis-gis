@@ -1,0 +1,177 @@
+[
+ {
+  "id": "c01_plain_polygon",
+  "title": "Plain polygon, 40 percent transparent fill, 1 pt outline",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c02_hatch_polygon",
+  "title": "Hatched polygon fill",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c03_unique_values",
+  "title": "Unique values, five classes, one switched off, one null",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c04_graduated_colors",
+  "title": "Graduated colors, five classes, minimum below the data",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c05_graduated_symbols",
+  "title": "Graduated symbols, points sized by a number",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c06_simple_marker",
+  "title": "Point, circle marker with outline",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c07_picture_marker",
+  "title": "Point, picture marker",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c08a_dash_2pt",
+  "title": "Line, dashed, 2 pt wide",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c08b_dot_half_pt",
+  "title": "Line, dotted, 0.5 pt wide",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c08c_dash_dot",
+  "title": "Line, dash and dot, 2 pt wide",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c09_line_arrow",
+  "title": "Line with an arrow at its end",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c10a_labels_halo",
+  "title": "Labels on one field, halo on",
+  "source": "pro+script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c10b_labels_no_halo",
+  "title": "Labels on one field, halo off",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c11_labels_expression_scales",
+  "title": "Label expression and two label classes with scale limits",
+  "source": "pro+script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c12_scale_range",
+  "title": "Layer visible between 1:100,000 and 1:1,000",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c13_popup_default",
+  "title": "Pop-up never touched",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c14_popup_off",
+  "title": "Pop-ups turned off on the layer",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c15_popup_custom_html",
+  "title": "Pop-up text with bold, link with a field, table, font, image",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c16_popup_nested_table",
+  "title": "Pop-up text with a table inside a table",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c17_popup_field_list",
+  "title": "Pop-up with a field list, reordered",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c18_popup_arcade",
+  "title": "Pop-up text with an Arcade expression",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c19_definition_query",
+  "title": "Layer with a filter",
+  "source": "pro",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c20a_color_hsl",
+  "title": "Fill color given as HSL",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c20b_color_cmyk",
+  "title": "Fill color given as CMYK",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ },
+ {
+  "id": "c20c_color_lab",
+  "title": "Fill color given as Lab",
+  "source": "script",
+  "ok": true,
+  "error": ""
+ }
+]
