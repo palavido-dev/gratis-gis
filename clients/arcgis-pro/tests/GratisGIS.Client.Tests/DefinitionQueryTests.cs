@@ -76,8 +76,8 @@ public class DefinitionQueryTests
     }
 
     private static readonly string Ids = QueryProof.Digest(new[] { "A", "B", "C" });
-    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null, string where = "\"SIZE\" > 1") =>
-        new(where, sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids);
+    private static QueryProof Proof(long sw = 3, long swo = 9, long pw = 3, long pwo = 9, string? sd = null, string? pd = null, string where = "\"SIZE\" > 1", string src = "SIZE > 1", string? ad = null, string? pad = null) =>
+        new(where, sw, swo, sd ?? Ids, pw, pwo, pd ?? Ids, src, ad ?? Ids, pad ?? Ids);
 
     private static SwitchInputs Inputs(string? query, bool read = true, QueryProof? proof = null, bool fields = true) =>
         new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, read, query, fields ? Fields : null, proof);
@@ -148,10 +148,28 @@ public class DefinitionQueryTests
     [Fact]
     public void A_carried_query_with_the_same_rows_adds_the_step_after_the_repoint_and_names_the_map_layer()
     {
-        var plan = SwitchPlans.ForSwitch(Inputs("status = 2", proof: Proof(where: "\"status_code\" = 2")));
+        var plan = SwitchPlans.ForSwitch(Inputs("status = 2", proof: Proof(where: "\"status_code\" = 2", src: "status = 2")));
         Assert.True(plan.Allowed);
         Assert.Equal(new[] { SwitchStepKind.RecordOldConnection, SwitchStepKind.Repoint, SwitchStepKind.ApplyDefinitionQuery, SwitchStepKind.RecordSwitched, SwitchStepKind.ShowRetirementChecklist }, plan.Steps.Select(s => s.Kind));
         Assert.Equal("\"status_code\" = 2", plan.ApplyWhere);
         Assert.Contains("portal layer itself is not filtered", plan.Steps[2].Text);
+    }
+
+    [Fact]
+    public void A_proof_made_under_another_source_query_is_not_accepted()
+    {
+        var plan = SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(src: "SIZE > 2")));
+        Assert.False(plan.Allowed);
+        Assert.Contains(plan.Blocks, b => b.Contains("not the one the rows were compared under"));
+    }
+
+    [Theory]
+    [InlineData(0, 9, "no rows")]
+    [InlineData(9, 9, "every row")]
+    public void Rows_that_cannot_tell_a_right_rewrite_from_a_wrong_one_do_not_prove_it(long with, long without, string word)
+    {
+        var plan = SwitchPlans.ForSwitch(Inputs("SIZE > 1", proof: Proof(sw: with, swo: without, pw: with, pwo: without)));
+        Assert.False(plan.Allowed);
+        Assert.Contains(plan.Blocks, b => b.Contains(word));
     }
 }

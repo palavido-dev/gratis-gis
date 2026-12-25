@@ -124,6 +124,8 @@ public static class SwitchPlans
                 blocks.Add($"{i.LayerName} has a definition query. The rows it shows have not been compared with the rows GratisGIS would show, so it is not known that they are the same.");
             else if (!string.Equals(i.QueryProof.Where, t.Where, StringComparison.Ordinal))
                 blocks.Add("The rows were compared with a different definition query than the one that would be set. Compare them again.");
+            else if (!string.Equals(i.QueryProof.SourceWhere, i.DefinitionQuery.Trim(), StringComparison.Ordinal))
+                blocks.Add("The layer's definition query is not the one the rows were compared under. Compare them again.");
             else if (!i.QueryProof.Equal)
             {
                 var q = i.QueryProof;
@@ -131,6 +133,8 @@ public static class SwitchPlans
                     ? $"With the definition query SDE shows {q.SourceWith:N0} rows and GratisGIS would show {q.PortalWith:N0}; without it SDE has {q.SourceWithout:N0} and GratisGIS {q.PortalWithout:N0}. The query is not carried over until they agree."
                     : "SDE and GratisGIS show the same number of rows with the definition query, but not the same rows. The query is not carried over.");
             }
+            else if (!i.QueryProof.Informative)
+                blocks.Add($"{i.LayerName} shows {(i.QueryProof.SourceWith == 0 || i.QueryProof.PortalWith == 0 ? "no rows" : "every row")} with its definition query today, so the rows cannot prove that GratisGIS would show the same ones once the data changes. The query is not carried over; ask your administrator or remove the query before the move.");
             else
                 applyWhere = t.Where;
         }

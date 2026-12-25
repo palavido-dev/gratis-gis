@@ -409,7 +409,7 @@ public class SwitchExecutorTests
     {
         var ids = QueryProof.Digest(new[] { "a", "b" });
         var fields = new Dictionary<string, CopyQueryField> { ["STATUS"] = new("STATUS", QueryFieldKind.WholeNumber) };
-        return SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 2", fields, new QueryProof("\"STATUS\" = 2", 2, 5, ids, 2, 5, ids)));
+        return SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 2", fields, new QueryProof("\"STATUS\" = 2", 2, 5, ids, 2, 5, ids, "STATUS = 2", ids, ids)));
     }
 
     [Fact]
