@@ -378,12 +378,30 @@ public class SwitchExecutorTests
     }
 
     [Fact]
-    public async Task A_retry_is_refused_when_the_layer_no_longer_points_at_the_new_source()
+    public async Task A_retry_is_refused_when_the_layer_no_longer_points_at_the_new_source_and_the_words_follow_what_the_portal_says()
     {
-        var log = new Log { LayerStillOnNew = false };
-        var ex = await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RetryAfterPortalUnknownAsync(SwitchPlanOk(), log.Actions()));
-        Assert.Contains("no longer points", ex.Message);
-        Assert.DoesNotContain("ask", log.Calls);
-        Assert.DoesNotContain("record", log.Calls);
+        var notThere = new Log { LayerStillOnNew = false };
+        notThere.Asks.Enqueue(PortalSwitchState.NotAtTarget);
+        var ex = await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RetryAfterPortalUnknownAsync(SwitchPlanOk(), notThere.Actions()));
+        Assert.Contains("nothing was recorded", ex.Message);
+        Assert.DoesNotContain("record", notThere.Calls);
+
+        // A lost reply: the portal may already hold the move, so "nothing was recorded" must not be said.
+        var held = new Log { LayerStillOnNew = false };
+        held.Asks.Enqueue(PortalSwitchState.AtTarget);
+        var ex2 = await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RetryAfterPortalUnknownAsync(SwitchPlanOk(), held.Actions()));
+        Assert.DoesNotContain("nothing was recorded", ex2.Message);
+        Assert.Contains("switch it back", ex2.Message);
+        Assert.Contains("agree", ex2.Message);
+        Assert.DoesNotContain("record", held.Calls);
+        Assert.DoesNotContain("undo", held.Calls);
+
+        // The portal cannot be reached: neither claim is made.
+        var unknown = new Log { LayerStillOnNew = false };
+        for (var i = 0; i < 3; i++) unknown.Asks.Enqueue(Timeout);
+        var ex3 = await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RetryAfterPortalUnknownAsync(BackPlan(EditsSinceMove.None), unknown.Actions()));
+        Assert.DoesNotContain("nothing was recorded", ex3.Message);
+        Assert.Contains("did not say whether", ex3.Message);
+        Assert.Equal(new[] { MoveState.SwitchedBack, MoveState.SwitchedBack, MoveState.SwitchedBack }, unknown.AskTargets);
     }
 }
