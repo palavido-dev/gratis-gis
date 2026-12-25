@@ -264,7 +264,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           // a list that loads without this collection means it is gone.
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen(item.title, pop) {
+          // The page carries the name itself, once, as a large title that wraps; the bar above has only Back.
+          PushedScreen("", pop) {
             val collectionVm: CollectionViewModel = viewModel(
               key = item.id,
               factory = viewModelFactory {
@@ -289,7 +290,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 pop()
               },
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
-              onOpenOutbox = { backStack.add(OutboxDestination) },
+              onOpenOutbox = { backStack.add(CollectionOutboxDestination(item.id)) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onOpenTap = { backStack.add(TapDestination(item.id)) },
               onPreviewDraft = { draft: DraftEntity ->
@@ -495,6 +496,7 @@ fun FieldApp(viewModel: HomeViewModel) {
       }
       entry<AboutDestination> { PushedScreen(stringResource(R.string.about_title), pop) { AboutScreen() } }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
+      entry<CollectionOutboxDestination> { key -> PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment, focusCollectionId = key.collectionId) } }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )

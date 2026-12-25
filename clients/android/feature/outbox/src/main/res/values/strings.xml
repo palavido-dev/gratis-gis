@@ -83,6 +83,7 @@
     <string name="outbox_rescue_link">Save to a file</string>
     <string name="outbox_rescue_save">Save</string>
     <string name="outbox_rescue_cancel">Not now</string>
+    <string name="outbox_focus_note">Records and photos from the collection you came from are listed first.</string>
     <string name="outbox_photo_unplaced">This file has no place left in its record, so it was not sent: %1$s on %2$s %3$s. Keep a copy off the phone, then discard it.</string>
     <string name="outbox_keep_copy">Keep a copy</string>
     <string name="outbox_send_without">Send without the missing file</string>

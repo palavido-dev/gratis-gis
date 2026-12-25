@@ -1055,6 +1055,10 @@ jobs:
     timeout-minutes: 25
     needs: changes
     if: needs.changes.outputs.android == 'true'
+    permissions:
+      # Only to push the collection page pictures to the ci-screenshots branch (see the last step). A pull request
+      # from a fork gets a read-only token whatever is asked here, and skips that step.
+      contents: write
     # Runs the instrumented tests (clients/android/*/src/androidTest) on an
     # API 34 x86_64 emulator against the fixture portal from :core:testing,
     # with no network. Runs in parallel with the other jobs, not after
@@ -1161,6 +1165,58 @@ jobs:
           name: android-emulator-screenshots
           path: clients/android/build/emulator-screenshots/
           if-no-files-found: warn
+
+      # A cloud thread cannot download Actions artifacts, but it can read a branch. Small JPEGs of the collection page
+      # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/, replacing the last run's.
+      - name: Publish the collection page pictures to the ci-screenshots branch
+        continue-on-error: true
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.number }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          shopt -s nullglob
+          ls clients/android/build/emulator-screenshots | head -n 200
+          files=(clients/android/build/emulator-screenshots/collection-page-*.png)
+          [ "${#files[@]}" -gt 0 ] || { echo "No collection page pictures in this run."; exit 0; }
+          if [ "$EVENT" = pull_request ]; then dest="android-emulator/pr-$PR_NUMBER"; else dest="android-emulator/$(echo "$REF_NAME" | tr '/' '-')"; fi
+          out="$RUNNER_TEMP/shots-out"
+          rm -rf "$out"; mkdir -p "$out"
+          for f in "${files[@]}"; do
+            o="$out/$(basename "${f%.png}").jpg"
+            if command -v convert >/dev/null; then convert "$f" -resize 800x -quality 60 "$o"
+            elif command -v magick >/dev/null; then magick "$f" -resize 800x -quality 60 "$o"
+            else
+              python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow
+              python3 -c "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((800,10000)); im.save(sys.argv[2],quality=60)" "$f" "$o"
+            fi
+          done
+          echo "commit ${GITHUB_SHA} run ${GITHUB_RUN_ID}" > "$out/commit.txt"
+          repo="$RUNNER_TEMP/shots-repo"
+          rm -rf "$repo"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$url" ci-screenshots > /dev/null 2>&1; then
+            git clone --quiet --depth 1 --branch ci-screenshots "$url" "$repo"
+          else
+            git init --quiet "$repo"
+            git -C "$repo" checkout --quiet --orphan ci-screenshots
+            git -C "$repo" remote add origin "$url"
+          fi
+          git -C "$repo" config user.name "github-actions[bot]"
+          git -C "$repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            rm -rf "$repo/$dest"; mkdir -p "$repo/$dest"
+            cp "$out"/* "$repo/$dest/"
+            git -C "$repo" add -A
+            git -C "$repo" commit --quiet -m "Android collection page pictures for $dest" || exit 0
+            if git -C "$repo" push --quiet origin ci-screenshots; then echo "Published to ci-screenshots:$dest"; exit 0; fi
+            git -C "$repo" reset --quiet --hard HEAD~1
+            git -C "$repo" pull --quiet --rebase origin ci-screenshots || true
+          done
+          echo "::warning::Could not publish the pictures to the ci-screenshots branch"
 
       - name: Upload emulator test reports
         if: always()
