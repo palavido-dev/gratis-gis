@@ -31,10 +31,17 @@ public interface IShapeChecker
 /// <summary>The result of one check: a report, or a plain line that it did not finish. Never both, never neither: an error, a cancel or an expired sign-in can not read as a match.</summary>
 public sealed record CheckOutcome(ComparisonReport? Report, string? DidNotFinish)
 {
+    /// <summary>The copy this check was run for. The move report requires them to be the copy's own run and job.</summary>
+    public string? RunId { get; init; }
+    public string? CopyJobId { get; init; }
+
     public IReadOnlyList<string> Lines() => Report is not null
         ? Report.Lines()
         : new[] { "The check did not finish: " + DidNotFinish, "Nothing was compared, so nothing can be said about whether the layers match." };
 }
+
+/// <summary>Which copy a check is for.</summary>
+public sealed record CopyIdentity(string RunId, string CopyJobId);
 
 /// <summary>
 /// One check of a copied layer. The source is read before and after the portal is read, and the two reads are compared (a digest of the source's own
@@ -51,26 +58,28 @@ public sealed class CheckRun
 
     /// <param name="kinds">The kind each field is hashed as, by field name: the source's own field types, asked of the portal as hints.</param>
     /// <param name="grid">The export's grid, needed when the layer has shapes.</param>
+    /// <param name="copy">The run and copy job this check is for, copied into the outcome. Without it the move report cannot tie the check to a copy.</param>
     /// <param name="offsets">The time zone and the choices for dates in a gap or an overlap, from the Check screen. Needed for any layer with a date field.</param>
     public async Task<CheckOutcome> RunAsync(
         ISourceLayer source, string itemId, string layerId, IReadOnlyDictionary<string, HashKind> kinds, Grid? grid,
-        OffsetWriter? offsets, IShapeChecker? shapes, CancellationToken ct = default)
+        OffsetWriter? offsets, IShapeChecker? shapes, CopyIdentity? copy = null, CancellationToken ct = default)
     {
+        CheckOutcome Done(ComparisonReport? r, string? why) => new(r, why) { RunId = copy?.RunId, CopyJobId = copy?.CopyJobId };
         try
         {
-            return new CheckOutcome(await RunCoreAsync(source, itemId, layerId, kinds, grid, offsets, shapes, ct).ConfigureAwait(false), null);
+            return Done(await RunCoreAsync(source, itemId, layerId, kinds, grid, offsets, shapes, ct).ConfigureAwait(false), null);
         }
         catch (OperationCanceledException)
         {
-            return new CheckOutcome(null, "it was cancelled.");
+            return Done(null, "it was cancelled.");
         }
         catch (RowHashRefused e)
         {
-            return new CheckOutcome(null, e.Message);
+            return Done(null, e.Message);
         }
         catch (Exception e)
         {
-            return new CheckOutcome(null, e.Message.Length > 0 ? e.Message : "something went wrong.");
+            return Done(null, e.Message.Length > 0 ? e.Message : "something went wrong.");
         }
     }
 

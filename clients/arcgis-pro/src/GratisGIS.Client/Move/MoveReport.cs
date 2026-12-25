@@ -1,31 +1,60 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Globalization;
+
 namespace GratisGIS.Client.Move;
 
-/// <param name="CopyMarker">The digest of the source's rows taken BEFORE the copy read them (same form as <see cref="MarkerDigest.Result"/>). Null when none was taken.</param>
-/// <param name="NumberFields">Names of whole number fields, which the portal stores as numbers.</param>
-/// <param name="AcceptedWarnings">The titles of the warnings the person accepted before the copy.</param>
+/// <summary>A warning the person accepted before the copy. The detail names the field, domain or copy it was about, because the report outlives the screen.</summary>
+public sealed record AcceptedWarning(string Title, string Detail);
+
+/// <summary>
+/// The source's fingerprint taken BEFORE the copy read anything, for one run. It must be made by the same hashing code with exactly the
+/// check's settings (the same hashed fields and kinds, the same grid, the same time zone and gap choices), or it will not match and the
+/// move is not proven. When a run continued on an earlier export, it is the fingerprint taken for that earlier export, not a new one.
+/// </summary>
+public sealed record SourceFingerprint(string RunId, string Digest);
+
+/// <summary>The result of comparing the files of the source with the files of the portal, per record, by count and hash. The comparison itself is a later step; until a layer with files has one, it cannot be proven.</summary>
+/// <param name="SourceFiles">Files the source holds.</param>
+/// <param name="PortalFiles">Files the portal layer holds.</param>
+/// <param name="Matches">True only when every record has the same files by count and hash, and no hash was unknown on either side.</param>
+public sealed record FileComparison(long SourceFiles, long PortalFiles, bool Matches);
+
+/// <param name="Copy">The copy's result. Its RunId and JobId name the copy every other part has to belong to.</param>
+/// <param name="Fingerprint">See <see cref="SourceFingerprint"/>.</param>
+/// <param name="CheckedFieldCount">How many fields the check hashed.</param>
+/// <param name="HasShapes">True when the layer has shapes, which the check compared.</param>
+/// <param name="HasDateFields">True when a field holds a date or time, so a time zone choice must be on record.</param>
+/// <param name="SourceFileCount">How many files the source holds. Null means it was not asked, which never counts as none.</param>
+/// <param name="Files">The files comparison. Needed whenever the source holds any files.</param>
+/// <param name="PortalVersionAfterCopy">The layer's version on the portal read after the photo step and just before the check. The check must have seen the same version.</param>
 public sealed record MoveReportInput(
     string LayerName,
     CopyRunResult? Copy,
     PhotoResult? Photos,
     CheckOutcome? Check,
-    string? CopyMarker,
-    IReadOnlyList<string> AcceptedWarnings,
+    SourceFingerprint? Fingerprint,
+    IReadOnlyList<AcceptedWarning> AcceptedWarnings,
     IReadOnlyList<string> NumberFields,
+    int CheckedFieldCount,
+    bool HasShapes,
+    bool HasDateFields,
+    long? SourceFileCount,
+    FileComparison? Files,
+    long? PortalVersionAfterCopy,
     string? TimeZoneChoice = null);
 
 public enum MoveVerdict
 {
-    /// <summary>Every step ran, the check matched every row, the source did not move between the copy and the check, and no file was left for a person to decide.</summary>
+    /// <summary>Every part was compared and matched, and every part belongs to this copy.</summary>
     ProvenEqual,
     /// <summary>Something is missing, differs, was not looked at, or cannot be told. The text says what.</summary>
     NotProven,
 }
 
 /// <summary>
-/// The text of the move report. It is built from facts the other steps already hold, and the rule behind every line is the same:
-/// anything not known to be equal is not a match. A step that did not run, a marker that was not taken, or a count that is missing
-/// is written as unknown, never as fine. "Proven equal" needs every part; one gap makes the whole report "not proven".
+/// The text of the move report. The rule behind every line: anything not known to be equal is not a match. A step that did not run, a
+/// marker that was not taken, a count that is missing, or a part that belongs to another copy is written as unknown, never as fine.
+/// The first line says exactly what matched, with counts, and the next says what was not compared and what the import changed.
 /// </summary>
 public static class MoveReport
 {
@@ -35,43 +64,92 @@ public static class MoveReport
     public static IReadOnlyList<string> Problems(MoveReportInput i)
     {
         var p = new List<string>();
-        if (i.Copy is null) p.Add("The copy has not run.");
-        else if (i.Copy.Warning is { Length: > 0 } w) p.Add("The portal said: " + w);
+        var copy = i.Copy;
+        if (copy is null) p.Add("The copy has not run.");
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(copy.Warning)) p.Add("The portal said: " + copy.Warning.Trim());
+            if (string.IsNullOrWhiteSpace(copy.RunId) || string.IsNullOrWhiteSpace(copy.JobId)) p.Add("The copy has no run or job id, so nothing can be tied to it.");
+        }
+
+        // Every part has to name this copy.
+        var runId = copy?.RunId;
+        var jobId = copy?.JobId;
+        bool Ties(string? r, string? j) => !string.IsNullOrWhiteSpace(runId) && !string.IsNullOrWhiteSpace(jobId) && r == runId && j == jobId;
+
         if (i.Check is null) p.Add("The check has not run.");
         else if (i.Check.Report is null) p.Add("The check did not finish: " + i.Check.DidNotFinish);
-        else if (!i.Check.Report.AllMatch) p.Add("The check did not show every row matching.");
+        else
+        {
+            if (!i.Check.Report.AllMatch) p.Add("The check did not show every row matching.");
+            if (copy is not null && !Ties(i.Check.RunId, i.Check.CopyJobId)) p.Add("The check is not tied to this copy (it names another run or job, or none).");
+            if (i.Check.Report.PortalVersion is not { } seen) p.Add("The check did not record which version of the layer in GratisGIS it saw.");
+            else if (i.PortalVersionAfterCopy is not { } after) p.Add("The version of the layer in GratisGIS after the copy was not recorded, so the check cannot be tied to it.");
+            else if (seen != after) p.Add("The layer in GratisGIS changed between the copy and the check.");
+        }
+
         switch (Freeze(i))
         {
             case FreezeState.Held: break;
             case FreezeState.Changed: p.Add("The source changed between the copy and the check."); break;
+            case FreezeState.OtherRun: p.Add("The source fingerprint was taken for another run."); break;
             default: p.Add("It cannot be told whether the source changed between the copy and the check."); break;
         }
+
         if (i.Photos is null) p.Add("The photo step has no result.");
         else
         {
+            if (copy is not null && !Ties(i.Photos.RunId, i.Photos.CopyJobId)) p.Add("The photo step is not tied to this copy (it names another run or job, or none).");
             if (i.Photos.Notes.Count > 0) p.Add($"{i.Photos.Notes.Count} photo note(s) need a look.");
             if (i.Photos.PersonalOrphansLeft.Count > 0) p.Add($"{i.Photos.PersonalOrphansLeft.Count} file(s) of a person's own were left in place and wait for a decision.");
         }
+
+        // The files themselves are compared, not only reported by the step that sent them.
+        if (i.SourceFileCount is not { } files) p.Add("How many files the source holds was not asked, so the files cannot be called equal.");
+        else if (files > 0)
+        {
+            if (i.Files is null) p.Add($"The {files:N0} file(s) were not compared with the files in GratisGIS. Uploading them is not a comparison.");
+            else if (!i.Files.Matches || i.Files.SourceFiles != files || i.Files.PortalFiles != files) p.Add("The files in GratisGIS do not match the files of the source by record, count and hash.");
+        }
+
+        if (i.HasDateFields && string.IsNullOrWhiteSpace(i.TimeZoneChoice)) p.Add("How times without a zone were read is not recorded, and this layer has date fields.");
         return p;
     }
 
-    private enum FreezeState { Held, Changed, Unknown }
+    private enum FreezeState { Held, Changed, OtherRun, Unknown }
 
     private static FreezeState Freeze(MoveReportInput i)
     {
         var after = i.Check?.Report?.SourceDigest;
-        if (string.IsNullOrEmpty(i.CopyMarker) || string.IsNullOrEmpty(after)) return FreezeState.Unknown;
-        return string.Equals(i.CopyMarker, after, StringComparison.Ordinal) ? FreezeState.Held : FreezeState.Changed;
+        var before = i.Fingerprint;
+        if (before is null || string.IsNullOrEmpty(before.Digest) || string.IsNullOrEmpty(after)) return FreezeState.Unknown;
+        if (i.Copy is null || before.RunId != i.Copy.RunId) return FreezeState.OtherRun;
+        return string.Equals(before.Digest, after, StringComparison.Ordinal) ? FreezeState.Held : FreezeState.Changed;
     }
 
     public static IReadOnlyList<string> Lines(MoveReportInput i)
     {
         var l = new List<string>();
         var problems = Problems(i);
-        l.Add(problems.Count == 0
-            ? $"{i.LayerName}: the copy in GratisGIS was proven equal to the source."
-            : $"{i.LayerName}: the move is NOT proven.");
-        foreach (var x in problems) l.Add("  - " + x);
+        var inv = CultureInfo.InvariantCulture;
+        if (problems.Count == 0)
+        {
+            var rows = i.Check!.Report!.SourceRows;
+            var what = new List<string> { $"all {rows.ToString("N0", inv)} rows", $"their values in {i.CheckedFieldCount} checked field(s)" };
+            if (i.HasShapes) what.Add("their shapes");
+            if (i.SourceFileCount is > 0) what.Add($"their {i.SourceFileCount.Value.ToString("N0", inv)} files");
+            l.Add($"Kept {i.LayerName}: {Join(what)} match the source.");
+            var left = i.Check.Report.LeftOutFields;
+            var changes = ImportChanges(i);
+            l.Add("Not compared: " + (left.Count == 0 ? "no fields were left out; the other limits of the check are listed below." : "the fields " + string.Join(", ", left) + "; the other limits of the check are listed below."));
+            l.Add(changes.Count == 0 ? "Changed on import: nothing was found." : $"Changed on import: {changes.Count} kind(s), listed below.");
+        }
+        else
+        {
+            l.Add($"{i.LayerName}: the move is NOT proven.");
+            foreach (var x in problems) l.Add("  - " + x);
+        }
+        l.Add(i.AcceptedWarnings.Count == 0 ? "Warnings accepted before the copy: none." : $"Warnings accepted before the copy: {i.AcceptedWarnings.Count}, listed below.");
 
         l.Add("");
         l.Add("The copy");
@@ -85,15 +163,15 @@ public static class MoveReport
 
         l.Add("");
         l.Add("What the import changes (the check does not see these)");
-        var changes = ImportChanges(i);
-        if (changes.Count == 0) l.Add("  Nothing was found to change.");
-        else l.AddRange(changes.Select(c => "  " + c));
+        var ch = ImportChanges(i);
+        if (ch.Count == 0) l.Add("  Nothing was found to change.");
+        else l.AddRange(ch.Select(c => "  " + c));
         if (i.TimeZoneChoice is { Length: > 0 } z) l.Add("  Times without a zone were read as: " + z + ".");
 
         l.Add("");
         l.Add("Warnings accepted before the copy");
         if (i.AcceptedWarnings.Count == 0) l.Add("  None.");
-        else l.AddRange(i.AcceptedWarnings.Select(w => "  " + w));
+        else foreach (var w in i.AcceptedWarnings) { l.Add("  " + w.Title); if (w.Detail.Length > 0) l.Add("    " + w.Detail); }
 
         l.Add("");
         l.Add("Photos and other files");
@@ -108,6 +186,9 @@ public static class MoveReport
                 l.AddRange(i.Photos.PersonalOrphansLeft.Select(o => $"    {o.FileName} ({o.FeatureKey})"));
             }
         }
+        l.Add(i.Files is null
+            ? "  Files compared with the source: not done."
+            : $"  Files compared with the source: {i.Files.SourceFiles:N0} in the source, {i.Files.PortalFiles:N0} in GratisGIS, {(i.Files.Matches ? "all match by record and hash" : "they do NOT match")}.");
 
         l.Add("");
         l.Add("The check");
@@ -116,6 +197,9 @@ public static class MoveReport
         else l.AddRange(i.Check.Lines().Select(x => x.Length == 0 ? x : "  " + x));
         return l;
     }
+
+    private static string Join(IReadOnlyList<string> parts) =>
+        parts.Count <= 2 ? string.Join(" and ", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + ", and " + parts[^1];
 
     /// <summary>The import's changes by count, plus the standing statements. These are real differences the hash cannot show.</summary>
     public static IReadOnlyList<string> ImportChanges(MoveReportInput i)
@@ -131,6 +215,7 @@ public static class MoveReport
     {
         FreezeState.Held => "The source looked the same when it was copied and when it was checked.",
         FreezeState.Changed => "The source is not the same as when it was copied. Something was edited in between: copy again.",
+        FreezeState.OtherRun => "The source fingerprint belongs to another run, so it says nothing about this copy.",
         _ => "The source was not fingerprinted both before the copy and at the check, so it cannot be said whether it changed in between. It is not assumed unchanged.",
     };
 }
