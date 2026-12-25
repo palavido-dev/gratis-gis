@@ -3193,6 +3193,8 @@ export const de: Partial<CatalogShape> = {
     structureTitle: 'Layer-Struktur',
     structureIntro:
       'Bearbeiten Sie hier Layer, Felder, Domänen und Einschränkungen. Speichern sichert das Schema und startet den Import der gerade hinzugefügten Datei. Zeilen bleiben auf dem Tab Daten.',
+    ruleSourceUnmatched:
+      "„{name}“ konnte keiner einzelnen Tabelle zugeordnet werden, die sowohl Sie als auch der Besitzer des Layers lesen können. Die Regel, die sie liest, läuft erst, wenn das möglich ist. Wenn zwei Tabellen denselben Namen haben, benennen Sie eine um.",
     renameNote:
       "Beim Speichern werden {names} umbenannt. Die Werte wandern zum neuen Namen, und Karten, Formulare, Editoren, Apps und Geocoder, die den alten Namen nutzen, werden angepasst. Schließen Sie zuvor andere offene Editoren dieser Elemente, sonst kann ein späteres Speichern den alten Namen zurückbringen.",
     renameDone:
@@ -6072,6 +6074,204 @@ export const de: Partial<CatalogShape> = {
         'Fehlgeschlagen',
       cancelled:
         'Abgebrochen',
+    },
+    /** What a missing ArcGIS privilege is needed to send, by category (inside the "privilegeMissing" sentence). */
+    catName: {
+      feature_layers: 'Feature-Layern',
+      files: 'Dateien',
+      web_maps: 'Webkarten',
+      groups: 'Gruppen',
+      sharing: 'Freigaben',
+    },
+    msg: {
+      layerNoDefinition:
+        'Für diesen Layer ist keine Layerdefinition gespeichert, es gibt also nichts zu senden.',
+      attachmentsTooBig:
+        '{count} Anhang/Anhänge sind größer als {mb} MB und werden nicht gesendet.',
+      changedLeftAlone:
+        'Wurde schon gesendet und hat sich seitdem geändert. In ArcGIS bleibt es unverändert; wählen Sie "Ersetzen", um die Änderungen zu senden.',
+      resumeRebuilt:
+        'Ein früherer Lauf wurde unterbrochen. Die Kopie in ArcGIS wird von Grund auf neu aufgebaut.',
+      unsafeMarkup:
+        'ArcGIS entfernt beim Hinzufügen unsichere Auszeichnungen (etwa Script-Tags) aus Textwerten. Werte, die solche enthalten, kommen verändert an.',
+      fileNotFound:
+        'Die gespeicherte Datei zu diesem Element wurde nicht gefunden.',
+      fileNoItemType:
+        'ArcGIS hat keinen passenden Elementtyp für diese Art von Datei.',
+      fileTooBig:
+        'Größer als {mb} MB, was diese Version nicht hochlädt. Senden Sie die Datei von Hand aus ArcGIS Pro oder über die Webseite.',
+      fileSkippedNotOurs:
+        'Eine Datei von "{title}" wurde übersprungen, weil sie nicht dort gespeichert ist, wo Dateien liegen.',
+      notSentMaps:
+        'Karten wurden nicht zum Senden ausgewählt.',
+      notSentNoEquivalent:
+        'ArcGIS hat kein Gegenstück, das die gespeicherte Datei unverändert übernimmt.',
+      notSentGeneric:
+        'Wird von dieser Version nicht gesendet.',
+      notSentGroups:
+        'Gruppen wurden nicht zum Senden ausgewählt.',
+      notSentPeople:
+        'Personen werden nicht gesendet; Elemente gehen an den angemeldeten ArcGIS-Benutzer.',
+      webMapNoLayers:
+        'Keiner der Layer konnte gesendet werden, die Webkarte wäre also leer und wird nicht erstellt.',
+      webMapStyling:
+        'Eine Webkarte wird aus dem aufgebaut, was hier gespeichert ist. ArcGIS zeichnet sie mit einer eigenen Darstellungs-Engine, daher können Farben und Größen etwas anders aussehen.',
+      groupPublicMadeOrg:
+        'Hier öffentlich, in ArcGIS eine Organisationsgruppe. Nichts wird öffentlich gemacht.',
+      groupsOnlyYou:
+        'Gruppen werden nur mit Ihnen als Mitglied angelegt. Personen werden nicht gesendet, es wird also niemand sonst hinzugefügt.',
+      sharingPublicHere:
+        '{count} Element(e) sind hier öffentlich. Sie werden für Ihre ArcGIS-Organisation freigegeben, nicht für alle.',
+      sharingOrgNamed:
+        '"Die Organisation" bedeutet alle in "{org}", was eine größere Gruppe sein kann als diese.',
+      sharingOrgUnnamed:
+        '"Die Organisation" bedeutet alle in Ihrer ArcGIS-Organisation, was eine größere Gruppe sein kann als diese.',
+      sharingWider:
+        '{count} Element(e) sind in ArcGIS weiter freigegeben als hier. Gruppen werden beim Lauf entfernt. Eine Freigabe für die Organisation lässt sich nach unserem Wissen nicht über die ArcGIS-API entfernen; diese Elemente stehen daher im Ergebnis und müssen in ArcGIS von Hand auf privat gesetzt werden.',
+      sharingGroupsNotSent:
+        'Gruppen sind nicht Teil dieser Sendung, die Freigabe für Gruppen erreicht daher nur früher gesendete Gruppen.',
+      sharingNeverPublic:
+        'Die Freigabe macht in ArcGIS nie etwas öffentlich. Wer ein Element dort sehen kann, gehört zu Ihrer ArcGIS-Organisation oder zu den gewählten Gruppen.',
+      privilegeMissing:
+        'Dem ArcGIS-Benutzer "{user}" fehlt die Berechtigung {privilege}, die für das Senden von {what} nötig ist. Bitten Sie eine ArcGIS-Administration um eine Rolle, die sie enthält.',
+      privilegesUnlisted:
+        'ArcGIS hat die Berechtigungen dieses Benutzers nicht aufgelistet, sie wurden also nicht geprüft. Ein Lauf kann bei der ersten Aktion stoppen, die der Benutzer nicht ausführen darf.',
+      serversUnlisted:
+        'ArcGIS hat die verwendeten Server nicht aufgelistet, daher kann ein Lauf einen Dienst ablehnen, den er auf einem anderen Server anlegt. Das ist bei Enterprise-Portalen mit separatem Hosting-Server üblich; der Lauf meldet es, falls es eintritt.',
+      throttled:
+        'ArcGIS hat uns während der Prüfung gebeten, langsamer zu machen.',
+      addedAfterDryRun:
+        '"{title}" wurde nach dem Testlauf hinzugefügt und nicht gesendet. Führen Sie den Testlauf erneut aus, um es einzubeziehen.',
+      stoppedCancelled:
+        'Angehalten, weil abgebrochen wurde.',
+      skipNoDefinition:
+        'Keine Layerdefinition gespeichert.',
+      skipUnchanged:
+        'Bereits gesendet und unverändert.',
+      skipChangedLeft:
+        'Bereits gesendet und seitdem geändert; bleibt unverändert.',
+      skipFieldsChanged:
+        'Die Felder haben sich seit dem Senden geändert. Löschen Sie die Kopie in ArcGIS und führen Sie den Lauf erneut aus, um die neuen Felder zu senden.',
+      skipNoStoredFile:
+        'Keine gespeicherte Datei oder kein passender ArcGIS-Elementtyp.',
+      skipTooLarge:
+        'Für diese Version zu groß.',
+      skipWebMapEmpty:
+        'Keiner der Layer wurde gesendet, es gibt also nichts anzuzeigen.',
+      attachmentTooBig:
+        'Der Anhang "{file}" ist größer als {mb} MB und wurde nicht gesendet.',
+      attachmentFailed:
+        'Der Anhang "{file}" wurde nicht gesendet: {reason}',
+      groupsCreatedOnlyYou:
+        'Gruppen wurden nur mit Ihnen als Mitglied angelegt. Personen werden nicht gesendet.',
+      groupNotShared:
+        'ArcGIS hat es für {count} Gruppe(n) nicht freigegeben.',
+      stillSharedWider:
+        'Noch für Ihre ArcGIS-Organisation freigegeben, obwohl hier nicht mehr (in ArcGIS auf privat setzen): {names}.',
+      stillSharedWiderMore:
+        'Noch für Ihre ArcGIS-Organisation freigegeben, obwohl hier nicht mehr (in ArcGIS auf privat setzen): {names} und {more} weitere.',
+      sharedCount:
+        '{count} Element(e) in ArcGIS freigegeben.',
+      jobCouldNotRun:
+        'Der Export konnte nicht ausgeführt werden.',
+      jobStale:
+        'Der Export wurde angehalten, bevor er fertig war (der Server wurde unterbrochen). Melden Sie sich erneut an und führen Sie ihn noch einmal aus: Was schon gesendet wurde, ist gemerkt.',
+      jobCancelled:
+        'Abgebrochen.',
+      jobSignInExpiredPartway:
+        'Die ArcGIS-Anmeldung ist mittendrin abgelaufen. Melden Sie sich erneut an und führen Sie den Export noch einmal aus: Was schon gesendet wurde, ist gemerkt und wird nicht doppelt gesendet.',
+      jobSignInExpired:
+        'Die ArcGIS-Anmeldung ist abgelaufen. Melden Sie sich erneut an.',
+      jobDryRunFailed:
+        'Der Testlauf ist fehlgeschlagen.',
+      jobFailed:
+        'Der Export ist fehlgeschlagen.',
+      fieldRenamed:
+        'Das Feld "{field}" heißt dort "{target}" (Namen bestehen aus Buchstaben, Ziffern und Unterstrich).',
+      fieldMultiText:
+        'Das Feld "{field}" enthält mehrere Auswahlwerte; sie werden als ein durch Kommas getrennter Text gesendet.',
+      pickListMultiNotSent:
+        'Die Auswahlliste von "{field}" wurde nicht gesendet: Das Feld enthält mehrere Auswahlwerte als einen Text. Die Auswahlwerte stehen in der Feldbeschreibung.',
+      pickListCodesNotNumbers:
+        'Die Auswahlliste von "{field}" hat Codes, die keine Zahlen sind, und wurde daher nicht gesendet.',
+      pickListCodesNotWhole:
+        'Die Auswahlliste von "{field}" hat Codes, die keine ganzen Zahlen sind, das Feld enthält aber ganze Zahlen; sie wurde daher nicht gesendet.',
+      pickListLong:
+        'Die Auswahlliste von "{field}" hat {count} Einträge. ArcGIS kann eine so lange Liste ablehnen oder dabei langsamer werden.',
+      pickListShared:
+        'Die Auswahlliste von "{field}" ist ein gemeinsames Listenelement; sie wurde nicht als Domäne gesendet.',
+      rangeNotSent:
+        'Der Bereich von "{field}" wurde nicht gesendet (keine Zahlenspalte).',
+      valuesCut:
+        '{count} Wert(e) von "{field}" waren länger als die Feldbreite und wurden gekürzt.',
+      valuesOutOfRange:
+        '{count} Wert(e) von "{field}" sind keine ganzen Zahlen im zulässigen Bereich und wurden leer gelassen.',
+      valuesNotInList:
+        '{count} Wert(e) von "{field}" stehen nicht in der Auswahlliste. Sie werden unverändert gesendet, und ArcGIS kann sie als ungültig anzeigen.',
+      featuresNoLocation:
+        '{count} Objekt(e) haben keinen verwendbaren Ort und wurden ohne einen gesendet.',
+      geometryPoint:
+        'Ein Objekt eines Punkt-Layers, das kein einzelner Punkt ist, wurde ohne Ort gelassen.',
+      geometryLine:
+        'Ein Objekt eines Linien-Layers, das keine Linie ist, wurde ohne Ort gelassen.',
+      geometryPolygon:
+        'Ein Objekt eines Polygon-Layers, das kein Polygon ist, wurde ohne Ort gelassen.',
+      filterFieldNotSent:
+        'Der Filter verwendet "{field}", das nicht gesendet wurde. Der Layer hat daher in ArcGIS keinen Filter und zeigt mehr als hier.',
+      filterNumberVsText:
+        'Ein Filter vergleicht das Zahlenfeld "{field}" mit "{value}", was keine Zahl ist. Der Layer hat daher in ArcGIS keinen Filter und zeigt mehr als hier.',
+      filterTextAsNumber:
+        'Ein Filter vergleicht das Textfeld "{field}" als Zahl. Der Layer hat daher in ArcGIS keinen Filter und zeigt mehr als hier.',
+      filterValueNotNumber:
+        'Ein Filter vergleicht mit "{value}", was keine Zahl ist. Der Layer hat daher in ArcGIS keinen Filter und zeigt mehr als hier.',
+      filterOperator:
+        'Der Filteroperator "{op}" hat in ArcGIS keine Entsprechung. Der Layer hat daher dort keinen Filter und zeigt mehr als hier.',
+      colourFieldNotSent:
+        'Die Farben hängen von "{field}" ab, das nicht gesendet wurde; es wird eine einzige Farbe verwendet.',
+      colourClassesNumbers:
+        'Die Farbklassen sind nicht verwendbar (die Grenzwerte und Farben passen nicht zusammen); es wird eine einzige Farbe verwendet.',
+      colourClassesNotNumber:
+        'Die Farbklassen sind nicht verwendbar (das Feld ist keine Zahl); es wird eine einzige Farbe verwendet.',
+      colourDateRanges:
+        'Farben nach Datumsbereichen haben hier keine ArcGIS-Entsprechung; es wird eine einzige Farbe verwendet.',
+      popupCustom:
+        'Das Popup ist eine eigene Vorlage, die nicht übernommen wird; ArcGIS zeigt stattdessen alle Felder.',
+      layerDataNotSent:
+        'Der Datenlayer "{name}" wurde nicht gesendet, daher bleibt dieser Layer in der Webkarte weg.',
+      layerSentBeforeFields:
+        'Dieser Layer wurde gesendet, bevor seine Feldnamen gespeichert wurden. Senden Sie ihn mit "Ersetzen" erneut, damit Filter, Farben und Popup-Felder mitkommen.',
+      layerUrlCredential:
+        'Aus der Webadresse des Layers wurden Zugangsdaten entfernt. Fügen Sie sie in ArcGIS hinzu, falls der Dienst welche braucht.',
+      layerKindUnsupported:
+        'Ein Layer vom Typ {kind} hat hier kein ArcGIS-Gegenstück und bleibt weg.',
+      notCarriedLabels:
+        'Beschriftungen werden nicht übernommen.',
+      notCarriedExpressions:
+        'Ausdrucksfelder werden nicht übernommen.',
+      notCarriedTimeFilter:
+        'Der Zeitfilter wird nicht übernommen.',
+      notCarriedBoundaryFilter:
+        'Der Grenzfilter wird nicht übernommen.',
+      notCarriedScaledSymbols:
+        'Symbole, die sich mit dem Zoom ändern, werden nicht übernommen.',
+      notCarriedAccessRules:
+        'Die eigenen Zugriffsregeln werden nicht übernommen.',
+      notCarriedIcon:
+        'Das Symbol wird nicht übernommen (es wird als Kreis gezeichnet).',
+      mapTerrain:
+        'Das 3D-Gelände wird nicht übernommen.',
+      mapDrawings:
+        'Zeichnungen auf der Karte werden nicht übernommen.',
+      mapViewScope:
+        'Der Standardbereich der Ansicht wird nicht übernommen.',
+      basemapFallback:
+        'Die eigene Basiskarte der Karte gehört nicht zu den Basiskarten dieser Organisation, daher wird stattdessen "{title}" verwendet.',
+      basemapKey:
+        'Die Basiskarte "{title}" verwendet den eigenen Schlüssel dieser Installation, der nie gesendet wird. Wählen Sie in ArcGIS eine Basiskarte.',
+      basemapCredential:
+        'Aus der Webadresse der Basiskarte wurden Zugangsdaten entfernt. Die Basiskarte braucht in ArcGIS möglicherweise welche.',
+      basemapNone:
+        'Die Webkarte hat keine eigene Basiskarte; die Basiskarte "Topographic" von ArcGIS wird verwendet.',
     },
   },
 
