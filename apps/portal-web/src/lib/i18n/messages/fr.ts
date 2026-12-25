@@ -3192,7 +3192,7 @@ export const fr: Partial<CatalogShape> = {
     structureIntro:
       'Modifiez ici les couches, les champs, les domaines et les contraintes. Enregistrer stocke le schéma et lance l’import du fichier que vous venez d’ajouter. La consultation des lignes reste dans l’onglet Données.',
     ruleSourceUnmatched:
-      "« {name} » n'a pas pu être associé à une seule table que vous et le propriétaire de la couche pouvez lire. La règle qui la lit ne s'exécutera pas tant que ce n'est pas possible. Si deux tables portent ce nom, renommez-en une.",
+      "« {name} » n'a pas pu être associé à une seule table que vous et le propriétaire de la couche pouvez lire. La règle qui la lit ne s'exécutera pas tant que ce ne sera pas possible. Si deux tables portent ce nom, renommez-en une.",
     renameNote:
       "L'enregistrement renomme {names}. Les valeurs passent au nouveau nom, et les cartes, formulaires, éditeurs, applications et géocodeurs qui utilisent l'ancien nom sont mis à jour. Fermez d'abord les autres éditeurs ouverts de ces éléments, sinon un enregistrement ultérieur peut rétablir l'ancien nom.",
     renameDone:
