@@ -142,7 +142,7 @@
     <string name="edit_no_changes">Nada foi alterado.</string>
     <string name="edit_resumed">Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar.</string>
     <string name="edit_resumed_changed_form">Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar.</string>
-    <string name="edit_draft_unreadable">Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las. As alterações que você fizer agora são mantidas apenas até o app ser fechado.</string>
+    <string name="edit_draft_unreadable">Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las. Suas novas alterações não são mantidas neste telefone até você salvá-las.</string>
     <string name="edit_deleted_with_draft">Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>

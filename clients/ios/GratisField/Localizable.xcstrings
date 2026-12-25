@@ -13800,31 +13800,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them. The changes you make now are kept only until the app is closed."
+            "value": "An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them. Your new changes are not kept on this phone until you save them."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone. Appuyez sur Retour et abandonnez-la pour la supprimer. Les modifications que vous faites maintenant ne sont conservées que jusqu'à la fermeture de l'app."
+            "value": "Une modification non enregistrée de cet enregistrement n'a pas pu être restaurée. Elle et ses photos restent intactes sur ce téléphone. Appuyez sur Retour et abandonnez-la pour la supprimer. Vos nouvelles modifications ne sont pas conservées sur ce téléphone tant que vous ne les enregistrez pas."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos. Los cambios que hagas ahora solo se conservan hasta que se cierre la app."
+            "value": "No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos. Tus nuevos cambios no se guardan en este teléfono hasta que los guardes."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen. Die Änderungen, die Sie jetzt vornehmen, bleiben nur erhalten, bis die App geschlossen wird."
+            "value": "Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen. Ihre neuen Änderungen werden auf diesem Telefon erst gespeichert, wenn Sie sie speichern."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las. As alterações que você fizer agora são mantidas apenas até o app ser fechado."
+            "value": "Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las. Suas novas alterações não são mantidas neste telefone até você salvá-las."
           }
         }
       }
