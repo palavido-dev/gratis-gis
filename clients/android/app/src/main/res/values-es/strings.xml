@@ -139,6 +139,7 @@
     <string name="details_delete_body">Sale del mapa ahora y se elimina en el portal cuando se suba.</string>
     <string name="edit_title">Editar %1$s</string>
     <string name="edit_no_changes">No se cambió nada.</string>
+    <string name="edit_resumed">Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
         <item quantity="other">%1$d fotos</item>

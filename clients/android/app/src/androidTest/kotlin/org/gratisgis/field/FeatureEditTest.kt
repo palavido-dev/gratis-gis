@@ -180,6 +180,54 @@ class FeatureEditTest {
     assertTrue(row.propertiesJson!!.contains("clay") && row.propertiesJson!!.contains("Pool A renamed"))
   }
 
+  private fun drafts() = runBlocking(Dispatchers.IO) { app.db.forms().withPrefix("editdraft/") }
+
+  @Test
+  fun anUnfinishedEditIsStillThereAfterTheAppClosesAndSavesAgainstTheVersionItBeganOn() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A half done")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+
+    // The app closes with the edit unfinished, and opens again.
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A half done")
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    assertEquals("obs-feat-point-1", row.baseObservationId)
+    assertTrue(row.propertiesJson!!.contains("Pool A half done"))
+    flow.waitFor(what = "the draft gone once saved") { drafts().isEmpty() }
+  }
+
+  @Test
+  fun anEditThatIsDiscardedLeavesNoDraft() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A thrown away")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    flow.tap("form.back")
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
+    flow.waitFor(what = "the draft removed") { drafts().isEmpty() }
+  }
+
   @Test
   fun editingAnAttributeQueuesAnUpdateAgainstTheObservationAndTheDrainSendsIt() {
     openMap()

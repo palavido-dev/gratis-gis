@@ -12964,6 +12964,41 @@
         }
       }
     },
+    "edit_resumed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your earlier unsaved changes to this record are back. Press Back and discard them to start over."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos modifications non enregistrées de tout à l'heure sont de retour. Appuyez sur Retour et abandonnez-les pour recommencer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar."
+          }
+        }
+      }
+    },
     "edit_title": {
       "extractionState": "manual",
       "localizations": {

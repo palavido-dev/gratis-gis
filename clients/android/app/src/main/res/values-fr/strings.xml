@@ -139,6 +139,7 @@
     <string name="details_delete_body">Il quitte la carte maintenant et sera supprimé du portail lors de l\'envoi.</string>
     <string name="edit_title">Modifier %1$s</string>
     <string name="edit_no_changes">Rien n\'a été modifié.</string>
+    <string name="edit_resumed">Vos modifications non enregistrées de tout à l\'heure sont de retour. Appuyez sur Retour et abandonnez-les pour recommencer.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>

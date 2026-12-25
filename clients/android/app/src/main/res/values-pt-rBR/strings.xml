@@ -139,6 +139,7 @@
     <string name="details_delete_body">Ela sai do mapa agora e é excluída no portal quando for enviada.</string>
     <string name="edit_title">Editar %1$s</string>
     <string name="edit_no_changes">Nada foi alterado.</string>
+    <string name="edit_resumed">Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
         <item quantity="other">%1$d fotos</item>

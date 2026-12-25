@@ -88,8 +88,25 @@ class FeatureEditViewModel(
    * as text whenever it changes, and with null when it ends. The screen
    * keeps the text in saved state, so a killed process does not lose it.
    */
-  private val persist: (String?) -> Unit = {},
+  private val persistState: (String?) -> Unit = {},
 ) : AndroidViewModel(application) {
+
+  /** Where the edit in progress is kept on the phone, once the record is known; null before that. */
+  private var draftKey: String? = null
+
+  /** The record as the edit began, kept with the edit so a resumed one is judged against that version. */
+  private var draftBase: Pair<String?, JsonObject>? = null
+
+  /**
+   * Keep the edit in progress (text) or clear it (null): in saved state for a rotation or a killed process, and in the
+   * database so it is still there after the app is closed.
+   */
+  private fun persist(text: String?) {
+    persistState(text)
+    val key = draftKey ?: return
+    val base = draftBase
+    EditDrafts.keep(app.db, key, if (text == null || base == null) null else EditDrafts.Draft(text, base.first, base.second))
+  }
 
   private val app get() = getApplication<Application>() as FieldApplication
   private val loader = FeatureLoader(app)
@@ -132,7 +149,13 @@ class FeatureEditViewModel(
 
   private suspend fun load() {
     try {
-      val feature = loader.load(ref) ?: error(app.getString(R.string.details_missing))
+      val current = loader.load(ref) ?: error(app.getString(R.string.details_missing))
+      // An edit left unsaved when the screen or the app closed comes back, with the version of the record it began on.
+      val key = EditDrafts.key(current.account, ref)
+      draftKey = key
+      val kept = if (restored == null) EditDrafts.find(app.db, key) else null
+      val feature = if (kept != null) current.copy(properties = kept.properties, observationId = kept.base) else current
+      draftBase = feature.observationId to feature.properties
       loaded = feature
       val form = FormSchemas.forLayer(app, feature.layer)
       _state.update { it.copy(layerLabel = feature.layer.label, canAttach = feature.layer.attachmentsEnabled) }
@@ -145,7 +168,8 @@ class FeatureEditViewModel(
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
-      val back = restored?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      val back = (restored ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      if (kept != null && back != null) _state.update { it.copy(message = app.getString(R.string.edit_resumed)) }
       if (back == null) {
         // A photo left over from an edit that was never saved is not this edit's.
         app.blobStore.deleteHeldFormPhotos(
