@@ -83,11 +83,28 @@ public sealed class MoveApi
         {
             return MoveStateAnswer.FromJson(await _c.JsonAsync(HttpMethod.Post, Base(itemId, layerId), body, null, ct).ConfigureAwait(false));
         }
-        catch (PortalException ex) when (ex.StatusCode == 409)
+        catch (PortalException ex) when (ex.StatusCode == 409 || IsTransient(ex))
         {
-            throw new MoveConflictException(PlainText(ex.Message), ex);
+            // The answer may have been lost after the portal took the step. If the layer is already at the target
+            // state in this run, the step is done; anything else is a real conflict or a real failure.
+            if (await AlreadyAtAsync(itemId, layerId, to, runId, ct).ConfigureAwait(false) is { } done) return done;
+            if (ex.StatusCode == 409) throw new MoveConflictException(PlainText(ex.Message), ex);
+            throw;
         }
     }
+
+    private async Task<MoveStateAnswer?> AlreadyAtAsync(string itemId, string layerId, MoveState to, string? runId, CancellationToken ct)
+    {
+        try
+        {
+            var now = await GetAsync(itemId, layerId, ct).ConfigureAwait(false);
+            if (now.State == to && (string.IsNullOrEmpty(runId) || now.RunId == runId)) return now;
+        }
+        catch (PortalException) { /* cannot tell: report the original failure */ }
+        return null;
+    }
+
+    private static bool IsTransient(PortalException ex) => ex.StatusCode is null or 408 or 429 or >= 500;
 
     /// <summary>Let go of an abandoned copy on purpose, after the person confirmed that it may be missing rows.</summary>
     public async Task<MoveStateAnswer> ReleaseAsync(string itemId, string layerId, CancellationToken ct = default)
@@ -96,9 +113,17 @@ public sealed class MoveApi
         {
             return MoveStateAnswer.FromJson(await _c.JsonAsync(HttpMethod.Post, Base(itemId, layerId) + "/release", new { confirm = true }, null, ct).ConfigureAwait(false));
         }
-        catch (PortalException ex) when (ex.StatusCode == 409)
+        catch (PortalException ex) when (ex.StatusCode == 409 || IsTransient(ex))
         {
-            throw new MoveConflictException(PlainText(ex.Message), ex);
+            // A release that already happened leaves no move state at all.
+            try
+            {
+                var now = await GetAsync(itemId, layerId, ct).ConfigureAwait(false);
+                if (now.State is null) return now;
+            }
+            catch (PortalException) { /* cannot tell */ }
+            if (ex.StatusCode == 409) throw new MoveConflictException(PlainText(ex.Message), ex);
+            throw;
         }
     }
 

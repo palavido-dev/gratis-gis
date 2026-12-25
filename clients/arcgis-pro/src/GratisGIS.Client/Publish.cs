@@ -107,12 +107,13 @@ public static class PublishApi
             new { stagingId, sourceLayerName, mode }, null, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// A move's copy: a replace that keeps the source's own ids (<paramref name="idColumn"/>, the GlobalID) and, when
-    /// <paramref name="onlyIfUnedited"/>, refuses to run over a layer that anyone has edited since the last copy.
+    /// A move's copy: a replace that keeps the source's own ids (<paramref name="idColumn"/>, the GlobalID) and always
+    /// refuses to run over a layer that anyone has edited since the last copy. <paramref name="runId"/> makes a repeated
+    /// request return the job already queued or running instead of queuing a second one.
     /// </summary>
-    public static async Task<ImportJob> EnqueueMoveCopyAsync(PortalClient c, string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, bool onlyIfUnedited, CancellationToken ct = default) =>
+    public static async Task<ImportJob> EnqueueMoveCopyAsync(PortalClient c, string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, string? runId = null, CancellationToken ct = default) =>
         ImportJob.FromJson(await c.JsonAsync(HttpMethod.Post, $"/items/{itemId}/layers/{layerId}/import-jobs",
-            new { stagingId, sourceLayerName, mode = "replace", idColumn, replaceOnlyIfUnedited = onlyIfUnedited }, null, ct).ConfigureAwait(false));
+            new { stagingId, sourceLayerName, mode = "replace", idColumn, replaceOnlyIfUnedited = true, runId = string.IsNullOrEmpty(runId) ? null : runId }, null, ct).ConfigureAwait(false));
 
     public static async Task<ImportJob> GetJobAsync(PortalClient c, string jobId, CancellationToken ct = default) =>
         ImportJob.FromJson(await c.JsonAsync(HttpMethod.Get, $"/import-jobs/{jobId}", null, null, ct).ConfigureAwait(false));

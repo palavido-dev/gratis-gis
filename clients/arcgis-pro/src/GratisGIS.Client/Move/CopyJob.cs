@@ -11,6 +11,24 @@ public sealed class CopyJobFailedException : Exception
     public CopyJobFailedException(string jobId, string message, bool cancelled = false) : base(message) { JobId = jobId; Cancelled = cancelled; }
 }
 
+/// <summary>How a copy that the person stopped ended.</summary>
+public enum StopOutcome { Stopped, AlreadyFinished, Unknown }
+
+/// <summary>The person stopped the copy. <see cref="Message"/> says plainly how it ended.</summary>
+public sealed class CopyStoppedException : OperationCanceledException
+{
+    public string JobId { get; }
+    public StopOutcome Outcome { get; }
+    public CopyStoppedException(string jobId, StopOutcome outcome) : base(MessageFor(jobId, outcome)) { JobId = jobId; Outcome = outcome; }
+
+    private static string MessageFor(string jobId, StopOutcome o) => o switch
+    {
+        StopOutcome.Stopped => "Stopped. The earlier copy is unchanged.",
+        StopOutcome.AlreadyFinished => "The copy had already finished before it could be stopped.",
+        _ => $"The add-in could not confirm how the copy ended. Open the layer in the portal to check (job {jobId}).",
+    };
+}
+
 /// <summary>
 /// Starts a move's copy on the portal and waits for it. The copy is one replace import that keeps the source's own
 /// ids; the portal writes it in one transaction, so a failed or cancelled copy leaves the layer as it was.
@@ -30,8 +48,8 @@ public sealed class CopyJobs
         _delay = delay ?? ((d, ct) => Task.Delay(d, ct));
     }
 
-    public Task<ImportJob> StartAsync(string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, bool onlyIfUnedited, CancellationToken ct = default) =>
-        PublishApi.EnqueueMoveCopyAsync(_c, itemId, layerId, stagingId, sourceLayerName, idColumn, onlyIfUnedited, ct);
+    public Task<ImportJob> StartAsync(string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, string? runId = null, CancellationToken ct = default) =>
+        PublishApi.EnqueueMoveCopyAsync(_c, itemId, layerId, stagingId, sourceLayerName, idColumn, runId, ct);
 
     /// <summary>Waits until the job succeeds. Throws <see cref="CopyJobFailedException"/> for a job that did not, and cancels the job when <paramref name="ct"/> is cancelled.</summary>
     public async Task<ImportJob> WaitAsync(ImportJob job, TimeSpan pollEvery, IProgress<(double Fraction, string Message)>? progress = null, CancellationToken ct = default)
@@ -41,8 +59,8 @@ public sealed class CopyJobs
         {
             if (ct.IsCancellationRequested)
             {
-                try { await PublishApi.CancelJobAsync(_c, job.Id, CancellationToken.None).ConfigureAwait(false); } catch { /* it ends on its own, or the portal shows it */ }
-                ct.ThrowIfCancellationRequested();
+                var how = await StopAsync(job).ConfigureAwait(false);
+                throw new CopyStoppedException(job.Id, how);
             }
             if (job.IsTerminal) return Finish(job);
             try { await _delay(pollEvery, ct).ConfigureAwait(false); } catch (OperationCanceledException) { continue; }
@@ -59,6 +77,29 @@ public sealed class CopyJobs
                 continue;
             }
             progress?.Report((job.IsTerminal ? 1.0 : job.Fraction ?? 0.0, job.Status == "queued" ? "Waiting for the portal to start the copy" : "Copying features"));
+        }
+    }
+
+    /// <summary>Longest the add-in keeps asking how a stopped copy ended.</summary>
+    public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(60);
+
+    /// <summary>Sends one cancel, then keeps asking (bounded, not tied to the person's cancel) until the job is over.</summary>
+    private async Task<StopOutcome> StopAsync(ImportJob job)
+    {
+        try { await PublishApi.CancelJobAsync(_c, job.Id, CancellationToken.None).ConfigureAwait(false); } catch { /* the asks below show how it went */ }
+        var waited = TimeSpan.Zero;
+        var step = TimeSpan.FromSeconds(1);
+        while (true)
+        {
+            try
+            {
+                var j = await PublishApi.GetJobAsync(_c, job.Id, CancellationToken.None).ConfigureAwait(false);
+                if (j.IsTerminal) return j.Status == "succeeded" ? StopOutcome.AlreadyFinished : j.Status == "cancelled" || j.Status == "failed" ? StopOutcome.Stopped : StopOutcome.Unknown;
+            }
+            catch (PortalException) { /* ask again */ }
+            if (waited >= StopWait) return StopOutcome.Unknown;
+            await _delay(step, CancellationToken.None).ConfigureAwait(false);
+            waited += step;
         }
     }
 

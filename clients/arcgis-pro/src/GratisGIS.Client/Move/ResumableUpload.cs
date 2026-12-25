@@ -23,6 +23,14 @@ public sealed class InMemoryUploadMemory : IUploadMemory
     public void Clear(string key) => _d.Remove(key);
 }
 
+/// <summary>Where the resume file lives: the person's own local app data folder, never a shared one.</summary>
+public static class UploadMemoryPath
+{
+    public static string Default() => For(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    public static string For(string localAppData) => Path.Combine(localAppData, "GratisGIS", "ArcGISPro", "uploads.json");
+}
+
 /// <summary>A small JSON file in the add-in's own folder. A damaged file is treated as empty: the upload starts over.</summary>
 public sealed class FileUploadMemory : IUploadMemory
 {
@@ -119,7 +127,10 @@ public sealed class ResumableUploader
     {
         var info = new FileInfo(filePath);
         if (!info.Exists) throw new FileNotFoundException("The file to upload is not there.", filePath);
-        var key = $"{_c.PortalUrl}|{info.Name}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        // The file's own SHA-256 is part of the key, so a file rewritten under the same name, size and time never
+        // continues an upload that holds parts of the older bytes. The portal checks the finished file against it too.
+        var sha = await Sha256Async(info.FullName, ct).ConfigureAwait(false);
+        var key = $"{_c.PortalUrl}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{sha}";
         Started? up = null;
         var done = new HashSet<int>();
         var resumed = false;
@@ -149,7 +160,7 @@ public sealed class ResumableUploader
 
         if (up is null)
         {
-            var s = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/start", new { fileName = info.Name, sizeBytes = info.Length }, null, ct).ConfigureAwait(false);
+            var s = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/start", new { fileName = info.Name, sizeBytes = info.Length, sha256 = sha }, null, ct).ConfigureAwait(false);
             up = new Started(S(s, "handle") ?? throw new FormatException("The portal did not return an upload handle."), info.Length, L(s, "partSize"), (int)L(s, "partCount"));
             if (up.PartSize <= 0 || up.PartCount <= 0) throw new FormatException("The portal did not say how to split the upload.");
             _memory.Save(key, new SavedUpload(up.Handle));
@@ -187,7 +198,13 @@ public sealed class ResumableUploader
                 }
             }
 
-            var r = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/complete", new { handle = up.Handle }, null, ct).ConfigureAwait(false);
+            JsonElement r;
+            try { r = await _c.JsonAsync(HttpMethod.Post, "/ingest/upload/complete", new { handle = up.Handle }, null, ct).ConfigureAwait(false); }
+            catch (PortalException ex) when (ex.StatusCode == 409 && ex.Message.Contains("not the file that was sent", StringComparison.Ordinal))
+            {
+                _memory.Clear(key); // the stored parts do not make this file: the next try starts from the beginning
+                throw;
+            }
             var result = PublishApi.ParseStage(r);
             _memory.Clear(key);
             return result;
@@ -200,6 +217,14 @@ public sealed class ResumableUploader
             throw;
         }
         // Any other failure keeps the handle, so the next try continues with the parts that are in.
+    }
+
+    /// <summary>SHA-256 of the whole file as 64 lowercase hex digits.</summary>
+    public static async Task<string> Sha256Async(string path, CancellationToken ct = default)
+    {
+        await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+        var hash = await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct).ConfigureAwait(false);
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     private sealed record Signed(string Url, DateTimeOffset At);
