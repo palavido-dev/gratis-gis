@@ -23,6 +23,7 @@ import {
   type LayerDeltaChange,
   type LayerDeltaResponse,
 } from './offline-download';
+import { cachedRuleTimeZone } from './device-rule-sources';
 import { estimateTileCount, WARMER_MAX_TILES } from './offline-tile-warmer';
 import {
   enqueueEdit,
@@ -394,6 +395,83 @@ describe('downloadDeployment delta refresh', () => {
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls[0]).toBe('/api/portal/items/dl-1/layers/main/delta?since=0&limit=1');
     expect(urls.filter((u) => u.includes('/geojson'))).toHaveLength(2);
+  });
+
+  // The test environment is node, which has no localStorage. A plain
+  // in-memory one is enough for the zone cache.
+  function useMemoryStorage(): () => void {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        clear: () => store.clear(),
+      },
+    });
+    return () => {
+      if (had) Object.defineProperty(globalThis, 'localStorage', had);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    };
+  }
+
+  it('learns the org time zone for rules while it downloads (#1669)', async () => {
+    const restore = useMemoryStorage();
+    try {
+      const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/rule-lists')) return jsonResponse({ timeZone: 'America/Los_Angeles', lists: [] });
+        if (url.includes('/geojson')) {
+          return jsonResponse({ type: 'FeatureCollection', features: [], nextCursor: null, asOf: '2026-11-08T00:00:00.000Z' });
+        }
+        if (url.includes('/delta?since=0&limit=1')) {
+          return jsonResponse({ syncVersion: 1, since: 0, changes: [], truncated: false });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      expect(cachedRuleTimeZone('dl-1')).toBeUndefined();
+
+      await downloadDeployment(
+        { dataCollectionId: DC, title: 'Delta Test', mapId: 'map-1', layers: [LAYER], pickListIds: [] },
+        () => {},
+      );
+
+      // Known now, with no form opened and no connection needed from here on.
+      expect(cachedRuleTimeZone('dl-1')).toBe('America/Los_Angeles');
+      const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+      expect(urls.some((u) => u.includes('/api/portal/items/dl-1/rule-lists?layer=main'))).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('still finishes the download when the zone cannot be learned (#1669)', async () => {
+    const restore = useMemoryStorage();
+    try {
+      globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/rule-lists')) return jsonResponse({ message: 'nope' }, 500);
+        if (url.includes('/geojson')) {
+          return jsonResponse({ type: 'FeatureCollection', features: [], nextCursor: null, asOf: '2026-11-08T00:00:00.000Z' });
+        }
+        if (url.includes('/delta?since=0&limit=1')) {
+          return jsonResponse({ syncVersion: 1, since: 0, changes: [], truncated: false });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }) as unknown as typeof fetch;
+
+      const result = await downloadDeployment(
+        { dataCollectionId: DC, title: 'Delta Test', mapId: 'map-1', layers: [LAYER], pickListIds: [] },
+        () => {},
+      );
+      expect(result.layerSchemas['dl-1:main']?.syncVersion).toBe(1);
+      expect(cachedRuleTimeZone('dl-1')).toBeUndefined();
+    } finally {
+      restore();
+    }
   });
 
   it('fails the layer when a page is the service worker cache fallback', async () => {
