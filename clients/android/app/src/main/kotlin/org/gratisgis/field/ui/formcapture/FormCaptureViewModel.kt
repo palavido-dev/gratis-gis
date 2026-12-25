@@ -1104,22 +1104,23 @@ class FormCaptureViewModel(
     val write = !submitted && !closed && session != null
     val holder = app.photoResults
     // Which opening of the record this form is: the record may be reopened before the delayed save below runs.
-    val opening = record?.let { holder.generation(it) }
-    val before = holder.photos.value
+    val opening = record?.let { holder.openGeneration(it) }
     clearHolder(closeRecord = false)
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-      if (write && record != null) {
-        holder.awaitShots(record, PHOTO_WAIT_MS)
-        // Reopened meanwhile: the new form owns the draft and the record's open state. This one writes and closes nothing.
-        if (holder.generation(record) != opening) return@launch
-        // What reached the holder since: clips that finished saving after this screen went.
-        val arrived = holder.photos.value.mapNotNull { (key, ids) ->
-          val fresh = ids - before[key].orEmpty().toSet()
-          if (fresh.isEmpty() || key == LAYER_ATTACHMENTS_KEY) null else key to fresh
-        }.toMap()
+      if (record == null || opening == null) return@launch
+      if (write) holder.awaitShots(record, PHOTO_WAIT_MS)
+      // Files that reached the holder for this opening, including those that arrived during the wait.
+      val arrivals = holder.drainArrived(record, opening)
+      if (holder.openGeneration(record) != opening) {
+        // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
+        arrivals.forEach { holder.add(it.questionKey, it.blobId) }
+        return@launch
+      }
+      if (write) {
+        val arrived = arrivals.filter { it.questionKey != LAYER_ATTACHMENTS_KEY }.groupBy({ it.questionKey }, { it.blobId })
         runCatching { persist(arrived) }
       }
-      if (record != null && holder.generation(record) == opening) holder.closeRecord(record)
+      holder.closeRecord(record, opening)
     }
     super.onCleared()
   }

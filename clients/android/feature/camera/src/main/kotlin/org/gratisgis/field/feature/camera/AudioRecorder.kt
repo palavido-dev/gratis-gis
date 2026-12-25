@@ -235,10 +235,19 @@ object AudioDelivery {
    * reopened meanwhile), otherwise through [late]. Never into another record's form: the holder is shared, and a
    * clip is only added when the open record is the one it started on.
    */
-  suspend fun deliver(results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink): Boolean {
-    if (results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)) return true
-    // A form that is closing (it gave up on this shot) finishes its last write first, so that write cannot undo this one.
-    results.awaitClosed(target.recordKey, CLOSE_WAIT_MS)
+  suspend fun deliver(
+    results: PhotoResultHolder, shot: Long, target: PhotoTarget, blobId: String, late: AudioLateSink, waitMs: Long = CLOSE_WAIT_MS,
+  ): Boolean {
+    val deadline = System.currentTimeMillis() + waitMs
+    while (true) {
+      if (results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)) return true
+      // Nobody has the record open: its stored draft or kept edit takes the clip.
+      val opening = results.openGeneration(target.recordKey) ?: break
+      // An open form gave up on this clip and is closing: it finishes its last write first, so that write cannot undo
+      // this one. When the time runs out nothing is written under an open form and nothing is deleted: the file stays.
+      val left = deadline - System.currentTimeMillis()
+      if (left <= 0 || !results.awaitOpeningChange(target.recordKey, opening, left)) return false
+    }
     if (!late.add(target, blobId)) return false
     // The record's form may have been reopened (and read its stored state) while the clip was being written there:
     // it takes the clip too. The same id twice is a no-op.

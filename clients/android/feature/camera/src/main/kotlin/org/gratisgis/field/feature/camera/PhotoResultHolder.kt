@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 /**
  * Where the camera leaves the photos it took, keyed by form question.
@@ -40,8 +41,11 @@ interface PhotoResultHolder {
   /** The form of this record is open: photos asked for by it, and only it, go into the list. */
   fun openRecord(recordKey: String)
 
-  /** That form closed. Nothing changes when another record's form is the open one by now. */
-  fun closeRecord(recordKey: String)
+  /**
+   * That form closed. Nothing changes when another record's form is the open one by now. With [generation] it closes only
+   * that opening of the record, in one step: a form that was reopened since is left open.
+   */
+  fun closeRecord(recordKey: String, generation: Long? = null)
 
   /**
    * Which opening of this record's form is the latest: it goes up each time [openRecord] is called for the record. A form
@@ -49,14 +53,29 @@ interface PhotoResultHolder {
    */
   fun generation(recordKey: String): Long
 
-  /** Wait until no form of this record is open (its last write is then done), for at most [timeoutMs]. */
-  suspend fun awaitClosed(recordKey: String, timeoutMs: Long)
+  /** The opening of this record's form that is open now, or null when no form of this record is open. */
+  fun openGeneration(recordKey: String): Long?
+
+  /**
+   * Wait until the opening [generation] of this record is no longer the open one (it closed, or the record was reopened),
+   * for at most [timeoutMs]. False when the time ran out first.
+   */
+  suspend fun awaitOpeningChange(recordKey: String, generation: Long, timeoutMs: Long): Boolean
+
+  /** A file that [addIfOpen] put into the holder for a form of this record, and which opening of it was open then. */
+  data class Arrival(val generation: Long, val questionKey: String, val blobId: String)
+
+  /**
+   * Take the files that arrived for the opening [generation] of this record. A form being torn down uses them for its last
+   * draft, or hands them to the form that reopened the record, so they are never lost between the two.
+   */
+  fun drainArrived(recordKey: String, generation: Long): List<Arrival>
 
   /**
    * Append a photo to a question, but only while the form of [recordKey] is the one open: every record shares its
    * question keys, so a photo that finishes saving after its form closed must never reach another record's form.
-   * Also refused for a shot [awaitShots] gave up on, because the form has gone on without it. False when it was
-   * not added.
+   * Also refused for a shot that the OPEN form gave up on in [awaitShots], because that form has gone on without it. A
+   * form that reopens the record later takes it. False when it was not added.
    */
   fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean
 
@@ -107,32 +126,48 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
     state.update { it - questionKey }
   }
 
-  private val openRecordState = MutableStateFlow<String?>(null)
+  private data class Open(val record: String, val generation: Long)
+
+  private val opened = MutableStateFlow<Open?>(null)
   private val generations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  private val arrivals = java.util.concurrent.ConcurrentHashMap<String, MutableList<PhotoResultHolder.Arrival>>()
 
   override fun openRecord(recordKey: String) {
-    generations.merge(recordKey, 1L) { a, b -> a + b }
-    openRecordState.value = recordKey
+    opened.value = Open(recordKey, generations.merge(recordKey, 1L) { a, b -> a + b }!!)
   }
 
-  override fun closeRecord(recordKey: String) {
-    openRecordState.update { if (it == recordKey) null else it }
+  override fun closeRecord(recordKey: String, generation: Long?) {
+    val closed = opened.updateAndGet { if (it?.record == recordKey && (generation == null || it.generation == generation)) null else it }
+    if (closed == null) arrivals.remove(recordKey)
   }
 
   override fun generation(recordKey: String): Long = generations[recordKey] ?: 0L
 
-  override suspend fun awaitClosed(recordKey: String, timeoutMs: Long) {
-    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { openRecordState.first { it != recordKey } }
+  override fun openGeneration(recordKey: String): Long? = opened.value?.takeIf { it.record == recordKey }?.generation
+
+  override suspend fun awaitOpeningChange(recordKey: String, generation: Long, timeoutMs: Long): Boolean =
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { opened.first { it?.record != recordKey || it.generation != generation } } != null
+
+  override fun drainArrived(recordKey: String, generation: Long): List<PhotoResultHolder.Arrival> {
+    val all = arrivals[recordKey] ?: return emptyList()
+    synchronized(all) {
+      val mine = all.filter { it.generation == generation }
+      all.removeAll(mine.toSet())
+      return mine
+    }
   }
 
   override fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean {
-    if (openRecordState.value != recordKey || shot in abandoned) return false
+    val now = opened.value
+    if (now == null || now.record != recordKey || abandoned[shot] == now.generation) return false
     add(questionKey, blobId)
+    arrivals.getOrPut(recordKey) { java.util.Collections.synchronizedList(mutableListOf()) }.add(PhotoResultHolder.Arrival(now.generation, questionKey, blobId))
     return true
   }
 
   private val pending = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
-  private val abandoned = java.util.Collections.synchronizedSet(HashSet<Long>())
+  /** Shot to the opening of the form that gave up on it: only that opening refuses it. */
+  private val abandoned = java.util.concurrent.ConcurrentHashMap<Long, Long>()
   private val nextShot = java.util.concurrent.atomic.AtomicLong(1)
 
   override fun shotStarted(recordKey: String): Long {
@@ -155,7 +190,9 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
     val done = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.first { it[recordKey].isNullOrEmpty() } } != null
     // The form goes on without the shots still running: they are sealed, so none of them is added once the record
     // has been sent, and each is removed and the person told instead.
-    if (!done) abandoned.addAll(pending.value[recordKey].orEmpty())
+    // Only the opening of the form that waited gives up: a form that reopens the record takes these shots.
+    val opening = openGeneration(recordKey)
+    if (!done && opening != null) pending.value[recordKey].orEmpty().forEach { abandoned[it] = opening }
     return done
   }
 }

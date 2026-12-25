@@ -136,17 +136,28 @@ final class PhotoSupport {
     @MainActor
     func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, counts: [String: Int]) async -> Bool {
         var waits = 0
-        while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed, waits < 300 {
+        while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed {
             if model.isOpen {
-                if await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) { return true }
-                // Closed while the clip waited for it (or a submit began): look again, the stored draft takes it then.
-                if !model.isOpen { continue }
-                // The reopened form is in another state (another entry now): not the stored draft behind it either.
-                await removeFiles([blobId])
+                switch await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) {
+                case .taken: return true
+                case .closed: continue
+                case .refused:
+                    // The reopened form is in another state (another entry now): not the stored draft behind it either.
+                    await removeFiles([blobId])
+                    environment.notify(String(localized: "audio_not_added"))
+                    return false
+                case .notReady:
+                    // A form that never loaded says nothing about the clip: the file stays, and the person is told.
+                    environment.notify(String(localized: "audio_not_added"))
+                    return false
+                }
+            }
+            // A form that is closing finishes its last write first, so that write cannot undo this one. When the wait runs
+            // out nothing is written under it and nothing is deleted.
+            if waits >= 300 {
                 environment.notify(String(localized: "audio_not_added"))
                 return false
             }
-            // A form that is closing finishes its last write first, so that write cannot undo this one.
             try? await Task.sleep(nanoseconds: 50_000_000)
             waits += 1
         }

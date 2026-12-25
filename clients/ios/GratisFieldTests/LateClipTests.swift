@@ -241,4 +241,15 @@ final class LateClipTests: XCTestCase {
         let stored = try await db.draft(id: "g1")
         XCTAssertTrue(stored?.responseJson.contains(id) ?? false)
     }
+
+    func testAReadyFormThatDoesNotTakeAClipSaysSoAndRemovesNoFile() async throws {
+        let db = try FieldDatabase()
+        let (m, support) = try await open(db)
+        let (id, facts) = try await clip(support)
+        // The entry count differs: this is another entry now.
+        let result = await m.takeLateClipWhenReady(path: "memo", blobId: id, facts: facts, counts: ["visits": 9])
+        XCTAssertEqual(result, .refused, "a ready form that does not take it says so")
+        let still = try await db.blob(id: id)
+        XCTAssertNotNil(still, "the form never removes a file itself")
+    }
 }

@@ -144,4 +144,58 @@ class PhotoResultHolderTest {
     closing.join()
     assertEquals(listOf("form closed", "late write"), order)
   }
+
+  @Test
+  fun aFormThatReopensTheRecordTakesAClipTheFirstFormGaveUpOn() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val shot = h.shotStarted(a.recordKey)
+    h.awaitShots(a.recordKey, 10) // the first form gives up on the shot
+    assertEquals("the first form refuses it", false, h.addIfOpen(shot, a.recordKey, "voice", "clip-1"))
+    h.closeRecord(a.recordKey)
+    h.openRecord(a.recordKey)
+    var late = false
+    val added = AudioDelivery.deliver(h, shot, a, "clip-1") { _, _ -> late = true; true }
+    assertEquals(true, added)
+    assertEquals("it went into the reopened form, not the stored draft", false, late)
+    assertEquals(listOf("clip-1"), h.photos.value["voice"])
+  }
+
+  @Test
+  fun aWaitThatRunsOutWritesNothingUnderAnOpenFormAndDeletesNothing() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val shot = h.shotStarted(a.recordKey)
+    h.awaitShots(a.recordKey, 10)
+    var late = false
+    val added = AudioDelivery.deliver(h, shot, a, "clip-1", { _, _ -> late = true; true }, waitMs = 60)
+    assertEquals(false, added)
+    assertEquals(false, late)
+  }
+
+  @Test
+  fun filesThatArrivedForAnOpeningAreHandedOverOnceAndOnlyForThatOpening() {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val first = checkNotNull(h.openGeneration(a.recordKey))
+    val shot = h.shotStarted(a.recordKey)
+    assertTrue(h.addIfOpen(shot, a.recordKey, "voice", "clip-1"))
+    h.openRecord(a.recordKey) // reopened before the first form's last step
+    assertEquals(listOf("clip-1"), h.drainArrived(a.recordKey, first).map { it.blobId })
+    assertTrue("handed over once", h.drainArrived(a.recordKey, first).isEmpty())
+  }
+
+  @Test
+  fun closingOneOpeningLeavesAReopenedFormOpen() {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a")
+    h.openRecord(a.recordKey)
+    val first = checkNotNull(h.openGeneration(a.recordKey))
+    h.openRecord(a.recordKey)
+    h.closeRecord(a.recordKey, first)
+    assertTrue("the newer form is still the open one", h.openGeneration(a.recordKey) != null)
+  }
 }

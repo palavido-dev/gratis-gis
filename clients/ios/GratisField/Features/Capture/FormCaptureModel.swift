@@ -116,10 +116,23 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// The same, for a form that is still loading: it is waited for (a few seconds at most).
-    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) async -> Bool {
+    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) async -> LateTake {
         var waited = 0
         while isOpen, !controller.ready, waited < 200 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
-        return takeLateClip(path: path, blobId: blobId, facts: facts, counts: counts)
+        if isOpen, !controller.ready { return .notReady }
+        if takeLateClip(path: path, blobId: blobId, facts: facts, counts: counts) { return .taken }
+        return isOpen ? .refused : .closed
+    }
+
+    /// What became of a clip offered to a reopened form.
+    enum LateTake: Equatable {
+        case taken
+        /// The form is open and ready, and the clip does not belong in it (the entry is another one now).
+        case refused
+        /// The form never finished loading in the time given: nothing is known about it, so nothing is decided.
+        case notReady
+        /// The form closed (or began to) while the clip waited: look again.
+        case closed
     }
 
     /// A recording of this record that finished while the form was reopened: it goes into the open form, never the stored
