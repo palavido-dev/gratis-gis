@@ -8,19 +8,25 @@ public sealed record RowHashPair(string Id, string Attr, string Geom);
 /// The layer's version on the portal as the first and last page of the hash list gave it (the page carries syncVersion). If the two differ,
 /// the layer changed during the compare and nothing it says can be trusted.
 /// </summary>
-public readonly record struct PortalVersions(long FirstPage, long LastPage)
+public readonly record struct PortalVersions(long? FirstPage, long? LastPage)
 {
-    public bool Changed => FirstPage != LastPage;
+    /// <summary>A version that was not given on either page is unknown, never "unchanged".</summary>
+    public bool Unknown => FirstPage is null || LastPage is null;
+    public bool Changed => !Unknown && FirstPage != LastPage;
 }
 
 /// <summary>
 /// A marker of the source side before and after the compare (for example its row hashes digested, see <see cref="FromRows"/>). Null on either side
 /// means the source could not give one, which the report says: it is never taken to mean "nothing changed".
 /// </summary>
-public readonly record struct SourceMarkers(string? Before, string? After)
+/// <param name="LatestEditBefore">Where the source tracks edits, its latest edit date before the check, else null. Which layers offer it is for the PC build to find out.</param>
+/// <param name="LatestEditAfter">The same, after the check. One given and the other not is unknown.</param>
+public readonly record struct SourceMarkers(string? Before, string? After, DateTimeOffset? LatestEditBefore = null, DateTimeOffset? LatestEditAfter = null)
 {
-    public bool Unknown => Before is null || After is null;
-    public bool Changed => !Unknown && !string.Equals(Before, After, StringComparison.Ordinal);
+    private bool EditDateHalfGiven => (LatestEditBefore is null) != (LatestEditAfter is null);
+    public bool Unknown => Before is null || After is null || EditDateHalfGiven;
+    public bool Changed => (!(Before is null || After is null) && !string.Equals(Before, After, StringComparison.Ordinal))
+        || (LatestEditBefore is not null && LatestEditAfter is not null && LatestEditBefore != LatestEditAfter);
 
     /// <summary>A marker made from the source's own row hashes, in id order: the row count and a SHA-256 over every id and hash. It works the same for a file geodatabase and an enterprise layer.</summary>
     public static string FromRows(IEnumerable<RowHashPair> rows)
@@ -44,20 +50,28 @@ public sealed record ComparisonReport(
     IReadOnlyList<string> IgnoredByDesign,
     bool PortalChanged,
     bool SourceChanged,
-    bool SourceChangeUnknown)
+    bool SourceChangeUnknown,
+    bool PortalVersionUnknown)
 {
+    /// <summary>Shown before the check starts.</summary>
+    public const string AskNoEdits = "Please do not edit the source layer, or the layer in GratisGIS, while the check runs.";
+
+    /// <summary>Always part of the report: the check compares the layer as it was at the start and at the end.</summary>
+    public const string UndoneEditNote = "An edit that was made and undone while the check ran is not seen.";
+
     /// <summary>
     /// True only when there were rows, every row on both sides matched through the match check, and neither side is known or suspected to have changed
     /// meanwhile. Nothing "cannot compare", nothing waiting for a shape check and nothing "unknown" counts.
     /// </summary>
     public bool AllMatch => SourceRows > 0 && Matched == SourceRows && SourceRows == PortalRows && Differing.Count == 0 && MissingOnPortal.Count == 0
         && ExtraOnPortal.Count == 0 && CannotCompare.Count == 0 && ShapeToCheck.Count == 0
-        && !PortalChanged && !SourceChanged && !SourceChangeUnknown;
+        && !PortalChanged && !SourceChanged && !SourceChangeUnknown && !PortalVersionUnknown;
 
     public IReadOnlyList<string> Lines()
     {
         var l = new List<string>();
         if (PortalChanged) l.Add("The layer in GratisGIS changed while it was being checked, so this result cannot be trusted. Run the check again.");
+        if (PortalVersionUnknown) l.Add("GratisGIS did not give the layer's version on every page, so it cannot be told whether the layer changed while it was being checked. It is not assumed unchanged.");
         if (SourceChanged) l.Add("The source layer changed while it was being checked, so this result cannot be trusted. Run the check again.");
         if (SourceChangeUnknown) l.Add("The source gave nothing to tell whether it changed while it was being checked. Make sure nobody edited it meanwhile; it is not assumed unchanged.");
         l.Add(SourceRows == 0 && PortalRows == 0 ? "Nothing was compared: both layers have no rows." : $"{Matched} of {SourceRows} rows match.");
@@ -67,6 +81,7 @@ public sealed record ComparisonReport(
         if (CannotCompare.Count > 0) l.Add($"{CannotCompare.Count} row(s) cannot be compared (a value does not fit, or a shape cannot be hashed). They are not counted as matching.");
         if (ShapeToCheck.Count > 0) l.Add($"{ShapeToCheck.Count} row(s) match on their values and need their shapes checked vertex by vertex.");
         l.AddRange(IgnoredByDesign);
+        l.Add(UndoneEditNote);
         return l;
     }
 }
@@ -112,7 +127,7 @@ public static class RowComparison
         var missing = src.Keys.Where(k => !por.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         var extra = por.Keys.Where(k => !src.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         return new ComparisonReport(src.Count, por.Count, matched, differing, missing, extra, cannot, shape, (ignoredByDesign ?? Array.Empty<string>()).ToList(),
-            portalVersions.Changed, sourceMarkers.Changed, sourceMarkers.Unknown);
+            portalVersions.Changed, sourceMarkers.Changed, sourceMarkers.Unknown, portalVersions.Unknown);
     }
 
     private static Dictionary<string, RowHashPair> Index(IEnumerable<RowHashPair> rows, string side)
