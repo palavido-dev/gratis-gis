@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using GratisGIS.Client;
+using GratisGIS.Client.Move;
+using Xunit;
+
+namespace GratisGIS.Client.Tests;
+
+public class CopyScreenTests
+{
+    private static readonly MoveGate On = new(() => true);
+    private static readonly IReadOnlySet<string> None = new HashSet<string>();
+
+    private static CheckResult Check(params Finding[] f) => new() { Layer = "Parcels", Findings = f };
+    private static Finding Stop() => new("s", Severity.Stop, "Two fields share a name", "d", "Rename one.");
+    private static Finding Open() => new("n", Severity.NotChecked, "Attachments were not looked for", "d");
+    private static Finding Warn(string code = "w1") => new(code, Severity.Warning, "Shapes are stored in WGS 84", "d", "Accept.");
+
+    private static CopyScreenInputs In(MoveState? state = null, CheckResult? check = null, IReadOnlySet<string>? accepted = null, bool running = false)
+        => new("Parcels", state, check ?? Check(), accepted ?? None, running);
+
+    [Fact]
+    public void With_the_gate_off_nothing_starts_and_the_reason_says_so()
+    {
+        var b = CopyScreen.Buttons(In(), new MoveGate());
+        Assert.False(b.CanStart);
+        Assert.Contains("turned off", b.WhyNotStart);
+    }
+
+    [Fact]
+    public void A_clean_check_on_an_unmoved_layer_starts()
+    {
+        var b = CopyScreen.Buttons(In(), On);
+        Assert.True(b.CanStart);
+        Assert.Null(b.WhyNotStart);
+    }
+
+    [Fact]
+    public void A_stop_a_thing_not_checked_or_an_unaccepted_warning_each_hold_the_copy_back_with_a_reason()
+    {
+        Assert.Contains("Rename one", CopyScreen.Buttons(In(check: Check(Stop())), On).WhyNotStart);
+        Assert.Contains("not ready", CopyScreen.Buttons(In(check: Check(Open())), On).WhyNotStart);
+        Assert.Contains("Accept the warning first", CopyScreen.Buttons(In(check: Check(Warn())), On).WhyNotStart);
+        Assert.Contains("Accept the 2 warnings", CopyScreen.Buttons(In(check: Check(Warn("a"), Warn("b"))), On).WhyNotStart);
+        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new HashSet<string> { "w1" }), On).CanStart);
+    }
+
+    [Fact]
+    public void A_running_copy_can_be_stopped_and_cannot_be_started_twice()
+    {
+        var b = CopyScreen.Buttons(In(running: true), On);
+        Assert.False(b.CanStart);
+        Assert.True(b.CanStop);
+    }
+
+    [Theory]
+    [InlineData(MoveState.Switched, false)]
+    [InlineData(MoveState.Copying, true)]
+    [InlineData(MoveState.Copied, true)]
+    [InlineData(MoveState.Abandoned, true)]
+    [InlineData(MoveState.SwitchedBack, true)]
+    public void The_layers_state_decides_whether_a_copy_may_start(MoveState state, bool allowed)
+    {
+        var b = CopyScreen.Buttons(In(state), On);
+        Assert.Equal(allowed, b.CanStart);
+        if (!allowed) Assert.Contains("already switched", b.WhyNotStart);
+    }
+
+    [Fact]
+    public void Every_way_a_run_can_stop_has_plain_words_and_says_what_happened_to_the_data()
+    {
+        var timeout = CopyScreen.Explain(new PortalException("x") { TimedOut = true });
+        Assert.Contains("SDE data was not touched", timeout.Text);
+        Assert.Equal(MessageKind.Warning, timeout.Kind);
+
+        var interrupted = CopyScreen.Explain(new CopyInterruptedException("run1", "5 of 10 rows are missing from the copy."));
+        Assert.Contains("continues where it stopped", interrupted.NextStep);
+
+        var photos = CopyScreen.Explain(new PhotosStoppedException(new[] { "Record A: the file x.tif is over the limit." }));
+        Assert.Contains("Nothing was copied", photos.NextStep);
+
+        Assert.Equal(MessageKind.Info, CopyScreen.Explain(new OperationCanceledException()).Kind);
+        Assert.Contains("Sign in again", CopyScreen.Explain(new PortalException("no", 401)).NextStep);
+        Assert.Contains("SDE data was not changed", CopyScreen.Explain(new InvalidOperationException("boom")).NextStep);
+        Assert.Contains("turned off", CopyScreen.Explain(new MoveNotEnabledException()).Text);
+        Assert.Contains("another window", CopyScreen.Explain(new CopyAlreadyRunningException()).Text);
+    }
+}
