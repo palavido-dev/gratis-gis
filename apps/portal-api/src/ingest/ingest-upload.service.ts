@@ -11,7 +11,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { statfs } from 'node:fs/promises';
 
 import { LeaderElectionService } from '../cron/leader-election.service.js';
@@ -127,6 +128,7 @@ export class IngestUploadService {
     orgId: string,
     fileName: string,
     sizeBytes: number,
+    sha256?: string,
   ): Promise<StartedUpload> {
     if (!USER_ID.test(userId) || !isLowerUuid(orgId)) {
       throw new ForbiddenException('This account cannot start an upload.');
@@ -210,6 +212,7 @@ export class IngestUploadService {
       part: partSize,
       name: fileName,
       exp,
+      ...(sha256 ? { sha: sha256.toLowerCase() } : {}),
     };
     this.log.log(
       `Started import upload ${key} (${sizeBytes} B, ${partCount} parts of ${partSize} B)`,
@@ -369,12 +372,31 @@ export class IngestUploadService {
     }
     try {
       const object = await this.storage.streamObject(claims.key, ownerOfUploadKey(claims.key));
+      // When the sender declared a SHA-256, hash the bytes as they are staged. A resumed upload can mix the
+      // parts of an older file with the parts of a newer one, and nothing else would notice.
+      const hash = claims.sha ? createHash('sha256') : null;
+      const body = hash
+        ? Readable.from(
+            (async function* () {
+              for await (const chunk of object.body as AsyncIterable<Buffer | string>) {
+                hash.update(chunk);
+                yield chunk;
+              }
+            })(),
+          )
+        : object.body;
       const staged = await this.staging.stageStream({
-        stream: object.body,
+        stream: body,
         originalName: claims.name,
         ownerId: claims.uid,
         storedName: serverUploadName(claims.name),
       });
+      if (hash && hash.digest('hex') !== claims.sha) {
+        await this.staging.dropStaging(staged.stagingId).catch(() => {});
+        throw new ConflictException(
+          'The file that arrived is not the file that was sent: its content check differs. Nothing was staged. Send the file again from the start.',
+        );
+      }
       if (staged.sizeBytes !== claims.size) {
         await this.staging.dropStaging(staged.stagingId).catch(() => {});
         throw new ConflictException(

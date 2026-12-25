@@ -32,6 +32,11 @@ class CreateImportJobDto {
    * history, so this is how a move's final copy avoids overwriting work done on the portal.
    */
   @IsOptional() @IsBoolean() replaceOnlyIfUnedited?: boolean;
+  /**
+   * A move's run id. When given, asking again for the same layer and staged file returns the job that is already
+   * queued or running instead of queuing a second replace, so a request whose answer was lost can be repeated safely.
+   */
+  @IsOptional() @IsUUID() runId?: string;
 }
 
 /**
@@ -127,6 +132,17 @@ export class ImportJobsController {
     }
     const totalFeatures = staged.layerCounts?.get(dto.sourceLayerName) ?? null;
 
+    if (dto.runId) {
+      const live = await this.jobs.findLive({
+        itemId,
+        layerId,
+        stagingId: dto.stagingId,
+        sourceLayerName: dto.sourceLayerName,
+        userId: user.id,
+        orgId: user.orgId,
+      });
+      if (live) return this.jobs.toWire(live);
+    }
     const row = await this.jobs.enqueue({
       itemId,
       layerId,

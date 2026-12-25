@@ -57,6 +57,29 @@ export class ImportJobsService {
   ) {}
 
   /** Enqueue a new ingest job. Worker will pick it up on the next poll. */
+  /** A queued or running job for the same layer, staged file and user, newest first, or null. */
+  async findLive(q: {
+    itemId: string;
+    layerId: string;
+    stagingId: string;
+    sourceLayerName: string;
+    userId: string;
+    orgId: string;
+  }): Promise<ImportJob | null> {
+    return this.prisma.importJob.findFirst({
+      where: {
+        itemId: q.itemId,
+        layerId: q.layerId,
+        stagingId: q.stagingId,
+        sourceLayerName: q.sourceLayerName,
+        createdBy: q.userId,
+        orgId: q.orgId,
+        status: { in: ['queued', 'running'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async enqueue(input: {
     itemId: string;
     layerId: string;
