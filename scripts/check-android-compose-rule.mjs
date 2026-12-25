@@ -32,7 +32,7 @@ const RULES = [
 
 /** Problems in one file's text, as { line, why }. Comment lines and trailing comments are not code. */
 export function problemsIn(text, path = 'Test.kt') {
-  if (path === HELPER_PATH) return [];
+  if (path.replace(/\\/g, '/') === HELPER_PATH) return [];
   const out = [];
   let inBlock = false;
   text.split('\n').forEach((raw, i) => {
@@ -43,6 +43,9 @@ export function problemsIn(text, path = 'Test.kt') {
       inBlock = false;
       code = code.slice(end + 2);
     }
+    // Blank string literals first: "image/*" or "http://x" must not start a comment, and a string that mentions
+    // waitForIdle() is not a call.
+    code = code.replace(/"""(.*?)"""/g, '""').replace(/"(\\.|[^"\\])*"/g, '""');
     // Drop block comments that open and close on the line, then one that opens and runs on.
     code = code.replace(/\/\*.*?\*\//g, '');
     const open = code.indexOf('/*');
@@ -76,6 +79,8 @@ function selfTest() {
     '    compose.waitForIdle()',
     '    compose.waitForIdle ()',
     'val x = 1 /* note */ ; compose.waitForIdle()',
+    'val t = "image/*"; compose.waitForIdle()',
+    'val u = "http://x"; compose.waitForIdle()',
   ];
   const good = [
     'val compose = fieldComposeRule()',
@@ -85,12 +90,14 @@ function selfTest() {
     ' * createComposeRule() is what the helper wraps',
     '/* waitForIdle() */',
     'val a = 1 // compose.waitForIdle()',
+    'val m = "call waitForIdle() here"',
   ];
   for (const b of bad) if (problemsIn(b).length === 0) { console.error(`self-test: not flagged: ${b}`); process.exit(1); }
   for (const g of good) if (problemsIn(g).length !== 0) { console.error(`self-test: flagged by mistake: ${g}`); process.exit(1); }
   const multi = ['/*', ' compose.waitForIdle()', '*/', 'compose.waitForIdle()'].join('\n');
   const lines = problemsIn(multi).map((p) => p.line);
   if (lines.length !== 1 || lines[0] !== 4) { console.error(`self-test: block comment handled wrongly: ${lines}`); process.exit(1); }
+  if (problemsIn('compose.waitForIdle()', HELPER_PATH.replace(/\//g, '\\')).length !== 0) { console.error('self-test: the helper file must be exempt with Windows separators'); process.exit(1); }
   if (problemsIn('compose.waitForIdle()', HELPER_PATH).length !== 0) { console.error('self-test: the helper file must be exempt'); process.exit(1); }
 }
 
