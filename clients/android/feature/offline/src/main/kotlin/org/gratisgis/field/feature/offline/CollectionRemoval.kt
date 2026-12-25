@@ -12,6 +12,7 @@ import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.EditDraftKeys
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.SharedPackages
+import org.gratisgis.field.feature.sync.OfflineDownloader
 
 /** What taking a collection off the device would throw away, for the confirmation. */
 data class RemovalPreview(
@@ -63,11 +64,17 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
    * [afterChecks] runs once those checks have passed, before anything is deleted: tests use it to start a send at that moment.
    */
   suspend fun remove(scope: AccountScope, collectionId: String, afterChecks: suspend () -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
+    // Under the collection's lock, as on the iPhone: a download of it that is still running finishes writing first, so
+    // it cannot put the layers and records back after they were removed.
+    OfflineDownloader.withCollectionLock(collectionId) { removeLocked(scope, collectionId, afterChecks) }
+  }
+
+  private suspend fun removeLocked(scope: AccountScope, collectionId: String, afterChecks: suspend () -> Unit): Boolean {
     val stored = db.collections().get(collectionId)
-    if (stored != null && !scope.ownsCollection(stored)) return@withContext true
-    if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return@withContext false
-    if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return@withContext false
-    if (db.attachmentDeletes().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsAttachmentDelete(it) }) return@withContext false
+    if (stored != null && !scope.ownsCollection(stored)) return true
+    if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return false
+    if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return false
+    if (db.attachmentDeletes().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsAttachmentDelete(it) }) return false
 
     afterChecks()
     // The queued rows go first, all in one transaction: if a drain claimed one since the checks above, none of them is
@@ -86,9 +93,9 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     } catch (_: RowBeingSent) {
       false
     }
-    if (!rowsGone) return@withContext false
+    if (!rowsGone) return false
     // Then the files. A photo a drain claimed in the meantime is kept with its file, and the removal stops here.
-    if (!blobs.deleteForCollection(scope, collectionId)) return@withContext false
+    if (!blobs.deleteForCollection(scope, collectionId)) return false
     for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
     for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
     // The unfinished edits of its records go with it, after the same confirmation (their held files went just above).
@@ -102,6 +109,6 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
       if (db.layers().holders(l.dataLayerId, l.layerKey) == 0) db.forms().deleteWithPrefix(org.gratisgis.field.feature.sync.RuleLists.prefix(l.dataLayerId, l.layerKey))
     }
     db.collections().delete(collectionId)
-    true
+    return true
   }
 }

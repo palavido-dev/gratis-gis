@@ -111,13 +111,19 @@ class OfflineDownloader(
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
-  private companion object {
+  companion object {
     /** A download is not a save: a rule pick list may take longer than the 2 s a save waits. */
     const val RULE_LIST_DOWNLOAD_TIMEOUT_MS = 15_000L
 
     /** One lock per collection, shared by every downloader in the process. */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
-    fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
+    private fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
+
+    /**
+     * Runs [block] holding the collection's download lock, so it never overlaps a download or a provision of the same
+     * collection (removing a copy must not race a download that is still writing its layers and records).
+     */
+    suspend fun <T> withCollectionLock(collectionId: String, block: suspend () -> T): T = lockFor(collectionId).withLock { block() }
 
     /** Page size for the keyset-paged full GeoJSON pull. */
     const val FULL_PAGE_LIMIT = 5_000
