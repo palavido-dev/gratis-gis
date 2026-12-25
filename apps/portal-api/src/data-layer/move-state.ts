@@ -46,6 +46,7 @@ const FRESH_START: ReadonlySet<DataLayerMoveStateName | 'none'> = new Set(['none
 
 const HISTORY_LIMIT = 100;
 const NOTE_LIMIT = 500;
+const SOURCE_POINT_LIMIT = 200;
 /** Someone else's copy that was active within this long needs an explicit take over. */
 export const TAKE_OVER_AFTER_MS = 60 * 60 * 1000;
 
@@ -92,6 +93,9 @@ export interface MoveFacts {
   attachmentEdits: number;
   /** The layer's copy point job, when it has one. */
   copyJobId?: string;
+  /** The syncVersion and attachmentEdits the last copy stamped at its commit. Copied is refused when the layer has moved on from them. */
+  copyPointSyncVersion?: number;
+  copyPointAttachmentEdits?: number;
   /** That job, when found on this layer. */
   job?: { status: string; startedAt: string } | null;
 }
@@ -106,6 +110,10 @@ export interface MoveRequest {
   runId?: string;
   note?: string;
   summary?: DataLayerMoveSummary;
+  /** Where the source stood before the export read anything. Kept on the copied step. */
+  sourcePoint?: string;
+  /** A repeat from copied or verified names the run it leaves in runId and may propose the id of the new run here. */
+  nextRunId?: string;
 }
 
 function who(step: DataLayerMoveStep | undefined): string {
@@ -166,6 +174,14 @@ export function stepMoveState(
   }
 
   const note = req.note?.trim() ?? '';
+  const sourcePoint = req.sourcePoint?.trim() ?? '';
+  // A cut point is a wrong point, so a long one is refused, not shortened.
+  if (sourcePoint.length > SOURCE_POINT_LIMIT) {
+    throw new MoveTransitionError(`The source point is longer than ${SOURCE_POINT_LIMIT} characters. Send a shorter one.`);
+  }
+  if (sourcePoint && req.to !== 'copied') {
+    throw new MoveTransitionError('A source point is recorded with the copied step only.');
+  }
   let tookOver = false;
   // Another person's copy that was active recently is theirs until someone chooses otherwise.
   if (here === 'copying' && req.to === 'copying' && last && last.by !== by.id) {
@@ -195,6 +211,16 @@ export function stepMoveState(
     }
     if (started && new Date(facts.job.startedAt).getTime() < new Date(started.at).getTime()) {
       throw new MoveTransitionError('The last finished copy started before this copy was begun. Run the copy again, then mark it copied.');
+    }
+    // Anything edited after the copy committed (a row, or a photo of a person's own) is not part of the copy. The
+    // copy's own photos are not counted as edits, so the layer must still stand exactly where the copy left it.
+    if (
+      facts.copyPointSyncVersion === undefined ||
+      facts.copyPointAttachmentEdits === undefined ||
+      facts.syncVersion !== facts.copyPointSyncVersion ||
+      facts.attachmentEdits !== facts.copyPointAttachmentEdits
+    ) {
+      throw new MoveTransitionError('The layer was edited after the copy (a row or a photo). Copy it again, then mark it copied.');
     }
     evidence = nowEvidence;
   } else if (req.to === 'verified') {
@@ -230,7 +256,8 @@ export function stepMoveState(
   // A new run takes the id the add-in proposed, so it can tell its own run from someone else's; a proposal that is
   // the current run's id (a take-over) never counts, and the server picks its own. An id the layer has used before
   // is refused, so a run id never names two runs.
-  const proposed = req.runId && req.runId !== current?.runId ? req.runId : undefined;
+  const proposedRun = req.nextRunId ?? req.runId;
+  const proposed = proposedRun && proposedRun !== current?.runId ? proposedRun : undefined;
   if (req.to === 'copying' && proposed && (current?.history ?? []).some((h) => h.runId === proposed)) {
     throw new MoveTransitionError('That copy run id was already used on this layer. Start again with a new one.');
   }
@@ -248,6 +275,7 @@ export function stepMoveState(
     ...(by.name ? { byName: by.name } : {}),
     ...(tookOver ? { tookOver: true } : {}),
     ...(note ? { note: note.slice(0, NOTE_LIMIT) } : {}),
+    ...(sourcePoint ? { sourcePoint } : {}),
   };
   const history = [...(current?.history ?? []), step].slice(-HISTORY_LIMIT);
   const endsRun = req.to === 'switchedBack' || req.to === 'abandoned';

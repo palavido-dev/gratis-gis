@@ -49,7 +49,11 @@ class SetMoveStateDto {
   @IsOptional() @IsUUID() runId?: string;
   /** Continue another person's copy that was active in the last hour. */
   @IsOptional() @IsBoolean() takeOver?: boolean;
+  /** The id the add-in proposes for the new run when it repeats a copy from copied or verified. */
+  @IsOptional() @IsUUID() nextRunId?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Where the source stood before the export read anything (copied only). */
+  @IsOptional() @IsString() @MaxLength(200) sourcePoint?: string;
   /** What was compared (verified only). */
   @IsOptional() @ValidateNested() @Type(() => SummaryDto) summary?: SummaryDto;
 }
@@ -65,7 +69,7 @@ interface LayerJson {
   editingPolicy?: unknown;
   syncVersion?: number;
   attachmentEdits?: number;
-  copyPoint?: { copyJobId?: string };
+  copyPoint?: { copyJobId?: string; syncVersion?: number; attachmentEdits?: number };
   moveRepeat?: DataLayerMoveRepeat;
 }
 
@@ -173,7 +177,9 @@ export class MoveStateController {
             from: dto.from,
             ...(dto.takeOver ? { takeOver: true } : {}),
             ...(dto.runId ? { runId: dto.runId } : {}),
+            ...(dto.nextRunId ? { nextRunId: dto.nextRunId } : {}),
             ...(dto.note ? { note: dto.note } : {}),
+            ...(dto.sourcePoint ? { sourcePoint: dto.sourcePoint } : {}),
             ...(dto.summary ? { summary: dto.summary } : {}),
           },
           { id: user.id, name: user.username },
@@ -184,6 +190,8 @@ export class MoveStateController {
             syncVersion: cur.syncVersion ?? 0,
             attachmentEdits: cur.attachmentEdits ?? 0,
             ...(copyJobId ? { copyJobId } : {}),
+            ...(typeof cur.copyPoint?.syncVersion === 'number' ? { copyPointSyncVersion: cur.copyPoint.syncVersion } : {}),
+            ...(typeof cur.copyPoint?.attachmentEdits === 'number' ? { copyPointAttachmentEdits: cur.copyPoint.attachmentEdits } : {}),
             job: job ? { status: job.status, startedAt: job.createdAt.toISOString() } : null,
           },
         );

@@ -104,4 +104,15 @@ d('import job run id', () => {
     expect(a.id).toBe(b.id);
     expect(await count()).toBe(1);
   });
+
+  it('lists the jobs of a run for one layer whatever file they staged, without failed ones or other runs', async () => {
+    const a = await post();
+    await setStatus(a.id, 'succeeded');
+    const b = await controller.createJob(user, ITEM, LAYER, { ...dto, stagingId: '22000000-0000-4000-8000-0000000000a2' } as never);
+    await setStatus(b.id, 'failed');
+    await controller.createJob(user, ITEM, LAYER, { ...dto, runId: '22000000-0000-4000-8000-0000000000b2' } as never);
+    const rows = await controller.listForRun(user, ITEM, LAYER, RUN);
+    expect(rows.map((r) => r.id)).toEqual([a.id]);
+    expect(rows[0]!.insertedFeatures).toBeDefined();
+  });
 });

@@ -8,7 +8,9 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
@@ -181,6 +183,22 @@ export class ImportJobsController {
    * first so a queue with multiple pending jobs renders in
    * arrival order.
    */
+  /**
+   * The jobs one copy run made on a layer (queued, running or succeeded), newest first. A client that lost its
+   * place after a crash asks here before it uploads again, so a finished copy is recognised.
+   */
+  @Get('items/:id/layers/:layerId/import-jobs')
+  async listForRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('runId', new ParseUUIDPipe()) runId: string,
+  ) {
+    await this.items.get(user, itemId);
+    const rows = await this.jobs.listByRun({ itemId, layerId, runId, userId: user.id, orgId: user.orgId });
+    return rows.map((r) => this.jobs.toWire(r));
+  }
+
   @Get('items/:id/import-jobs/active')
   async listActive(
     @CurrentUser() user: AuthUser,

@@ -22,6 +22,8 @@ const done = (over: Partial<MoveFacts> = {}): MoveFacts => ({
   newRunId: 'run-new',
   syncVersion: 5,
   attachmentEdits: 0,
+  copyPointSyncVersion: 5,
+  copyPointAttachmentEdits: 0,
   copyJobId: JOB,
   job: { status: 'succeeded', startedAt: mins(100).toISOString() },
   ...over,
@@ -51,6 +53,37 @@ describe('move state', () => {
     expect(plain.state.runId).toBe('run-new');
     const taken = stepMoveState(first.state, { to: 'copying', from: 'copying', runId: 'mine', takeOver: true }, you, mins(90), done());
     expect(taken.state.runId).toBe('run-new');
+  });
+
+  it('keeps the source point on the copied step only, trimmed to 200 characters', () => {
+    const copying = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done()).state;
+    const copied = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine', sourcePoint: '  SDE state 4711  ' }, me, mins(5), done());
+    expect(copied.state.history.at(-1)!.sourcePoint).toBe('SDE state 4711');
+    const edge = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine', sourcePoint: 'x'.repeat(200) }, me, mins(5), done());
+    expect(edge.state.history.at(-1)!.sourcePoint).toHaveLength(200);
+    expect(() => stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine', sourcePoint: 'x'.repeat(201) }, me, mins(5), done())).toThrow(/longer than 200/);
+    expect(() => stepMoveState(copying, { to: 'abandoned', from: 'copying', runId: 'mine', sourcePoint: 'p' }, me, mins(5), done())).toThrow(/copied step only/);
+    const none = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine' }, me, mins(5), done());
+    expect(none.state.history.at(-1)!.sourcePoint).toBeUndefined();
+  });
+
+  it('a repeat from copied names the run it leaves and takes the new run id it proposes, once', () => {
+    const copying = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done()).state;
+    const copied = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine' }, me, mins(5), done()).state;
+    const again = stepMoveState(copied, { to: 'copying', from: 'copied', runId: 'mine', nextRunId: 'second' }, me, mins(9), done());
+    expect(again.state.runId).toBe('second');
+    expect(() => stepMoveState(copied, { to: 'copying', from: 'copied', runId: 'mine', nextRunId: 'mine' }, me, mins(9), done())).not.toThrow();
+    const ended = stepMoveState(again.state, { to: 'abandoned', from: 'copying', runId: 'second' }, me, mins(12), done());
+    expect(() => stepMoveState(ended.state, { to: 'copying', from: 'abandoned', nextRunId: 'mine' }, me, mins(15), done())).toThrow(/already used/);
+  });
+
+  it('refuses copied when a row or a photo was edited after the copy committed, or when the copy point is unknown', () => {
+    const copying = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done()).state;
+    const req = { to: 'copied' as const, from: 'copying' as const, runId: 'mine' };
+    expect(() => stepMoveState(copying, req, me, mins(5), done({ syncVersion: 6 }))).toThrow(/edited after the copy/);
+    expect(() => stepMoveState(copying, req, me, mins(5), done({ attachmentEdits: 1 }))).toThrow(/edited after the copy/);
+    expect(() => stepMoveState(copying, req, me, mins(5), done({ copyPointSyncVersion: undefined as never }))).toThrow(/edited after the copy/);
+    expect(() => stepMoveState(copying, req, me, mins(5), done())).not.toThrow();
   });
 
   it('refuses a proposed run id the layer has used before', () => {

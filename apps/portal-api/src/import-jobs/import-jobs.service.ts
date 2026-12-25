@@ -80,6 +80,21 @@ export class ImportJobsService {
     });
   }
 
+  /** This user's queued, running or succeeded jobs for one run on one layer, newest first (any staged file). */
+  async listByRun(q: { itemId: string; layerId: string; runId: string; userId: string; orgId: string }): Promise<ImportJob[]> {
+    return this.prisma.importJob.findMany({
+      where: {
+        itemId: q.itemId,
+        layerId: q.layerId,
+        runId: q.runId,
+        createdBy: q.userId,
+        orgId: q.orgId,
+        status: { in: ['queued', 'running', 'succeeded'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async enqueue(input: {
     itemId: string;
     layerId: string;
