@@ -405,6 +405,8 @@ export interface DataLayerMoveStep {
   from: DataLayerMoveStateName | 'none';
   /** True when this copying step continued another person's copy that was still active. */
   tookOver?: boolean;
+  /** The run this copying step began or continued. Kept so a run id is never used twice on a layer. */
+  runId?: string;
   /** The layer as this step saw it. Recorded on copied, verified and switched. */
   evidence?: DataLayerMoveEvidence;
   /** What the client compared (verified only). */

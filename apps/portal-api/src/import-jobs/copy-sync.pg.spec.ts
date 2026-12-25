@@ -26,6 +26,7 @@ import type { ImportJobsService } from './import-jobs.service.js';
 import type { IngestService } from '../ingest/ingest.service.js';
 import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
 import type { DataLayerTablesService } from '../data-layer/tables.service.js';
+import { ensureImportJobRow } from '../testing/ensure-import-job-row.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -62,6 +63,11 @@ d('COPY syncVersion through the import worker', () => {
 
   const point = (x: number) => ({ type: 'Point', coordinates: [x, 2] });
 
+  const row = async (j: ImportJob): Promise<ImportJob> => {
+    await ensureImportJobRow(pool, j);
+    return j;
+  };
+
   function job(mode: 'append' | 'replace'): ImportJob {
     return {
       id: '30000000-0000-4000-8000-000000000010',
@@ -73,6 +79,11 @@ d('COPY syncVersion through the import worker', () => {
       mode,
       idColumn: null,
       guardEdits: false,
+      runId: null,
+      cancelRequestedAt: null,
+      copyCommittedAt: null,
+      commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
@@ -120,6 +131,7 @@ d('COPY syncVersion through the import worker', () => {
         updateProgress: async () => undefined,
         markSucceeded: async () => undefined,
         markFailed: async () => undefined,
+        markCancelled: async () => undefined,
         zeroInsertedForCancelled: async () => undefined,
         zeroInsertedForFailed: async () => undefined,
       } as unknown as ImportJobsService,
@@ -205,7 +217,7 @@ d('COPY syncVersion through the import worker', () => {
     await worker([
       { properties: { name: 'one' } },
       { properties: { name: 'two' } },
-    ]).runJob(job('append'));
+    ]).runJob(await row(job('append')));
     expect(await cursor()).toBe(1);
     const first = await engine.listDeltaSince({
       itemId: ITEM,
@@ -216,7 +228,7 @@ d('COPY syncVersion through the import worker', () => {
     expect(first.every((row) => row.syncVersion === 1)).toBe(true);
     const kept = first.map((row) => row.entity);
 
-    await worker([{ properties: { name: 'three' } }]).runJob(job('replace'));
+    await worker([{ properties: { name: 'three' } }]).runJob(await row(job('replace')));
     expect(await cursor()).toBe(2);
     const second = await engine.listDeltaSince({
       itemId: ITEM,
@@ -241,7 +253,7 @@ d('COPY syncVersion through the import worker', () => {
       [`data_layer:${ITEM}:${LAYER}`],
     );
     explode = true;
-    await worker([{ properties: { name: 'nope' } }]).runJob(job('replace'));
+    await worker([{ properties: { name: 'nope' } }]).runJob(await row(job('replace')));
     explode = false;
     expect(await cursor()).toBe(before);
     const liveAfter = await pool.query<{ n: string }>(
@@ -256,7 +268,7 @@ d('COPY syncVersion through the import worker', () => {
     expect(liveAfter.rows[0]!.n).toBe(liveBefore.rows[0]!.n);
 
     cancelled = true;
-    await worker([{ properties: { name: 'nope' } }]).runJob(job('replace'));
+    await worker([{ properties: { name: 'nope' } }]).runJob(await row(job('replace')));
     cancelled = false;
     expect(await cursor()).toBe(before);
   });

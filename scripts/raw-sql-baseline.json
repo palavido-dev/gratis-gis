@@ -132,7 +132,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/move-repeat-db.ts": {
-      "prisma": 2,
+      "prisma": 3,
       "pg": 0,
       "raw": 0
     },
@@ -273,7 +273,7 @@
     },
     "apps/portal-api/src/import-jobs/import-jobs.worker.ts": {
       "prisma": 0,
-      "pg": 7,
+      "pg": 9,
       "raw": 0
     },
     "apps/portal-api/src/items/credential-rekey.ts": {
