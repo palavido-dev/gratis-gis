@@ -40,6 +40,8 @@ public sealed class CopyNotAllowedException : Exception
 public sealed class CopyInterruptedException : Exception
 {
     public string RunId { get; }
+    /// <summary>True when the copy stopped because its counts did not match. Trying again adopts the same finished job and stops on the same counts until the export changes.</summary>
+    public bool CountsDisagree { get; init; }
     public CopyInterruptedException(string runId, string message, Exception? inner = null) : base(message, inner) => RunId = runId;
 }
 
@@ -229,7 +231,7 @@ public sealed class CopyRunner
 
         // The counts must agree before anything is recorded. If not, the layer stays in copying; starting the copy again is possible.
         if (CountProblem(count, run.StagedCount, job.InsertedFeatures) is { } problem)
-            throw new CopyInterruptedException(run.RunId, problem + " Start the copy again to try once more.");
+            throw new CopyInterruptedException(run.RunId, problem + " Starting again stops on the same counts until the export is fixed.") { CountsDisagree = true };
 
         if (afterCopy is not null) await afterCopy(run.RunId, job.Id, ct).ConfigureAwait(false);
         await _move.StepAsync(req.ItemId, req.LayerId, MoveState.Copied, MoveState.Copying, run.RunId, sourcePoint: point, ct: CancellationToken.None).ConfigureAwait(false);

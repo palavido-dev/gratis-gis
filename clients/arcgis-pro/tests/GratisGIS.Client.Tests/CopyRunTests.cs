@@ -618,7 +618,8 @@ public class CopyRunTests
     {
         var p = new Portal { Inserted = 7 }; var rig = new Rig(p);
         var ex = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
-        Assert.Contains("Start the copy again", ex.Message);
+        Assert.Contains("until the export is fixed", ex.Message);
+        Assert.True(ex.CountsDisagree);
         // Without starting over, the same finished job is found again and fails the same way.
         await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
         Assert.Single(p.Jobs);

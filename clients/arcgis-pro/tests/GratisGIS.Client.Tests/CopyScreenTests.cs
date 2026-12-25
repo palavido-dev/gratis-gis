@@ -55,7 +55,6 @@ public class CopyScreenTests
     [Theory]
     [InlineData(MoveState.Switched, false)]
     [InlineData(MoveState.Copying, true)]
-    [InlineData(MoveState.Copied, true)]
     [InlineData(MoveState.Abandoned, true)]
     [InlineData(MoveState.SwitchedBack, true)]
     public void The_layers_state_decides_whether_a_copy_may_start(MoveState state, bool allowed)
@@ -63,6 +62,46 @@ public class CopyScreenTests
         var b = CopyScreen.Buttons(In(state), On);
         Assert.Equal(allowed, b.CanStart);
         if (!allowed) Assert.Contains("already switched", b.WhyNotStart);
+    }
+
+    [Theory]
+    [InlineData(MoveState.Copied)]
+    [InlineData(MoveState.Verified)]
+    public void A_repeat_is_offered_only_when_the_portal_allows_it_and_says_why_not_otherwise(MoveState state)
+    {
+        var unknown = CopyScreen.Buttons(In(state), On);
+        Assert.False(unknown.CanStart);
+        Assert.Contains("cannot be repeated", unknown.WhyNotStart);
+
+        var refused = CopyScreen.Buttons(In(state) with { RepeatAllowed = false, RepeatReason = "Someone edited the new layer." }, On);
+        Assert.False(refused.CanStart);
+        Assert.Equal("Someone edited the new layer.", refused.WhyNotStart);
+
+        Assert.True(CopyScreen.Buttons(In(state) with { RepeatAllowed = true }, On).CanStart);
+    }
+
+    [Fact]
+    public void A_stop_inside_the_photo_step_says_the_rows_are_in_and_a_stop_before_says_nothing_was_copied()
+    {
+        var inside = CopyScreen.Explain(new CopyInterruptedException("r", "x", new PhotosStoppedException(new[] { "Record 4: the file a.jpg cannot be read." })));
+        Assert.Contains("a.jpg cannot be read", inside.Text);
+        Assert.Contains("rows are in GratisGIS", inside.NextStep);
+        Assert.DoesNotContain("Nothing was copied", inside.NextStep);
+
+        var before = CopyScreen.Explain(new PhotosStoppedException(new[] { "Record 4: too big." }) { BeforeAnythingCopied = true });
+        Assert.Contains("Nothing was copied", before.NextStep);
+
+        var incomplete = CopyScreen.Explain(new CopyInterruptedException("r", "x", new PhotosIncompleteException(new[] { "b.jpg did not upload." })));
+        Assert.Contains("b.jpg did not upload", incomplete.Text);
+        Assert.Contains("layer stays in copying", incomplete.NextStep);
+    }
+
+    [Fact]
+    public void After_a_count_mismatch_the_screen_says_the_export_must_be_fixed_first()
+    {
+        var m = CopyScreen.Explain(new CopyInterruptedException("r", "3 of 10 rows are missing.") { CountsDisagree = true });
+        Assert.Contains("same counts", m.NextStep);
+        Assert.DoesNotContain("continues where it stopped", m.NextStep);
     }
 
     [Fact]
@@ -75,7 +114,7 @@ public class CopyScreenTests
         var interrupted = CopyScreen.Explain(new CopyInterruptedException("run1", "5 of 10 rows are missing from the copy."));
         Assert.Contains("continues where it stopped", interrupted.NextStep);
 
-        var photos = CopyScreen.Explain(new PhotosStoppedException(new[] { "Record A: the file x.tif is over the limit." }));
+        var photos = CopyScreen.Explain(new PhotosStoppedException(new[] { "Record A: the file x.tif is over the limit." }) { BeforeAnythingCopied = true });
         Assert.Contains("Nothing was copied", photos.NextStep);
 
         Assert.Equal(MessageKind.Info, CopyScreen.Explain(new OperationCanceledException()).Kind);

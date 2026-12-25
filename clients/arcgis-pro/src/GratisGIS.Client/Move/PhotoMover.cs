@@ -26,6 +26,8 @@ public sealed record PhotoResult(
 public sealed class PhotosStoppedException(IReadOnlyList<string> messages) : Exception(string.Join(" ", messages))
 {
     public IReadOnlyList<string> Messages { get; } = messages;
+    /// <summary>True when this came from the up-front check, so nothing was copied. False when it came from the photo step: the rows are already in GratisGIS and the layer stays in copying.</summary>
+    public bool BeforeAnythingCopied { get; init; }
 }
 
 /// <summary>Some files did not get across. The layer stays in copying, nothing was removed, and starting the copy again continues from what the portal holds.</summary>
@@ -60,7 +62,8 @@ public sealed class PhotoMover
         if (over.Count == 0) return;
         throw new PhotosStoppedException(over.Take(10).Select(f =>
             $"Record {f.ObjectId}: the file {f.FileName} ({AttachmentPlan.Size(f.SizeBytes)}) is over the portal's limit of {AttachmentPlan.Size(limitBytes)}. Shrink it, or remove it from the record, then run the move again.")
-            .Concat(over.Count > 10 ? new[] { $"And {over.Count - 10} more files over the limit." } : Array.Empty<string>()).ToList());
+            .Concat(over.Count > 10 ? new[] { $"And {over.Count - 10} more files over the limit." } : Array.Empty<string>()).ToList())
+        { BeforeAnythingCopied = true };
     }
 
     public async Task<PhotoResult> RunAsync(PhotoRequest req, IAttachmentSource source, IProgress<(double Fraction, string Message)>? progress = null, CancellationToken ct = default)
