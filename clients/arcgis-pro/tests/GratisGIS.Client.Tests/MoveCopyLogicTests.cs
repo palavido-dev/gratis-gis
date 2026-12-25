@@ -168,8 +168,14 @@ public class AttachmentPlannerTests
 {
     private static readonly HashSet<string> Own = new() { "j1" };
     private static long _id;
-    private static SourceAttachment S(string f, string n, long size, string? h, long? id = null) => new(f, "OID-" + f, id ?? ++_id, n, size, h);
-    private static LedgerEntry L(string f, string n, long size, string? h, string? job = "j1") => new(Guid.NewGuid().ToString(), f, n, size, h, job);
+    /// <summary>Tests name hashes with short labels ("h1"). A label becomes a real sha256 of its lower-case text, so equal labels are equal hashes whatever the case. Null stays null; a real hash stays; "!x" is kept as "x" (a bad hash on purpose).</summary>
+    private static string? H(string? label) => label is null
+        ? null
+        : label.StartsWith('!') ? label[1..]
+        : AttachmentPlanner.IsSha256(label) ? label.ToLowerInvariant()
+        : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(label.ToLowerInvariant()))).ToLowerInvariant();
+    private static SourceAttachment S(string f, string n, long size, string? h, long? id = null) => new(f, "OID-" + f, id ?? ++_id, n, size, H(h));
+    private static LedgerEntry L(string f, string n, long size, string? h, string? job = "j1") => new(Guid.NewGuid().ToString(), f, n, size, H(h), job);
     private static AttachmentPlan Plan(IEnumerable<SourceAttachment> s, IEnumerable<LedgerEntry> l, params string[] live) =>
         AttachmentPlanner.Plan(s, l, Own, new HashSet<string>(live.Length == 0 ? new[] { "a", "b", "f0", "f1", "f2", "f3", "f4" } : live));
 
@@ -250,6 +256,57 @@ public class AttachmentPlannerTests
         Assert.Single(p.AlreadyThere);
         Assert.Empty(p.StaleIds());
         Assert.Empty(p.Renamed);
+    }
+
+    [Fact]
+    public void This_moves_own_upload_is_matched_before_a_file_a_person_added()
+    {
+        var person = L("a", "mine.jpg", 10, "h1", job: null);
+        var copy = L("a", "IMG.jpg", 10, "h1", job: "j1");
+        // The person's file is listed first on purpose: it must still not be the one the source file is matched to.
+        var p = Plan(new[] { S("a", "IMG.jpg", 10, "h1") }, new[] { person, copy });
+        Assert.Empty(p.Upload);
+        Assert.Single(p.AlreadyThere);
+        // The copy is the match, so it is not stale and is not removed; the person's file is never in the stale list.
+        Assert.Empty(p.StaleIds());
+    }
+
+    [Fact]
+    public void A_file_of_an_earlier_move_is_not_matched_before_this_moves_own_upload()
+    {
+        var earlier = L("a", "old.jpg", 10, "h1", job: "j0");
+        var copy = L("a", "IMG.jpg", 10, "h1", job: "j1");
+        var p = Plan(new[] { S("a", "IMG.jpg", 10, "h1") }, new[] { earlier, copy });
+        Assert.Empty(p.Upload);
+        Assert.Empty(p.StaleIds());
+    }
+
+    [Theory]
+    [InlineData("!")]
+    [InlineData("! ")]
+    [InlineData("!abc")]
+    [InlineData("!zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")]
+    [InlineData("!00000000000000000000000000000000000000000000000000000000000000000")]
+    public void A_blank_or_badly_formed_source_hash_is_unreadable_and_the_person_is_told(string bad)
+    {
+        var p = Plan(new[] { S("a", "x.jpg", 2_500_000, bad) }, Array.Empty<LedgerEntry>());
+        Assert.True(p.Stops);
+        Assert.Single(p.Unreadable);
+        Assert.Empty(p.Upload);
+        var m = Assert.Single(p.Messages());
+        Assert.Contains("Record OID-a", m);
+        Assert.Contains("x.jpg (2.4 MB)", m);
+        Assert.Contains("invalid content check", m);
+        Assert.Contains("Nothing was sent", m);
+    }
+
+    [Fact]
+    public void A_good_hash_in_either_case_is_accepted()
+    {
+        Assert.True(AttachmentPlanner.IsSha256(new string('a', 64)));
+        Assert.True(AttachmentPlanner.IsSha256(new string('F', 64)));
+        Assert.False(AttachmentPlanner.IsSha256(null));
+        Assert.False(AttachmentPlanner.IsSha256(""));
     }
 
     [Fact]
@@ -437,7 +494,7 @@ public class AttachmentPlannerTests
         var p = Plan(remaining, ledger);
         Assert.Empty(p.Upload);
         Assert.Equal(2, p.AlreadyThere.Count);
-        var stale = ledger.Single(l => l.Sha256 == "hB");
+        var stale = ledger.Single(l => l.Sha256 == H("hB"));
         Assert.Equal(new[] { stale.Id }, p.StaleIds());
     }
 
@@ -447,7 +504,7 @@ public class AttachmentPlannerTests
         var (src, ledger) = ThreeIdenticalNames();
         var p = Plan(new[] { src[1], src[2] }, ledger);
         Assert.Empty(p.Upload);
-        Assert.Equal(new[] { ledger.Single(l => l.Sha256 == "hA").Id }, p.StaleIds());
+        Assert.Equal(new[] { ledger.Single(l => l.Sha256 == H("hA")).Id }, p.StaleIds());
     }
 
     [Fact]
@@ -468,7 +525,7 @@ public class AttachmentPlannerTests
         var p = Plan(new[] { src[1], src[2] }, ledger);
         Assert.Empty(p.Upload);
         Assert.Equal(2, p.AlreadyThere.Count);
-        Assert.Equal(new[] { ledger.Single(l => l.Sha256 == "hA").Id }, p.StaleIds());
+        Assert.Equal(new[] { ledger.Single(l => l.Sha256 == H("hA")).Id }, p.StaleIds());
     }
 
     [Fact]
