@@ -319,19 +319,33 @@ public static class RowHash
     /// <summary>The attribute hash of one row. <paramref name="fields"/> are hashed in ascending UTF-16 code unit order of name.</summary>
     public static AttrHash HashAttributes(IEnumerable<HashedField> fields, IReadOnlyDictionary<string, RawCell?> cells)
     {
-        var sorted = fields.OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
-        var parts = new List<byte[]>();
-        var unfit = new List<string>();
-        foreach (var f in sorted)
+        return HashEncoded(fields.Select(f =>
         {
             RawCell? cell = cells.TryGetValue(f.Name, out var c) ? c : null;
-            var e = EncodeCell(f.Kind, cell);
-            if (e.Unfit) unfit.Add(f.Name);
+            return (f.Name, EncodeCell(f.Kind, cell));
+        }));
+    }
+
+    /// <summary>
+    /// The attribute hash of one row from cells that are already encoded. A caller that could not turn a value into a hashable
+    /// form passes <see cref="Unfit"/> for it, so the row is unfit and the field is named, never "no value".
+    /// </summary>
+    public static AttrHash HashEncoded(IEnumerable<(string Name, EncodedCell Cell)> cells)
+    {
+        var sorted = cells.OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
+        var parts = new List<byte[]>();
+        var unfit = new List<string>();
+        foreach (var (name, e) in sorted)
+        {
+            if (e.Unfit) unfit.Add(name);
             parts.Add(e.Bytes);
         }
         var stream = Concat(parts);
         return new AttrHash(unfit.Count > 0 ? RowHashes.Unfit : Sha256Hex(stream), unfit, stream);
     }
+
+    /// <summary>The cell for a value that does not fit. A row with one is unfit and never matches.</summary>
+    public static EncodedCell Unfit => UnfitCell;
 
     // ============================================================================
     // Geometry
@@ -541,10 +555,10 @@ public static class RowHash
     /// feature has no shape. <paramref name="grid"/> is the export's grid; a layer with no geometry passes
     /// <c>hasGeometry: false</c> and gets the word "none".
     /// </summary>
-    /// <param name="allowZM">The hash drops Z and M, as the server does, so two shapes that differ only in Z or M have the same hash.
-    /// A caller that checks a copy passes false: a shape with Z or M is then refused here, so the check never says "matches" for it
-    /// and does not depend on another part having stopped such a layer.</param>
-    public static GeomHash HashGeometry(byte[]? wkb, Grid? grid, bool hasGeometry = true, bool allowZM = true)
+    /// <param name="allowZM">False unless the caller says otherwise: a shape with Z or M is refused, so the check never says "matches" for one
+    /// and does not depend on another part having stopped such a layer. The server's hash drops Z and M, so two shapes that differ only in Z or M have the
+    /// same hash; only a caller that mirrors the server on purpose (the fixture tests) passes true.</param>
+    public static GeomHash HashGeometry(byte[]? wkb, Grid? grid, bool hasGeometry = true, bool allowZM = false)
     {
         if (!hasGeometry) return new GeomHash("none", null);
         if (wkb is null) return new GeomHash("null", null);

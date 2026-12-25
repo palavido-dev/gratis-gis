@@ -77,12 +77,16 @@ public sealed class SourceValueAdapter
             case Guid g:
                 return new AdaptedCell(new RawCell("string", g.ToString("D", Inv).ToLowerInvariant()));
             case DateOnly d:
+                if (kind != HashKind.DateOnly) return Wrong(kind, "a date");
                 return new AdaptedCell(new RawCell("string", OffsetWriter.WriteDateOnly(d)));
             case TimeOnly t:
+                if (kind != HashKind.TimeOnly) return Wrong(kind, "a time of day");
                 if (t.Ticks % TimeSpan.TicksPerMillisecond != 0) Notes.FinerThanMillisecond++;
                 return new AdaptedCell(new RawCell("string",
                     $"{t.Hour.ToString("00", Inv)}:{t.Minute.ToString("00", Inv)}:{t.Second.ToString("00", Inv)}.{(t.Ticks % TimeSpan.TicksPerSecond).ToString("0000000", Inv)}"));
             case DateTimeOffset o:
+                // A date and time with an offset only fits a date and time field. In a date only field its time and offset would be lost.
+                if (kind is not (HashKind.DateTime or HashKind.OffsetDateTime)) return Wrong(kind, "a date and time with an offset");
                 if (o.Ticks % TimeSpan.TicksPerMillisecond != 0) Notes.FinerThanMillisecond++;
                 return new AdaptedCell(new RawCell("string", OffsetWriter.Iso(o)));
             case SourceTime st:
@@ -111,14 +115,56 @@ public sealed class SourceValueAdapter
         return new AdaptedCell(new RawCell("number", d.ToString("R", Inv)));
     }
 
+    private static AdaptedCell Wrong(HashKind kind, string what) =>
+        new(null, $"{what} cannot be compared as a {kind} field");
+
     private AdaptedCell Time(HashKind kind, SourceTime st, string rowName)
     {
         if (kind == HashKind.DateOnly)
+        {
+            // A date only field has no clock. A value that carries a time of day other than midnight would lose it, and the check
+            // would call the lost time a match, so such a value cannot be compared.
+            if (st.Value.TimeOfDay != TimeSpan.Zero)
+                return new AdaptedCell(null, $"the value in row {rowName} has a time of day ({st.Value:HH:mm}) that a date only field would lose");
             return new AdaptedCell(new RawCell("string", OffsetWriter.WriteDateOnly(DateOnly.FromDateTime(st.Value))));
+        }
+        if (kind is not (HashKind.DateTime or HashKind.OffsetDateTime)) return Wrong(kind, "a date and time");
         if (st.Value.Ticks % TimeSpan.TicksPerMillisecond != 0) Notes.FinerThanMillisecond++;
         if (_writer is null) return new AdaptedCell(null, "no time zone was chosen for this layer's dates");
         var r = _writer.Write(st, rowName);
         if (r.Value is null) return new AdaptedCell(null, $"the time in row {rowName} cannot be placed ({r.Kind})");
         return new AdaptedCell(new RawCell("string", OffsetWriter.Iso(r.Value.Value)));
     }
+
+    /// <summary>
+    /// The attribute hash of one source row, from the values in <paramref name="values"/> by field name. A value that cannot be
+    /// turned into a hashable form, or that was never given, makes the row unfit and names the field: it is never read as "no value".
+    /// An explicit null is a value of no value.
+    /// </summary>
+    public SourceRowHash HashRow(IEnumerable<HashedField> fields, IReadOnlyDictionary<string, object?> values, string rowName)
+    {
+        var cells = new List<(string, EncodedCell)>();
+        var why = new List<string>();
+        foreach (var f in fields)
+        {
+            if (!values.TryGetValue(f.Name, out var v))
+            {
+                cells.Add((f.Name, RowHash.Unfit));
+                why.Add($"{f.Name}: no value was given for this field in row {rowName}");
+                continue;
+            }
+            var a = Adapt(f.Kind, v, rowName);
+            if (a.Failed)
+            {
+                cells.Add((f.Name, RowHash.Unfit));
+                why.Add($"{f.Name}: {a.CannotHash}");
+                continue;
+            }
+            cells.Add((f.Name, RowHash.EncodeCell(f.Kind, a.Cell)));
+        }
+        return new SourceRowHash(RowHash.HashEncoded(cells), why);
+    }
 }
+
+/// <param name="Why">One line per field that could not be turned into a hashable form, naming the field.</param>
+public sealed record SourceRowHash(AttrHash Attr, IReadOnlyList<string> Why);

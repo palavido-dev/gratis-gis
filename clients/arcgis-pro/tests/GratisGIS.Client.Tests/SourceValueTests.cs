@@ -20,10 +20,9 @@ public class SourceValueAdapterTests
     private static string Stream(HashKind kind, object? value, SourceValueAdapter? a = null)
     {
         a ??= Adapter(La);
-        var cell = a.Adapt(kind, value, "7");
-        if (cell.Failed) return "cannot hash: " + cell.CannotHash;
-        var h = RowHash.HashAttributes(new[] { new HashedField("v", kind) }, new Dictionary<string, RawCell?> { ["v"] = cell.Cell });
-        return h.Attr == RowHashes.Unfit ? "unfit" : RowHash.Hex(h.Stream);
+        var r = a.HashRow(new[] { new HashedField("v", kind) }, new Dictionary<string, object?> { ["v"] = value }, "7");
+        if (r.Why.Count > 0) return "cannot hash: " + r.Why[0];
+        return r.Attr.Attr == RowHashes.Unfit ? "unfit" : RowHash.Hex(r.Attr.Stream);
     }
 
     // ---- 64-bit integers, and a double field
@@ -202,6 +201,9 @@ public class VerifyCoreTests
 {
     private static string H(string x) => new string(x[0], 64);
 
+    private static readonly PortalVersions Same = new(7, 7);
+    private static readonly SourceMarkers Known = new("m1", "m1");
+
     private static RowHashPair R(string id, string attr, string geom = "none") => new(id, attr, geom);
 
     [Fact]
@@ -209,7 +211,7 @@ public class VerifyCoreTests
     {
         var src = Enumerable.Range(1, 5).Select(i => R("id" + i, RowHashes.Unfit, RowHashes.Refused)).ToArray();
         var por = Enumerable.Range(1, 5).Select(i => R("id" + i, RowHashes.Unfit, RowHashes.Refused)).ToArray();
-        var rep = RowComparison.Compare(src, por);
+        var rep = RowComparison.Compare(src, por, false, Same, Known);
         Assert.Equal(0, rep.Matched);
         Assert.Equal(5, rep.CannotCompare.Count);
         Assert.False(rep.AllMatch);
@@ -219,7 +221,7 @@ public class VerifyCoreTests
     [Fact]
     public void Two_lists_where_the_shape_was_refused_never_count_as_matching_even_when_the_values_match()
     {
-        var rep = RowComparison.Compare(new[] { R("a", H("1"), RowHashes.Refused) }, new[] { R("a", H("1"), RowHashes.Refused) });
+        var rep = RowComparison.Compare(new[] { R("a", H("1"), RowHashes.Refused) }, new[] { R("a", H("1"), RowHashes.Refused) }, false, Same, Known);
         Assert.Equal(0, rep.Matched);
         Assert.Equal(new[] { "a" }, rep.ShapeToCheck);
         Assert.False(rep.AllMatch);
@@ -230,7 +232,7 @@ public class VerifyCoreTests
     {
         var src = new[] { R("{AAAA}", H("1"), H("a")), R("bbbb", H("2"), H("b")), R("cccc", H("3"), "null") };
         var por = new[] { R("cccc", H("3"), "null"), R("AAAA", H("1"), H("a")), R("{BBBB}", H("2"), H("b")) };
-        var rep = RowComparison.Compare(src, por);
+        var rep = RowComparison.Compare(src, por, false, Same, Known);
         Assert.Equal(3, rep.Matched);
         Assert.True(rep.AllMatch);
         Assert.Equal("3 of 3 rows match.", rep.Lines()[0]);
@@ -241,7 +243,7 @@ public class VerifyCoreTests
     {
         var src = new[] { R("a", H("1")), R("b", H("2")), R("c", H("3")) };
         var por = new[] { R("a", H("1")), R("b", H("9")), R("d", H("4")) };
-        var rep = RowComparison.Compare(src, por);
+        var rep = RowComparison.Compare(src, por, false, Same, Known);
         Assert.Equal(1, rep.Matched);
         Assert.Equal(new[] { "b" }, rep.Differing);
         Assert.Equal(new[] { "c" }, rep.MissingOnPortal);
@@ -252,7 +254,7 @@ public class VerifyCoreTests
     [Fact]
     public void A_row_whose_values_do_not_fit_on_one_side_is_cannot_compare_not_differing_and_not_matching()
     {
-        var rep = RowComparison.Compare(new[] { R("a", RowHashes.Unfit) }, new[] { R("a", H("1")) });
+        var rep = RowComparison.Compare(new[] { R("a", RowHashes.Unfit) }, new[] { R("a", H("1")) }, false, Same, Known);
         Assert.Equal(0, rep.Matched);
         Assert.Empty(rep.Differing);
         Assert.Equal(new[] { "a" }, rep.CannotCompare);
@@ -261,7 +263,7 @@ public class VerifyCoreTests
     [Fact]
     public void Matching_values_with_different_shape_hashes_wait_for_the_vertex_check_and_are_not_counted()
     {
-        var rep = RowComparison.Compare(new[] { R("a", H("1"), H("a")) }, new[] { R("a", H("1"), H("b")) });
+        var rep = RowComparison.Compare(new[] { R("a", H("1"), H("a")) }, new[] { R("a", H("1"), H("b")) }, false, Same, Known);
         Assert.Equal(0, rep.Matched);
         Assert.Equal(new[] { "a" }, rep.ShapeToCheck);
     }
@@ -270,7 +272,7 @@ public class VerifyCoreTests
     public void A_layer_with_true_curves_cannot_be_compared_until_it_is_known_that_the_export_keeps_them()
     {
         var rows = new[] { R("a", H("1"), H("a")) };
-        var rep = RowComparison.Compare(rows, rows, layerHasTrueCurves: true);
+        var rep = RowComparison.Compare(rows, rows, layerHasTrueCurves: true, Same, Known);
         Assert.Equal(0, rep.Matched);
         Assert.Equal(new[] { "a" }, rep.CannotCompare);
     }
@@ -278,7 +280,7 @@ public class VerifyCoreTests
     [Fact]
     public void An_id_that_appears_twice_on_one_side_stops_the_comparison()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => RowComparison.Compare(new[] { R("a", H("1")), R("{A}", H("1")) }, new[] { R("a", H("1")) }));
+        var ex = Assert.Throws<InvalidOperationException>(() => RowComparison.Compare(new[] { R("a", H("1")), R("{A}", H("1")) }, new[] { R("a", H("1")) }, false, Same, Known));
         Assert.Contains("twice", ex.Message);
     }
 
@@ -286,11 +288,144 @@ public class VerifyCoreTests
     public void What_the_check_leaves_out_on_purpose_is_in_the_report()
     {
         var notes = new AdaptNotes();
-        var rep = RowComparison.Compare(new[] { R("a", H("1")) }, new[] { R("a", H("1")) }, ignoredByDesign: new[] { "2 text value(s) were empty or only spaces. x", "1 time(s) were finer than a millisecond. y" });
+        var rep = RowComparison.Compare(new[] { R("a", H("1")) }, new[] { R("a", H("1")) }, false, Same, Known, ignoredByDesign: new[] { "2 text value(s) were empty or only spaces. x", "1 time(s) were finer than a millisecond. y" });
         var lines = rep.Lines();
         Assert.Contains(lines, l => l.StartsWith("2 text value(s) were empty"));
         Assert.Contains(lines, l => l.StartsWith("1 time(s) were finer"));
         Assert.Empty(notes.Lines());
+    }
+
+
+    // ---- M2: nothing to compare is not "all match"
+
+    [Fact]
+    public void Two_empty_layers_say_nothing_was_compared_and_are_not_all_matching()
+    {
+        var rep = RowComparison.Compare(Array.Empty<RowHashPair>(), Array.Empty<RowHashPair>(), false, Same, Known);
+        Assert.False(rep.AllMatch);
+        Assert.Equal(0, rep.Matched);
+        Assert.Equal("Nothing was compared: both layers have no rows.", rep.Lines()[0]);
+        Assert.DoesNotContain(rep.Lines(), l => l.Contains("0 of 0"));
+    }
+
+    // ---- M3: a layer that changed while it was compared
+
+    [Fact]
+    public void A_portal_layer_whose_version_moved_between_the_first_and_last_page_is_not_trusted()
+    {
+        var rows = new[] { R("a", H("1")) };
+        var rep = RowComparison.Compare(rows, rows, false, new PortalVersions(7, 8), Known);
+        Assert.False(rep.AllMatch);
+        Assert.True(rep.PortalChanged);
+        Assert.Contains(rep.Lines(), l => l.StartsWith("The layer in GratisGIS changed while it was being checked"));
+    }
+
+    [Fact]
+    public void A_source_whose_marker_moved_is_not_trusted_and_one_that_gave_no_marker_is_said_to_be_unknown()
+    {
+        var rows = new[] { R("a", H("1")) };
+        var moved = RowComparison.Compare(rows, rows, false, Same, new SourceMarkers("m1", "m2"));
+        Assert.False(moved.AllMatch);
+        Assert.Contains(moved.Lines(), l => l.StartsWith("The source layer changed while it was being checked"));
+        foreach (var unknown in new[] { new SourceMarkers(null, null), new SourceMarkers("m1", null), new SourceMarkers(null, "m1") })
+        {
+            var rep = RowComparison.Compare(rows, rows, false, Same, unknown);
+            Assert.False(rep.AllMatch);
+            Assert.True(rep.SourceChangeUnknown);
+            Assert.Contains(rep.Lines(), l => l.StartsWith("The source gave nothing to tell whether it changed"));
+        }
+        Assert.True(RowComparison.Compare(rows, rows, false, Same, Known).AllMatch);
+    }
+
+    [Fact]
+    public void A_marker_made_from_the_source_rows_changes_when_any_row_changes_and_ignores_order_and_id_spelling()
+    {
+        var a = new[] { R("a", H("1"), H("x")), R("b", H("2"), H("y")) };
+        var sameButShuffled = new[] { R("{B}", H("2"), H("y")), R("A", H("1"), H("x")) };
+        var oneAttr = new[] { R("a", H("1"), H("x")), R("b", H("3"), H("y")) };
+        var oneShape = new[] { R("a", H("1"), H("x")), R("b", H("2"), H("z")) };
+        var oneFewer = new[] { R("a", H("1"), H("x")) };
+        var m = SourceMarkers.FromRows(a);
+        Assert.Equal(m, SourceMarkers.FromRows(sameButShuffled));
+        Assert.NotEqual(m, SourceMarkers.FromRows(oneAttr));
+        Assert.NotEqual(m, SourceMarkers.FromRows(oneShape));
+        Assert.NotEqual(m, SourceMarkers.FromRows(oneFewer));
+        Assert.StartsWith("2:", m);
+    }
+
+    // ---- M4 and M5: a source value that cannot be hashed is never "no value"
+
+    private static SourceRowHash Row(HashedField[] fields, Dictionary<string, object?> values, SourceValueAdapter? a = null) =>
+        (a ?? new SourceValueAdapter(new OffsetWriter(TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles")))).HashRow(fields, values, "12");
+
+    [Fact]
+    public void A_source_value_that_cannot_be_hashed_makes_the_row_cannot_compare_names_the_field_and_never_matches_a_portal_null()
+    {
+        var fields = new[] { new HashedField("name", HashKind.Text), new HashedField("seen", HashKind.DateTime) };
+        // A date of unknown kind cannot be placed: the adapter fails. The portal holds no value for it.
+        var src = Row(fields, new() { ["name"] = "x", ["seen"] = SourceTime.Unknown(new DateTime(2026, 6, 1, 12, 0, 0)) });
+        Assert.Equal(RowHashes.Unfit, src.Attr.Attr);
+        Assert.Equal(new[] { "seen" }, src.Attr.UnfitFields);
+        Assert.Single(src.Why);
+        Assert.StartsWith("seen:", src.Why[0]);
+        var portalNull = RowHash.HashAttributes(fields, new Dictionary<string, RawCell?> { ["name"] = new("string", "x"), ["seen"] = null });
+        Assert.NotEqual(RowHashes.Unfit, portalNull.Attr);
+        var rep = RowComparison.Compare(new[] { R("a", src.Attr.Attr) }, new[] { R("a", portalNull.Attr) }, false, Same, Known);
+        Assert.Equal(0, rep.Matched);
+        Assert.Equal(new[] { "a" }, rep.CannotCompare);
+        Assert.Empty(rep.Differing);
+    }
+
+    [Fact]
+    public void A_field_with_no_value_given_at_all_is_unfit_and_an_explicit_null_is_no_value()
+    {
+        var fields = new[] { new HashedField("a", HashKind.Text) };
+        var forgotten = Row(fields, new());
+        Assert.Equal(RowHashes.Unfit, forgotten.Attr.Attr);
+        Assert.Contains("no value was given", forgotten.Why[0]);
+        var explicitNull = Row(fields, new() { ["a"] = null });
+        Assert.NotEqual(RowHashes.Unfit, explicitNull.Attr.Attr);
+        Assert.Empty(explicitNull.Why);
+    }
+
+    [Fact]
+    public void A_time_of_day_in_a_date_only_field_cannot_be_compared_so_a_lost_time_cannot_pass_as_a_match()
+    {
+        var fields = new[] { new HashedField("d", HashKind.DateOnly) };
+        var withTime = Row(fields, new() { ["d"] = new DateTime(2026, 6, 1, 15, 0, 0) });
+        Assert.Equal(RowHashes.Unfit, withTime.Attr.Attr);
+        Assert.Contains("time of day", withTime.Why[0]);
+        // The portal holds only the date.
+        var portal = RowHash.HashAttributes(fields, new Dictionary<string, RawCell?> { ["d"] = new("string", "2026-06-01") });
+        Assert.False(RowHashes.Matches(withTime.Attr.Attr, portal.Attr));
+        // Midnight is a date and fits, and so does a plain DateOnly.
+        var midnight = Row(fields, new() { ["d"] = new DateTime(2026, 6, 1) });
+        Assert.Equal(portal.Attr, midnight.Attr.Attr);
+        Assert.Equal(portal.Attr, Row(fields, new() { ["d"] = new DateOnly(2026, 6, 1) }).Attr.Attr);
+        // A date with an offset does not fit a date only field either.
+        Assert.Equal(RowHashes.Unfit, Row(fields, new() { ["d"] = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero) }).Attr.Attr);
+    }
+
+    [Fact]
+    public void A_date_or_time_in_a_field_of_another_kind_cannot_be_compared()
+    {
+        Assert.Equal(RowHashes.Unfit, Row(new[] { new HashedField("t", HashKind.Text) }, new() { ["t"] = new TimeOnly(9, 0) }).Attr.Attr);
+        Assert.Equal(RowHashes.Unfit, Row(new[] { new HashedField("t", HashKind.Int) }, new() { ["t"] = new DateOnly(2026, 1, 1) }).Attr.Attr);
+        Assert.Equal(RowHashes.Unfit, Row(new[] { new HashedField("t", HashKind.Text) }, new() { ["t"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) }).Attr.Attr);
+    }
+
+    // ---- M1: the safe side by default
+
+    [Fact]
+    public void The_curve_flag_has_no_default_so_leaving_it_out_does_not_compile()
+    {
+        var method = typeof(RowComparison).GetMethod(nameof(RowComparison.Compare))!;
+        var curves = method.GetParameters().Single(p => p.Name == "layerHasTrueCurves");
+        Assert.False(curves.IsOptional);
+        Assert.False(method.GetParameters().Single(p => p.Name == "portalVersions").IsOptional);
+        Assert.False(method.GetParameters().Single(p => p.Name == "sourceMarkers").IsOptional);
+        var zm = typeof(RowHash).GetMethod(nameof(RowHash.HashGeometry))!.GetParameters().Single(p => p.Name == "allowZM");
+        Assert.Equal(false, zm.DefaultValue);
     }
 
     // ---- the hasher on its own: Z and M, and an empty ring
@@ -311,8 +446,11 @@ public class VerifyCoreTests
     public void A_source_shape_with_z_or_m_is_refused_when_the_caller_checks_a_copy_and_is_hashed_otherwise()
     {
         var withZ = PointZ(1001);
+        // Refused is the default: a caller that says nothing never gets "matches" for a shape that lost its Z or M.
+        Assert.Equal(RowHashes.Refused, RowHash.HashGeometry(withZ, Grid).Geom);
         Assert.Equal(RowHashes.Refused, RowHash.HashGeometry(withZ, Grid, allowZM: false).Geom);
-        Assert.True(RowHashes.Comparable(RowHash.HashGeometry(withZ, Grid).Geom));  // the server's rule: Z is read past
+        // Only a caller that mirrors the server on purpose (the fixture tests) asks for its rule, where Z is read past.
+        Assert.True(RowHashes.Comparable(RowHash.HashGeometry(withZ, Grid, allowZM: true).Geom));
         Assert.Equal(RowHashes.Refused, RowHash.HashGeometry(PointZ(2001), Grid, allowZM: false).Geom);
         Assert.Equal(RowHashes.Refused, RowHash.HashGeometry(PointZ(0x80000001u), Grid, allowZM: false).Geom);
     }
