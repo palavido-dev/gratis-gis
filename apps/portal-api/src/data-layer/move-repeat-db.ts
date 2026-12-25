@@ -4,6 +4,7 @@
 // A phone read of the change feed, sharing the layer's item, and another item beginning to mention it each end
 // it for good, so undoing the sharing or the mention later does not allow a repeat copy again.
 
+import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { withLockedItem } from '../items/item-data-lock.js';
 import { repeatAfterExposure, repeatAfterPhoneRead } from './move-repeat.js';
@@ -21,6 +22,16 @@ async function endFlags(prisma: Db, itemId: string, layerId: string | null, next
     WHERE id = ${itemId}::uuid
       AND jsonb_path_exists(data_json, '$.layers[*] ? (@.moveRepeat.allowed == true)')`;
   if (on.length === 0) return;
+  try {
+    await writeFlags(prisma, itemId, layerId, next);
+  } catch (err) {
+    // The layer's row is held by a copy that is finishing (or the wait ran out): the caller's save did not happen.
+    if (err instanceof ConflictException) throw err;
+    throw new ConflictException('A layer this uses is being copied right now. Try again in a moment.');
+  }
+}
+
+async function writeFlags(prisma: Db, itemId: string, layerId: string | null, next: Next): Promise<void> {
   await withLockedItem(prisma, itemId, async (tx, locked) => {
     if (!locked) return;
     const data = locked.data as { layers?: Array<Record<string, unknown>> } | null;
@@ -73,7 +84,7 @@ export async function endRepeatForMentions(
   if (ids.length === 0) return;
   const hit = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT id::text AS id FROM item
-    WHERE org_id = ${orgId}::uuid AND id::text = ANY(${ids})
+    WHERE org_id = ${orgId}::uuid AND id = ANY(${ids}::uuid[])
       AND jsonb_path_exists(data_json, '$.layers[*] ? (@.moveRepeat.allowed == true)')`;
   for (const row of hit) await endRepeatOnExposure(prisma, row.id);
 }

@@ -5,6 +5,7 @@
 // an id that is missing or repeated fails with a message and writes nothing, and the same id may
 // live in two layers.
 
+import { ConflictException } from '@nestjs/common';
 import { copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -229,7 +230,7 @@ d('an import that keeps the source ids', () => {
             { id: 'layer-g7', syncVersion: 0, fields: [] },
             { id: 'layer-g8', syncVersion: 0, fields: [] },
             { id: 'layer-g9', syncVersion: 0, fields: [] },
-            ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10'].map((n) => ({ id: `layer-${n}`, syncVersion: 0, fields: [] })),
+            ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11'].map((n) => ({ id: `layer-${n}`, syncVersion: 0, fields: [] })),
             { id: 'm-parent', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['m-child'] },
             { id: 'm-child', syncVersion: 0, fields: [], geometryType: null, parentLayerId: 'm-parent', parentFkColumn: 'PARCEL_ID', recordName: 'Visit' },
             { id: 'parent-l', syncVersion: 0, fields: [], geometryType: 'point', childLayerIds: ['child-l'] },
@@ -705,6 +706,16 @@ d('an import that keeps the source ids', () => {
       await endRepeatForMentions(prismaClient as never, ORG, MAP, { layers: [{ itemId: '30000000-0000-4000-8000-000000000001' }] });
       await repeatCopy('layer-m10');
       expect(failures).toEqual([]);
+    });
+
+    it('answers a clear try-again conflict, not a failure, when the layer is held and its flag cannot be ended', async () => {
+      await firstThenMove('layer-m11', { allowed: true });
+      const held = {
+        $queryRaw: (...a: unknown[]) => (prismaClient as unknown as { $queryRaw: (...x: unknown[]) => unknown }).$queryRaw(...a),
+        $transaction: async () => { throw new Error('Unable to start a transaction in the given time.'); },
+      };
+      await expect(endRepeatOnExposure(held as never, ITEM)).rejects.toThrow(/Try again in a moment/);
+      await expect(endRepeatForMentions(held as never, ORG, null, { layers: [{ itemId: ITEM }] })).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('a reader who cannot update the item cannot end the flag, but the replace is refused while the layer is public', async () => {

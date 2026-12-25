@@ -3693,9 +3693,6 @@ export class ItemsService {
         'Only the owner or an org admin can change who can see this item or publish it as open data',
       );
     }
-    // A layer whose sharing changes, or an item whose data names layers, ends their repeat flag for good.
-    if (changesSharing) await endRepeatOnExposure(this.prisma, id);
-    if (input.data !== undefined) await endRepeatForMentions(this.prisma, item.orgId, id, input.data);
 
     // Opening a layer to assistants is the owner's call, like sharing: an editor's
     // full-layer save may send the stored values back, but not change them.
@@ -4147,6 +4144,10 @@ export class ItemsService {
     // write. Only a `data` write is rebuilt on a stale read: the other
     // columns are set outright and do not depend on what was read.
     const readMs = new Date(item.updatedAt).getTime();
+    // Just before the write, after every other check: a save that is refused ends no flag. A layer whose sharing
+    // changes, or an item whose data names layers, ends their repeat flag for good.
+    if (changesSharing) await endRepeatOnExposure(this.prisma, id);
+    if (input.data !== undefined) await endRepeatForMentions(this.prisma, item.orgId, id, input.data);
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await lockItemRow(tx, id);
       if (!locked) throw new NotFoundException('Item not found');
