@@ -9,7 +9,7 @@ public sealed record ProbeField(string Name, string Type);
 public sealed record ProbeLayer(string Name, string? GeometryType, IReadOnlyList<ProbeField> Fields, long FeatureCount);
 public sealed record StageResult(string StagingId, IReadOnlyList<ProbeLayer> Layers);
 
-public sealed record ImportJob(string Id, string Status, long? TotalFeatures, long ProcessedFeatures, string? ErrorMessage, bool CancelRequested = false, string? LastHeartbeat = null, string? Warning = null)
+public sealed record ImportJob(string Id, string Status, long? TotalFeatures, long ProcessedFeatures, string? ErrorMessage, bool CancelRequested = false, string? LastHeartbeat = null, string? Warning = null, long? InsertedFeatures = null)
 {
     public bool IsTerminal => Status is "succeeded" or "failed" or "cancelled";
     public double? Fraction => TotalFeatures is > 0 ? Math.Clamp((double)ProcessedFeatures / TotalFeatures.Value, 0, 1) : null;
@@ -19,7 +19,7 @@ public sealed record ImportJob(string Id, string Status, long? TotalFeatures, lo
         string? S(string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         long? L(string n) => e.TryGetProperty(n, out var v) && v.TryGetInt64(out var l) ? l : null;
         return new ImportJob(S("id") ?? throw new FormatException("Import job had no id."), S("status") ?? "queued", L("totalFeatures"), L("processedFeatures") ?? 0, S("errorMessage"),
-            e.TryGetProperty("cancelRequested", out var cr) && cr.ValueKind == JsonValueKind.True, S("lastHeartbeatAt"), S("warning"));
+            e.TryGetProperty("cancelRequested", out var cr) && cr.ValueKind == JsonValueKind.True, S("lastHeartbeatAt"), S("warning"), L("insertedFeatures"));
     }
 }
 
@@ -115,6 +115,15 @@ public static class PublishApi
     public static async Task<ImportJob> EnqueueMoveCopyAsync(PortalClient c, string itemId, string layerId, string stagingId, string sourceLayerName, string idColumn, string? runId = null, CancellationToken ct = default) =>
         ImportJob.FromJson(await c.JsonAsync(HttpMethod.Post, $"/items/{itemId}/layers/{layerId}/import-jobs",
             new { stagingId, sourceLayerName, mode = "replace", idColumn, replaceOnlyIfUnedited = true, runId = string.IsNullOrEmpty(runId) ? null : runId }, null, ct).ConfigureAwait(false));
+
+    /// <summary>The jobs one copy run made on a layer (queued, running or succeeded), newest first. Needs the portal that has the run listing.</summary>
+    public static async Task<IReadOnlyList<ImportJob>> ListRunJobsAsync(PortalClient c, string itemId, string layerId, string runId, CancellationToken ct = default)
+    {
+        var e = await c.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(itemId)}/layers/{Uri.EscapeDataString(layerId)}/import-jobs?runId={Uri.EscapeDataString(runId)}", null, null, ct).ConfigureAwait(false);
+        var list = new List<ImportJob>();
+        if (e.ValueKind == JsonValueKind.Array) foreach (var j in e.EnumerateArray()) list.Add(ImportJob.FromJson(j));
+        return list;
+    }
 
     public static async Task<ImportJob> GetJobAsync(PortalClient c, string jobId, CancellationToken ct = default) =>
         ImportJob.FromJson(await c.JsonAsync(HttpMethod.Get, $"/import-jobs/{jobId}", null, null, ct).ConfigureAwait(false));

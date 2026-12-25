@@ -89,7 +89,8 @@ public sealed class MoveApi
     /// <param name="from">The state the add-in last saw; null for a layer with no move yet.</param>
     /// <param name="runId">The id the copying step answered with. Every later step of the run sends it.</param>
     public async Task<MoveStateAnswer> StepAsync(string itemId, string layerId, MoveState to, MoveState? from, string? runId = null,
-        bool takeOver = false, string? note = null, MoveSummary? summary = null, CancellationToken ct = default)
+        bool takeOver = false, string? note = null, MoveSummary? summary = null, CancellationToken ct = default,
+        string? nextRunId = null, string? sourcePoint = null)
     {
         if (to == MoveState.Copying && string.IsNullOrWhiteSpace(runId))
             throw new ArgumentException("A copying step needs a run id. Use StartRunAsync to begin a run.", nameof(runId));
@@ -100,6 +101,8 @@ public sealed class MoveApi
         };
         if (!string.IsNullOrEmpty(runId)) body["runId"] = runId;
         if (takeOver) body["takeOver"] = true;
+        if (!string.IsNullOrEmpty(nextRunId)) body["nextRunId"] = nextRunId;
+        if (!string.IsNullOrWhiteSpace(sourcePoint)) body["sourcePoint"] = sourcePoint!.Length > 200 ? sourcePoint[..200] : sourcePoint;
         if (!string.IsNullOrWhiteSpace(note)) body["note"] = note!.Length > 500 ? note[..500] : note;
         if (summary is not null) body["summary"] = new { rowsCompared = summary.RowsCompared, rowsDiffering = summary.RowsDiffering, hashSpec = summary.HashSpec };
         try
@@ -110,7 +113,7 @@ public sealed class MoveApi
         {
             // The answer may have been lost after the portal took the step. If the layer is already at the target
             // state in this run, the step is done; anything else is a real conflict or a real failure.
-            if (await AlreadyAtAsync(itemId, layerId, to, runId, ct).ConfigureAwait(false) is { } done) return done;
+            if (await AlreadyAtAsync(itemId, layerId, to, string.IsNullOrEmpty(nextRunId) ? runId : nextRunId, ct).ConfigureAwait(false) is { } done) return done;
             if (ex.StatusCode == 409) throw new MoveConflictException(PlainText(ex.Message), ex);
             throw;
         }
@@ -133,20 +136,21 @@ public sealed class MoveApi
     /// Begin a copy run with an id of the add-in's own. The portal keeps the proposed id, so an answer that carries a
     /// different one means someone else's run is on the layer: that is a <see cref="MoveForeignRunException"/> and the add-in goes no further.
     /// </summary>
-    public async Task<(MoveStateAnswer Answer, string RunId)> StartRunAsync(string itemId, string layerId, MoveState? from, string? note = null, CancellationToken ct = default, string? currentRunId = null)
+    /// <param name="proposedRunId">The run id to begin with. The caller saves it before this request, so a lost answer can be reconciled.</param>
+    /// <param name="currentRunId">For a repeat from copied or verified: the run the layer is in. The portal then takes <paramref name="proposedRunId"/> as the new run.</param>
+    public async Task<(MoveStateAnswer Answer, string RunId)> StartRunAsync(string itemId, string layerId, MoveState? from, string? note = null, CancellationToken ct = default,
+        string? currentRunId = null, string? proposedRunId = null)
     {
-        // A repeat from copied or verified has to name the run the layer is in; the portal then starts a new run
-        // of its own. A fresh start proposes the add-in's own id and checks that the portal kept it.
         var repeat = !string.IsNullOrEmpty(currentRunId);
-        var runId = repeat ? currentRunId! : Guid.NewGuid().ToString();
+        var runId = string.IsNullOrEmpty(proposedRunId) ? Guid.NewGuid().ToString() : proposedRunId!;
         MoveStateAnswer a;
-        try { a = await StepAsync(itemId, layerId, MoveState.Copying, from, runId, false, note, null, ct).ConfigureAwait(false); }
-        catch (PortalException ex) when (PortalTooOldException.IsUnknownField(ex)) { throw new PortalTooOldException(ex); }
-        if (repeat)
+        try
         {
-            if (string.IsNullOrEmpty(a.RunId)) throw new FormatException("The portal did not name the new copy run.");
-            return (a, a.RunId!);
+            a = repeat
+                ? await StepAsync(itemId, layerId, MoveState.Copying, from, currentRunId, false, note, null, ct, nextRunId: runId).ConfigureAwait(false)
+                : await StepAsync(itemId, layerId, MoveState.Copying, from, runId, false, note, null, ct).ConfigureAwait(false);
         }
+        catch (PortalException ex) when (PortalTooOldException.IsUnknownField(ex)) { throw new PortalTooOldException(ex); }
         if (a.RunId != runId)
         {
             var who = a.History.LastOrDefault(h => h.State == MoveState.Copying);
