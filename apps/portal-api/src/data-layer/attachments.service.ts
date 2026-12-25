@@ -36,7 +36,16 @@ import type { Writable } from 'node:stream';
 import { ZipWriter } from '../org-export/zip-writer.js';
 import { photoDescriptors } from '../org-export/photo-descriptors.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
-import { CLEAN_UP_PAGE_MAX, MOVE_HASH_MAX_BYTES, currentMoveJobs, sortFiles, type LedgerFile, type MoveHistoryStep } from './move-attachments.js';
+import {
+  CLEAN_UP_PAGE_MAX,
+  MOVE_HASH_MAX_BYTES,
+  VERIFY_BYTES_PER_CALL,
+  currentMoveJobs,
+  sortFiles,
+  type LedgerFile,
+  type MoveHistoryStep,
+  type StoredFileCheck,
+} from './move-attachments.js';
 
 /**
  * Storage-key prefix the presign path mints for attachment uploads
@@ -625,6 +634,76 @@ export class DataLayerAttachmentsService {
     const h = createHash('sha256');
     for await (const chunk of obj.body) h.update(chunk as Buffer);
     return h.digest('hex');
+  }
+
+  /**
+   * Re-reads stored files, read only: for each file of the layer (a keyset page by id) it asks storage for the object's size, then reads and hashes
+   * the bytes, and says per file whether they are as recorded. The ledger is the database's record of the upload; this is what is actually stored
+   * now, so a file lost or damaged since the upload shows here. A call reads at most VERIFY_BYTES_PER_CALL of stored bytes and then hands back a
+   * cursor, so a big layer is checked over many short calls. Files are read one after another, never in parallel.
+   */
+  async moveVerifyStored(
+    itemId: string,
+    layerId: string,
+    opts: { after?: string; limit: number },
+  ): Promise<{ files: StoredFileCheck[]; nextCursor: string | null; bytesRead: number }> {
+    const limit = Math.min(Math.max(Math.floor(opts.limit), 1), 50);
+    const rows = await this.prisma.featureAttachment.findMany({
+      where: { itemId, layerId, ...(opts.after ? { id: { gt: opts.after } } : {}) },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true, featureId: true, fileName: true, sizeBytes: true, sha256: true, storageKey: true },
+    });
+    const owner = await this.itemOwner(itemId);
+    const files: StoredFileCheck[] = [];
+    let bytesRead = 0;
+    let cut = false;
+    for (const r of rows) {
+      const base = {
+        id: r.id,
+        featureId: r.featureId,
+        fileName: r.fileName,
+        recordedSizeBytes: r.sizeBytes,
+        recordedSha256: r.sha256,
+      };
+      const at = (): string => new Date().toISOString();
+      let size: number | null;
+      try {
+        size = await this.storage.headObjectSize(r.storageKey, owner);
+      } catch {
+        files.push({ ...base, actualSizeBytes: null, actualSha256: null, result: 'unreadable', readAt: at() });
+        continue;
+      }
+      if (size === null) {
+        files.push({ ...base, actualSizeBytes: null, actualSha256: null, result: 'missing', readAt: at() });
+        continue;
+      }
+      if (size !== r.sizeBytes) {
+        files.push({ ...base, actualSizeBytes: size, actualSha256: null, result: 'size-differs', readAt: at() });
+        continue;
+      }
+      if (size > MOVE_HASH_MAX_BYTES) {
+        files.push({ ...base, actualSizeBytes: size, actualSha256: null, result: 'too-big', readAt: at() });
+        continue;
+      }
+      let actual: string;
+      try {
+        actual = await this.hashStored(r.storageKey, owner, size);
+        bytesRead += size;
+      } catch {
+        files.push({ ...base, actualSizeBytes: size, actualSha256: null, result: 'unreadable', readAt: at() });
+        continue;
+      }
+      const result = r.sha256 === null ? 'no-recorded-hash' : actual === r.sha256 ? 'ok' : 'mismatch';
+      files.push({ ...base, actualSizeBytes: size, actualSha256: actual, result, readAt: at() });
+      // Enough read for one call: stop here and let the caller continue from this file.
+      if (bytesRead >= VERIFY_BYTES_PER_CALL && r !== rows[rows.length - 1]) {
+        cut = true;
+        break;
+      }
+    }
+    const last = files[files.length - 1];
+    return { files, nextCursor: (cut || rows.length === limit) && last ? last.id : null, bytesRead };
   }
 
   /** One keyset page of every file on the layer, for the move's ledger (feature id and sha256 is the key). */

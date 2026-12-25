@@ -73,3 +73,45 @@ export function currentMoveJobs(history: readonly MoveHistoryStep[], currentCopy
   for (const step of history.slice(start)) if (step.evidence?.copyJobId) jobs.add(step.evidence.copyJobId);
   return jobs;
 }
+
+/** What re-reading one stored file found. */
+export type StoredFileResult =
+  /** The stored bytes hash to the recorded sha256, and the stored size is the recorded size. */
+  | 'ok'
+  /** The stored bytes hash to something else. */
+  | 'mismatch'
+  /** The stored size is not the recorded size. The bytes were not hashed. */
+  | 'size-differs'
+  /** No object is stored under the file's key. */
+  | 'missing'
+  /** The object could not be read (the store refused or the read broke). Not the same as missing. */
+  | 'unreadable'
+  /** No sha256 was recorded for the file (a person added it), so only its existence and size were checked. */
+  | 'no-recorded-hash'
+  /** Over the size the server hashes. Existence and size were checked, the bytes were not. */
+  | 'too-big';
+
+export interface StoredFileCheck {
+  id: string;
+  featureId: string;
+  fileName: string;
+  /** The size and sha256 the layer's row records. */
+  recordedSizeBytes: number;
+  recordedSha256: string | null;
+  /** What was found in storage. Null when it was not read (missing, unreadable, too big, size differs for the hash). */
+  actualSizeBytes: number | null;
+  actualSha256: string | null;
+  result: StoredFileResult;
+  /** When this file was read, ISO 8601. */
+  readAt: string;
+}
+
+/** Most files in one call, and the most stored bytes one call reads. A big layer is checked in many calls, never one long one. */
+export const VERIFY_PAGE_DEFAULT = 20;
+export const VERIFY_PAGE_MAX = 50;
+export const VERIFY_BYTES_PER_CALL = 100 * 1024 * 1024;
+
+/** Only a file read in full that matches counts as confirmed. Anything else is a reason to say the files were not confirmed. */
+export function storedFilesConfirmed(results: readonly StoredFileCheck[]): boolean {
+  return results.every((r) => r.result === 'ok');
+}

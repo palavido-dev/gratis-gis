@@ -11,6 +11,7 @@ import {
   Post,
   Query,
   Res,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -23,7 +24,7 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { StorageService } from '../storage/storage.service.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
-import { CLEAN_UP_PAGE_MAX } from './move-attachments.js';
+import { CLEAN_UP_PAGE_MAX, VERIFY_PAGE_DEFAULT, VERIFY_PAGE_MAX } from './move-attachments.js';
 
 class PageDto {
   /** The run id the add-in's own copying step made (move-state). A call from any other run is refused. */
@@ -35,6 +36,16 @@ class PageDto {
   @IsOptional() @IsUUID() after?: string;
   @IsOptional() @IsInt() @Min(1) @Max(CLEAN_UP_PAGE_MAX) limit?: number;
 }
+
+class VerifyDto {
+  /** The last file id of the previous page, from its `nextCursor`. Leave out on the first page. */
+  @IsOptional() @IsUUID() after?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(VERIFY_PAGE_MAX) limit?: number;
+}
+
+/** Re-reading stored files is the heaviest read a move does, so only a few run at once on a server. */
+const VERIFY_MAX_CONCURRENT = 2;
+let verifyRunning = 0;
 
 class RestoreDto {
   @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids!: string[];
@@ -89,6 +100,33 @@ export class MoveAttachmentsController {
     const n = limit === undefined || limit === '' ? 2000 : Number(limit);
     if (!Number.isInteger(n) || n < 1 || n > 5000) throw new BadRequestException('limit must be from 1 to 5000.');
     return this.attachments.moveLedger(itemId, layerId, { ...(after ? { after: after.toLowerCase() } : {}), limit: n });
+  }
+
+  /**
+   * Re-reads the stored files of the layer, a page at a time, and says per file whether the bytes are as recorded, missing, damaged or unreadable,
+   * with the time each was read. Read only. The ledger above is what was recorded at upload; this is what is stored now.
+   */
+  @Post('verify')
+  @HttpCode(200)
+  async verify(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: VerifyDto,
+  ) {
+    await this.assertAccess(user, itemId, layerId);
+    if (verifyRunning >= VERIFY_MAX_CONCURRENT) {
+      throw new ServiceUnavailableException('The server is busy re-reading files. Try again in a minute.');
+    }
+    verifyRunning++;
+    try {
+      return await this.attachments.moveVerifyStored(itemId, layerId, {
+        ...(dto.after ? { after: dto.after } : {}),
+        limit: dto.limit ?? VERIFY_PAGE_DEFAULT,
+      });
+    } finally {
+      verifyRunning--;
+    }
   }
 
   /** What the clean-up would do with one page of files. Removes nothing. */
