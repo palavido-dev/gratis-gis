@@ -198,4 +198,43 @@ public class PortalShapeReaderTests
         Assert.Null(r.Shape);
         Assert.Single(h.Calls);
     }
+
+    [Fact]
+    public async Task A_busy_portal_is_asked_again_after_a_pause_and_then_answers()
+    {
+        var n = 0;
+        var h = new FakeHandler();
+        h.On(HttpMethod.Get, "/row-shapes", _ => ++n < 3 ? FakeHandler.Json("{\"message\":\"busy\"}", (HttpStatusCode)429) : FakeHandler.Json(Answer(Shape(A))));
+        var pauses = new List<TimeSpan>();
+        var r = await new PortalShapeReader(Client(h), "item-1", "main", null, (d, _) => { pauses.Add(d); return Task.CompletedTask; }).ReadAsync(A, default);
+        Assert.NotNull(r.Shape);
+        Assert.Equal(2, pauses.Count);
+        Assert.All(pauses, p => Assert.Equal(PortalShapeReader.BusyPause, p));
+    }
+
+    [Fact]
+    public async Task A_portal_that_stays_busy_gives_up_after_a_few_tries_and_the_rows_are_not_comparable()
+    {
+        var h = new FakeHandler();
+        h.On(HttpMethod.Get, "/row-shapes", _ => FakeHandler.Json("{\"message\":\"busy\"}", (HttpStatusCode)429));
+        var pauses = 0;
+        var r = await new PortalShapeReader(Client(h), "item-1", "main", null, (_, _) => { pauses++; return Task.CompletedTask; }).ReadAsync(A, default);
+        Assert.Null(r.Shape);
+        Assert.Contains("too busy", r.Why);
+        Assert.Equal(PortalShapeReader.BusyTries, h.Calls.Count);
+        Assert.Equal(PortalShapeReader.BusyTries - 1, pauses);
+    }
+
+    [Fact]
+    public async Task Once_a_batch_has_given_up_on_a_busy_portal_the_rest_are_settled_at_once()
+    {
+        var ids = Enumerable.Range(0, 250).Select(n => $"51000000-0000-4000-8000-{n:x12}").ToList();
+        var h = new FakeHandler();
+        h.On(HttpMethod.Get, "/row-shapes", _ => FakeHandler.Json("{\"message\":\"busy\"}", (HttpStatusCode)429));
+        var reader = new PortalShapeReader(Client(h), "item-1", "main", null, (_, _) => Task.CompletedTask);
+        await reader.PrepareAsync(ids, default);
+        Assert.Equal(PortalShapeReader.BusyTries, h.Calls.Count);   // one batch's tries, not three batches'
+        Assert.Contains("too busy", (await reader.ReadAsync(ids[249], default)).Why);
+        Assert.Equal(PortalShapeReader.BusyTries, h.Calls.Count);
+    }
 }

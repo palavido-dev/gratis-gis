@@ -47,7 +47,7 @@ public class SwitchExecutorTests
             _ => { Calls.Add("export"); return Task.FromResult(Export); });
     }
 
-    private static SwitchPlan SwitchPlanOk() => SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0));
+    private static SwitchPlan SwitchPlanOk() => SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, DefinitionQueryRead: true));
     private static SwitchPlan BackPlan(EditsSinceMove e) => SwitchPlans.ForSwitchBack("Parcels", MoveState.Switched, e, true, null, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
     private static EditsSinceMove Three() => EditsSinceMove.FromHistory(false, 3, 0, 0, 0, 0);
 
@@ -96,7 +96,7 @@ public class SwitchExecutorTests
     public async Task A_plan_that_is_not_allowed_runs_nothing()
     {
         var log = new Log();
-        var blocked = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, true, SourceRecheck.Unchanged, 0));
+        var blocked = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, true, SourceRecheck.Unchanged, 0, DefinitionQueryRead: true));
         await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RunSwitchAsync(blocked, log.Actions()));
         Assert.Empty(log.Calls);
     }
@@ -403,5 +403,47 @@ public class SwitchExecutorTests
         Assert.DoesNotContain("nothing was recorded", ex3.Message);
         Assert.Contains("did not say whether", ex3.Message);
         Assert.Equal(new[] { MoveState.SwitchedBack, MoveState.SwitchedBack, MoveState.SwitchedBack }, unknown.AskTargets);
+    }
+
+    private static SwitchPlan QueryPlan()
+    {
+        var ids = QueryProof.Digest(new[] { "a", "b" });
+        var fields = new Dictionary<string, CopyQueryField> { ["STATUS"] = new("STATUS", QueryFieldKind.WholeNumber) };
+        return SwitchPlans.ForSwitch(new("Parcels", MoveState.Verified, true, SourceRecheck.Unchanged, 0, true, "STATUS = 2", fields, new QueryProof("\"STATUS\" = 2", 2, 5, ids, 2, 5, ids)));
+    }
+
+    [Fact]
+    public async Task The_definition_query_is_set_after_the_repoint_and_before_the_record()
+    {
+        var plan = QueryPlan();
+        var h = new Log();
+        string? applied = null;
+        await SwitchExecutor.RunSwitchAsync(plan, h.Actions() with { ApplyDefinitionQuery = (w, _) => { applied = w; h.Calls.Add("query"); return Task.CompletedTask; } });
+        Assert.Equal("\"STATUS\" = 2", applied);
+        Assert.True(h.Calls.IndexOf("repoint") < h.Calls.IndexOf("query") && h.Calls.IndexOf("query") < h.Calls.IndexOf("record"));
+    }
+
+    [Theory]
+    [InlineData(PortalSwitchState.AtTarget)]
+    [InlineData(PortalSwitchState.Unknown)]
+    [InlineData(PortalSwitchState.NotAtTarget)]
+    public async Task A_query_that_cannot_be_set_points_the_layer_back_at_once_whatever_the_portal_would_say(PortalSwitchState portalWouldSay)
+    {
+        var h = new Log();
+        h.Asks.Enqueue(portalWouldSay);
+        var ex = await Assert.ThrowsAsync<SwitchFailedException>(() => SwitchExecutor.RunSwitchAsync(QueryPlan(),
+            h.Actions() with { ApplyDefinitionQuery = (_, _) => Task.FromException(new InvalidOperationException("no")) }));
+        Assert.Equal(WhereThingsStand.RestoredToOriginal, ex.Stands);
+        Assert.Contains("undo", h.Calls);
+        Assert.DoesNotContain("record", h.Calls);
+        Assert.DoesNotContain("ask", h.Calls);   // the portal is not asked: nothing was recorded by this run
+    }
+
+    [Fact]
+    public async Task A_plan_with_a_query_to_carry_is_refused_before_anything_changes_when_the_add_in_cannot_set_it()
+    {
+        var h = new Log();
+        await Assert.ThrowsAsync<SwitchRefusedException>(() => SwitchExecutor.RunSwitchAsync(QueryPlan(), h.Actions()));
+        Assert.Empty(h.Calls);
     }
 }

@@ -55,7 +55,12 @@ public sealed record SwitchActions(
     /// <summary>Says where the map layer points right now: true when it points at the new source (GratisGIS for a switch, SDE for a switch back).</summary>
     Func<CancellationToken, Task<bool>> LayerPointsAtNewSource,
     /// <summary>Exports the changes made in GratisGIS since the move. The file is written under a temporary name and renamed when complete (see <see cref="ExportFile"/>).</summary>
-    Func<CancellationToken, Task<ExportResult?>> ExportChanges);
+    Func<CancellationToken, Task<ExportResult?>> ExportChanges,
+    /// <summary>
+    /// Sets the plan's definition query on this map's layer after the repoint. Needed only when the plan has one to carry over. If it fails, the switch is
+    /// undone at once (the portal is not asked: nothing was recorded), and <c>RepointBack</c> must restore the old connection together with its own definition query.
+    /// </summary>
+    Func<string, CancellationToken, Task>? ApplyDefinitionQuery = null);
 
 public static class SwitchExecutor
 {
@@ -71,10 +76,12 @@ public static class SwitchExecutor
     public static async Task RunSwitchAsync(SwitchPlan plan, SwitchActions actions, CancellationToken ct = default)
     {
         Require(plan, SwitchDirection.Switch);
+        if (plan.ApplyWhere is not null && actions.ApplyDefinitionQuery is null)
+            throw new SwitchRefusedException("The layer has a definition query and this add-in cannot set it on the GratisGIS layer, so nothing was changed.");
         await actions.SaveOldConnection(ct).ConfigureAwait(false);
         if (!await actions.ReadBackOldConnection(ct).ConfigureAwait(false))
             throw new SwitchRefusedException("The layer's old connection could not be saved and read back, so nothing was changed. Try again.");
-        await RepointAndRecordAsync(actions, "GratisGIS", "the old connection", "verified", MoveState.Switched, ct).ConfigureAwait(false);
+        await RepointAndRecordAsync(actions, "GratisGIS", "the old connection", "verified", MoveState.Switched, plan.ApplyWhere, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -93,7 +100,7 @@ public static class SwitchExecutor
             var export = await actions.ExportChanges(ct).ConfigureAwait(false);
             CheckExport(export, edits);
         }
-        await RepointAndRecordAsync(actions, "SDE", "the GratisGIS copy", "switched", MoveState.SwitchedBack, ct).ConfigureAwait(false);
+        await RepointAndRecordAsync(actions, "SDE", "the GratisGIS copy", "switched", MoveState.SwitchedBack, null, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -183,7 +190,7 @@ public static class SwitchExecutor
                 + "The layer was not switched back. Nothing was changed.");
     }
 
-    private static async Task RepointAndRecordAsync(SwitchActions actions, string newSource, string oldSource, string requiredState, MoveState target, CancellationToken ct)
+    private static async Task RepointAndRecordAsync(SwitchActions actions, string newSource, string oldSource, string requiredState, MoveState target, string? where, CancellationToken ct)
     {
         // The last chance to stop: ask the portal again, and honour a cancel. From here on nothing cancels the work.
         ct.ThrowIfCancellationRequested();
@@ -192,16 +199,20 @@ public static class SwitchExecutor
         ct.ThrowIfCancellationRequested();
         var none = CancellationToken.None;
         var repointDone = false;
+        var recordAttempted = false;
         try
         {
             await actions.Repoint(none).ConfigureAwait(false);
             repointDone = true;
+            if (where is not null) await actions.ApplyDefinitionQuery!(where, none).ConfigureAwait(false);
+            recordAttempted = true;
             await actions.RecordSwitched(none).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             // A record that failed or timed out may still have been written. Ask before undoing anything.
-            var after = repointDone ? await AskAsync(actions, target).ConfigureAwait(false) : PortalSwitchState.NotAtTarget;
+            // Only a record that was tried can have reached the portal. A step before it (the repoint, the query) failing means nothing was recorded by this run, whatever the portal says about someone else's.
+            var after = repointDone && recordAttempted ? await AskAsync(actions, target).ConfigureAwait(false) : PortalSwitchState.NotAtTarget;
             if (after == PortalSwitchState.AtTarget) return; // the portal has it: the lost reply does not matter
             if (after == PortalSwitchState.Unknown)
                 throw new SwitchFailedException(

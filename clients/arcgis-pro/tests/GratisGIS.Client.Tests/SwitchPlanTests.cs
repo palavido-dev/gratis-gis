@@ -6,7 +6,7 @@ namespace GratisGIS.Client.Tests;
 
 public class SwitchPlanTests
 {
-    private static SwitchInputs Ready(MoveState? state = MoveState.Verified) => new("Parcels", state, true, SourceRecheck.Unchanged, 0);
+    private static SwitchInputs Ready(MoveState? state = MoveState.Verified) => new("Parcels", state, true, SourceRecheck.Unchanged, 0, DefinitionQueryRead: true);
 
     [Fact]
     public void A_verified_layer_with_everything_confirmed_may_switch_and_the_steps_come_in_order()
@@ -42,7 +42,7 @@ public class SwitchPlanTests
     {
         Assert.Contains("read-only", Assert.Single(SwitchPlans.ForSwitch(Ready() with { DbaConfirmedReadOnly = false }).Blocks));
         Assert.Contains("checked again", Assert.Single(SwitchPlans.ForSwitch(Ready() with { Recheck = SourceRecheck.NotRun }).Blocks));
-        var all = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, false, SourceRecheck.NotRun, 0));
+        var all = SwitchPlans.ForSwitch(new("Parcels", MoveState.Copied, false, SourceRecheck.NotRun, 0, DefinitionQueryRead: true));
         Assert.Equal(3, all.Blocks.Count);
         // Saving the old connection is the plan's first step, so it is never a reason to refuse.
         Assert.DoesNotContain(SwitchPlans.ForSwitch(Ready()).Blocks, b => b.Contains("old connection"));
