@@ -47,7 +47,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
     var attempt = 0
     while (true) {
       try {
-        compose.waitForIdle()
+        compose.fieldSettle()
         return
       } catch (e: RuntimeException) {
         val racing = generateSequence<Throwable>(e) { it.cause }

@@ -49,7 +49,7 @@ class ReceiverTest {
   private fun waitFor(timeoutMs: Long = 45_000, what: String, condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
+      compose.fieldSettle()
       if (condition()) return
       Thread.sleep(250)
     }
@@ -139,7 +139,7 @@ class ReceiverTest {
         e,
       )
     } finally {
-      compose.waitForIdle()
+      compose.fieldSettle()
       Screenshots.captureScreen("1k-location-instruments")
     }
   }

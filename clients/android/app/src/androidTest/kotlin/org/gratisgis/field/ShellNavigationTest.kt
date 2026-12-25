@@ -45,7 +45,7 @@ class ShellNavigationTest {
   }
 
   private fun shot(name: String) {
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen(name)
   }
 

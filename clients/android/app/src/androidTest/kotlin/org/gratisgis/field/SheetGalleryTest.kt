@@ -39,7 +39,7 @@ class SheetGalleryTest {
     show(dark = false)
     Screenshots.captureScreen("sheet-light-half")
     compose.onNodeWithContentDescription("Sheet handle").performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("sheet-light-full")
   }
 
@@ -48,7 +48,7 @@ class SheetGalleryTest {
     show(dark = true)
     Screenshots.captureScreen("sheet-dark-half")
     compose.onNodeWithContentDescription("Sheet handle").performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("sheet-dark-full")
   }
 
@@ -58,9 +58,9 @@ class SheetGalleryTest {
     val handle = compose.onNodeWithContentDescription("Sheet handle")
     handle.assertHeightIsAtLeast(48.dp)
     handle.performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     handle.performClick()
-    compose.waitForIdle()
+    compose.fieldSettle()
     compose.onNodeWithText("Submit").assertIsDisplayed()
   }
 

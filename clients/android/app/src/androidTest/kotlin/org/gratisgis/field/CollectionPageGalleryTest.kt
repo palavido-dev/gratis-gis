@@ -99,14 +99,14 @@ class CollectionPageGalleryTest {
       compose.setContent { shown.value.let { (st, d, f) -> key(st, d, f) { Page(st, d, f) } } }
     }
     shown.value = Triple(states.getValue(key), dark, fontScale)
-    compose.waitForIdle()
+    compose.fieldSettle()
     compose.onNodeWithTag("collection.title").assertIsDisplayed()
     val name = "collection-page-$key-${if (dark) "dark" else "light"}$suffix"
     Screenshots.captureScreen(name)
     // The page is taller than the screen: a second picture of the bottom shows Remove.
     if (suffix.isEmpty() && compose.onAllNodesWithTag("collection.remove").fetchSemanticsNodes().isNotEmpty()) {
       compose.onNodeWithTag("collection.remove").performScrollTo()
-      compose.waitForIdle()
+      compose.fieldSettle()
       Screenshots.captureScreen("$name-bottom")
     }
   }

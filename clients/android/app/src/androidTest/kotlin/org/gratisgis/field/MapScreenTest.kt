@@ -67,7 +67,7 @@ class MapScreenTest {
   private fun waitFor(timeoutMs: Long = 45_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
+      compose.fieldSettle()
       if (condition()) return
       Thread.sleep(250)
     }
@@ -165,7 +165,7 @@ class MapScreenTest {
     // The package covers the view, so there is no "no basemap" notice.
     assertTrue(compose.onAllNodesWithTag("map.no_basemap").fetchSemanticsNodes().isEmpty())
     assertTrue(compose.onAllNodesWithTag("map.status.offline").fetchSemanticsNodes().isNotEmpty())
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("map-offline-three-layers")
   }
 
@@ -193,7 +193,7 @@ class MapScreenTest {
     compose.onNodeWithTag("map.layer.polygons").performClick()
     waitFor(what = "the polygon layer to disappear") { controller().renderedFeatureCount(polygonsSpec) == 0 }
     assertTrue(controller().renderedFeatureCount(pointsSpec) > 0)
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("map-layer-off")
   }
 
