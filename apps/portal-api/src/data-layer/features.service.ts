@@ -1705,6 +1705,11 @@ export class DataLayerFeaturesService {
     return this.dataLayer.readHashPage({ itemId, layerId, ...args });
   }
 
+  /** The shapes of a few named rows at full precision. See DataLayerEngine.readShapes. */
+  readShapes(itemId: string, layerId: string, args: { ids: string[]; asOf: Date }) {
+    return this.dataLayer.readShapes({ itemId, layerId, ...args });
+  }
+
   async pageFeatures(
     itemId: string,
     layerId: string,

@@ -205,6 +205,23 @@ cannot be written in its declared kind gets `attr: "unfit"` and never matches.
 
 The byte layout is the row hash spec; the shared test cases are in `packages/shared-types/fixtures/row-hash-v2.json`.
 
+### Row shapes
+
+`GET /api/items/:id/layers/:layerId/row-shapes?ids=<id>,<id>` gives the shapes of up to 100 named rows, for the shape check of a
+move (the rows whose shape hashes differ, which the add-in then compares vertex by vertex). Read only. The caller needs the same
+access as for the row hashes: the whole layer, so a share limited to an area or to the caller's own rows is refused.
+
+- The shapes are not simplified. Coordinates are written to 15 decimal places, in WGS84 (`coordinateSystem: "EPSG:4326"`, `decimals: 15`,
+  `simplified: false`), which is within 6e-11 m of the stored value but not always bit for bit. A caller that gets anything else treats the
+  shape as not comparable.
+- The answer is bounded. A shape larger than 8 MiB (two dimensional binary form) is `tooLarge: true` with `geometry: null`, and the caller
+  treats the row as not comparable. Shapes are sent in id order until a call holds 8 MiB; the rest are `notSent: true` with
+  `geometry: null`, and the caller asks for them again in a smaller call. The first shape that fits is always sent. For both, `hasShape` is true.
+- A full call is heavy, so at most two run at once on a server and one per person. A call over that is answered `429` with `Retry-After`; the caller waits and tries again.
+- A row that is not live is `found: false`. A stored shape with Z or M values is given in two dimensions with `hasZ` or `hasM` true,
+  so the caller can refuse it instead of comparing without them.
+- `asOf` (an RFC 3339 time) reads the layer as it was then; the default is now. `syncVersion` is the layer's version.
+
 ## Vector tiles
 
 Hosted (v3) layers are drawn from Mapbox Vector Tiles. Owners can tune

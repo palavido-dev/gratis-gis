@@ -7,6 +7,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpException,
   HttpStatus,
@@ -20,6 +21,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { createReadStream } from 'node:fs';
@@ -1140,6 +1142,111 @@ export class DataLayerFeaturesController {
       asOf,
       page,
     });
+  }
+
+  /**
+   * The shapes of up to 100 named rows at full precision, for the shape check of a move to GratisGIS (the rows whose shape hashes differ).
+   * The same access as the row hashes: the whole layer, so a share with an own-rows or area limit is refused. Nothing is rounded or simplified
+   * (15 decimals, the answer says so), and a stored shape with Z or M values says so and is still given in two dimensions, so the caller can
+   * refuse it. Read only.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Get('row-shapes')
+  async rowShapes(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('ids') idsRaw: string | undefined,
+    @Query('asOf') asOfRaw: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    if (geoLimit !== null && geoLimit !== undefined) {
+      throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to an area.');
+    }
+    if (rowScope !== 'all') {
+      throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to your own rows.');
+    }
+    if (isTable) throw new BadRequestException('A table has no shapes.');
+    const ids = (idsRaw ?? '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+    if (ids.length === 0) throw new BadRequestException('ids must name at least one row.');
+    if (ids.length > ROW_SHAPES_MAX) throw new BadRequestException(`ids names more than ${ROW_SHAPES_MAX} rows.`);
+    if (!ids.every((i) => isUuidShape(i))) throw new BadRequestException('ids must be row ids.');
+    let asOf = new Date();
+    if (asOfRaw !== undefined && asOfRaw !== '') {
+      asOf = new Date(asOfRaw);
+      if (!Number.isFinite(asOf.getTime())) throw new BadRequestException('asOf must be an RFC 3339 timestamp.');
+    }
+    // A full call holds a few hundred MiB until its answer has been written out, so only a few run at once on a server and one person runs one at a time.
+    // The place is freed when the response closes (it ended, or the caller left), once; an error before that frees it at once.
+    if (shapesRunning >= ROW_SHAPES_MAX_CONCURRENT || shapesUsers.has(user.id)) {
+      res.setHeader('Retry-After', '5');
+      throw new HttpException({ statusCode: 429, message: 'The server is busy reading shapes. Try again in a few seconds.' }, 429);
+    }
+    // A caller who has already gone never gets a place, because "close" would never fire for them.
+    if (res.destroyed || res.writableEnded) throw new HttpException({ statusCode: 499, message: 'The caller has gone.' }, 499);
+    shapesRunning++;
+    shapesUsers.add(user.id);
+    let freed = false;
+    let workDone = false;
+    let closed = false;
+    let holdTimer: NodeJS.Timeout | undefined;
+    const free = (): void => {
+      if (freed) return;
+      freed = true;
+      if (holdTimer) clearTimeout(holdTimer);
+      shapesUsers.delete(user.id);
+      shapesRunning--;
+    };
+    // The place is freed only when the work has finished AND the response has closed, so a caller who drops during the query cannot start another while it still runs.
+    res.once('close', () => {
+      closed = true;
+      if (workDone) free();
+    });
+    try {
+      const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
+      const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
+      // The geometry text from PostGIS is already JSON: it is spliced into the answer, not parsed and written out again, which would hold it three times over.
+      const shapes = ids.map((id) => {
+        const f = byId.get(id.toLowerCase());
+        if (!f) return JSON.stringify({ id, found: false, hasShape: false, hasZ: false, hasM: false, tooLarge: false, notSent: false, geometry: null });
+        const zm = f.zmFlag ?? 0;
+        const head = JSON.stringify({
+          id: f.id,
+          found: true,
+          // A shape that was not sent (too large, or the call was full) still exists: hasShape says so, geometry is null.
+          hasShape: f.geometry !== null || f.tooLarge || f.notSent,
+          tooLarge: f.tooLarge,
+          notSent: f.notSent,
+          hasZ: zm === 2 || zm === 3,
+          hasM: zm === 1 || zm === 3,
+        });
+        return `${head.slice(0, -1)},"geometry":${f.geometry ?? 'null'}}`;
+      });
+      const text =
+        JSON.stringify({
+          asOf: asOf.toISOString(),
+          syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
+          coordinateSystem: 'EPSG:4326',
+          decimals: 15,
+          simplified: false,
+        }).slice(0, -1) + `,"shapes":[${shapes.join(',')}]}`;
+      // Sent as a file of type application/json, so the text goes out exactly as built and is never read as a page.
+      // A reader who never finishes would hold the place for good: the response is cut after a while, which closes it and frees the place.
+      workDone = true;
+      if (closed) free();
+      else {
+        holdTimer = setTimeout(() => res.destroy(), ROW_SHAPES_HOLD_MS);
+        holdTimer.unref();
+      }
+      return new StreamableFile(Buffer.from(text, 'utf8'), { type: 'application/json' });
+    } catch (err) {
+      // No answer is being held after an error, so the place is freed at once.
+      workDone = true;
+      free();
+      throw err;
+    }
   }
 
   /**
@@ -3028,6 +3135,15 @@ function exportFilenameStem(
  * codepath; takes the minimal layer shape the assertV3Layer helper
  * surfaces.
  */
+/** The most rows one call of the shape route names. */
+const ROW_SHAPES_MAX = 100;
+/** Row shape reads that run at once on one server, and (separately) one per person. */
+const ROW_SHAPES_MAX_CONCURRENT = 2;
+/** The longest an answer may take to be read out before the response is cut, so a reader that stalls cannot keep a place. */
+const ROW_SHAPES_HOLD_MS = 5 * 60_000;
+let shapesRunning = 0;
+const shapesUsers = new Set<string>();
+
 const GEOJSON_GEOMETRY_TYPES = new Set([
   'Point',
   'MultiPoint',
