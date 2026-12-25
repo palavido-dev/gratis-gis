@@ -235,7 +235,7 @@ public class VerifyCoreTests
         var rep = RowComparison.Compare(src, por, false, Same, Known);
         Assert.Equal(3, rep.Matched);
         Assert.True(rep.AllMatch);
-        Assert.Equal("3 of 3 rows match.", rep.Lines()[0]);
+        Assert.Equal("3 of 3 rows match exactly.", rep.Lines()[0]);
     }
 
     [Fact]
@@ -351,6 +351,47 @@ public class VerifyCoreTests
         Assert.NotEqual(m, SourceMarkers.FromRows(oneShape));
         Assert.NotEqual(m, SourceMarkers.FromRows(oneFewer));
         Assert.StartsWith("2:", m);
+    }
+
+
+    [Fact]
+    public void A_portal_version_that_was_not_given_is_unknown_and_blocks_all_match_like_an_unknown_source_marker()
+    {
+        var rows = new[] { R("a", H("1")) };
+        foreach (var v in new[] { new PortalVersions(null, null), new PortalVersions(7, null), new PortalVersions(null, 7) })
+        {
+            var rep = RowComparison.Compare(rows, rows, false, v, Known);
+            Assert.False(rep.AllMatch);
+            Assert.True(rep.PortalVersionUnknown);
+            Assert.False(rep.PortalChanged);
+            Assert.Contains(rep.Lines(), l => l.StartsWith("GratisGIS did not give the layer's version"));
+        }
+    }
+
+    [Fact]
+    public void The_report_always_says_an_edit_made_and_undone_meanwhile_is_not_seen_and_the_person_is_asked_not_to_edit()
+    {
+        var rows = new[] { R("a", H("1")) };
+        var rep = RowComparison.Compare(rows, rows, false, Same, Known);
+        Assert.True(rep.AllMatch);
+        Assert.Equal("An edit that was made and undone while the check ran is not seen.", rep.Lines()[^1]);
+        Assert.Contains("do not edit", ComparisonReport.AskNoEdits);
+    }
+
+    [Fact]
+    public void A_latest_edit_date_read_before_and_after_catches_a_change_the_digest_cannot_and_half_given_is_unknown()
+    {
+        var rows = new[] { R("a", H("1")) };
+        var t = new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero);
+        Assert.True(RowComparison.Compare(rows, rows, false, Same, new SourceMarkers("m", "m", t, t)).AllMatch);
+        var moved = RowComparison.Compare(rows, rows, false, Same, new SourceMarkers("m", "m", t, t.AddMinutes(5)));
+        Assert.False(moved.AllMatch);
+        Assert.True(moved.SourceChanged);
+        var half = RowComparison.Compare(rows, rows, false, Same, new SourceMarkers("m", "m", t, null));
+        Assert.False(half.AllMatch);
+        Assert.True(half.SourceChangeUnknown);
+        // A layer that offers no edit date at all (both null) relies on the digest alone.
+        Assert.True(RowComparison.Compare(rows, rows, false, Same, new SourceMarkers("m", "m", null, null)).AllMatch);
     }
 
     // ---- M4 and M5: a source value that cannot be hashed is never "no value"
