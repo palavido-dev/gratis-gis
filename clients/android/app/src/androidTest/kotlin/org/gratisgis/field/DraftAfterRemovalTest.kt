@@ -71,25 +71,28 @@ class DraftAfterRemovalTest {
   }
 
   @Test
-  fun aDraftSavedAfterTheRemovalCanBeFoundAndResumedWhileRemoved() {
+  fun aDraftSavedAfterTheRemovalSaysItNeedsTheDownloadAndIsKept() {
     saveDraftWhileRemoved()
     flow.reopenCollectionPage()
     Screenshots.captureScreen("draft-after-removal-page")
     flow.waitFor(what = "the draft listed on the removed collection's page") { flow.hasTag("collection.draft") }
-    flow.openDraft("the draft's form") { flow.hasTag("capture.form") }
-    Screenshots.captureScreen("draft-after-removal-resumed")
-    assertTrue("the form opened from the draft", flow.hasTag("capture.form"))
+    flow.tap("collection.draft")
+    flow.waitForTag("draft.download.dialog")
+    Screenshots.captureScreen("draft-after-removal-dialog")
+    // Offline, there is nothing to offer but the reason; the draft stays.
+    assertFalse(flow.hasTag("draft.download.confirm"))
+    flow.tap("draft.download.dismiss")
+    assertEquals(1, drafts().size)
   }
 
   @Test
-  fun aDraftSavedAfterTheRemovalCanBeResumedAfterDownloadingAgain() {
+  fun aDraftSavedAfterTheRemovalOpensAfterDownloadingAgain() {
     saveDraftWhileRemoved()
     flow.goOnline()
     flow.reopenCollectionPage()
     flow.download()
     flow.bindForm(FieldFlow.NO_PHOTO_FORM)
     flow.waitFor(what = "the draft still there") { drafts().size == 1 }
-    flow.reopenCollectionPage()
     flow.waitFor(what = "the draft listed after downloading again") { flow.hasTag("collection.draft") }
     flow.openDraft("the draft's form") { flow.hasTag("capture.form") }
     Screenshots.captureScreen("draft-after-removal-redownloaded")
@@ -109,7 +112,7 @@ class DraftAfterRemovalTest {
     val removed = runBlocking(Dispatchers.IO) { CollectionRemoval(app.db, app.blobStore).preview(scope, collectionId) }
     assertEquals("the kept edit counts with the drafts while removed", 1, removed.drafts)
     flow.goOnline()
-    flow.reopenCollectionPage()
+    // The removal leaves the page on screen, so the download starts from it.
     flow.download()
     val again = runBlocking(Dispatchers.IO) { CollectionRemoval(app.db, app.blobStore).preview(scope, collectionId) }
     assertEquals("and after downloading again", 1, again.drafts)

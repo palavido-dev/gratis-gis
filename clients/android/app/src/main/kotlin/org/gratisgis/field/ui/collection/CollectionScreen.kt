@@ -19,6 +19,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import org.gratisgis.field.ui.DiscardDraftDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -99,6 +102,8 @@ fun CollectionScreen(
     downloaded -> stringResource(R.string.collection_downloaded, stamp(s.downloadedAt), s.layers.size, s.featureCount)
     else -> stringResource(R.string.collection_not_downloaded)
   }
+  // A draft whose collection is no longer on the phone cannot open its form: say why and offer the download (the draft stays).
+  var draftToDownload by remember { mutableStateOf<org.gratisgis.field.core.database.DraftEntity?>(null) }
   val page = CollectionPageState(
     title = s.collection.title,
     description = s.collection.description,
@@ -135,6 +140,13 @@ fun CollectionScreen(
     download = { if (!downloaded && online && s.hasMap) onOpenDownloadArea() else askNotifications { viewModel.download() } },
     remove = viewModel::askRemove,
   )
+  draftToDownload?.let {
+    org.gratisgis.field.ui.DraftNeedsDownloadDialog(
+      online = online,
+      onDownload = { draftToDownload = null; actions.download() },
+      onDismiss = { draftToDownload = null },
+    )
+  }
   CollectionPageContent(page, actions, modifier) {
     if (s.drafts.isNotEmpty()) {
       Text(
@@ -146,7 +158,11 @@ fun CollectionScreen(
         val layerLabel = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.label
           ?: stringResource(R.string.collection_draft_unknown_layer)
         Card(
-          onClick = { if (d.geometryJson != null) (onPreviewDraft ?: onResumeDraft)(d) else onResumeDraft(d) },
+          onClick = {
+            val layerHere = d.dataLayerId == null || d.layerKey == null || s.layers.any { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }
+            if (!layerHere) draftToDownload = d
+            else if (d.geometryJson != null) (onPreviewDraft ?: onResumeDraft)(d) else onResumeDraft(d)
+          },
           modifier = Modifier.fillMaxWidth().testTag("collection.draft"),
         ) {
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -137,3 +137,29 @@ fun ParentChoiceDialog(
     modifier = Modifier.testTag("parentChoice.dialog"),
   )
 }
+
+/**
+ * A draft whose collection was taken off this phone cannot open its form (the layers and form are gone). The draft is
+ * kept; this says why, and offers the download that brings it back.
+ */
+@Composable
+fun DraftNeedsDownloadDialog(online: Boolean, onDownload: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.draft_needs_download_title)) },
+    text = { Text(stringResource(if (online) R.string.draft_needs_download_body else R.string.draft_needs_download_offline)) },
+    confirmButton = {
+      if (online) {
+        TextButton(onClick = onDownload, modifier = Modifier.testTag("draft.download.confirm")) {
+          Text(stringResource(R.string.draft_needs_download_action))
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss, modifier = Modifier.testTag("draft.download.dismiss")) {
+        Text(stringResource(R.string.dialog_cancel))
+      }
+    },
+    modifier = Modifier.testTag("draft.download.dialog"),
+  )
+}
