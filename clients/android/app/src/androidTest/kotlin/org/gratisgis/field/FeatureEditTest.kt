@@ -251,7 +251,10 @@ class FeatureEditTest {
     flow.tap("feature.edit")
     flow.waitForTag("feature.edit.form")
     flow.takePhoto("_attachments")
-    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    // The draft can be written before the photo's file record is, so wait for both before the app is closed.
+    flow.waitFor(what = "the draft kept on the phone, with its photo") {
+      drafts().isNotEmpty() && runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isNotEmpty()
+    }
     scenario?.close()
     scenario = null
     return FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", drafts().single().id.substringAfterLast('/'))
