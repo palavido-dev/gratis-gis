@@ -142,6 +142,24 @@ describe('the row shapes route', () => {
     ok.close();
   });
 
+  it('keeps the place while the query still runs after the caller has dropped', async () => {
+    const slow = make({}, []);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    (slow.c as unknown as { v3: { readShapes: unknown } }).v3.readShapes = jest.fn(async () => { await held; return []; });
+    const r1 = fakeRes();
+    const first = slow.c.rowShapes(user, 'item', 'lyr', ID1, undefined, r1.res);
+    await new Promise((r) => setTimeout(r, 5));
+    r1.close();   // the caller has gone, the query has not finished
+    await expect(slow.c.rowShapes(user, 'item', 'lyr', ID1, undefined, fakeRes().res)).rejects.toMatchObject({ status: 429 });
+    release();
+    await first;
+    // Finished and already closed: the place is free now.
+    const r2 = fakeRes();
+    await expect(slow.c.rowShapes(user, 'item', 'lyr', ID1, undefined, r2.res)).resolves.toBeInstanceOf(StreamableFile);
+    r2.close();
+  });
+
   it('cuts a response that is never read out, so it cannot keep a place for good', async () => {
     jest.useFakeTimers();
     try {
@@ -149,7 +167,7 @@ describe('the row shapes route', () => {
       const r = fakeRes();
       await c.rowShapes(user, 'item', 'lyr', ID1, undefined, r.res);
       expect(r.out.destroyed).toBe(false);
-      jest.advanceTimersByTime(61_000);
+      jest.advanceTimersByTime(301_000);
       expect(r.out.destroyed).toBe(true);
       const again = fakeRes();
       await expect(c.rowShapes(user, 'item', 'lyr', ID1, undefined, again.res)).resolves.toBeInstanceOf(StreamableFile);

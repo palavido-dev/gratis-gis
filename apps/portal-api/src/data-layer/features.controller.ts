@@ -1189,15 +1189,21 @@ export class DataLayerFeaturesController {
     shapesRunning++;
     shapesUsers.add(user.id);
     let freed = false;
+    let workDone = false;
+    let closed = false;
     let holdTimer: NodeJS.Timeout | undefined;
-    const release = (): void => {
+    const free = (): void => {
       if (freed) return;
       freed = true;
       if (holdTimer) clearTimeout(holdTimer);
       shapesUsers.delete(user.id);
       shapesRunning--;
     };
-    res.once('close', release);
+    // The place is freed only when the work has finished AND the response has closed, so a caller who drops during the query cannot start another while it still runs.
+    res.once('close', () => {
+      closed = true;
+      if (workDone) free();
+    });
     try {
       const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
       const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
@@ -1228,11 +1234,17 @@ export class DataLayerFeaturesController {
         }).slice(0, -1) + `,"shapes":[${shapes.join(',')}]}`;
       // Sent as a file of type application/json, so the text goes out exactly as built and is never read as a page.
       // A reader who never finishes would hold the place for good: the response is cut after a while, which closes it and frees the place.
-      holdTimer = setTimeout(() => res.destroy(), ROW_SHAPES_HOLD_MS);
-      holdTimer.unref();
+      workDone = true;
+      if (closed) free();
+      else {
+        holdTimer = setTimeout(() => res.destroy(), ROW_SHAPES_HOLD_MS);
+        holdTimer.unref();
+      }
       return new StreamableFile(Buffer.from(text, 'utf8'), { type: 'application/json' });
     } catch (err) {
-      release();
+      // No answer is being held after an error, so the place is freed at once.
+      workDone = true;
+      free();
       throw err;
     }
   }
@@ -3128,7 +3140,7 @@ const ROW_SHAPES_MAX = 100;
 /** Row shape reads that run at once on one server, and (separately) one per person. */
 const ROW_SHAPES_MAX_CONCURRENT = 2;
 /** The longest an answer may take to be read out before the response is cut, so a reader that stalls cannot keep a place. */
-const ROW_SHAPES_HOLD_MS = 60_000;
+const ROW_SHAPES_HOLD_MS = 5 * 60_000;
 let shapesRunning = 0;
 const shapesUsers = new Set<string>();
 
