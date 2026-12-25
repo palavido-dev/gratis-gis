@@ -15,6 +15,7 @@ public class ShapeFallbackTests
 
     private sealed class Reader : IShapeReader
     {
+        public ShapeReaderFacts Facts { get; set; } = new(false, false, "EPSG:4326", "none");
         public readonly Dictionary<string, ShapeRead> Shapes = new();
         public readonly List<string> Asked = new();
         public Exception? Fail;
@@ -76,7 +77,7 @@ public class ShapeFallbackTests
         var src = new Reader(); var por = new Reader();
         src.Shapes["a"] = new ShapeRead(Pt(0, 0)); por.Shapes["a"] = new ShapeRead(Pt(0.004, 0));
         src.Shapes["b"] = new ShapeRead(Pt(0, 0)); por.Shapes["b"] = new ShapeRead(Pt(0.5, 0));
-        var r = await new ShapeFallback(src, por, M, 0.01).CheckAsync(new[] { "b", "a" }, default);
+        var r = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "b", "a" }, default);
         Assert.Equal(ShapeOutcome.WithinTolerance, r["a"].Outcome);
         Assert.Equal(ShapeOutcome.Different, r["b"].Outcome);
         Assert.Equal(new[] { "a", "b" }, src.Asked);   // in id order, so a run is repeatable
@@ -88,14 +89,14 @@ public class ShapeFallbackTests
         var src = new Reader(); var por = new Reader();
         src.Shapes["a"] = new ShapeRead(null, "the row has no shape"); por.Shapes["a"] = new ShapeRead(Pt(0, 0));
         src.Shapes["b"] = new ShapeRead(Pt(0, 0)); por.Shapes["b"] = new ShapeRead(null, "the shape has Z or M values, which are not compared");
-        var r = await new ShapeFallback(src, por, M, 0.01).CheckAsync(new[] { "a", "b" }, default);
+        var r = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a", "b" }, default);
         Assert.Equal(ShapeOutcome.CannotCompare, r["a"].Outcome);
         Assert.Contains("the source", r["a"].Why);
         Assert.Contains("GratisGIS", r["b"].Why);
         Assert.Contains("Z or M", r["b"].Why);
 
         src.Fail = new InvalidOperationException("the export is closed");
-        var failed = await new ShapeFallback(src, por, M, 0.01).CheckAsync(new[] { "a" }, default);
+        var failed = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a" }, default);
         Assert.Equal(ShapeOutcome.CannotCompare, failed["a"].Outcome);
         Assert.Contains("the export is closed", failed["a"].Why);
     }
@@ -106,9 +107,9 @@ public class ShapeFallbackTests
         var src = new Reader(); var por = new Reader();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ShapeFallback(src, por, M, 0.01).CheckAsync(new[] { "a" }, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a" }, cts.Token));
         src.Fail = new OperationCanceledException();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ShapeFallback(src, por, M, 0.01).CheckAsync(new[] { "a" }, default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a" }, default));
     }
 
     [Fact]
@@ -116,7 +117,7 @@ public class ShapeFallbackTests
     {
         var src = new Reader(); var por = new Reader();
         foreach (var id in new[] { "a", "b", "c" }) { src.Shapes[id] = new ShapeRead(Pt(0, 0)); por.Shapes[id] = new ShapeRead(Pt(0, 0)); }
-        var fallback = new ShapeFallback(src, por, M, 0.01, maxRows: 2);
+        var fallback = new ShapeFallback(src, por, M, 0.01, "none", maxRows: 2);
         var results = await fallback.CheckAsync(new[] { "a", "b", "c" }, default);
         Assert.Equal(2, results.Count);
         Assert.Equal(2, src.Asked.Count);
@@ -129,6 +130,91 @@ public class ShapeFallbackTests
         Assert.Equal(new[] { "c" }, done.ShapeToCheck);
         Assert.Equal(2, done.MatchedWithinTolerance);
         Assert.False(done.AllMatch);
+    }
+
+    // ==== what the readers must state ====
+
+    private static (Reader Src, Reader Por) Pair()
+    {
+        var src = new Reader(); var por = new Reader();
+        src.Shapes["a"] = new ShapeRead(Pt(0, 0)); por.Shapes["a"] = new ShapeRead(Pt(0, 0));
+        return (src, por);
+    }
+
+    [Theory]
+    [InlineData(null, false, "EPSG:4326", "none")]       // does not say about Z
+    [InlineData(true, false, "EPSG:4326", "none")]       // has Z
+    [InlineData(false, null, "EPSG:4326", "none")]       // does not say about M
+    [InlineData(false, true, "EPSG:4326", "none")]       // has M
+    [InlineData(false, false, null, "none")]             // no coordinate system
+    [InlineData(false, false, " ", "none")]
+    [InlineData(false, false, "EPSG:4269", "none")]      // another coordinate system than the portal
+    [InlineData(false, false, "EPSG:4326", null)]        // no transformation named
+    [InlineData(false, false, "EPSG:4326", "NAD_1983_To_WGS_1984_5")]   // not the one the export used
+    public async Task A_source_reader_that_does_not_state_its_facts_or_states_the_wrong_ones_blocks_every_row(bool? z, bool? m, string? crs, string? transformation)
+    {
+        var (src, por) = Pair();
+        src.Facts = new ShapeReaderFacts(z, m, crs, transformation);
+        var r = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a" }, default);
+        Assert.Equal(ShapeOutcome.CannotCompare, r["a"].Outcome);
+        Assert.Contains("not compared because", r["a"].Why);
+        Assert.Empty(src.Asked);   // nothing was read
+    }
+
+    [Fact]
+    public async Task A_portal_reader_that_does_not_state_its_facts_blocks_every_row_and_stated_facts_let_the_rows_through()
+    {
+        var (src, por) = Pair();
+        por.Facts = new ShapeReaderFacts(null, false, "EPSG:4326", "none");
+        var blocked = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { "a" }, default);
+        Assert.Equal(ShapeOutcome.CannotCompare, blocked["a"].Outcome);
+
+        por.Facts = ShapeGeoJson.PortalFacts;
+        src.Facts = new ShapeReaderFacts(false, false, "epsg:4326", "NAD_1983_To_WGS_1984_5");
+        var ok = await new ShapeFallback(src, por, M, 0.01, "NAD_1983_To_WGS_1984_5").CheckAsync(new[] { "a" }, default);
+        Assert.Equal(ShapeOutcome.WithinTolerance, ok["a"].Outcome);
+    }
+
+    [Fact]
+    public void A_single_point_and_a_one_point_multipoint_are_not_the_same_kind_and_never_pair()
+    {
+        var pt = ShapeGeoJson.Parse(J("{\"type\":\"Point\",\"coordinates\":[1,2]}")).Shape!;
+        var multi = ShapeGeoJson.Parse(J("{\"type\":\"MultiPoint\",\"coordinates\":[[1,2]]}")).Shape!;
+        Assert.Equal(1, pt.Kind);
+        Assert.Equal(4, multi.Kind);
+        Assert.Equal(ShapeOutcome.Different, ShapeCompare.Compare(pt, multi, M, 0.01).Outcome);
+    }
+
+    // ==== text from outside ====
+
+    [Fact]
+    public void Text_from_outside_has_no_control_characters_and_is_cut_to_length()
+    {
+        Assert.Equal("a b c", ReportText.Clean("a\r\nb\t\u001b[31m c".Replace("\u001b[31m", "")));
+        Assert.Equal("", ReportText.Clean(null));
+        var cut = ReportText.Clean(new string('x', 500));
+        Assert.Equal(200, cut.Length);
+        Assert.EndsWith("...", cut);
+        Assert.Equal("ab", ReportText.Clean("ab  \u0000 "));
+    }
+
+    [Fact]
+    public async Task A_row_id_or_a_reader_message_with_control_characters_or_a_long_text_is_cleaned_in_the_report()
+    {
+        var (src, por) = Pair();
+        src.Fail = new InvalidOperationException("cannot open C:\\data\\x.gdb\nline two\u0007" + new string('y', 400));
+        var evil = "id\nFAKE LINE\u001b" + new string('z', 300);
+        var results = await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(new[] { evil }, default);
+        var rep = RowComparison.Compare(
+            new[] { new RowHashPair(evil, H('1'), H('a')) }, new[] { new RowHashPair(evil, H('1'), H('x')) },
+            false, new PortalVersions(1, 1), new SourceMarkers("m", "m"));
+        var done = ShapeCheck.Apply(rep, results);
+        var line = Assert.Single(done.RowLines());
+        Assert.DoesNotContain('\n', line);
+        Assert.DoesNotContain('\u001b', line);
+        Assert.DoesNotContain('\u0007', line);
+        Assert.True(line.Length <= 200);
+        Assert.StartsWith("Row id fake line", line);   // row ids are lower cased when they are normalized
     }
 
     // ==== the report of rows that do not match ====
@@ -170,7 +256,7 @@ public class ShapeFallbackTests
             new[] { new RowHashPair("a", H('1'), H('a')), new RowHashPair("b", H('1'), H('a')) },
             new[] { new RowHashPair("a", H('1'), H('x')), new RowHashPair("b", H('1'), H('x')) },
             false, new PortalVersions(1, 1), new SourceMarkers("m", "m"));
-        var done = ShapeCheck.Apply(rep, await new ShapeFallback(src, por, M, 0.01).CheckAsync(rep.ShapeToCheck, default));
+        var done = ShapeCheck.Apply(rep, await new ShapeFallback(src, por, M, 0.01, "none").CheckAsync(rep.ShapeToCheck, default));
         var lines = done.RowLines();
         Assert.Contains(lines, l => l.StartsWith("Row a: its shape differs") && l.Contains("50.0 cm"));
         Assert.Contains(lines, l => l.StartsWith("Row b: its shape cannot be compared") && l.Contains("the source"));

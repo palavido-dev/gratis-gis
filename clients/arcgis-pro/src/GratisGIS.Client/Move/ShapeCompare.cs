@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 namespace GratisGIS.Client.Move;
 
-/// <summary>A shape as plain numbers: its kind (1 points, 2 lines, 3 polygons) and its parts, each a list of rings (a path for a line, one vertex for a point), each a list of vertices. In source units.</summary>
+/// <summary>A shape as plain numbers: its kind (1 a single point, 2 lines, 3 polygons, 4 a multipoint, even of one point) and its parts, each a list of rings (a path for a line, one vertex for a point), each a list of vertices. In source units.</summary>
 public sealed record ShapeParts(int Kind, IReadOnlyList<IReadOnlyList<IReadOnlyList<(double X, double Y)>>> Parts);
 
 public enum ShapeOutcome { WithinTolerance, Different, CannotCompare }

@@ -143,7 +143,7 @@ public sealed record ComparisonReport(
         all.AddRange(ExtraOnPortal.Select(i => (i, "it is in GratisGIS and not in the source")));
         all.AddRange(CannotCompare.Select(i => (i, "it cannot be compared")));
         all.AddRange(ShapeToCheck.Select(i => (i, "its values match and its shape was not checked vertex by vertex")));
-        var lines = all.Take(RowsShown).Select(x => $"Row {x.Id}: {(Reasons.TryGetValue(x.Id, out var why) ? why : x.Default)}.").ToList();
+        var lines = all.Take(RowsShown).Select(x => ReportText.Clean($"Row {ReportText.Clean(x.Id, ReportText.IdMax)}: {(Reasons.TryGetValue(x.Id, out var why) ? why : x.Default)}.")).ToList();
         if (all.Count > RowsShown) lines.Add($"And {all.Count - RowsShown} more rows.");
         return lines;
     }
