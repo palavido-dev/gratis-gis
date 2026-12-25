@@ -342,6 +342,8 @@ public static class RowHash
     private sealed class ParsedGeom
     {
         public int Kind = 1;
+        /// <summary>True when any part carried a Z or M ordinate. The hash drops them (spec section 6).</summary>
+        public bool HasZOrM;
         public List<Vertex> Points = new();
         public List<List<Vertex>> Lines = new();
         public List<List<List<Vertex>>> Polygons = new();
@@ -389,6 +391,7 @@ public static class RowHash
                 var type = (int)((rawType & 0x0fffffffu) % 1000);
                 if (hasSrid) r.U32(le);
                 var dims = 2 + (hasZ ? 1 : 0) + (hasM ? 1 : 0);
+                if (hasZ || hasM) output.HasZOrM = true;
                 Vertex ReadVertex()
                 {
                     var x = r.F64(le);
@@ -516,6 +519,8 @@ public static class RowHash
     internal static byte[] CanonicalRing(byte role, IReadOnlyList<(long X, long Y)> closed)
     {
         var vs = closed.ToList();
+        // A ring with no vertices has nothing to turn or rotate; the server writes its role and a count of zero.
+        if (vs.Count == 0) return RingBytes(role, vs);
         if (vs.Count > 1 && CmpVertex(vs[0], vs[^1]) == 0) vs.RemoveAt(vs.Count - 1);
         if (SignedArea2(vs) < 0) vs.Reverse();
         var min = vs[0];
@@ -536,13 +541,17 @@ public static class RowHash
     /// feature has no shape. <paramref name="grid"/> is the export's grid; a layer with no geometry passes
     /// <c>hasGeometry: false</c> and gets the word "none".
     /// </summary>
-    public static GeomHash HashGeometry(byte[]? wkb, Grid? grid, bool hasGeometry = true)
+    /// <param name="allowZM">The hash drops Z and M, as the server does, so two shapes that differ only in Z or M have the same hash.
+    /// A caller that checks a copy passes false: a shape with Z or M is then refused here, so the check never says "matches" for it
+    /// and does not depend on another part having stopped such a layer.</param>
+    public static GeomHash HashGeometry(byte[]? wkb, Grid? grid, bool hasGeometry = true, bool allowZM = true)
     {
         if (!hasGeometry) return new GeomHash("none", null);
         if (wkb is null) return new GeomHash("null", null);
         if (grid is null || !(grid.Resolution > 0)) return new GeomHash(RowHashes.Refused, null);
         var g = ParseWkb(wkb);
         if (g is null) return new GeomHash(RowHashes.Refused, null);
+        if (!allowZM && g.HasZOrM) return new GeomHash(RowHashes.Refused, null);
         var parts = new List<byte[]>();
         if (g.Kind == 1)
         {
