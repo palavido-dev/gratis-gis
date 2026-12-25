@@ -100,7 +100,7 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
       const message = rule.message?.trim() || 'This value is not allowed';
       return [{
         ruleId: rule.id,
-        message: `${message} (the rule could not be checked: ${named} could not be found, more than one item has that name, or the layer's owner and the person who last changed its rules cannot both read all of it)`,
+        message: `${message} (the rule could not be checked: ${named} could not be found, more than one item has that name, or the layer's owner and the person who last changed its rules cannot both read all of it. The layer's owner can open the rules and save them again to fix this)`,
         severity: rule.severity ?? 'block',
       } as RuleFailure];
     });

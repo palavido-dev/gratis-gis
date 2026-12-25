@@ -3178,6 +3178,8 @@ export const ptBR: Partial<CatalogShape> = {
     structureTitle: 'Estrutura da camada',
     structureIntro:
       'Edite camadas, campos, domínios e restrições aqui. Salvar grava o esquema e inicia a importação do arquivo que você acabou de adicionar. Explorar as linhas continua na aba Dados.',
+    ruleSourceUnmatched:
+      "'{name}' não pôde ser associado a uma única tabela que você e o proprietário da camada possam ler. A regra que a lê não será executada até que isso seja possível. Se duas tabelas tiverem esse nome, renomeie uma.",
     renameNote:
       "Salvar renomeia {names}. Os valores passam para o novo nome, e os mapas, formulários, editores, aplicativos e geocodificadores que usam o nome antigo são atualizados. Feche antes outros editores abertos desses itens, ou um salvamento posterior pode restaurar o nome antigo.",
     renameDone:

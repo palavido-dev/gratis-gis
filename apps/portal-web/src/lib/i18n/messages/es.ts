@@ -3181,6 +3181,8 @@ export const es: Partial<CatalogShape> = {
     structureTitle: 'Estructura de la capa',
     structureIntro:
       'Edita aquí capas, campos, dominios y restricciones. Guardar almacena el esquema e inicia la importación del archivo que acabas de añadir. Explorar filas sigue en la pestaña Datos.',
+    ruleSourceUnmatched:
+      "«{name}» no se pudo asociar con una única tabla que puedan leer tanto tú como el propietario de la capa. La regla que la lee no se ejecutará hasta que sea posible. Si dos tablas comparten este nombre, cambia el nombre de una.",
     renameNote:
       "Al guardar se renombra {names}. Los valores pasan al nombre nuevo, y los mapas, formularios, editores, aplicaciones y geocodificadores que usan el nombre anterior se actualizan. Cierra antes otros editores abiertos de esos elementos, o un guardado posterior podría restaurar el nombre anterior.",
     renameDone:

@@ -3470,6 +3470,8 @@ export const en = {
     structureTitle: 'Layer structure',
     structureIntro:
       'Edit layers, fields, domains and constraints here. Saving stores the schema and starts a file import you just added. Browsing rows stays on the Data tab.',
+    ruleSourceUnmatched:
+      "'{name}' could not be matched to exactly one table that both you and the layer's owner can read. The rule that reads it will not run until it can. If two tables share this name, rename one.",
     renameNote:
       "Saving renames {names}. The values move to the new name, and the maps, forms, editors, apps and geocoders that use the old name are updated to follow. Close other open editors of those first, or a later save from them can put the old name back.",
     renameDone:

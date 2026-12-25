@@ -3193,6 +3193,8 @@ export const de: Partial<CatalogShape> = {
     structureTitle: 'Layer-Struktur',
     structureIntro:
       'Bearbeiten Sie hier Layer, Felder, Domänen und Einschränkungen. Speichern sichert das Schema und startet den Import der gerade hinzugefügten Datei. Zeilen bleiben auf dem Tab Daten.',
+    ruleSourceUnmatched:
+      "„{name}“ konnte keiner einzelnen Tabelle zugeordnet werden, die sowohl Sie als auch der Besitzer des Layers lesen können. Die Regel, die sie liest, läuft erst, wenn das möglich ist. Wenn zwei Tabellen denselben Namen haben, benennen Sie eine um.",
     renameNote:
       "Beim Speichern werden {names} umbenannt. Die Werte wandern zum neuen Namen, und Karten, Formulare, Editoren, Apps und Geocoder, die den alten Namen nutzen, werden angepasst. Schließen Sie zuvor andere offene Editoren dieser Elemente, sonst kann ein späteres Speichern den alten Namen zurückbringen.",
     renameDone:
