@@ -17,7 +17,11 @@ public enum Severity
 
 /// <param name="Code">Stable id, so the screen, the saved report and the tests refer to the same thing.</param>
 /// <param name="Fix">What the person can do about it, in a sentence. Null for Info.</param>
-public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null);
+public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null)
+{
+    /// <summary>Names this one finding inside a result: the code plus its own title and detail, which carry the field, domain or copy it is about. Accepting a warning is done by this key, never by the code alone, because one code is used for many findings.</summary>
+    public string Key => Code + "|" + Title + "|" + Detail;
+}
 
 /// <summary>
 /// What a read-only check of a feature class says about a move. Every check ends as passed (no finding, or an
@@ -28,12 +32,15 @@ public sealed class CheckResult
 {
     public required string Layer { get; init; }
     public IReadOnlyList<Finding> Findings { get; init; } = Array.Empty<Finding>();
-    public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity == Severity.Stop);
+    /// <summary>True only for a result that <see cref="MoveCheck.Evaluate"/> finished. A result built any other way never reads as ready.</summary>
+    public bool Complete { get; init; }
+    /// <summary>Every Stop, and any severity this code does not know: an unknown one never counts as clear.</summary>
+    public IEnumerable<Finding> Stops => Findings.Where(f => f.Severity is not (Severity.Warning or Severity.Info or Severity.NotChecked));
     public IEnumerable<Finding> Warnings => Findings.Where(f => f.Severity == Severity.Warning);
     public IEnumerable<Finding> Infos => Findings.Where(f => f.Severity == Severity.Info);
     public IEnumerable<Finding> NotChecked => Findings.Where(f => f.Severity == Severity.NotChecked);
     /// <summary>True only when nothing stops the copy and nothing was left unchecked. Warnings still have to be accepted one by one.</summary>
-    public bool Ready => !Stops.Any() && !NotChecked.Any();
+    public bool Ready => Complete && Findings.All(f => f.Severity is Severity.Warning or Severity.Info);
     /// <summary>The title of the screen: "Check Parcels before moving".</summary>
     public string Heading => $"Check {Layer} before moving";
     /// <summary>One line for the top of the screen.</summary>
@@ -41,6 +48,7 @@ public sealed class CheckResult
     {
         get
         {
+            if (!Complete) return "The check did not finish, so this layer is not ready to move.";
             var stops = Stops.Count();
             var open = NotChecked.Count();
             var openText = open == 1 ? "1 thing was not checked" : $"{open} things were not checked";
@@ -64,7 +72,7 @@ public static class MoveCheck
     {
         var list = new List<Finding>();
         Add(list, f);
-        return new CheckResult { Layer = f.Name, Findings = list };
+        return new CheckResult { Layer = f.Name, Findings = list, Complete = true };
     }
 
     private static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);

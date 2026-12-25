@@ -6,7 +6,7 @@ public sealed record FindingGroup(string Title, Severity Severity, IReadOnlyList
 
 /// <summary>
 /// The state behind the Check screen, with no Esri or WPF types. It holds one result and the warnings the person accepted
-/// by code. A new result (the person fixed something and looked again) clears every acceptance, because a warning that
+/// by the finding's own key. A new result (the person fixed something and looked again) clears every acceptance, because a warning that
 /// looks the same may now mean something else. Only a warning can be accepted; a stop or an unchecked item never can.
 /// </summary>
 public sealed class CheckScreen
@@ -19,15 +19,17 @@ public sealed class CheckScreen
     /// <summary>Show a new result. Acceptances from an earlier look are dropped.</summary>
     public void Show(CheckResult result)
     {
-        Result = result ?? throw new ArgumentNullException(nameof(result));
+        ArgumentNullException.ThrowIfNull(result);
+        // A copy, so changing the caller's list later cannot change what counts as ready.
+        Result = new CheckResult { Layer = result.Layer, Findings = result.Findings.ToArray(), Complete = result.Complete };
         _accepted.Clear();
     }
 
-    /// <summary>Accept or take back one warning. False when the code is not a warning on this result.</summary>
-    public bool SetAccepted(string code, bool accepted)
+    /// <summary>Accept or take back one warning, named by its <see cref="Finding.Key"/>. False when no such warning is on this result.</summary>
+    public bool SetAccepted(string key, bool accepted)
     {
-        if (Result?.Warnings.Any(w => w.Code == code) != true) return false;
-        if (accepted) _accepted.Add(code); else _accepted.Remove(code);
+        if (Result?.Warnings.Any(w => w.Key == key) != true) return false;
+        if (accepted) _accepted.Add(key); else _accepted.Remove(key);
         return true;
     }
 
@@ -35,11 +37,11 @@ public sealed class CheckScreen
     public bool AcceptAll()
     {
         if (Result is not { Ready: true }) return false;
-        foreach (var w in Result.Warnings) _accepted.Add(w.Code);
+        foreach (var w in Result.Warnings) _accepted.Add(w.Key);
         return true;
     }
 
-    public int WarningsLeft => Result is null ? 0 : Result.Warnings.Count(w => !_accepted.Contains(w.Code));
+    public int WarningsLeft => Result is null ? 0 : Result.Warnings.Count(w => !_accepted.Contains(w.Key));
 
     /// <summary>True when the copy may be offered from this result: ready, and every warning accepted.</summary>
     public bool ReadyToCopy => Result is { Ready: true } && WarningsLeft == 0;

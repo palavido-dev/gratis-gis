@@ -10,7 +10,7 @@ public class CopyScreenTests
     private static readonly MoveGate On = new(() => true);
     private static readonly IReadOnlySet<string> None = new HashSet<string>();
 
-    private static CheckResult Check(params Finding[] f) => new() { Layer = "Parcels", Findings = f };
+    private static CheckResult Check(params Finding[] f) => new() { Layer = "Parcels", Findings = f, Complete = true };
     private static Finding Stop() => new("s", Severity.Stop, "Two fields share a name", "d", "Rename one.");
     private static Finding Open() => new("n", Severity.NotChecked, "Attachments were not looked for", "d");
     private static Finding Warn(string code = "w1") => new(code, Severity.Warning, "Shapes are stored in WGS 84", "d", "Accept.");
@@ -41,7 +41,29 @@ public class CopyScreenTests
         Assert.Contains("not ready", CopyScreen.Buttons(In(check: Check(Open())), On).WhyNotStart);
         Assert.Contains("Accept the warning first", CopyScreen.Buttons(In(check: Check(Warn())), On).WhyNotStart);
         Assert.Contains("Accept the 2 warnings", CopyScreen.Buttons(In(check: Check(Warn("a"), Warn("b"))), On).WhyNotStart);
-        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new HashSet<string> { "w1" }), On).CanStart);
+        Assert.True(CopyScreen.Buttons(In(check: Check(Warn()), accepted: new HashSet<string> { Warn().Key }), On).CanStart);
+    }
+
+    [Fact]
+    public void Accepting_one_warning_does_not_accept_another_of_the_same_code()
+    {
+        var a = new Finding("pick-list-new", Severity.Warning, "A new pick list called Soil", "d", "f");
+        var b = new Finding("pick-list-new", Severity.Warning, "A new pick list called Zoning", "d", "f");
+        var c = Check(a, b);
+        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { a.Key }), On).CanStart);
+        Assert.True(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { a.Key, b.Key }), On).CanStart);
+        Assert.False(CopyScreen.Buttons(In(check: c, accepted: new HashSet<string> { "pick-list-new" }), On).CanStart);
+    }
+
+    [Fact]
+    public void An_unknown_severity_or_an_unfinished_check_holds_the_copy_back()
+    {
+        var odd = new Finding("future", (Severity)99, "A new kind of finding", "d", "Look at it.");
+        Assert.False(CopyScreen.Buttons(In(check: Check(odd)), On).CanStart);
+        var unfinished = new CheckResult { Layer = "Parcels" };
+        var b = CopyScreen.Buttons(In(check: unfinished), On);
+        Assert.False(b.CanStart);
+        Assert.Contains("did not finish", b.WhyNotStart);
     }
 
     [Fact]
