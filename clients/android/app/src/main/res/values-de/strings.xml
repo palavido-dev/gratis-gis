@@ -356,6 +356,7 @@
     <string name="link_not_available">Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen.</string>
     <string name="link_other_portal">Dieser Link gehört zu einem anderen Portal (%1$s). Melden Sie sich zuerst ab und öffnen Sie den Link dann erneut.</string>
     <string name="signin_scan">QR-Code scannen</string>
+    <string name="signin_local">Notfall-Anmeldung für Administratoren</string>
     <string name="link_bad_code">Dieser QR-Code ist kein GratisGIS-Sammlungslink.</string>
     <string name="tap_waiting_for_fix">Warte auf GPS-Position…</string>
     <string name="tap_fix_accuracy">GPS-Position, %1$d m</string>
@@ -430,6 +431,7 @@
     <string name="related_show_fewer">Weniger anzeigen</string>
     <string name="signin_see_collections">Melden Sie sich an, um die Sammlungen dieses Geräts zu sehen</string>
     <string name="error_session_expired">Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an.</string>
+    <string name="error_provider_only">Ihre Organisation verlangt die Anmeldung über ihren Identitätsanbieter, nicht mit einem Passwort. Melden Sie sich ab und erneut an. Ihre nicht gesendete Arbeit bleibt auf diesem Telefon.</string>
     <string name="error_not_allowed">Sie haben darauf keinen Zugriff.</string>
     <string name="error_not_found">Das Portal konnte das nicht finden.</string>
     <string name="error_server_busy">Das Portal ist ausgelastet oder nicht erreichbar. Versuchen Sie es gleich erneut.</string>

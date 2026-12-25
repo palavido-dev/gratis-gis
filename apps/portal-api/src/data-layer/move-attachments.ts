@@ -50,3 +50,26 @@ export const CLEAN_UP_PAGE_MAX = 1000;
 
 /** The largest stored file the server hashes when a sha256 is registered with it. */
 export const MOVE_HASH_MAX_BYTES = 25 * 1024 * 1024;
+
+/** One step of a layer's move history, as far as the clean-up needs it. */
+export interface MoveHistoryStep {
+  state: string;
+  from: string;
+  evidence?: { copyJobId?: string };
+}
+
+/**
+ * The copy jobs of the move in progress, whoever ran them. A move starts at the last copying step that came from
+ * nothing, abandoned or switched back. Files an earlier move uploaded are not part of this one: that copy has
+ * been live on the portal since, and people may rely on it. Only the move in progress may have files removed
+ * as stale or as its own orphans.
+ */
+export function currentMoveJobs(history: readonly MoveHistoryStep[], currentCopyJobId: string): Set<string> {
+  let start = 0;
+  history.forEach((step, i) => {
+    if (step.state === 'copying' && (step.from === 'none' || step.from === 'abandoned' || step.from === 'switchedBack')) start = i;
+  });
+  const jobs = new Set<string>([currentCopyJobId]);
+  for (const step of history.slice(start)) if (step.evidence?.copyJobId) jobs.add(step.evidence.copyJobId);
+  return jobs;
+}

@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -26,7 +26,11 @@ import { DataLayerAttachmentsService } from './attachments.service.js';
 import { CLEAN_UP_PAGE_MAX } from './move-attachments.js';
 
 class PageDto {
+  /** The run id the add-in's own copying step made (move-state). A call from any other run is refused. */
+  @IsString() @Length(1, 100) runId!: string;
   @IsUUID() copyJobId!: string;
+  /** From the first page's answer: the pages cover the files that existed then. Leave out on the first page. */
+  @IsOptional() @IsISO8601() until?: string;
   /** The last file id of the previous page, from its `nextCursor`. */
   @IsOptional() @IsUUID() after?: string;
   @IsOptional() @IsInt() @Min(1) @Max(CLEAN_UP_PAGE_MAX) limit?: number;
@@ -97,8 +101,9 @@ export class MoveAttachmentsController {
     @Body() dto: PageDto,
   ) {
     await this.assertAccess(user, itemId, layerId);
-    return this.attachments.moveCleanUpPlan(itemId, layerId, user.id, dto.copyJobId, {
+    return this.attachments.moveCleanUpPlan(itemId, layerId, user.id, dto.runId, dto.copyJobId, {
       ...(dto.after ? { after: dto.after } : {}),
+      ...(dto.until ? { until: new Date(dto.until) } : {}),
       limit: dto.limit ?? 500,
     });
   }
@@ -120,8 +125,9 @@ export class MoveAttachmentsController {
       itemId,
       layerId,
       user.id,
+      dto.runId,
       dto.copyJobId,
-      { ...(dto.after ? { after: dto.after } : {}), limit: dto.limit ?? 500 },
+      { ...(dto.after ? { after: dto.after } : {}), ...(dto.until ? { until: new Date(dto.until) } : {}), limit: dto.limit ?? 500 },
       { staleIds: dto.staleIds ?? [], agreeOwnFileIds: dto.agreeOwnFileIds ?? [] },
     );
   }
