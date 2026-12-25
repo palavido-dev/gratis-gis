@@ -29,6 +29,7 @@ import {
   validateObservation,
 } from '@gratis-gis/engine';
 import {
+  LOOSE_COMBINING_MARKS,
   LOOSE_FROM,
   LOOSE_TO,
   MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
@@ -762,7 +763,7 @@ function compileAttrFilter(
  * Carrefour with an accent are one value (#1735).
  */
 function looseSql(expr: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`lower(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}))`;
+  return Prisma.sql`lower(regexp_replace(replace(replace(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}), ${'\u00c6'}::text, ${'AE'}::text), ${'\u00e6'}::text, ${'ae'}::text), ${LOOSE_COMBINING_MARKS}::text, ${''}::text, ${'g'}::text))`;
 }
 
 /**
