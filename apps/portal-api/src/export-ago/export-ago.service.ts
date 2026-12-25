@@ -11,6 +11,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { EXPORT_AGO_MESSAGES, exportAgoMessage } from '@gratis-gis/shared-types';
 import { Prisma, type AgoExportJob } from '@prisma/client';
 
 import { AdminAuditService } from '../admin/admin-audit.service.js';
@@ -65,8 +66,7 @@ export const CONSENT_STATEMENT = [
 const HEARTBEAT_MS = 30_000;
 const RECLAIM_INTERVAL_MS = 60_000;
 const RECLAIM_AFTER_MS = 5 * 60_000;
-const STALE_MESSAGE =
-  'The export stopped before it finished (the server was interrupted). Sign in again and run it again: what was already sent is remembered.';
+const STALE_MESSAGE = EXPORT_AGO_MESSAGES.jobStale;
 
 /** ArcGIS privileges a run needs, by what is sent. */
 const PRIVILEGES: Record<ExportCategory, string[]> = {
@@ -450,7 +450,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       void runAsOrg(orgId, fn)
         .catch(async (e: unknown) => {
           this.log.error(`Export ${id} failed outside its handler: ${e instanceof Error ? e.message : String(e)}`);
-          await this.finish(orgId, id, 'failed', { errorMessage: 'The export could not run.' }).catch(() => undefined);
+          await this.finish(orgId, id, 'failed', { errorMessage: EXPORT_AGO_MESSAGES.jobCouldNotRun }).catch(() => undefined);
         })
         .finally(() => {
           this.running -= 1;
@@ -566,14 +566,14 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       if (Array.isArray(privileges)) {
         for (const cat of selection.categories) {
           for (const p of PRIVILEGES[cat]) {
-            if (!privileges.includes(p)) report.blockers.push(`The ArcGIS user "${job.targetUsername}" lacks the privilege ${p}, which sending ${cat.replace('_', ' ')} needs. Ask an ArcGIS administrator for a role that has it.`);
+            if (!privileges.includes(p)) report.blockers.push(exportAgoMessage('privilegeMissing', { user: job.targetUsername, privilege: p, what: cat.replace('_', ' ') }));
           }
         }
       } else {
-        report.warnings.push('ArcGIS did not list this user\'s privileges, so they were not checked. A run may stop at the first thing the user may not do.');
+        report.warnings.push(exportAgoMessage('privilegesUnlisted'));
       }
-      if (!client.serversReadable) report.warnings.push('ArcGIS did not list the servers it uses, so a run may refuse a service it creates on another server. This is usual on Enterprise portals set up with a separate hosting server; the run reports it if it happens.');
-      if (client.throttleWaits > 0) report.warnings.push('ArcGIS asked us to slow down during the check.');
+      if (!client.serversReadable) report.warnings.push(exportAgoMessage('serversUnlisted'));
+      if (client.throttleWaits > 0) report.warnings.push(exportAgoMessage('throttled'));
       await this.finish(orgId, id, 'planned', {
         plan: report as unknown as Prisma.InputJsonValue,
         done: report.layers.length + report.files.length + report.webMaps.length + report.groups.length,
@@ -584,7 +584,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (e) {
       const expired = e instanceof AgoTokenError;
       await this.finish(orgId, id, 'failed', {
-        errorMessage: expired ? 'The ArcGIS sign-in has expired. Sign in again.' : e instanceof Error ? e.message : 'The dry run failed.',
+        errorMessage: expired ? EXPORT_AGO_MESSAGES.jobSignInExpired : e instanceof Error ? e.message : EXPORT_AGO_MESSAGES.jobDryRunFailed,
       });
     } finally {
       clearInterval(heartbeat);
@@ -633,12 +633,12 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       const wasCancelled = await this.cancelled(id).catch(() => false);
       await this.finish(orgId, id, wasCancelled ? 'cancelled' : 'failed', {
         errorMessage: wasCancelled
-          ? 'Cancelled.'
+          ? EXPORT_AGO_MESSAGES.jobCancelled
           : expired
-            ? 'The ArcGIS sign-in expired part way. Sign in again and run it again: what was already sent is remembered and not sent twice.'
+            ? EXPORT_AGO_MESSAGES.jobSignInExpiredPartway
             : e instanceof Error
               ? e.message
-              : 'The export failed.',
+              : EXPORT_AGO_MESSAGES.jobFailed,
       });
     } finally {
       clearInterval(heartbeat);

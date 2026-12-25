@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { EXPORT_AGO_MESSAGES } from '@gratis-gis/shared-types';
 /**
  * #162 Phase 1: English reference catalog.
  *
@@ -6465,6 +6466,8 @@ export const en = {
       cancelled:
         'Cancelled',
     },
+    /** The sentences the server writes for the ArcGIS export (#958): one table, shared with the server. */
+    msg: EXPORT_AGO_MESSAGES,
   },
 
   /** Form designer + runtime (#162). */

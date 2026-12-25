@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Loader2, LogIn } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api-error';
+import type { StoredExportAgoMessage } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
+import { exportMessageText, jobErrorText } from './export-message';
 
 const BASE = '/api/portal/admin/export-ago';
 const CATEGORIES = ['feature_layers', 'files', 'web_maps', 'groups', 'sharing'] as const;
@@ -21,7 +23,7 @@ interface PlanEntry {
   itemId: string;
   title: string;
   status: string;
-  notes: string[];
+  notes: StoredExportAgoMessage[];
   layers?: Array<{ layerId: string; name: string; features: number; attachments: number }>;
   fileName?: string;
 }
@@ -31,19 +33,19 @@ interface Plan {
   layers: PlanEntry[];
   files: PlanEntry[];
   /** Absent on a plan made before web maps and groups could be sent. */
-  webMaps?: Array<{ itemId: string; title: string; layers: number; status: string; notes: string[] }>;
-  groups?: Array<{ groupId: string; title: string; status: string; notes: string[] }>;
-  sharing?: { org: number; groupShares: number; notes: string[] } | null;
-  notSent: Array<{ type: string; count: number; reason: string }>;
-  warnings: string[];
-  blockers: string[];
+  webMaps?: Array<{ itemId: string; title: string; layers: number; status: string; notes: StoredExportAgoMessage[] }>;
+  groups?: Array<{ groupId: string; title: string; status: string; notes: StoredExportAgoMessage[] }>;
+  sharing?: { org: number; groupShares: number; notes: StoredExportAgoMessage[] } | null;
+  notSent: Array<{ type: string; count: number; reason: StoredExportAgoMessage }>;
+  warnings: StoredExportAgoMessage[];
+  blockers: StoredExportAgoMessage[];
 }
 
 interface RunResult {
   sent: Array<{ title: string; features?: number; attachments?: number }>;
-  skipped: Array<{ title: string; reason: string }>;
+  skipped: Array<{ title: string; reason: StoredExportAgoMessage }>;
   failed: Array<{ title: string; error: string }>;
-  notes: string[];
+  notes: StoredExportAgoMessage[];
 }
 
 interface Job {
@@ -58,6 +60,13 @@ interface Job {
   currentItem: string | null;
   errorMessage: string | null;
   tokenExpiresAt: string | null;
+}
+
+/** An item type as people know it ("Tile layer"), or the stored name when it has no label. */
+function notSentTypeLabel(t: (key: string) => string, type: string): string {
+  const key = `newItemType.${type}.label`;
+  const label = t(key);
+  return label === key ? type : label;
 }
 
 const BUSY = ['planning', 'queued', 'running'];
@@ -242,7 +251,7 @@ export function ToAgoView() {
       {job.errorMessage && (
         <p className="flex items-start gap-1.5 text-sm text-danger">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          {job.errorMessage}
+          {jobErrorText(t, job.errorMessage)}
         </p>
       )}
       {busyNow && (
@@ -256,11 +265,11 @@ export function ToAgoView() {
       {plan && (
         <section className="rounded-lg border border-border bg-surface-1 p-4">
           <h2 className="text-sm font-semibold">{t('adminExportAgo.planHeading')}</h2>
-          {plan.blockers.map((b) => (
-            <p key={b} className="mt-2 text-sm text-danger">{b}</p>
+          {plan.blockers.map((b, i) => (
+            <p key={i} className="mt-2 text-sm text-danger">{exportMessageText(t, b)}</p>
           ))}
           {plan.warnings.map((w, i) => (
-            <p key={i} className="mt-2 text-sm text-warn">{w}</p>
+            <p key={i} className="mt-2 text-sm text-warn">{exportMessageText(t, w)}</p>
           ))}
           <table className="mt-3 w-full text-left text-sm">
             <tbody>
@@ -280,7 +289,7 @@ export function ToAgoView() {
                   <td className="py-1.5">
                     {statusLabel(e.status)}
                     {e.notes.map((n, i) => (
-                      <p key={i} className="text-xs text-muted">{n}</p>
+                      <p key={i} className="text-xs text-muted">{exportMessageText(t, n)}</p>
                     ))}
                   </td>
                 </tr>
@@ -291,7 +300,7 @@ export function ToAgoView() {
             <div className="mt-3 text-sm">
               <p>{t('adminExportAgo.sharingSummary', { org: plan.sharing.org, groups: plan.sharing.groupShares })}</p>
               {plan.sharing.notes.map((n, i) => (
-                <p key={i} className="text-xs text-muted">{n}</p>
+                <p key={i} className="text-xs text-muted">{exportMessageText(t, n)}</p>
               ))}
             </div>
           )}
@@ -300,7 +309,7 @@ export function ToAgoView() {
               <h3 className="text-xs font-medium text-muted">{t('adminExportAgo.notSentHeading')}</h3>
               <ul className="mt-1 text-sm text-muted">
                 {plan.notSent.map((n) => (
-                  <li key={n.type}>{n.type} × {n.count}: {n.reason}</li>
+                  <li key={n.type}>{notSentTypeLabel(t, n.type)} × {n.count}: {exportMessageText(t, n.reason)}</li>
                 ))}
               </ul>
             </div>
@@ -367,10 +376,10 @@ export function ToAgoView() {
             <p key={f.title} className="mt-1 text-sm text-danger">{f.title}: {f.error}</p>
           ))}
           {job.report.skipped.map((s) => (
-            <p key={s.title} className="mt-1 text-xs text-muted">{s.title}: {s.reason}</p>
+            <p key={s.title} className="mt-1 text-xs text-muted">{s.title}: {exportMessageText(t, s.reason)}</p>
           ))}
           {job.report.notes.map((n, i) => (
-            <p key={i} className="mt-1 text-xs text-muted">{n}</p>
+            <p key={i} className="mt-1 text-xs text-muted">{exportMessageText(t, n)}</p>
           ))}
         </section>
       )}
