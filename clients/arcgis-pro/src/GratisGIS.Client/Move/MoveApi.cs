@@ -4,7 +4,9 @@ using System.Text.Json;
 namespace GratisGIS.Client.Move;
 
 /// <summary>One recorded step of a move, as the portal keeps it.</summary>
-public sealed record MoveHistoryStep(MoveState State, string? At, string? ByName, string? Note);
+/// <param name="From">The state before this step, null for the layer's first step.</param>
+/// <param name="CopyJobId">The copy job the layer's copy point named at this step (copied, verified and switched steps).</param>
+public sealed record MoveHistoryStep(MoveState State, string? At, string? ByName, string? Note, MoveState? From = null, string? CopyJobId = null);
 
 /// <summary>Where a layer stands in a move. <see cref="State"/> is null for a layer nobody has moved.</summary>
 public sealed record MoveStateAnswer(MoveState? State, string? RunId, bool Incomplete, IReadOnlyList<MoveState> Next, IReadOnlyList<MoveHistoryStep> History)
@@ -21,7 +23,11 @@ public sealed record MoveStateAnswer(MoveState? State, string? RunId, bool Incom
             if (m.TryGetProperty("history", out var h) && h.ValueKind == JsonValueKind.Array)
                 foreach (var s in h.EnumerateArray())
                     if (MoveStates.Parse(Str(s, "state")) is { } st)
-                        history.Add(new MoveHistoryStep(st, Str(s, "at"), Str(s, "byName"), Str(s, "note")));
+                    {
+                        string? job = null;
+                        if (s.TryGetProperty("evidence", out var ev) && ev.ValueKind == JsonValueKind.Object) job = Str(ev, "copyJobId");
+                        history.Add(new MoveHistoryStep(st, Str(s, "at"), Str(s, "byName"), Str(s, "note"), Str(s, "from") is null or "none" ? null : MoveStates.Parse(Str(s, "from")), job));
+                    }
         }
         var next = new List<MoveState>();
         if (e.TryGetProperty("next", out var n) && n.ValueKind == JsonValueKind.Array)

@@ -280,7 +280,7 @@ public class CopyRunTests
     public async Task Photos_and_copied_errors_carry_the_run_id()
     {
         var p = new Portal(); var rig = new Rig(p);
-        var ex1 = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (run, ct) => throw new InvalidOperationException("photo 3 failed")));
+        var ex1 = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (run, job, ct) => throw new InvalidOperationException("photo 3 failed")));
         Assert.Equal(p.Run, ex1.RunId);
         Assert.Equal("photo 3 failed", ex1.Message);
 
@@ -341,7 +341,7 @@ public class CopyRunTests
     public async Task Crash_after_the_copy_finished_only_records_copied_without_a_new_upload_or_replace()
     {
         var p = new Portal(); var rig = new Rig(p);
-        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (run, ct) => throw new IOException("power")));
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (run, job, ct) => throw new IOException("power")));
         Assert.Equal("copying", p.State);
         var r = await rig.Runner().RunAsync(Req());
         Assert.Equal("copied", p.State);
@@ -355,7 +355,7 @@ public class CopyRunTests
     public async Task A_finished_copy_found_after_a_crash_still_has_to_pass_the_count_check()
     {
         var p = new Portal(); var rig = new Rig(p);
-        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (run, ct) => throw new IOException("power")));
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (run, job, ct) => throw new IOException("power")));
         p.Inserted = 8;
         var ex = await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req()));
         Assert.Contains("2 of 10 rows are missing", ex.Message);
@@ -406,8 +406,11 @@ public class CopyRunTests
     {
         var p = new Portal { JobWarning = "The data is in. Updating the layer's details didn't finish." };
         var rig = new Rig(p);
-        var r = await rig.Runner().RunAsync(Req(), null, (run, ct) => { p.Order.Add("photos"); return Task.CompletedTask; });
+        string? photoJob = null;
+        var r = await rig.Runner().RunAsync(Req(), null, (run, job, ct) => { p.Order.Add("photos"); photoJob = job; return Task.CompletedTask; });
         Assert.Equal(new[] { "step:copying", "upload", "copy", "photos", "step:copied" }, Steps(p));
+        // The photos step is given the copy job's own id, which every file of the copy is tagged with.
+        Assert.Equal(p.Jobs[0].Id, photoJob);
         Assert.Equal("The data is in. Updating the layer's details didn't finish.", r.Warning);
     }
 
@@ -538,7 +541,7 @@ public class CopyRunTests
     public async Task Another_account_on_the_same_computer_never_picks_up_a_run_and_a_portal_spelling_does_not_matter()
     {
         var p = new Portal(); var rig = new Rig(p);
-        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, j, c) => throw new IOException("power")));
         var other = new Rig(p, rig.Memory) { User = "u2" };
         await Assert.ThrowsAsync<CopyNoRecordException>(() => other.Runner().RunAsync(Req()));
         Assert.Equal(CopyRunner.NormalizePortal("https://Portal.Test/"), CopyRunner.NormalizePortal("https://portal.test"));
@@ -562,7 +565,7 @@ public class CopyRunTests
     public async Task The_same_export_after_a_crash_records_the_saved_point_and_count_not_the_new_ones()
     {
         var p = new Portal(); var rig = new Rig(p);
-        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, j, c) => throw new IOException("power")));
         // The caller asks again with a later point (and a different count), but the file is the same bytes.
         var r = await rig.Runner().RunAsync(Req(11, "SDE state 4800"));
         Assert.True(r.ContinuedEarlierExport);
@@ -574,7 +577,7 @@ public class CopyRunTests
     public async Task A_new_export_in_the_same_run_never_adopts_the_old_job_or_staged_file()
     {
         var p = new Portal(); var rig = new Rig(p);
-        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, j, c) => throw new IOException("power")));
         var runBefore = p.Run;
         var r = await rig.Runner().RunAsync(Req(10, "SDE state 4800", Sha2));
         Assert.False(r.ContinuedEarlierExport);
@@ -590,7 +593,7 @@ public class CopyRunTests
     public async Task A_crash_after_switching_to_a_new_export_never_goes_back_to_the_old_job()
     {
         var p = new Portal(); var rig = new Rig(p);
-        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, c) => throw new IOException("power")));
+        await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(), null, (r, j, c) => throw new IOException("power")));
         p.FailOnce = "copy";
         await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req(10, "SDE state 4800", Sha2)));
         Assert.Single(p.Jobs); // the new copy request never landed
@@ -623,7 +626,7 @@ public class CopyRunTests
         {
             var file = Path.Combine(dir, "x.gdb.zip"); File.WriteAllText(file, "abc");
             var p = new Portal(); var rig = new Rig(p);
-            await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req() with { FilePath = file, FileSha256 = null }, null, (r, c) => throw new IOException("power")));
+            await Assert.ThrowsAsync<CopyInterruptedException>(() => rig.Runner().RunAsync(Req() with { FilePath = file, FileSha256 = null }, null, (r, j, c) => throw new IOException("power")));
             Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", rig.Memory.Load(Key)!.Sha256);
         }
         finally { Directory.Delete(dir, true); }

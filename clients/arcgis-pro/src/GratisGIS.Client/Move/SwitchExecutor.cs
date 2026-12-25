@@ -110,7 +110,19 @@ public static class SwitchExecutor
         try { points = await actions.LayerPointsAtNewSource(none).ConfigureAwait(false); }
         catch (Exception) { points = false; }
         if (!points)
-            throw new SwitchRefusedException($"The layer in this map no longer points at {newSource}, so the retry was not made and nothing was recorded. Switch again if you still want to.");
+        {
+            // After a lost reply the portal may already hold the move, so "nothing was recorded" is only said when the portal confirms it.
+            var held = await AskAsync(actions, target).ConfigureAwait(false);
+            throw new SwitchRefusedException(held switch
+            {
+                PortalSwitchState.AtTarget =>
+                    $"The layer in this map no longer points at {newSource}, but the portal says the move was recorded. Switch the layer again, or switch it back, so the map and the portal agree.",
+                PortalSwitchState.NotAtTarget =>
+                    $"The layer in this map no longer points at {newSource}, so the retry was not made and nothing was recorded. Switch again if you still want to.",
+                _ =>
+                    $"The layer in this map no longer points at {newSource}, and the portal did not say whether it recorded the move. The retry was not made. Check the layer in the portal before switching again.",
+            });
+        }
         var state = await AskAsync(actions, target).ConfigureAwait(false);
         if (state == PortalSwitchState.AtTarget) return;
         if (state == PortalSwitchState.Unknown)

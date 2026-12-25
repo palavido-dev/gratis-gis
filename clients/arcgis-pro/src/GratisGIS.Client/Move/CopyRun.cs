@@ -91,9 +91,9 @@ public sealed class CopyRunner
         return null;
     }
 
-    /// <param name="afterCopy">Runs after the rows are in and the counts agree, before the copy is recorded as done: the photos go here.</param>
+    /// <param name="afterCopy">Runs after the rows are in and the counts agree, before the copy is recorded as done: the photos go here. It gets the run id and the copy job's id, which every file of the copy is tagged with.</param>
     public async Task<CopyRunResult> RunAsync(CopyRunRequest req, IProgress<(double Fraction, string Message)>? progress = null,
-        Func<string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default)
+        Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(req.SourcePoint))
             throw new ArgumentException("The copy needs the source point, taken before the export read anything.", nameof(req));
@@ -188,7 +188,7 @@ public sealed class CopyRunner
     }
 
     private async Task<CopyRunResult> ContinueAsync(CopyRunRequest req, string key, SavedRun run, bool repeat, bool resumed, bool continued,
-        IProgress<(double Fraction, string Message)>? progress, Func<string, CancellationToken, Task>? afterCopy, CancellationToken ct)
+        IProgress<(double Fraction, string Message)>? progress, Func<string, string, CancellationToken, Task>? afterCopy, CancellationToken ct)
     {
         // From here on only the run's own saved facts count: on a continued export they are the earlier ones.
         var count = run.SourceCount ?? req.SourceCount;
@@ -226,7 +226,7 @@ public sealed class CopyRunner
         if (CountProblem(count, run.StagedCount, job.InsertedFeatures) is { } problem)
             throw new CopyInterruptedException(run.RunId, problem + " Start the copy again to try once more.");
 
-        if (afterCopy is not null) await afterCopy(run.RunId, ct).ConfigureAwait(false);
+        if (afterCopy is not null) await afterCopy(run.RunId, job.Id, ct).ConfigureAwait(false);
         await _move.StepAsync(req.ItemId, req.LayerId, MoveState.Copied, MoveState.Copying, run.RunId, sourcePoint: point, ct: CancellationToken.None).ConfigureAwait(false);
         _memory.Clear(key);
         progress?.Report((1, "Copied"));
