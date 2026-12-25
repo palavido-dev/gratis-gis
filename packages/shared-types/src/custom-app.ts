@@ -1282,7 +1282,7 @@ export interface ChartWidgetConfig {
   selectionTarget?: {
     sourceId: string;
     field: string;
-    /** Defaults to 'equals-loose', which matches every spelling a merged bar counted. 'contains' suits a delimited summary column. */
+    /** Defaults to 'equals-loose' for a text field (matches every spelling a merged bar counted) and '==' for a number, date or yes/no field. 'contains' suits a delimited summary column. */
     op?: MapFilterOp;
   };
 }
