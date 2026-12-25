@@ -78,6 +78,10 @@ class FeatureEditTest {
   @After
   fun tearDown() {
     InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    // The writes the cleared models had queued are made before the next test starts, and the app-wide photo list,
+    // which the next test's models would watch, starts empty.
+    runBlocking { EditDrafts.settle() }
+    app.photoResults.photos.value.keys.toList().forEach { app.photoResults.clear(it) }
     portal.existingAttachments = 0
     scenario?.close()
     app.useLocationSource(null)
