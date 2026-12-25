@@ -20,7 +20,12 @@ public sealed record PhotoRequest(string ItemId, string LayerId, string RunId, s
 
 /// <param name="PersonalOrphansLeft">A person's own files on features that are gone from the source. They stay until the person has seen this list and agreed.</param>
 public sealed record PhotoResult(
-    int Uploaded, int AlreadyThere, IReadOnlyList<string> Notes, int StaleRemoved, int OrphansRemoved, IReadOnlyList<LedgerEntry> PersonalOrphansLeft);
+    int Uploaded, int AlreadyThere, IReadOnlyList<string> Notes, int StaleRemoved, int OrphansRemoved, IReadOnlyList<LedgerEntry> PersonalOrphansLeft)
+{
+    /// <summary>The run and copy job this photo step worked for. The move report requires them to be the copy's own.</summary>
+    public string? RunId { get; init; }
+    public string? CopyJobId { get; init; }
+}
 
 /// <summary>The attachments of the source cannot be copied safely. The messages name each record and file and say what to do. Nothing was sent or removed.</summary>
 public sealed class PhotosStoppedException(IReadOnlyList<string> messages) : Exception(string.Join(" ", messages))
@@ -134,7 +139,7 @@ public sealed class PhotoMover
         } while (after is not null);
 
         progress?.Report((1, "Files are across"));
-        return new PhotoResult(plan.Upload.Count, plan.AlreadyThere.Count, plan.Messages().Concat(skippedNotes).ToList(), staleRemoved, orphansRemoved, personalLeft);
+        return new PhotoResult(plan.Upload.Count, plan.AlreadyThere.Count, plan.Messages().Concat(skippedNotes).ToList(), staleRemoved, orphansRemoved, personalLeft) { RunId = req.RunId, CopyJobId = req.CopyJobId };
     }
 
     private async Task UploadOneAsync(PhotoRequest req, IAttachmentSource source, SourceAttachment f, CancellationToken ct)

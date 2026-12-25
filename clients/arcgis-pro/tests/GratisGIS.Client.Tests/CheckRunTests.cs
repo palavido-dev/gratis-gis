@@ -52,11 +52,29 @@ public class CheckRunTests
     private static RowHashClient SamePortal(long version = 5) => Portal(r => Q(r, "limit") == "0" ? Page(version, "", null) : Page(version, PortalRows(), null));
 
     [Fact]
+    public async Task The_outcome_carries_the_copy_it_was_run_for_and_the_portal_version_it_saw()
+    {
+        var src = new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } };
+        var tied = await new CheckRun(SamePortal(9)).RunAsync(src, Item, "l", Kinds, null, null, null, new CopyIdentity("run1", "job1"));
+        Assert.Equal("run1", tied.RunId);
+        Assert.Equal("job1", tied.CopyJobId);
+        Assert.Equal(9, tied.Report!.PortalVersion);
+        Assert.Equal(Kinds.Count, tied.Report.CheckedFieldCount);
+        Assert.False(tied.Report.HasShapes);
+        Assert.False(tied.Report.HasDateFields);
+        var bare = await new CheckRun(SamePortal(9)).RunAsync(new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } }, Item, "l", Kinds, null, null, null);
+        Assert.Null(bare.RunId);
+        var failed = await new CheckRun(SamePortal()).RunAsync(new FakeSource(), Item, "l", Kinds, null, null, null, new CopyIdentity("run1", "job1"));
+        Assert.Equal("run1", failed.RunId);
+    }
+
+    [Fact]
     public async Task An_unchanged_pair_with_an_unchanged_source_matches_and_the_source_is_read_twice()
     {
         var src = new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } };
         var outcome = await new CheckRun(SamePortal()).RunAsync(src, Item, "l", Kinds, null, null, null); var rep = outcome.Report!;
         Assert.True(rep.AllMatch);
+        Assert.False(string.IsNullOrEmpty(rep.SourceDigest));
         Assert.Equal(2, rep.Matched);
         Assert.Equal(2, src.ReadCount);
     }

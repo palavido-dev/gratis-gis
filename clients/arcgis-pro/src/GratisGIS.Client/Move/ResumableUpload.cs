@@ -125,6 +125,12 @@ public sealed class ResumableUploader
         _now = now ?? (() => DateTimeOffset.UtcNow);
     }
 
+    /// <summary>Calls the handler on the spot, in order. <see cref="Progress{T}"/> posts each report to the thread pool, so a "checking" report could arrive after the later upload reports and put old words on the screen. The caller's own IProgress decides how to reach its UI thread, as it does for every other report here.</summary>
+    private sealed class DirectProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
+    }
+
     private sealed record Started(string Handle, long Size, long PartSize, int PartCount);
 
     public async Task<StageResult> UploadAsync(string filePath, IProgress<UploadProgress>? progress = null, CancellationToken ct = default)
@@ -133,7 +139,7 @@ public sealed class ResumableUploader
         if (!info.Exists) throw new FileNotFoundException("The file to upload is not there.", filePath);
         // The file's own SHA-256 is part of the key, so a file rewritten under the same name, size and time never
         // continues an upload that holds parts of the older bytes. The portal checks the finished file against it too.
-        var sha = await Sha256Async(info.FullName, ct, progress is null ? null : new Progress<long>(n => progress.Report(new UploadProgress(n, info.Length, false, Checking: true)))).ConfigureAwait(false);
+        var sha = await Sha256Async(info.FullName, ct, progress is null ? null : new DirectProgress<long>(n => progress.Report(new UploadProgress(n, info.Length, false, Checking: true)))).ConfigureAwait(false);
         var key = $"{_c.PortalUrl}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{sha}";
         Started? up = null;
         var done = new HashSet<int>();

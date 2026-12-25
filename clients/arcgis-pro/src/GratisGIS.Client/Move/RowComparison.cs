@@ -80,6 +80,19 @@ public sealed record ComparisonReport(
     /// <summary>The largest distance, in metres, between paired vertices found while checking shapes. Null when no shape was measured.</summary>
     public double? LargestShapeDifferenceMeters { get; init; }
 
+    /// <summary>The layer's version on the portal as every page of the compare saw it. Null when it was not given or changed meanwhile.</summary>
+    public long? PortalVersion { get; init; }
+
+    /// <summary>How many fields the check hashed. Null when the check did not say, which the move report treats as unknown.</summary>
+    public int? CheckedFieldCount { get; init; }
+    /// <summary>Whether the layer has shapes, as the check read it. Null when not said.</summary>
+    public bool? HasShapes { get; init; }
+    /// <summary>Whether a checked field holds a date or time, so a time zone choice has to be on record. Null when not said.</summary>
+    public bool? HasDateFields { get; init; }
+
+    /// <summary>The digest of the source's rows as the check first read them. The move report compares it with the one taken before the copy. Null when the check did not make one.</summary>
+    public string? SourceDigest { get; init; }
+
     /// <summary>Fields the check leaves out on purpose, by name (for the "not part of this check" block).</summary>
     public IReadOnlyList<string> LeftOutFields { get; init; } = Array.Empty<string>();
 
@@ -178,7 +191,8 @@ public static class RowComparison
         var missing = src.Keys.Where(k => !por.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         var extra = por.Keys.Where(k => !src.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         return new ComparisonReport(src.Count, por.Count, matched, differing, missing, extra, cannot, shape, (ignoredByDesign ?? Array.Empty<string>()).ToList(),
-            portalVersions.Changed, sourceMarkers.Changed, sourceMarkers.Unknown, portalVersions.Unknown);
+            portalVersions.Changed, sourceMarkers.Changed, sourceMarkers.Unknown, portalVersions.Unknown)
+        { PortalVersion = portalVersions.Unknown || portalVersions.Changed ? null : portalVersions.FirstPage };
     }
 
     private static Dictionary<string, RowHashPair> Index(IEnumerable<RowHashPair> rows, string side)

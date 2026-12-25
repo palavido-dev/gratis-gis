@@ -309,6 +309,9 @@ public class ResumableUploadTests : IDisposable
         Assert.True(seen.First().Checking);
         Assert.Equal(10, seen.First().BytesUploaded);
         Assert.Contains(seen, p => !p.Checking);
+        // Every "checking" report is delivered before the first upload report, so old words never reach the screen late.
+        var firstUpload = seen.FindIndex(p => !p.Checking);
+        Assert.DoesNotContain(seen.Skip(firstUpload), p => p.Checking);
     }
 
     private sealed class SyncProgress : IProgress<UploadProgress>

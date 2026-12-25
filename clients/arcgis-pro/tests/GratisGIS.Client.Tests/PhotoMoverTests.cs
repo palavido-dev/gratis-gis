@@ -117,6 +117,8 @@ public class PhotoMoverTests
         p.Ledger.Add(("L1", "f2", "b.jpg", src.Files[1].SizeBytes, src.Files[1].Sha256, Job));
         var (mover, put, _) = Rig(p);
         var r = await mover.RunAsync(Req(), src);
+        Assert.Equal(Req().RunId, r.RunId);
+        Assert.Equal(Req().CopyJobId, r.CopyJobId);
         Assert.Equal(1, r.Uploaded);
         Assert.Equal(1, r.AlreadyThere);
         Assert.Single(put.Urls);
