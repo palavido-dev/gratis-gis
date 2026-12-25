@@ -110,6 +110,9 @@ export interface StoredFileCheck {
 export const VERIFY_PAGE_DEFAULT = 20;
 export const VERIFY_PAGE_MAX = 50;
 export const VERIFY_BYTES_PER_CALL = 100 * 1024 * 1024;
+/** After this long a call starts no new file (it hands back a cursor), and a file whose read shows no progress for the stall time is given up. */
+export const VERIFY_DEADLINE_MS = 60_000;
+export const VERIFY_STALL_MS = 30_000;
 
 /** Only a file read in full that matches counts as confirmed. Anything else is a reason to say the files were not confirmed. */
 export function storedFilesConfirmed(results: readonly StoredFileCheck[]): boolean {

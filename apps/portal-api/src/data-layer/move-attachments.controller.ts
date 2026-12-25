@@ -46,6 +46,8 @@ class VerifyDto {
 /** Re-reading stored files is the heaviest read a move does, so only a few run at once on a server. */
 const VERIFY_MAX_CONCURRENT = 2;
 let verifyRunning = 0;
+/** One person runs one re-read at a time, so nobody can take both places and lock others out. */
+const verifyUsers = new Set<string>();
 
 class RestoreDto {
   @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids!: string[];
@@ -113,18 +115,41 @@ export class MoveAttachmentsController {
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
     @Body() dto: VerifyDto,
+    @Res({ passthrough: true }) res?: Response,
   ) {
     await this.assertAccess(user, itemId, layerId);
-    if (verifyRunning >= VERIFY_MAX_CONCURRENT) {
+    if (verifyRunning >= VERIFY_MAX_CONCURRENT || verifyUsers.has(user.id)) {
       throw new ServiceUnavailableException('The server is busy re-reading files. Try again in a minute.');
     }
     verifyRunning++;
+    verifyUsers.add(user.id);
+    // A caller who has gone stops the re-read at once, so a place is never held for nobody.
+    const gone = new AbortController();
+    const onClose = (): void => {
+      if (!res?.writableEnded) gone.abort();
+    };
+    res?.on('close', onClose);
     try {
-      return await this.attachments.moveVerifyStored(itemId, layerId, {
+      const out = await this.attachments.moveVerifyStored(itemId, layerId, {
         ...(dto.after ? { after: dto.after } : {}),
         limit: dto.limit ?? VERIFY_PAGE_DEFAULT,
+        signal: gone.signal,
       });
+      const counts: Record<string, number> = {};
+      for (const f of out.files) counts[f.result] = (counts[f.result] ?? 0) + 1;
+      await this.audit.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'layer.move_verify_files',
+        targetType: 'item',
+        targetId: itemId,
+        outcome: 'succeeded',
+        detail: { layerId, files: out.files.length, bytesRead: out.bytesRead, complete: out.complete, ...counts },
+      });
+      return out;
     } finally {
+      res?.off('close', onClose);
+      verifyUsers.delete(user.id);
       verifyRunning--;
     }
   }

@@ -62,6 +62,7 @@ export const AUDIT_ACTIONS = [
   'layer.move_release',
   'layer.move_trash_download',
   'layer.move_trash_restore',
+  'layer.move_verify_files',
   'assistant.connect',
   'assistant.disconnect',
   'assistant.setting',

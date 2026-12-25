@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { DataLayerAttachmentsService } from './attachments.service.js';
@@ -32,10 +33,13 @@ function make(rows: Row[], stored: Record<string, string | null | Error>, sizes:
       findMany: jest.fn(async (args: { where: { id?: { gt: string } }; take: number }) =>
         rows.filter((r) => !args.where.id || r.id > args.where.id.gt).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, args.take),
       ),
+      count: jest.fn(async () => rows.length),
     },
   };
+  // The strict contract: null only when the object is not there; a timeout, a refused connection or a 503 throws.
   const storage = {
-    headObjectSize: jest.fn(async (key: string) => {
+    headObjectSizeStrict: jest.fn(async (key: string, _owner?: unknown, signal?: AbortSignal) => {
+      if (signal?.aborted) throw new Error('aborted');
       const id = key.split('/').pop()!;
       const s = sizes[id];
       if (s instanceof Error) throw s;
@@ -45,11 +49,13 @@ function make(rows: Row[], stored: Record<string, string | null | Error>, sizes:
       if (c instanceof Error) return 1;
       return Buffer.byteLength(c);
     }),
-    streamObject: jest.fn(async (key: string) => {
+    streamObject: jest.fn(async (key: string, _owner?: unknown, _range?: string, signal?: AbortSignal) => {
       const id = key.split('/').pop()!;
       const c = stored[id];
       if (c instanceof Error) throw c;
-      return { body: Readable.from([Buffer.from(String(c))]) };
+      const body = Readable.from([Buffer.from(String(c))]);
+      signal?.addEventListener('abort', () => body.destroy(new Error('aborted')));
+      return { body };
     }),
   };
   const svc = new DataLayerAttachmentsService(prisma as never, storage as never, {} as never);
@@ -60,6 +66,8 @@ describe('re-reading the stored files of a layer', () => {
   it('says ok for a file whose stored bytes hash to the recorded value, with the time it was read', async () => {
     const { svc } = make([row('a', 'hello')], { a: 'hello' });
     const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20 });
+    expect(r.complete).toBe(true);
+    expect(r.fileCount).toBe(1);
     expect(r.files).toHaveLength(1);
     expect(r.files[0]).toMatchObject({ id: 'a', result: 'ok', actualSha256: sha('hello'), recordedSha256: sha('hello'), actualSizeBytes: 5 });
     expect(new Date(r.files[0]!.readAt).toISOString()).toBe(r.files[0]!.readAt);
@@ -83,6 +91,14 @@ describe('re-reading the stored files of a layer', () => {
     const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20 });
     expect(r.files.map((f) => [f.id, f.result])).toEqual([['a', 'missing'], ['b', 'ok'], ['c', 'unreadable'], ['d', 'ok']]);
     expect(storedFilesConfirmed(r.files)).toBe(false);
+  });
+
+  it('reads a storage outage (503, timeout, refused) as unreadable, never as missing', async () => {
+    for (const err of [Object.assign(new Error('Service Unavailable'), { $metadata: { httpStatusCode: 503 } }), new Error('timeout'), new Error('ECONNREFUSED')]) {
+      const { svc } = make([row('a', 'hello')], { a: 'hello' }, { a: err });
+      const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20 });
+      expect(r.files[0]!.result).toBe('unreadable');
+    }
   });
 
   it('reports a read that breaks half way as unreadable, never as a match', async () => {
@@ -169,41 +185,166 @@ describe('re-reading the stored files of a layer', () => {
   });
 });
 
+describe('limits on one call', () => {
+  const rows3 = ['a', 'b', 'c'].map((id) => row(id, id));
+  const stored3 = { a: 'a', b: 'b', c: 'c' };
+
+  it('starts no new file after the deadline and hands back a cursor at the last finished file', async () => {
+    const { svc } = make(rows3, stored3);
+    const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20, deadlineMs: -1 });
+    // The first file is always read; after the deadline no other is started.
+    expect(r.files.map((f) => f.id)).toEqual(['a']);
+    expect(r.nextCursor).toBe('a');
+    expect(r.complete).toBe(false);
+  });
+
+  it('stops at once when the caller has gone, reading nothing more', async () => {
+    const { svc, storage } = make(rows3, stored3);
+    const gone = new AbortController();
+    gone.abort();
+    const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20, signal: gone.signal });
+    expect(r.files).toEqual([]);
+    expect(r.complete).toBe(false);
+    expect(storage.streamObject).not.toHaveBeenCalled();
+    // Gone half way: the file in hand ends as the store answers, and the rest is not started.
+    const m = make(rows3, stored3);
+    const ac = new AbortController();
+    m.storage.streamObject.mockImplementationOnce(async () => {
+      ac.abort();
+      return { body: Readable.from([Buffer.from('a')]) };
+    });
+    const r2 = await m.svc.moveVerifyStored('item', 'lyr', { limit: 20, signal: ac.signal });
+    expect(r2.files.map((f) => f.id)).toEqual(['a']);
+    expect(r2.complete).toBe(false);
+  });
+
+  it('gives up on a file whose read stalls, and goes on to the next', async () => {
+    const { svc, storage } = make(rows3, stored3);
+    storage.streamObject.mockImplementationOnce(async (_k: string, _o?: unknown, _r?: string, signal?: AbortSignal) => {
+      const body = new Readable({ read() { /* never sends a byte */ } });
+      signal?.addEventListener('abort', () => body.destroy(new Error('aborted')));
+      return { body };
+    });
+    const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20, stallMs: 30 });
+    expect(r.files.map((f) => [f.id, f.result])).toEqual([['a', 'unreadable'], ['b', 'ok'], ['c', 'ok']]);
+  });
+
+  it('lets a file that keeps making progress take longer than the stall time', async () => {
+    const { svc, storage } = make([row('a', 'abcdef')], { a: 'abcdef' });
+    storage.streamObject.mockImplementationOnce(async () => {
+      const parts = ['ab', 'cd', 'ef'];
+      const body = new Readable({
+        read() {
+          const next = parts.shift();
+          setTimeout(() => this.push(next ? Buffer.from(next) : null), 25);
+        },
+      });
+      return { body };
+    });
+    // 75 ms in total, but never 40 ms without a byte.
+    const r = await svc.moveVerifyStored('item', 'lyr', { limit: 20, stallMs: 40 });
+    expect(r.files[0]!.result).toBe('ok');
+  });
+
+  it('says complete with the layer file count only on the last page', async () => {
+    const rows = ['a', 'b', 'c'].map((id) => row(id, id));
+    const { svc } = make(rows, { a: 'a', b: 'b', c: 'c' });
+    const p1 = await svc.moveVerifyStored('item', 'lyr', { limit: 2 });
+    expect(p1.complete).toBe(false);
+    expect(p1.fileCount).toBeNull();
+    const p2 = await svc.moveVerifyStored('item', 'lyr', { limit: 2, after: 'b' });
+    expect(p2.complete).toBe(true);
+    expect(p2.fileCount).toBe(3);
+    const empty = await make([], {}).svc.moveVerifyStored('item', 'lyr', { limit: 2 });
+    expect(empty.complete).toBe(true);
+    expect(empty.fileCount).toBe(0);
+  });
+});
+
 describe('the verify route', () => {
-  function controller(run: () => Promise<unknown>) {
+  function controller(run: (...a: any[]) => Promise<unknown>) { // eslint-disable-line @typescript-eslint/no-explicit-any
     const items = {
       get: jest.fn(async () => ({ type: 'data_layer', data: { version: 3, layers: [{ id: 'lyr', editingPolicy: {} }] } })),
       assertCanImportAllRows: jest.fn(async () => undefined),
     };
     const attachments = { moveVerifyStored: jest.fn(run) };
-    const c = new MoveAttachmentsController(items as never, attachments as never, {} as never, {} as never);
-    return { c, items, attachments };
+    const audit = { record: jest.fn(async () => undefined) };
+    const c = new MoveAttachmentsController(items as never, attachments as never, {} as never, audit as never);
+    return { c, items, attachments, audit };
   }
   const user = { id: 'u1', orgId: ORG } as never;
+  const other = { id: 'u2', orgId: ORG } as never;
+  const done = async () => ({ files: [], nextCursor: null, bytesRead: 0, complete: true, fileCount: 0 });
 
   it('needs the same right as the rest of the move', async () => {
-    const { c, items } = controller(async () => ({ files: [], nextCursor: null, bytesRead: 0 }));
+    const { c, items } = controller(done);
     await c.verify(user, 'item', 'lyr', {});
     expect(items.assertCanImportAllRows).toHaveBeenCalled();
     items.assertCanImportAllRows.mockRejectedValueOnce(new Error('forbidden'));
     await expect(c.verify(user, 'item', 'lyr', {})).rejects.toThrow('forbidden');
   });
 
-  it('lets only two re-reads run at once and says the server is busy to the next', async () => {
+  it('lets one person run one re-read at a time and two run at once on the server, and says busy to the next', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const { c } = controller(async () => {
       await gate;
-      return { files: [], nextCursor: null, bytesRead: 0 };
+      return done();
     });
     const first = c.verify(user, 'item', 'lyr', {});
-    const second = c.verify(user, 'item', 'lyr', {});
     await new Promise((r) => setTimeout(r, 10));
+    // The same person cannot take the second place.
     await expect(c.verify(user, 'item', 'lyr', {})).rejects.toBeInstanceOf(ServiceUnavailableException);
+    const second = c.verify(other, 'item', 'lyr', {});
+    await new Promise((r) => setTimeout(r, 10));
+    // Both places are taken now: a third person is turned away.
+    await expect(c.verify({ id: 'u3', orgId: ORG } as never, 'item', 'lyr', {})).rejects.toBeInstanceOf(ServiceUnavailableException);
     release();
     await Promise.all([first, second]);
-    // A slot is free again.
+    // The places are free again.
     await expect(c.verify(user, 'item', 'lyr', {})).resolves.toBeDefined();
+  });
+
+  it('stops the re-read when the caller disconnects, and not when the answer was sent', async () => {
+    let signal: AbortSignal | undefined;
+    const { c } = controller(async () => done());
+    const ee = new EventEmitter() as EventEmitter & { writableEnded: boolean };
+    ee.writableEnded = false;
+    const m = controller(async () => done());
+    m.attachments.moveVerifyStored.mockImplementation(async (_i: string, _l: string, o: { signal: AbortSignal }) => {
+      signal = o.signal;
+      ee.emit('close');
+      return done();
+    });
+    await m.c.verify(user, 'item', 'lyr', {}, ee as never);
+    expect(signal!.aborted).toBe(true);
+    // A close after the answer was written is not a disconnect.
+    const fin = new EventEmitter() as EventEmitter & { writableEnded: boolean };
+    fin.writableEnded = true;
+    let sig2: AbortSignal | undefined;
+    m.attachments.moveVerifyStored.mockImplementation(async (_i: string, _l: string, o: { signal: AbortSignal }) => {
+      sig2 = o.signal;
+      fin.emit('close');
+      return done();
+    });
+    await m.c.verify(user, 'item', 'lyr', {}, fin as never);
+    expect(sig2!.aborted).toBe(false);
+    expect(c).toBeDefined();
+  });
+
+  it('writes one audit line per call with the counts', async () => {
+    const { c, audit } = controller(async () => ({
+      files: [{ result: 'ok' }, { result: 'ok' }, { result: 'missing' }] as never,
+      nextCursor: null,
+      bytesRead: 30,
+      complete: true,
+      fileCount: 3,
+    }));
+    await c.verify(user, 'item', 'lyr', {});
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'layer.move_verify_files', detail: expect.objectContaining({ layerId: 'lyr', files: 3, ok: 2, missing: 1, complete: true }) }),
+    );
   });
 
   it('frees its slot when the re-read fails', async () => {
