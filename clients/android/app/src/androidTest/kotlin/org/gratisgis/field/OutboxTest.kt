@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -55,7 +54,7 @@ import java.util.UUID
 class OutboxTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
   private var scenario: ActivityScenario<MainActivity>? = null
@@ -226,12 +225,12 @@ class OutboxTest {
       list.performScrollToNode(hasTestTag("outbox.status.$status"))
       waitForTag("outbox.status.$status")
     }
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("outbox-four-states-bottom")
     list.performScrollToNode(hasTestTag("outbox.status.Failed"))
     compose.onNodeWithText("Species is not one of the allowed values for this layer.").assertIsDisplayed()
     list.performScrollToNode(hasTestTag("outbox.status.Conflict"))
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("outbox-four-states-top")
     // On the Collections list, the Outbox button's badge counts everything not yet sent.
     compose.onNodeWithTag("nav.back").performClick()
@@ -346,7 +345,7 @@ class OutboxTest {
     waitForTag("outbox.versions.r-conf")
     compose.onNodeWithText("name: Mine").assertIsDisplayed()
     compose.onNodeWithText("name: Theirs").assertIsDisplayed()
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("outbox-conflict")
 
     compose.onNodeWithTag("outbox.reapply.r-conf").performClick()
@@ -388,7 +387,7 @@ class OutboxTest {
     assertTrue(queued().isEmpty())
     assertEquals(listOf("r-fail"), discarded)
     assertEquals(null, runBlocking(Dispatchers.IO) { app.db.submissions().get(remembered) })
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen("outbox-empty")
   }
 

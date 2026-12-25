@@ -2,7 +2,6 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.gratisgis.field.core.design.GratisGISFieldTheme
@@ -21,7 +20,7 @@ import org.junit.runner.RunWith
 class AttachmentsSectionTest {
 
   @get:Rule
-  val compose = createComposeRule()
+  val compose = fieldComposeRule()
 
   private fun show(attachments: FormAttachments, blobs: Map<String, BlobInfo> = emptyMap()) {
     compose.setContent {
