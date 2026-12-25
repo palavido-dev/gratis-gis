@@ -15,7 +15,7 @@ public class MoveCheckTests
         HasCurves = false, InTopology = false, InNetwork = false, IsArchiveClass = false,
         Versioning = new VersionFacts(VersioningKind.None, true, Array.Empty<VersionInfo>()),
         Relationships = Array.Empty<RelationshipFacts>(), ExistingCopies = Array.Empty<ExistingCopy>(),
-        AttachmentsRead = true, PortalListsCompared = true,
+        AttachmentsRead = true, PortalListsCompared = true, DefinitionQueryRead = true,
         Environment = new EnvironmentFacts(100L << 30, 1L << 20, null, null),
     };
 
@@ -27,6 +27,23 @@ public class MoveCheckTests
     });
 
     private static string[] Codes(CheckResult r, Severity s) => r.Findings.Where(f => f.Severity == s).Select(f => f.Code).ToArray();
+
+    [Fact]
+    public void ALayerWhoseDefinitionQueryWasNotReadStopsTheMove()
+    {
+        var r = Ev(Clean() with { DefinitionQueryRead = false });
+        Assert.False(r.Ready);
+        Assert.Contains("definition-query-not-read", Codes(r, Severity.Stop));
+    }
+
+    [Fact]
+    public void ADefinitionQueryNoneReadIsClearAndOneThatIsSetIsWarned()
+    {
+        Assert.DoesNotContain("definition-query", Codes(Ev(Clean() with { DefinitionQuery = "  " }), Severity.Warning));
+        var r = Ev(Clean() with { DefinitionQuery = "STATUS = 'Open'" });
+        Assert.True(r.Ready);
+        Assert.Contains("definition-query", Codes(r, Severity.Warning));
+    }
 
     [Fact]
     public void ACleanLayerCanBeCopiedAndSaysWhatComesAcross()

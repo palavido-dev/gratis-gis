@@ -133,6 +133,11 @@ public static class MoveCheck
         // What cannot be carried at all.
         if (f.HasZ || f.HasM)
             Stop("z-or-m", "The layer has Z or M values", "GratisGIS stores flat shapes. Z (height) and M (measure) values would be lost.", "Move a copy without Z and M, or wait until they are supported.");
+        // The copy holds every row of the feature class. A definition query we could not read may hide rows the map never shows.
+        if (!f.DefinitionQueryRead)
+            Stop("definition-query-not-read", "The definition query of the layer was not read", "The map may show only some rows. The copy would hold every row, so it could differ from what the map shows.", "Run the check again from the map, so the add-in can read the query from the layer.");
+        else if (!string.IsNullOrWhiteSpace(f.DefinitionQuery))
+            Warn("definition-query", "The layer has a definition query", $"The map shows only the rows that match: {ReportText.Clean(f.DefinitionQuery)}. The copy holds every row of the feature class.", "Go on if you want all rows, or move a copy that holds only those rows.");
         if (f.InTopology is null) NotChecked("topology-not-read", "Topology was not read", "Whether the layer is part of a topology is not known.");
         if (f.InNetwork is null) NotChecked("network-not-read", "Network membership was not read", "Whether the layer is part of a utility or geometric network is not known.");
         if (f.IsArchiveClass is null) NotChecked("archive-not-read", "Archiving was not read", "Whether the layer keeps its history as an archive class is not known.");
