@@ -1154,9 +1154,10 @@ export class DataLayerFeaturesController {
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
-    @Query('ids') idsRaw?: string,
-    @Query('asOf') asOfRaw?: string,
-  ) {
+    @Query('ids') idsRaw: string | undefined,
+    @Query('asOf') asOfRaw: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
     const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
     if (geoLimit !== null && geoLimit !== undefined) {
       throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to an area.');
@@ -1174,19 +1175,22 @@ export class DataLayerFeaturesController {
       asOf = new Date(asOfRaw);
       if (!Number.isFinite(asOf.getTime())) throw new BadRequestException('asOf must be an RFC 3339 timestamp.');
     }
-    const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
-    const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
-    return {
-      asOf: asOf.toISOString(),
-      syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
-      coordinateSystem: 'EPSG:4326',
-      decimals: 15,
-      simplified: false,
-      shapes: ids.map((id) => {
+    // A full call holds a few hundred MiB while it runs, so only a few run at once on a server and one person runs one at a time.
+    if (shapesRunning >= ROW_SHAPES_MAX_CONCURRENT || shapesUsers.has(user.id)) {
+      res.setHeader('Retry-After', '5');
+      throw new HttpException({ statusCode: 429, message: 'The server is busy reading shapes. Try again in a few seconds.' }, 429);
+    }
+    shapesRunning++;
+    shapesUsers.add(user.id);
+    try {
+      const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
+      const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
+      // The geometry text from PostGIS is already JSON: it is spliced into the answer, not parsed and written out again, which would hold it three times over.
+      const shapes = ids.map((id) => {
         const f = byId.get(id.toLowerCase());
-        if (!f) return { id, found: false, hasShape: false, hasZ: false, hasM: false, tooLarge: false, notSent: false, geometry: null };
+        if (!f) return JSON.stringify({ id, found: false, hasShape: false, hasZ: false, hasM: false, tooLarge: false, notSent: false, geometry: null });
         const zm = f.zmFlag ?? 0;
-        return {
+        const head = JSON.stringify({
           id: f.id,
           found: true,
           // A shape that was not sent (too large, or the call was full) still exists: hasShape says so, geometry is null.
@@ -1195,10 +1199,22 @@ export class DataLayerFeaturesController {
           notSent: f.notSent,
           hasZ: zm === 2 || zm === 3,
           hasM: zm === 1 || zm === 3,
-          geometry: f.geometry === null ? null : (JSON.parse(f.geometry) as unknown),
-        };
-      }),
-    };
+        });
+        return `${head.slice(0, -1)},"geometry":${f.geometry ?? 'null'}}`;
+      });
+      const text =
+        JSON.stringify({
+          asOf: asOf.toISOString(),
+          syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
+          coordinateSystem: 'EPSG:4326',
+          decimals: 15,
+          simplified: false,
+        }).slice(0, -1) + `,"shapes":[${shapes.join(',')}]}`;
+      res.status(200).type('application/json').send(text);
+    } finally {
+      shapesUsers.delete(user.id);
+      shapesRunning--;
+    }
   }
 
   /**
@@ -3089,6 +3105,10 @@ function exportFilenameStem(
  */
 /** The most rows one call of the shape route names. */
 const ROW_SHAPES_MAX = 100;
+/** Row shape reads that run at once on one server, and (separately) one per person. */
+const ROW_SHAPES_MAX_CONCURRENT = 2;
+let shapesRunning = 0;
+const shapesUsers = new Set<string>();
 
 const GEOJSON_GEOMETRY_TYPES = new Set([
   'Point',

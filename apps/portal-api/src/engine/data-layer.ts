@@ -1207,9 +1207,9 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  */
 /** The most shape bytes one row hash page carries before it stops and hands back a cursor. */
 const HASH_PAGE_WKB_BYTES = 32 * 1024 * 1024;
-/** The row shapes read: the shapes of one call, and one shape, in bytes of two dimensional binary (GeoJSON at 15 places is about 2.5 times as large). */
-const SHAPES_BATCH_WKB_BYTES = 16 * 1024 * 1024;
-const SHAPES_ONE_WKB_BYTES = 16 * 1024 * 1024;
+/** The row shapes read: the shapes of one call, and one shape, in bytes of two dimensional binary (GeoJSON at 15 places is about 3 times as large). */
+const SHAPES_BATCH_WKB_BYTES = 8 * 1024 * 1024;
+const SHAPES_ONE_WKB_BYTES = 8 * 1024 * 1024;
 
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
