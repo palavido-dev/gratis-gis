@@ -36,7 +36,18 @@ import type { Writable } from 'node:stream';
 import { ZipWriter } from '../org-export/zip-writer.js';
 import { photoDescriptors } from '../org-export/photo-descriptors.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
-import { CLEAN_UP_PAGE_MAX, MOVE_HASH_MAX_BYTES, currentMoveJobs, sortFiles, type LedgerFile, type MoveHistoryStep } from './move-attachments.js';
+import {
+  CLEAN_UP_PAGE_MAX,
+  MOVE_HASH_MAX_BYTES,
+  VERIFY_BYTES_PER_CALL,
+  VERIFY_DEADLINE_MS,
+  VERIFY_STALL_MS,
+  currentMoveJobs,
+  sortFiles,
+  type LedgerFile,
+  type MoveHistoryStep,
+  type StoredFileCheck,
+} from './move-attachments.js';
 
 /**
  * Storage-key prefix the presign path mints for attachment uploads
@@ -615,16 +626,147 @@ export class DataLayerAttachmentsService {
   }
 
   /** SHA-256 of a stored object, read by the server. */
-  private async hashStored(key: string, owner: { orgId: string }, size: number): Promise<string> {
+  private async hashStored(
+    key: string,
+    owner: { orgId: string },
+    size: number,
+    opts: { signal?: AbortSignal; onProgress?: () => void } = {},
+  ): Promise<string> {
     if (size > MOVE_HASH_MAX_BYTES) {
       throw new BadRequestException(
         `A file over ${MOVE_HASH_MAX_BYTES} bytes cannot be registered with a sha256.`,
       );
     }
-    const obj = await this.storage.streamObject(key, owner);
+    const obj = await this.storage.streamObject(key, owner, undefined, opts.signal);
     const h = createHash('sha256');
-    for await (const chunk of obj.body) h.update(chunk as Buffer);
+    // Do not rely on the storage client to close the connection when the signal fires: destroy the body ourselves, so a stalled store can never
+    // hold the read (and the slot behind it) open. The read then throws and the file is reported as unreadable.
+    const stop = (): void => {
+      obj.body.destroy(new Error('The read was aborted.'));
+    };
+    if (opts.signal?.aborted) stop();
+    opts.signal?.addEventListener('abort', stop, { once: true });
+    try {
+      for await (const chunk of obj.body) {
+        h.update(chunk as Buffer);
+        opts.onProgress?.();
+      }
+    } finally {
+      opts.signal?.removeEventListener('abort', stop);
+    }
     return h.digest('hex');
+  }
+
+  /**
+   * Re-reads stored files, read only: for each file of the layer (a keyset page by id) it asks storage for the object's size, then reads and hashes
+   * the bytes, and says per file whether they are as recorded. The ledger is the database's record of the upload; this is what is actually stored
+   * now, so a file lost or damaged since the upload shows here. A call reads at most VERIFY_BYTES_PER_CALL of stored bytes and then hands back a
+   * cursor, so a big layer is checked over many short calls. Files are read one after another, never in parallel.
+   */
+  async moveVerifyStored(
+    itemId: string,
+    layerId: string,
+    opts: {
+      after?: string;
+      limit: number;
+      byteCap?: number;
+      /** Aborted when the caller has gone. The call stops at once and nothing more is read. */
+      signal?: AbortSignal;
+      /** No new file is started after this long. A file already being read is allowed to finish while bytes keep arriving. */
+      deadlineMs?: number;
+      /** A file whose read makes no progress for this long is given up as unreadable. */
+      stallMs?: number;
+    },
+  ): Promise<{ files: StoredFileCheck[]; nextCursor: string | null; bytesRead: number; complete: boolean; fileCount: number | null }> {
+    const limit = Math.min(Math.max(Math.floor(opts.limit), 1), 50);
+    const byteCap = opts.byteCap ?? VERIFY_BYTES_PER_CALL;
+    const deadlineAt = Date.now() + (opts.deadlineMs ?? VERIFY_DEADLINE_MS);
+    const stallMs = opts.stallMs ?? VERIFY_STALL_MS;
+    const rows = await this.prisma.featureAttachment.findMany({
+      where: { itemId, layerId, ...(opts.after ? { id: { gt: opts.after } } : {}) },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true, featureId: true, fileName: true, sizeBytes: true, sha256: true, storageKey: true },
+    });
+    const owner = await this.itemOwner(itemId);
+    const files: StoredFileCheck[] = [];
+    let bytesRead = 0;
+    let cut = false;
+    for (const r of rows) {
+      // The caller has gone, or this call has used its time: stop here and hand back the cursor at the last finished file.
+      if (opts.signal?.aborted) {
+        cut = files.length > 0;
+        break;
+      }
+      if (files.length > 0 && Date.now() >= deadlineAt) {
+        cut = true;
+        break;
+      }
+      const base = {
+        id: r.id,
+        featureId: r.featureId,
+        fileName: r.fileName,
+        recordedSizeBytes: r.sizeBytes,
+        recordedSha256: r.sha256,
+      };
+      const at = (): string => new Date().toISOString();
+      // One file may take as long as it keeps making progress: a stall timer, restarted on every byte, gives up on a stuck store.
+      const fileAbort = new AbortController();
+      const signal = opts.signal ? AbortSignal.any([opts.signal, fileAbort.signal]) : fileAbort.signal;
+      let timer: NodeJS.Timeout | undefined;
+      const kick = (): void => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => fileAbort.abort(), stallMs);
+      };
+      kick();
+      try {
+        let size: number | null;
+        try {
+          // The strict form: only "not there" is missing. A timeout, a refused connection or a 503 throws, and is not the file's fault.
+          size = await this.storage.headObjectSizeStrict(r.storageKey, owner, signal);
+        } catch {
+          files.push({ ...base, actualSizeBytes: null, actualSha256: null, result: 'unreadable', readAt: at() });
+          continue;
+        }
+        kick();
+        if (size === null) {
+          files.push({ ...base, actualSizeBytes: null, actualSha256: null, result: 'missing', readAt: at() });
+          continue;
+        }
+        if (size !== r.sizeBytes) {
+          files.push({ ...base, actualSizeBytes: size, actualSha256: null, result: 'size-differs', readAt: at() });
+          continue;
+        }
+        if (size > MOVE_HASH_MAX_BYTES) {
+          files.push({ ...base, actualSizeBytes: size, actualSha256: null, result: 'too-big', readAt: at() });
+          continue;
+        }
+        let actual: string;
+        try {
+          actual = await this.hashStored(r.storageKey, owner, size, { signal, onProgress: kick });
+          bytesRead += size;
+        } catch {
+          files.push({ ...base, actualSizeBytes: size, actualSha256: null, result: 'unreadable', readAt: at() });
+          continue;
+        }
+        const result = r.sha256 === null ? 'no-recorded-hash' : actual === r.sha256 ? 'ok' : 'mismatch';
+        files.push({ ...base, actualSizeBytes: size, actualSha256: actual, result, readAt: at() });
+        // Enough read for one call: stop here and let the caller continue from this file. The cap is checked after a file is read, so a single
+        // large file alone in a call is always read in full, and the call just ends after it.
+        if (bytesRead >= byteCap && r !== rows[rows.length - 1]) {
+          cut = true;
+          break;
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    const last = files[files.length - 1];
+    const more = (cut || rows.length === limit) && last !== undefined;
+    // The last page says the list is complete, with the number of files the layer holds at that moment, so the caller can tell nothing was skipped.
+    const finished = !more && !opts.signal?.aborted && files.length === rows.length;
+    const fileCount = finished ? await this.prisma.featureAttachment.count({ where: { itemId, layerId } }) : null;
+    return { files, nextCursor: more ? last.id : null, bytesRead, complete: finished, fileCount };
   }
 
   /** One keyset page of every file on the layer, for the move's ledger (feature id and sha256 is the key). */
