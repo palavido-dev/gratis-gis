@@ -53,6 +53,17 @@ describe('move state', () => {
     expect(taken.state.runId).toBe('run-new');
   });
 
+  it('keeps the source point on the copied step only, trimmed to 200 characters', () => {
+    const copying = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done()).state;
+    const copied = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine', sourcePoint: '  SDE state 4711  ' }, me, mins(5), done());
+    expect(copied.state.history.at(-1)!.sourcePoint).toBe('SDE state 4711');
+    const long = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine', sourcePoint: 'x'.repeat(300) }, me, mins(5), done());
+    expect(long.state.history.at(-1)!.sourcePoint).toHaveLength(200);
+    expect(() => stepMoveState(copying, { to: 'abandoned', from: 'copying', runId: 'mine', sourcePoint: 'p' }, me, mins(5), done())).toThrow(/copied step only/);
+    const none = stepMoveState(copying, { to: 'copied', from: 'copying', runId: 'mine' }, me, mins(5), done());
+    expect(none.state.history.at(-1)!.sourcePoint).toBeUndefined();
+  });
+
   it('refuses a proposed run id the layer has used before', () => {
     const first = stepMoveState(undefined, { to: 'copying', from: 'none', runId: 'mine' }, me, t0, done());
     const abandoned = stepMoveState(first.state, { to: 'abandoned', from: 'copying', runId: 'mine' }, me, mins(5), done());

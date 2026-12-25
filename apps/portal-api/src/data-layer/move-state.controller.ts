@@ -50,6 +50,8 @@ class SetMoveStateDto {
   /** Continue another person's copy that was active in the last hour. */
   @IsOptional() @IsBoolean() takeOver?: boolean;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Where the source stood before the export read anything (copied only). */
+  @IsOptional() @IsString() @MaxLength(200) sourcePoint?: string;
   /** What was compared (verified only). */
   @IsOptional() @ValidateNested() @Type(() => SummaryDto) summary?: SummaryDto;
 }
@@ -174,6 +176,7 @@ export class MoveStateController {
             ...(dto.takeOver ? { takeOver: true } : {}),
             ...(dto.runId ? { runId: dto.runId } : {}),
             ...(dto.note ? { note: dto.note } : {}),
+            ...(dto.sourcePoint ? { sourcePoint: dto.sourcePoint } : {}),
             ...(dto.summary ? { summary: dto.summary } : {}),
           },
           { id: user.id, name: user.username },

@@ -46,6 +46,7 @@ const FRESH_START: ReadonlySet<DataLayerMoveStateName | 'none'> = new Set(['none
 
 const HISTORY_LIMIT = 100;
 const NOTE_LIMIT = 500;
+const SOURCE_POINT_LIMIT = 200;
 /** Someone else's copy that was active within this long needs an explicit take over. */
 export const TAKE_OVER_AFTER_MS = 60 * 60 * 1000;
 
@@ -106,6 +107,8 @@ export interface MoveRequest {
   runId?: string;
   note?: string;
   summary?: DataLayerMoveSummary;
+  /** Where the source stood before the export read anything. Kept on the copied step. */
+  sourcePoint?: string;
 }
 
 function who(step: DataLayerMoveStep | undefined): string {
@@ -166,6 +169,10 @@ export function stepMoveState(
   }
 
   const note = req.note?.trim() ?? '';
+  const sourcePoint = req.sourcePoint?.trim().slice(0, SOURCE_POINT_LIMIT) ?? '';
+  if (sourcePoint && req.to !== 'copied') {
+    throw new MoveTransitionError('A source point is recorded with the copied step only.');
+  }
   let tookOver = false;
   // Another person's copy that was active recently is theirs until someone chooses otherwise.
   if (here === 'copying' && req.to === 'copying' && last && last.by !== by.id) {
@@ -248,6 +255,7 @@ export function stepMoveState(
     ...(by.name ? { byName: by.name } : {}),
     ...(tookOver ? { tookOver: true } : {}),
     ...(note ? { note: note.slice(0, NOTE_LIMIT) } : {}),
+    ...(sourcePoint ? { sourcePoint } : {}),
   };
   const history = [...(current?.history ?? []), step].slice(-HISTORY_LIMIT);
   const endsRun = req.to === 'switchedBack' || req.to === 'abandoned';

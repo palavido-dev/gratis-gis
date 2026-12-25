@@ -411,6 +411,11 @@ export interface DataLayerMoveStep {
   evidence?: DataLayerMoveEvidence;
   /** What the client compared (verified only). */
   summary?: DataLayerMoveSummary;
+  /**
+   * Where the source stood before the export read anything (for SDE a time, state id or edit date), recorded on
+   * copied. Everything the source changed after it may be missing from the copy. Free text, kept as sent.
+   */
+  sourcePoint?: string;
   /** When the step was recorded (ISO time). */
   at: string;
   /** UserId of the person who moved the layer to this state. */
