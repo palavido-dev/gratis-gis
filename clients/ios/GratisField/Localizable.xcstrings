@@ -3316,6 +3316,76 @@
         }
       }
     },
+    "camera_photo_not_added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo could not be added to the form. Please take it again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La photo n'a pas pu être ajoutée au formulaire. Prenez-la à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir la foto al formulario. Hazla de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto konnte dem Formular nicht hinzugefügt werden. Bitte nimm es erneut auf."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar a foto ao formulário. Tire-a novamente."
+          }
+        }
+      }
+    },
+    "camera_photo_not_added_gallery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo could not be added to the form. A copy is in your phone's gallery."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La photo n'a pas pu être ajoutée au formulaire. Une copie se trouve dans la galerie de votre téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir la foto al formulario. Hay una copia en la galería de tu teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto konnte dem Formular nicht hinzugefügt werden. Eine Kopie ist in der Galerie deines Telefons."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar a foto ao formulário. Há uma cópia na galeria do seu telefone."
+          }
+        }
+      }
+    },
     "camera_retake": {
       "extractionState": "manual",
       "localizations": {
@@ -13615,6 +13685,216 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cerca de %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "draft_layer_gone_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft is kept, with its answers, but its layer was removed from the collection. It can no longer be continued here; discard it when you are done with it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce brouillon est conservé, avec ses réponses, mais sa couche a été retirée de la collection. Il ne peut plus être poursuivi ici ; supprimez-le quand vous n'en avez plus besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este borrador se conserva, con sus respuestas, pero su capa se quitó de la colección. Ya no se puede continuar aquí; descártelo cuando ya no lo necesite."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf bleibt mit seinen Antworten erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn, wenn Sie ihn nicht mehr brauchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este rascunho foi mantido, com suas respostas, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o quando não precisar mais dele."
+          }
+        }
+      }
+    },
+    "draft_layer_gone_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft cannot be opened"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce brouillon ne peut pas être ouvert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede abrir este borrador"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf kann nicht geöffnet werden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este rascunho não pode ser aberto"
+          }
+        }
+      }
+    },
+    "draft_needs_download_action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herunterladen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar"
+          }
+        }
+      }
+    },
+    "draft_needs_download_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft is kept, with its answers, but the collection is no longer on this phone. Download it again to continue the draft."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce brouillon est conservé, avec ses réponses, mais la collection n'est plus sur ce téléphone. Téléchargez-la de nouveau pour continuer le brouillon."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Descárguela de nuevo para continuar el borrador."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este rascunho foi mantido, com suas respostas, mas a coleção não está mais neste telefone. Baixe-a novamente para continuar o rascunho."
+          }
+        }
+      }
+    },
+    "draft_needs_download_offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft is kept, with its answers, but the collection is no longer on this phone. Connect to the internet, then download it again to continue."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce brouillon est conservé, avec ses réponses, mais la collection n'est plus sur ce téléphone. Connectez-vous à Internet, puis téléchargez-la de nouveau pour continuer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Conéctese a Internet y descárguela de nuevo para continuar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Verbinden Sie sich mit dem Internet und laden Sie sie erneut herunter, um fortzufahren."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este rascunho foi mantido, com suas respostas, mas a coleção não está mais neste telefone. Conecte-se à internet e baixe-a novamente para continuar."
+          }
+        }
+      }
+    },
+    "draft_needs_download_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download this collection to continue"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargez cette collection pour continuer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargue esta colección para continuar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden Sie diese Sammlung herunter, um fortzufahren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixe esta coleção para continuar"
           }
         }
       }
@@ -31624,6 +31904,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qual %1$@?"
+          }
+        }
+      }
+    },
+    "photo_saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving the photo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement de la photo…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando la foto…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto wird gespeichert…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando a foto…"
           }
         }
       }

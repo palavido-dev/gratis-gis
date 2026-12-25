@@ -499,4 +499,11 @@
     <string name="collection_description_less">Weniger anzeigen</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Sie können diesen Bildschirm verlassen. Lassen Sie GratisGIS geöffnet, bis der Download abgeschlossen ist.</string>
+    <string name="photo_saving">Foto wird gespeichert…</string>
+    <string name="draft_needs_download_title">Laden Sie diese Sammlung herunter, um fortzufahren</string>
+    <string name="draft_needs_download_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen.</string>
+    <string name="draft_needs_download_offline">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Verbinden Sie sich mit dem Internet und laden Sie sie erneut herunter, um fortzufahren.</string>
+    <string name="draft_needs_download_action">Herunterladen</string>
+    <string name="draft_layer_gone_title">Dieser Entwurf kann nicht geöffnet werden</string>
+    <string name="draft_layer_gone_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn, wenn Sie ihn nicht mehr brauchen.</string>
 </resources>

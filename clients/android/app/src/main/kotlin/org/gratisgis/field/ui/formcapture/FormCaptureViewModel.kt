@@ -427,6 +427,9 @@ class FormCaptureViewModel(
           .map { it.id }
       } else emptyList()
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, heldAttachments)
+      // From now this record's form is the one photos are added to.
+      openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
+        .also { app.photoResults.openRecord(it) }
       _state.update { it.copy(attachments = heldAttachments) }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
@@ -615,7 +618,35 @@ class FormCaptureViewModel(
     }
   }
 
+  /**
+   * A shot of this record may still be on its way to the form (the person came back from the camera and pressed Submit
+   * or Back at once). Wait for it, for at most ten seconds, so the photo arrives in an open form and goes with the
+   * record or into its draft. Normally this takes well under a second.
+   */
+  private suspend fun waitForShots() {
+    val s = session ?: return
+    val record = openedRecord ?: return
+    if (app.photoResults.pendingShots(record) == 0) return
+    val note = app.getString(org.gratisgis.field.R.string.photo_saving)
+    _state.update { it.copy(message = note) }
+    app.photoResults.awaitShots(record, PHOTO_WAIT_MS)
+    // The form follows the list in its own time: let it take what arrived.
+    kotlinx.coroutines.withTimeoutOrNull(2_000) {
+      while (s.blobIds.any { q -> AnswerCodec.toBlobIds(_state.value.snapshot.response[q]) != app.photoResults.photos.value[q].orEmpty() }) {
+        kotlinx.coroutines.delay(20)
+      }
+    }
+    _state.update { if (it.message == note) it.copy(message = null) else it }
+  }
+
+  /** A submit is under way, from the moment it is asked for: a second one (voice "done" said twice) and a leave wait for it to end. */
+  @Volatile private var submitting = false
+
+  /** The record whose form this is, once it has opened. */
+  private var openedRecord: String? = null
+
   private fun clearHolder() {
+    openedRecord?.let { app.photoResults.closeRecord(it) }
     session?.blobIds?.forEach { app.photoResults.clear(it) }
     session?.let { s ->
       val response = _state.value.snapshot.response
@@ -842,7 +873,10 @@ class FormCaptureViewModel(
   }
 
   fun leave(onDone: () -> Unit) {
+    // A submit under way ends the screen itself; a leave beside it would write the draft while the record is sent.
+    if (submitting) return
     viewModelScope.launch {
+      waitForShots()
       // Under answerLock, like submit(): an answer still in the engine call finishes first, so
       // the draft written on the way out holds the last thing typed.
       runCatching { answerLock.withLock { persist() } }
@@ -859,6 +893,8 @@ class FormCaptureViewModel(
   /** Throw the feature away: its draft, its photos and the answers. The caller has confirmed. */
   fun discard(onDone: () -> Unit) {
     viewModelScope.launch {
+      // A photo still being saved goes with the rest.
+      waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
       photoWatch?.cancel()
@@ -890,9 +926,12 @@ class FormCaptureViewModel(
   /** [onRefused] hears every refused save (errors on the form, or the screen message), each time, for voice to speak. */
   fun submit(onDone: () -> Unit, onRefused: (errors: Map<String, String>, message: String?) -> Unit = { _, _ -> }) {
     val s = session ?: return
+    if (submitting) return
+    submitting = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
       try {
+        waitForShots()
         val owner = scope ?: error("Signed out")
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
           is SubmitOutcome.Invalid -> {
@@ -1008,6 +1047,7 @@ class FormCaptureViewModel(
         _state.update { it.copy(message = m) }
         onRefused(emptyMap(), m)
       } finally {
+        submitting = false
         _state.update { it.copy(busy = false) }
       }
     }
@@ -1099,3 +1139,6 @@ class FormCaptureViewModel(
     return null
   }
 }
+
+/** How long a form waits for a shot still being saved before it submits or closes anyway. */
+private const val PHOTO_WAIT_MS = 10_000L

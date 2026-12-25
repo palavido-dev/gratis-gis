@@ -388,19 +388,30 @@ class FieldApplication : Application() {
 
   /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
   private suspend fun resumeClearing() { clearMutex.withLock {
-    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass.
+    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass. Each is tried
+    // once per start: one whose clear keeps failing must not hold up the accounts behind it.
+    val tried = mutableListOf<org.gratisgis.field.feature.offline.ClearingMarker>()
     while (true) {
-      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull() ?: break
-      val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
-      clearSessionCaches()
-      org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
-      org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
-      org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
-      var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
-      if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
-      saveHeld(list)
-      // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
-      changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull { it !in tried } ?: break
+      tried += marker
+      try {
+        val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
+        clearSessionCaches()
+        org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+        org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+        org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+        var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
+        if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
+        saveHeld(list)
+        // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+        changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // appScope has no exception handler, so a database error here would end the app at every start. The marker stays,
+        // the app opens, and the clear is tried again at the next start.
+        android.util.Log.w("FieldApplication", "clearing a removed account failed; it is tried again at the next start", e)
+      }
     }
   } }
 

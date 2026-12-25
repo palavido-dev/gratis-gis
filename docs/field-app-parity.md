@@ -103,6 +103,7 @@ comment and not a failure.
 | Feature | Android | iOS | Platform limit |
 |---|---|---|---|
 | Sign in to a portal (PKCE) and saved portals | yes | yes | |
+| Entry screen with the aerial photo, one Sign in button, Scan a QR code, Try the public demo, and Welcome back with Continue for a saved portal | yes | yes | |
 | Sign-in goes straight to the portal's required identity provider, with an emergency local sign-in and plain words for a refused password sign-in | yes | yes | |
 | Portal address set by device management (managed app configuration), with an optional lock | yes | yes | |
 | Clear a removed account's data on a managed phone (confirmed twice, unsent work held, two switches off by default) | yes | yes | |
@@ -160,9 +161,11 @@ comment and not a failure.
 | Storage screen in Account | yes | yes | |
 | Left-handed controls, theme and screen-on setting | yes | yes | |
 | Remove a collection from the phone (confirm, space freed) | yes | yes | |
+| A draft of a removed collection says why it cannot open and offers the download | yes | yes | |
 | Outbox conflict re-apply, summary line and server-state rows | yes | yes | |
 | Unsent counts in the map header and collection lists | yes | yes | |
 | Pick up an unfinished shape after the app was closed | yes | yes | |
+| An unfinished edit of a record is kept after the app closes, with its new files, and comes back when the record is opened again | yes | yes | |
 | Snap the placing pin to features and the shape being drawn | yes | yes | |
 | Location and instruments screen (satellites, HDOP, corrections) | yes | yes | On iOS, satellites, HDOP and corrections show only with an external receiver, because iOS does not report them for the phone's own GPS |
 | Track log with recent tracks and GPX share | yes | yes | |

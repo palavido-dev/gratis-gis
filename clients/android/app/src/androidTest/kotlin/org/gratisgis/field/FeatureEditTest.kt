@@ -792,6 +792,51 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNothingMore() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val vm = openEditModel(null)
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    // Voice "done" said twice calls submit twice, with no button between them.
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit {}
+      vm.submit {}
+    }
+    flow.waitFor(what = "the update queued") { queue().any { it.op == "update" } }
+    Thread.sleep(1_500)
+    assertEquals("one update, not two", 1, queue().count { it.op == "update" })
+  }
+
+  @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNoSecondCopyOfANewRecord() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
+    val point = kotlinx.serialization.json.buildJsonObject {
+      put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+      put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+    }
+    lateinit var vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, null, point) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
+    }
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit({})
+      vm.submit({})
+    }
+    flow.waitFor(what = "the insert queued") { queue().any { it.op == "insert" } }
+    Thread.sleep(1_500)
+    assertEquals("one new record, not two", 1, queue().count { it.op == "insert" })
+  }
+
+  @Test
   fun anEditRestoredAfterAKillNeverTakesOverAKeptEditThatCannotBeRead() {
     openMap(FieldFlow.NO_PHOTO_FORM)
     val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")

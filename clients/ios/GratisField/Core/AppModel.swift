@@ -108,7 +108,7 @@ final class AppModel: ObservableObject {
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
     private let web: WebAuthenticating
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private let session: URLSession
 
     private enum Key {
@@ -366,7 +366,9 @@ final class AppModel: ObservableObject {
 
     private var downloadModels: [String: DownloadModel] = [:]
     private var phoneAreaModels: [String: PhoneAreaViewModel] = [:]
-    private let collectionLocks = CollectionLocks()
+    let collectionLocks = CollectionLocks()
+    /// True while a clear of the accounts to clear is running (tests wait on it).
+    private(set) var clearRunning = false
     var engine: FieldEngine?
 
     /// The download state for one collection, kept so a run survives leaving its page.
@@ -1190,10 +1192,14 @@ final class AppModel: ObservableObject {
                 guard let draft = try await db.draft(id: id), scope.ownsDraft(draft) else {
                     throw FormEngineError(message: String(localized: "msg_draft_gone"))
                 }
-                guard let collection = try await db.collection(id: draft.collectionId),
-                      let layer = try await Self.titledLayers(db, titles, draft.collectionId).first(where: {
-                          $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey
-                      }) else { throw FormEngineError(message: String(localized: "msg_layer_gone")) }
+                // A collection that is not on the phone (removed from it) has no layers or form to open: the draft is kept, and
+                // the person is told to download the collection again. A downloaded collection without the layer is another thing.
+                let stored = try await db.collection(id: draft.collectionId)
+                let layers = try await Self.titledLayers(db, titles, draft.collectionId)
+                guard let collection = stored, !layers.isEmpty else { throw DraftNeedsDownload() }
+                guard let layer = layers.first(where: { $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey }) else {
+                    throw DraftLayerGone()
+                }
                 let setup = FormCaptureSetup(
                     collection: collection, layer: layer, scope: scope, featureId: draft.id,
                     geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
@@ -1419,16 +1425,17 @@ final class AppModel: ObservableObject {
 
     /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
     /// `alsoNetwork` is a saved utility network to remove with it, when the person chose that.
-    func removeCollection(collectionId: String, alsoNetwork: String? = nil) async throws -> Bool {
+    func removeCollection(collectionId: String, alsoNetwork: String? = nil, confirmed: RemovalPreview? = nil) async throws -> CollectionRemoval.Result {
         guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         let supportDir = try FieldDatabase.supportDirectory()
         let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
-        // Under the collection's lock, so a download of it is not mid-way through writing.
-        let done = try await collectionLocks.withLock(collectionId) {
-            try await removal.remove(scope: scope, collectionId: collectionId)
+        // Under the collection's lock, so a download of it is not mid-way through writing. The wait can be long, so the
+        // removal counts unsent work again once it holds the lock.
+        let result = try await collectionLocks.withLock(collectionId) {
+            try await removal.removeConfirmed(scope: scope, collectionId: collectionId, confirmed: confirmed)
         }
-        if done, let alsoNetwork { await networks.removeCopy(alsoNetwork) }
-        return done
+        if result == .removed, let alsoNetwork { await networks.removeCopy(alsoNetwork) }
+        return result
     }
 
     /// What the account holds on this device, for the Account screen's storage block.
@@ -1501,25 +1508,47 @@ final class AppModel: ObservableObject {
     func accountRevoked() async {
         guard let scope = await accountScope() else { return }
         let host = URL(string: portalUrl)?.host ?? portalUrl
-        ClearingMarker.save(ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: host, since: Date(),
-                                           clearUnsent: managed().clearsUnsent), defaults)
-        await resumeClearing()
+        // Added to the accounts still to clear, not written over them: another account's clear may be waiting on a download.
+        let marker = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: host, since: Date(), clearUnsent: managed().clearsUnsent)
+        ClearingMarker.saveAll(ClearingMarker.adding(ClearingMarker.loadAll(defaults), marker), defaults)
+        // Not awaited: this runs inside the portal call that saw the second refusal, and a download holds its collection's
+        // lock across such calls, while the clear takes the same lock. Waiting here would hold both forever, and the
+        // sign-out after this would never happen. The clear goes on apart from the request (Android does the same).
+        Task { await resumeClearing() }
     }
 
     /// Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone.
     func resumeClearing() async {
-        guard let marker = ClearingMarker.load(defaults), let dir = try? FieldDatabase.supportDirectory() else { return }
-        let found = await RevokeClear(db: database, blobs: blobStore, supportDir: dir)
-            .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
-        downloadModels = [:]
-        LayerVisibility.clearAll()
-        CameraMemory.clearAll()
-        clearSessionCaches()
-        var list = HeldWork.removing(heldWorks, scope: marker.scope)
-        if let found { list = HeldWork.replacing(list, with: found) }
-        saveHeld(list)
-        // The held record is saved before the marker goes, so a kill in between only repeats the clear.
-        ClearingMarker.save(nil, defaults)
+        // One clear at a time: a launch-time resume and a revocation clear must not overlap. A marker added while a clear runs
+        // is picked up by that clear's loop, which checks for more and ends with no suspension in between.
+        guard !clearRunning else { return }
+        clearRunning = true
+        defer { clearRunning = false }
+        guard let dir = try? FieldDatabase.supportDirectory() else { return }
+        // Each account is tried once per start: one whose clear keeps failing must not hold up the accounts behind it.
+        var tried: [ClearingMarker] = []
+        while let marker = ClearingMarker.loadAll(defaults).first(where: { !tried.contains($0) }) {
+            tried.append(marker)
+            let found: HeldWork?
+            do {
+                found = try await RevokeClear(db: database, blobs: blobStore, supportDir: dir, locks: collectionLocks)
+                    .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
+            } catch {
+                // An incomplete clear keeps its marker, so the next start tries again.
+                Logger(subsystem: "org.gratisgis.field", category: "clear")
+                    .error("clearing a removed account failed; it is tried again at the next start: \(String(describing: error), privacy: .public)")
+                continue
+            }
+            downloadModels = [:]
+            LayerVisibility.clearAll()
+            CameraMemory.clearAll()
+            clearSessionCaches()
+            var list = HeldWork.removing(heldWorks, scope: marker.scope)
+            if let found { list = HeldWork.replacing(list, with: found) }
+            saveHeld(list)
+            // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+            ClearingMarker.saveAll(ClearingMarker.removing(ClearingMarker.loadAll(defaults), marker), defaults)
+        }
     }
 
     private func saveHeld(_ list: [HeldWork]) {
@@ -1531,7 +1560,7 @@ final class AppModel: ObservableObject {
     func finishHeld(_ held: HeldWork) async {
         if held.clearUnsent, let dir = try? FieldDatabase.supportDirectory() {
             // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
-            if await RevokeClear(db: database, blobs: blobStore, supportDir: dir).clearHeld(held) {
+            if await RevokeClear(db: database, blobs: blobStore, supportDir: dir, locks: collectionLocks).clearHeld(held) {
                 saveHeld(HeldWork.removing(heldWorks, scope: held.scope))
             }
         } else {
