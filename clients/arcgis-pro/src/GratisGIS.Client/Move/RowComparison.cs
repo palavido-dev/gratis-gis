@@ -83,6 +83,13 @@ public sealed record ComparisonReport(
     /// <summary>The layer's version on the portal as every page of the compare saw it. Null when it was not given or changed meanwhile.</summary>
     public long? PortalVersion { get; init; }
 
+    /// <summary>How many fields the check hashed. Null when the check did not say, which the move report treats as unknown.</summary>
+    public int? CheckedFieldCount { get; init; }
+    /// <summary>Whether the layer has shapes, as the check read it. Null when not said.</summary>
+    public bool? HasShapes { get; init; }
+    /// <summary>Whether a checked field holds a date or time, so a time zone choice has to be on record. Null when not said.</summary>
+    public bool? HasDateFields { get; init; }
+
     /// <summary>The digest of the source's rows as the check first read them. The move report compares it with the one taken before the copy. Null when the check did not make one.</summary>
     public string? SourceDigest { get; init; }
 

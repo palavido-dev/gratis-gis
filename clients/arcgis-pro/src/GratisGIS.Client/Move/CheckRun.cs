@@ -125,7 +125,14 @@ public sealed class CheckRun
 
         var markers = new SourceMarkers(firstDigest.Result(), secondDigest.Result(), editBefore, editAfter);
         var report = RowComparison.Compare(sourceRows, portal.Rows, source.HasTrueCurves, portal.Versions, markers, adapter.Notes.Lines())
-            with { LeftOutFields = source.LeftOutFields, SourceDigest = firstDigest.Result() };
+            with
+            {
+                LeftOutFields = source.LeftOutFields,
+                SourceDigest = firstDigest.Result(),
+                CheckedFieldCount = kinds.Count,
+                HasShapes = hasGeometry,
+                HasDateFields = kinds.Values.Any(k => k is HashKind.DateTime or HashKind.DateOnly or HashKind.TimeOnly or HashKind.OffsetDateTime),
+            };
         if (shapes is not null && report.ShapeToCheck.Count > 0)
         {
             var results = await shapes.CheckAsync(report.ShapeToCheck, ct).ConfigureAwait(false);

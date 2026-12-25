@@ -12,7 +12,11 @@ public class MoveReportTests
     {
         var rows = new[] { new RowHashPair("a", H('1'), H('a')), new RowHashPair("b", H('2'), H('b')), new RowHashPair("c", H('3'), H('c')) };
         return RowComparison.Compare(rows, rows, false, new PortalVersions(version, version), new SourceMarkers("m", "m"), ignored)
-            with { SourceDigest = digest, LeftOutFields = leftOut ?? Array.Empty<string>() };
+            with
+            {
+                SourceDigest = digest, LeftOutFields = leftOut ?? Array.Empty<string>(),
+                CheckedFieldCount = 5, HasShapes = true, HasDateFields = false,
+            };
     }
 
     private static PhotoResult Photos(int notes = 0, int orphans = 0, string run = "run1", string job = "job1") =>
@@ -20,13 +24,15 @@ public class MoveReportTests
             Enumerable.Range(0, orphans).Select(n => new LedgerEntry("f" + n, "key" + n, $"p{n}.jpg", 10, null, null)).ToList())
         { RunId = run, CopyJobId = job };
 
+    private static FileComparison Files(long source = 5, long portal = 5, bool matches = true, string run = "run1", string job = "job1") => new(source, portal, matches, run, job);
+
     private static CheckOutcome Check(ComparisonReport? r = null, string run = "run1", string job = "job1") =>
         new(r ?? Matching(), null) { RunId = run, CopyJobId = job };
 
     private static MoveReportInput Good() => new("Parcels", new CopyRunResult("run1", "job1", false, null, 3, false), Photos(), Check(),
         new SourceFingerprint("run1", "3:abc"),
         new[] { new AcceptedWarning("Shapes are stored in WGS 84", "from coordinate system 2227") }, new[] { "Units" },
-        CheckedFieldCount: 5, HasShapes: true, HasDateFields: false, SourceFileCount: 5, Files: new FileComparison(5, 5, true), PortalVersionAfterCopy: 7);
+        Files: Files(), PortalVersionAfterCopy: 7);
 
     private static string Text(MoveReportInput i) => string.Join("\n", MoveReport.Lines(i));
 
@@ -52,7 +58,7 @@ public class MoveReportTests
     [Fact]
     public void A_layer_with_nothing_left_out_or_changed_says_so()
     {
-        var i = Good() with { NumberFields = Array.Empty<string>(), AcceptedWarnings = Array.Empty<AcceptedWarning>(), HasShapes = false, SourceFileCount = 0, Files = null };
+        var i = Good() with { NumberFields = Array.Empty<string>(), AcceptedWarnings = Array.Empty<AcceptedWarning>(), Check = Check(Matching() with { HasShapes = false }), Files = Files(0, 0) };
         var lines = MoveReport.Lines(i);
         Assert.Equal("Kept Parcels: all 3 rows and their values in 5 checked field(s) match the source.", lines[0]);
         Assert.Contains("no fields were left out", lines[1]);
@@ -112,15 +118,25 @@ public class MoveReportTests
     }
 
     [Fact]
-    public void A_layer_with_files_is_proven_only_when_the_files_were_compared_and_match()
+    public void The_files_comparison_is_always_needed_ties_to_this_copy_and_must_match()
     {
         Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = null }));
         Assert.Contains("Uploading them is not a comparison", Text(Good() with { Files = null }));
-        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = new FileComparison(5, 5, false) }));
-        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = new FileComparison(5, 4, true) }));
-        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = new FileComparison(4, 4, true) }));
-        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { SourceFileCount = null }));
-        Assert.Equal(MoveVerdict.ProvenEqual, MoveReport.Verdict(Good() with { SourceFileCount = 0, Files = null }));
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = Files(matches: false) }));
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = Files(source: 5, portal: 4) }));
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = Files(source: 0, portal: 3) }));   // files sitting on the portal layer
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = Files(run: "run0") }));
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Files = Files(job: "jobX") }));
+        Assert.Equal(MoveVerdict.ProvenEqual, MoveReport.Verdict(Good() with { Files = Files(0, 0) }));
+        Assert.Contains("0 in the source, 0 in GratisGIS", Text(Good() with { Files = Files(0, 0) }));
+    }
+
+    [Fact]
+    public void A_file_comparison_cannot_be_made_or_changed_outside_the_comparer()
+    {
+        var c = typeof(FileComparison);
+        Assert.Empty(c.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance));
+        Assert.All(c.GetProperties(), p => Assert.True(p.SetMethod is null, p.Name + " must have no setter or init"));
     }
 
     [Fact]
@@ -145,14 +161,22 @@ public class MoveReportTests
     }
 
     [Fact]
-    public void A_layer_with_dates_needs_the_time_zone_choice_on_record()
+    public void A_layer_with_dates_needs_the_time_zone_choice_on_record_as_the_check_reports_it()
     {
-        var dates = Good() with { HasDateFields = true };
+        var dates = Good() with { Check = Check(Matching() with { HasDateFields = true }) };
         Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(dates));
         Assert.Contains("times without a zone were read is not recorded", Text(dates));
         var named = dates with { TimeZoneChoice = "Pacific Time" };
         Assert.Equal(MoveVerdict.ProvenEqual, MoveReport.Verdict(named));
         Assert.Contains("Times without a zone were read as: Pacific Time.", Text(named));
+    }
+
+    [Fact]
+    public void A_check_that_did_not_say_its_fields_shapes_or_dates_is_not_proven()
+    {
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Check = Check(Matching() with { CheckedFieldCount = null }) }));
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Check = Check(Matching() with { HasShapes = null }) }));
+        Assert.Equal(MoveVerdict.NotProven, MoveReport.Verdict(Good() with { Check = Check(Matching() with { HasDateFields = null }) }));
     }
 
     [Fact]

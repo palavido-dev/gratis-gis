@@ -59,6 +59,9 @@ public class CheckRunTests
         Assert.Equal("run1", tied.RunId);
         Assert.Equal("job1", tied.CopyJobId);
         Assert.Equal(9, tied.Report!.PortalVersion);
+        Assert.Equal(Kinds.Count, tied.Report.CheckedFieldCount);
+        Assert.False(tied.Report.HasShapes);
+        Assert.False(tied.Report.HasDateFields);
         var bare = await new CheckRun(SamePortal(9)).RunAsync(new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } }, Item, "l", Kinds, null, null, null);
         Assert.Null(bare.RunId);
         var failed = await new CheckRun(SamePortal()).RunAsync(new FakeSource(), Item, "l", Kinds, null, null, null, new CopyIdentity("run1", "job1"));

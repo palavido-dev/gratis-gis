@@ -13,19 +13,30 @@ public sealed record AcceptedWarning(string Title, string Detail);
 /// </summary>
 public sealed record SourceFingerprint(string RunId, string Digest);
 
-/// <summary>The result of comparing the files of the source with the files of the portal, per record, by count and hash. The comparison itself is a later step; until a layer with files has one, it cannot be proven.</summary>
-/// <param name="SourceFiles">Files the source holds.</param>
-/// <param name="PortalFiles">Files the portal layer holds.</param>
-/// <param name="Matches">True only when every record has the same files by count and hash, and no hash was unknown on either side.</param>
-public sealed record FileComparison(long SourceFiles, long PortalFiles, bool Matches);
+/// <summary>
+/// The result of comparing the files of the source with the files of the portal, per record, by count and hash. Only the comparer can make one
+/// (the constructor is internal and the values cannot be changed afterwards), so no other code can say "match". It counts both sides itself:
+/// a layer with no files is 0 and 0, and a layer whose read failed or was skipped has no comparison at all.
+/// </summary>
+public sealed record FileComparison
+{
+    public long SourceFiles { get; }
+    public long PortalFiles { get; }
+    /// <summary>True only when every record has the same files by count and hash, and no hash was unknown on either side.</summary>
+    public bool Matches { get; }
+    /// <summary>The copy this comparison was made for.</summary>
+    public string RunId { get; }
+    public string CopyJobId { get; }
+
+    internal FileComparison(long sourceFiles, long portalFiles, bool matches, string runId, string copyJobId)
+    {
+        SourceFiles = sourceFiles; PortalFiles = portalFiles; Matches = matches; RunId = runId; CopyJobId = copyJobId;
+    }
+}
 
 /// <param name="Copy">The copy's result. Its RunId and JobId name the copy every other part has to belong to.</param>
 /// <param name="Fingerprint">See <see cref="SourceFingerprint"/>.</param>
-/// <param name="CheckedFieldCount">How many fields the check hashed.</param>
-/// <param name="HasShapes">True when the layer has shapes, which the check compared.</param>
-/// <param name="HasDateFields">True when a field holds a date or time, so a time zone choice must be on record.</param>
-/// <param name="SourceFileCount">How many files the source holds. Null means it was not asked, which never counts as none.</param>
-/// <param name="Files">The files comparison. Needed whenever the source holds any files.</param>
+/// <param name="Files">The files comparison, always needed. It counts both sides, so a layer without files shows 0 and 0; nothing here is guessed from a separate count.</param>
 /// <param name="PortalVersionAfterCopy">The layer's version on the portal read after the photo step and just before the check. The check must have seen the same version.</param>
 public sealed record MoveReportInput(
     string LayerName,
@@ -35,10 +46,6 @@ public sealed record MoveReportInput(
     SourceFingerprint? Fingerprint,
     IReadOnlyList<AcceptedWarning> AcceptedWarnings,
     IReadOnlyList<string> NumberFields,
-    int CheckedFieldCount,
-    bool HasShapes,
-    bool HasDateFields,
-    long? SourceFileCount,
     FileComparison? Files,
     long? PortalVersionAfterCopy,
     string? TimeZoneChoice = null);
@@ -105,14 +112,19 @@ public static class MoveReport
         }
 
         // The files themselves are compared, not only reported by the step that sent them.
-        if (i.SourceFileCount is not { } files) p.Add("How many files the source holds was not asked, so the files cannot be called equal.");
-        else if (files > 0)
+        if (i.Files is null) p.Add("The files were not compared with the files in GratisGIS. Uploading them is not a comparison.");
+        else
         {
-            if (i.Files is null) p.Add($"The {files:N0} file(s) were not compared with the files in GratisGIS. Uploading them is not a comparison.");
-            else if (!i.Files.Matches || i.Files.SourceFiles != files || i.Files.PortalFiles != files) p.Add("The files in GratisGIS do not match the files of the source by record, count and hash.");
+            if (copy is not null && !Ties(i.Files.RunId, i.Files.CopyJobId)) p.Add("The file comparison is not tied to this copy (it names another run or job, or none).");
+            if (!i.Files.Matches || i.Files.SourceFiles != i.Files.PortalFiles) p.Add("The files in GratisGIS do not match the files of the source by record, count and hash.");
         }
 
-        if (i.HasDateFields && string.IsNullOrWhiteSpace(i.TimeZoneChoice)) p.Add("How times without a zone were read is not recorded, and this layer has date fields.");
+        // What the check itself says about the layer decides what has to be on record.
+        if (i.Check?.Report is { } rep)
+        {
+            if (rep.CheckedFieldCount is null || rep.HasShapes is null || rep.HasDateFields is null) p.Add("The check did not say which fields and shapes it compared.");
+            else if (rep.HasDateFields == true && string.IsNullOrWhiteSpace(i.TimeZoneChoice)) p.Add("How times without a zone were read is not recorded, and this layer has date fields.");
+        }
         return p;
     }
 
@@ -135,9 +147,9 @@ public static class MoveReport
         if (problems.Count == 0)
         {
             var rows = i.Check!.Report!.SourceRows;
-            var what = new List<string> { $"all {rows.ToString("N0", inv)} rows", $"their values in {i.CheckedFieldCount} checked field(s)" };
-            if (i.HasShapes) what.Add("their shapes");
-            if (i.SourceFileCount is > 0) what.Add($"their {i.SourceFileCount.Value.ToString("N0", inv)} files");
+            var what = new List<string> { $"all {rows.ToString("N0", inv)} rows", $"their values in {i.Check.Report.CheckedFieldCount} checked field(s)" };
+            if (i.Check.Report.HasShapes == true) what.Add("their shapes");
+            if (i.Files!.SourceFiles > 0) what.Add($"their {i.Files.SourceFiles.ToString("N0", inv)} files");
             l.Add($"Kept {i.LayerName}: {Join(what)} match the source.");
             var left = i.Check.Report.LeftOutFields;
             var changes = ImportChanges(i);
