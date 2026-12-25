@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Net;
+using System.Text.Json;
+using GratisGIS.Client.Move;
+using GratisGIS.Client.Publish;
+using Xunit;
+
+namespace GratisGIS.Client.Tests;
+
+public class MoveApiTests
+{
+    private static PortalClient Client(FakeHandler h) => new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+    private const string Item = "10000000-0000-4000-8000-000000000001";
+
+    [Fact]
+    public async Task Reads_the_state_run_id_and_history()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/move-state", """
+            {"moveState":{"state":"copied","runId":"r1","history":[{"state":"copying","from":"none","at":"2026-12-25T01:00:00Z","by":"u","byName":"matt","note":"x"},{"state":"copied","from":"copying","at":"2026-12-25T02:00:00Z","by":"u"}]},
+             "incomplete":false,"next":["copying","verified","abandoned"]}
+            """);
+        var a = await new MoveApi(Client(h)).GetAsync(Item, "main");
+        Assert.Equal(MoveState.Copied, a.State);
+        Assert.Equal("r1", a.RunId);
+        Assert.False(a.Incomplete);
+        Assert.Equal(new[] { MoveState.Copying, MoveState.Verified, MoveState.Abandoned }, a.Next);
+        Assert.Equal(2, a.History.Count);
+        Assert.Equal("matt", a.History[0].ByName);
+    }
+
+    [Fact]
+    public async Task A_layer_nobody_moved_has_no_state()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/move-state", """{"moveState":null,"incomplete":false,"next":["copying"]}""");
+        var a = await new MoveApi(Client(h)).GetAsync(Item, "main");
+        Assert.Null(a.State);
+        Assert.Equal(new[] { MoveState.Copying }, a.Next);
+    }
+
+    [Fact]
+    public async Task A_step_names_where_the_layer_was_and_the_run()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"moveState":{"state":"verified","runId":"r1","history":[]},"incomplete":false,"next":[]}""");
+        var summary = new MoveSummary(1200, 0, "2");
+        await new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Verified, MoveState.Copied, runId: "r1", summary: summary);
+        var body = JsonDocument.Parse(h.Calls.Single().Body).RootElement;
+        Assert.Equal("verified", body.GetProperty("state").GetString());
+        Assert.Equal("copied", body.GetProperty("from").GetString());
+        Assert.Equal("r1", body.GetProperty("runId").GetString());
+        Assert.Equal(1200, body.GetProperty("summary").GetProperty("rowsCompared").GetInt32());
+        Assert.False(body.TryGetProperty("takeOver", out _));
+    }
+
+    [Fact]
+    public async Task The_first_step_says_none_and_a_long_note_is_cut_to_what_the_portal_takes()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"moveState":{"state":"copying","runId":"r9","history":[]},"incomplete":true,"next":[]}""");
+        var a = await new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null, note: new string('x', 900));
+        var body = JsonDocument.Parse(h.Calls.Single().Body).RootElement;
+        Assert.Equal("none", body.GetProperty("from").GetString());
+        Assert.Equal(500, body.GetProperty("note").GetString()!.Length);
+        Assert.Equal("r9", a.RunId);
+        Assert.True(a.Incomplete);
+    }
+
+    [Fact]
+    public async Task A_409_is_a_conflict_in_the_portals_own_words()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"message":"Another copy of this layer is running."}""", HttpStatusCode.Conflict);
+        var ex = await Assert.ThrowsAsync<MoveConflictException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null));
+        Assert.Equal("Another copy of this layer is running.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Another_refusal_stays_a_portal_error()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state", """{"message":"no"}""", HttpStatusCode.Forbidden);
+        await Assert.ThrowsAsync<PortalException>(() => new MoveApi(Client(h)).StepAsync(Item, "main", MoveState.Copying, null));
+    }
+
+    [Fact]
+    public async Task Release_confirms_and_a_409_is_a_conflict()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/move-state/release", """{"message":"Only an abandoned copy can be released."}""", HttpStatusCode.Conflict);
+        await Assert.ThrowsAsync<MoveConflictException>(() => new MoveApi(Client(h)).ReleaseAsync(Item, "main"));
+        Assert.Contains("\"confirm\":true", h.Calls.Single().Body);
+    }
+
+    [Fact]
+    public async Task Facts_read_the_copy_point_and_the_repeat_flag_of_the_named_layer()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/items/" + Item, """
+            {"id":"x","data":{"version":3,"layers":[
+              {"id":"other","copyPoint":{"syncVersion":9,"attachmentEdits":0}},
+              {"id":"main","copyPoint":{"syncVersion":4,"copiedAt":"2026-12-25T02:00:00Z","attachmentEdits":2,"copyJobId":"j1"},
+               "moveRepeat":{"allowed":false,"reason":"A phone has read this layer."},"moveState":{"state":"copied","runId":"r1","history":[]}}]}}
+            """);
+        var f = (await new MoveApi(Client(h)).FactsAsync(Item, "main"))!;
+        Assert.Equal(4, f.CopyPoint!.SyncVersion);
+        Assert.Equal(2, f.CopyPoint.AttachmentEdits);
+        Assert.Equal("j1", f.CopyPoint.CopyJobId);
+        Assert.False(f.RepeatAllowed);
+        Assert.Equal("A phone has read this layer.", f.RepeatReason);
+        Assert.Equal(MoveState.Copied, f.State);
+    }
+
+    [Fact]
+    public async Task A_missing_flag_means_a_repeat_is_not_allowed_and_a_missing_layer_is_null()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/items/" + Item, """{"data":{"layers":[{"id":"main"}]}}""");
+        var f = (await new MoveApi(Client(h)).FactsAsync(Item, "main"))!;
+        Assert.False(f.RepeatAllowed);
+        Assert.Null(f.CopyPoint);
+        Assert.Null(await new MoveApi(Client(h)).FactsAsync(Item, "nope"));
+    }
+}
+
+public class ResumableUploadTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("gg-upload-").FullName;
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    private string File10() { var p = Path.Combine(_dir, "layer.gdb.zip"); File.WriteAllBytes(p, Enumerable.Range(0, 10).Select(i => (byte)i).ToArray()); return p; }
+
+    private sealed class Putter : IPartPutter
+    {
+        public readonly List<(string Url, byte[] Body)> Puts = new();
+        public Func<string, int, Exception?>? Fail;
+        private readonly Dictionary<string, int> _tries = new();
+        public Task PutAsync(string url, ReadOnlyMemory<byte> body, CancellationToken ct)
+        {
+            lock (this)
+            {
+                _tries[url] = _tries.GetValueOrDefault(url) + 1;
+                if (Fail?.Invoke(url, _tries[url]) is { } e) throw e;
+                Puts.Add((url, body.ToArray()));
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    private static FakeHandler Portal(int partCount, string handle = "h1", string status = "", bool signReturnsFreshUrl = false)
+    {
+        var signs = 0;
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/ingest/upload/start", $$"""{"handle":"{{handle}}","sizeBytes":10,"partSize":4,"partCount":{{partCount}},"expiresAt":"x"}""")
+            .On(HttpMethod.Post, "/ingest/upload/sign", req =>
+            {
+                var doc = JsonDocument.Parse(req.Content!.ReadAsStringAsync().Result).RootElement;
+                var n = Interlocked.Increment(ref signs);
+                var parts = doc.GetProperty("partNumbers").EnumerateArray().Select(p => $"{{\"partNumber\":{p.GetInt32()},\"url\":\"https://store.test/p{p.GetInt32()}-{(signReturnsFreshUrl ? n : 0)}\"}}");
+                return FakeHandler.Json("{\"parts\":[" + string.Join(",", parts) + "]}");
+            })
+            .On(HttpMethod.Post, "/ingest/upload/complete", """{"stagingId":"s1","layers":[{"name":"parcels","geometryType":"Polygon","featureCount":3,"fields":[{"name":"A","type":"string"}]}]}""")
+            .On(HttpMethod.Post, "/ingest/upload/abort", """{"aborted":true}""");
+        if (status.Length > 0) h.On(HttpMethod.Post, "/ingest/upload/status", status);
+        return h;
+    }
+
+    private static PortalClient C(FakeHandler h) => new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+    private static Task NoWait(TimeSpan d, CancellationToken ct) => Task.CompletedTask;
+
+    [Fact]
+    public async Task Sends_every_part_with_the_right_bytes_then_completes()
+    {
+        var h = Portal(3);
+        var put = new Putter();
+        var r = await new ResumableUploader(C(h), put, new InMemoryUploadMemory(), delay: NoWait).UploadAsync(File10());
+        Assert.Equal("s1", r.StagingId);
+        Assert.Single(r.Layers);
+        var byUrl = put.Puts.OrderBy(p => p.Url).ToList();
+        Assert.Equal(new byte[] { 0, 1, 2, 3 }, byUrl[0].Body);
+        Assert.Equal(new byte[] { 4, 5, 6, 7 }, byUrl[1].Body);
+        Assert.Equal(new byte[] { 8, 9 }, byUrl[2].Body);
+        Assert.DoesNotContain(h.Calls, c => c.Url.Contains("store.test")); // parts go straight to storage through the putter
+    }
+
+    [Fact]
+    public async Task Reports_progress_up_to_the_whole_file()
+    {
+        var seen = new List<UploadProgress>();
+        await new ResumableUploader(C(Portal(3)), new Putter(), new InMemoryUploadMemory(), concurrency: 1, delay: NoWait)
+            .UploadAsync(File10(), new Progress<UploadProgress>(seen.Add));
+        await Task.Delay(50);
+        Assert.Equal(10, seen.Max(p => p.BytesUploaded));
+        Assert.All(seen, p => Assert.Equal(10, p.TotalBytes));
+    }
+
+    [Fact]
+    public async Task A_failed_part_is_tried_again_after_a_wait()
+    {
+        var waits = new List<TimeSpan>();
+        var put = new Putter { Fail = (url, tries) => url.Contains("p2") && tries <= 2 ? new PartPutException(500) : null };
+        await new ResumableUploader(C(Portal(3)), put, new InMemoryUploadMemory(), delay: (d, ct) => { lock (waits) waits.Add(d); return Task.CompletedTask; }).UploadAsync(File10());
+        Assert.Equal(3, put.Puts.Count);
+        Assert.Equal(new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3) }, waits.OrderBy(w => w));
+    }
+
+    [Fact]
+    public async Task A_part_that_never_arrives_stops_the_upload_but_keeps_the_handle_for_a_resume()
+    {
+        var mem = new InMemoryUploadMemory();
+        var put = new Putter { Fail = (url, _) => url.Contains("p3") ? new PartPutException(null) : null };
+        var up = new ResumableUploader(C(Portal(3)), put, mem, delay: NoWait);
+        var path = File10();
+        var ex = await Assert.ThrowsAsync<PortalException>(() => up.UploadAsync(path));
+        Assert.Contains("Part 3 of 3", ex.Message);
+        Assert.NotNull(mem.Load($"https://portal.test|layer.gdb.zip|10|{new FileInfo(path).LastWriteTimeUtc.Ticks}"));
+    }
+
+    [Fact]
+    public async Task An_expired_address_gets_one_new_address_before_it_counts_as_a_failure()
+    {
+        var path = Path.Combine(_dir, "small.bin");
+        File.WriteAllBytes(path, new byte[] { 1, 2 });
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/ingest/upload/start", """{"handle":"h","sizeBytes":2,"partSize":4,"partCount":1}""")
+            .On(HttpMethod.Post, "/ingest/upload/sign", _ => FakeHandler.Json($"{{\"parts\":[{{\"partNumber\":1,\"url\":\"https://store.test/p1-{Guid.NewGuid():N}\"}}]}}"))
+            .On(HttpMethod.Post, "/ingest/upload/complete", """{"stagingId":"s2","layers":[]}""");
+        var firstUrl = "";
+        var put = new Putter { Fail = (url, _) => { if (firstUrl == "") firstUrl = url; return url == firstUrl ? new PartPutException(403) : null; } };
+        var r = await new ResumableUploader(C(h), put, new InMemoryUploadMemory(), delay: NoWait).UploadAsync(path);
+        Assert.Equal("s2", r.StagingId);
+        Assert.Single(put.Puts);
+        Assert.Equal(2, h.Calls.Count(c => c.Url.EndsWith("/ingest/upload/sign")));
+    }
+
+    [Fact]
+    public async Task Continues_a_dropped_upload_with_only_the_parts_the_portal_lacks()
+    {
+        var path = File10();
+        var mem = new InMemoryUploadMemory();
+        mem.Save($"https://portal.test|layer.gdb.zip|10|{new FileInfo(path).LastWriteTimeUtc.Ticks}", new SavedUpload("h1"));
+        var h = Portal(3, status: """{"sizeBytes":10,"partSize":4,"partCount":3,"uploadedParts":[{"partNumber":1,"size":4},{"partNumber":2,"size":4}]}""");
+        var put = new Putter();
+        var seen = new List<UploadProgress>();
+        await new ResumableUploader(C(h), put, mem, concurrency: 1, delay: NoWait).UploadAsync(path, new Progress<UploadProgress>(seen.Add));
+        Assert.Single(put.Puts);
+        Assert.Equal(new byte[] { 8, 9 }, put.Puts[0].Body);
+        Assert.DoesNotContain(h.Calls, c => c.Url.EndsWith("/ingest/upload/start"));
+        await Task.Delay(50);
+        Assert.True(seen.First().Resumed);
+    }
+
+    [Fact]
+    public async Task A_part_stored_with_the_wrong_size_is_sent_again()
+    {
+        var path = File10();
+        var mem = new InMemoryUploadMemory();
+        mem.Save($"https://portal.test|layer.gdb.zip|10|{new FileInfo(path).LastWriteTimeUtc.Ticks}", new SavedUpload("h1"));
+        var h = Portal(3, status: """{"sizeBytes":10,"partSize":4,"partCount":3,"uploadedParts":[{"partNumber":1,"size":4},{"partNumber":2,"size":3},{"partNumber":3,"size":2}]}""");
+        var put = new Putter();
+        await new ResumableUploader(C(h), put, mem, delay: NoWait).UploadAsync(path);
+        Assert.Single(put.Puts);
+        Assert.Equal(new byte[] { 4, 5, 6, 7 }, put.Puts[0].Body);
+    }
+
+    [Fact]
+    public async Task A_handle_the_portal_no_longer_knows_starts_a_new_upload()
+    {
+        var path = File10();
+        var mem = new InMemoryUploadMemory();
+        var key = $"https://portal.test|layer.gdb.zip|10|{new FileInfo(path).LastWriteTimeUtc.Ticks}";
+        mem.Save(key, new SavedUpload("old"));
+        var h = Portal(3, handle: "fresh").On(HttpMethod.Post, "/ingest/upload/status", """{"message":"This upload is no longer valid."}""", HttpStatusCode.BadRequest);
+        var put = new Putter();
+        await new ResumableUploader(C(h), put, mem, delay: NoWait).UploadAsync(path);
+        Assert.Equal(3, put.Puts.Count);
+        Assert.Contains(h.Calls, c => c.Url.EndsWith("/ingest/upload/start"));
+        Assert.Null(mem.Load(key)); // cleared on completion
+    }
+
+    [Fact]
+    public async Task Stopping_the_upload_aborts_it_on_the_portal_and_forgets_it()
+    {
+        var path = File10();
+        var mem = new InMemoryUploadMemory();
+        var h = Portal(3);
+        using var cts = new CancellationTokenSource();
+        var put = new Putter { Fail = (_, _) => { cts.Cancel(); return null; } };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ResumableUploader(C(h), put, mem, concurrency: 1, delay: NoWait).UploadAsync(path, null, cts.Token));
+        Assert.Contains(h.Calls, c => c.Url.EndsWith("/ingest/upload/abort"));
+        Assert.Null(mem.Load($"https://portal.test|layer.gdb.zip|10|{new FileInfo(path).LastWriteTimeUtc.Ticks}"));
+    }
+
+    [Fact]
+    public void The_file_memory_survives_a_new_instance_and_a_damaged_file_is_empty()
+    {
+        var p = Path.Combine(_dir, "mem", "uploads.json");
+        new FileUploadMemory(p).Save("k", new SavedUpload("h"));
+        Assert.Equal("h", new FileUploadMemory(p).Load("k")!.Handle);
+        File.WriteAllText(p, "{not json");
+        Assert.Null(new FileUploadMemory(p).Load("k"));
+        new FileUploadMemory(p).Save("k2", new SavedUpload("h2"));
+        Assert.Equal("h2", new FileUploadMemory(p).Load("k2")!.Handle);
+    }
+}
+
+public class CopyJobTests
+{
+    private static PortalClient C(FakeHandler h) => new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+    private static Task NoWait(TimeSpan d, CancellationToken ct) => Task.CompletedTask;
+    private static string Job(string status, int done = 0, int total = 100, string? err = null) =>
+        $$"""{"id":"j1","status":"{{status}}","totalFeatures":{{total}},"processedFeatures":{{done}},"errorMessage":{{(err is null ? "null" : JsonSerializer.Serialize(err))}}}""";
+
+    [Fact]
+    public async Task Starts_a_replace_that_keeps_the_ids_and_refuses_an_edited_layer()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/import-jobs", Job("queued"));
+        await new CopyJobs(C(h), NoWait).StartAsync("i", "main", "stg", "Parcels", "GlobalID", onlyIfUnedited: true);
+        var b = JsonDocument.Parse(h.Calls.Single().Body).RootElement;
+        Assert.Equal("replace", b.GetProperty("mode").GetString());
+        Assert.Equal("GlobalID", b.GetProperty("idColumn").GetString());
+        Assert.True(b.GetProperty("replaceOnlyIfUnedited").GetBoolean());
+        Assert.Equal("Parcels", b.GetProperty("sourceLayerName").GetString());
+    }
+
+    [Fact]
+    public async Task Waits_until_the_job_succeeds_and_reports_progress()
+    {
+        var answers = new Queue<string>(new[] { Job("running", 10), Job("running", 60), Job("succeeded", 100) });
+        var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", _ => FakeHandler.Json(answers.Dequeue()));
+        var fractions = new List<double>();
+        var job = await new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("queued", 0)).RootElement), TimeSpan.FromSeconds(2), new Progress<(double, string)>(p => fractions.Add(p.Item1)));
+        Assert.Equal("succeeded", job.Status);
+        await Task.Delay(50);
+        Assert.Equal(1.0, fractions.Max());
+    }
+
+    [Fact]
+    public async Task A_failed_job_throws_with_the_portals_words()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", Job("failed", err: "The portal copy of this layer has been edited since it was last copied. Nothing was replaced."));
+        var ex = await Assert.ThrowsAsync<CopyJobFailedException>(() => new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("queued")).RootElement), TimeSpan.Zero));
+        Assert.Contains("Nothing was replaced", ex.Message);
+        Assert.False(ex.Cancelled);
+    }
+
+    [Fact]
+    public async Task A_short_network_drop_while_waiting_does_not_lose_the_copy()
+    {
+        var calls = 0;
+        var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", _ => ++calls <= 3 ? FakeHandler.Json("{}", HttpStatusCode.BadGateway) : FakeHandler.Json(Job("succeeded", 100)));
+        var job = await new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero);
+        Assert.Equal("succeeded", job.Status);
+        Assert.Equal(4, calls);
+    }
+
+    [Fact]
+    public async Task Gives_up_after_many_failed_asks_and_says_the_copy_keeps_running()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", _ => FakeHandler.Json("{}", HttpStatusCode.ServiceUnavailable));
+        var ex = await Assert.ThrowsAsync<PortalException>(() => new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero));
+        Assert.Contains("keeps running on the portal", ex.Message);
+        Assert.Equal(CopyJobs.MaxAskFailuresInARow, h.Calls.Count);
+    }
+
+    [Fact]
+    public async Task A_refusal_is_not_asked_again()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/import-jobs/j1", """{"message":"no"}""", HttpStatusCode.Forbidden);
+        await Assert.ThrowsAsync<PortalException>(() => new CopyJobs(C(h), NoWait).WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero));
+        Assert.Single(h.Calls);
+    }
+
+    [Fact]
+    public async Task Stopping_cancels_the_job_on_the_portal()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/import-jobs/j1", Job("running", 5))
+            .On(HttpMethod.Post, "/import-jobs/j1/cancel", Job("cancelled"));
+        using var cts = new CancellationTokenSource();
+        var jobs = new CopyJobs(C(h), (d, ct) => { cts.Cancel(); return Task.CompletedTask; });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => jobs.WaitAsync(ImportJob.FromJson(JsonDocument.Parse(Job("running")).RootElement), TimeSpan.Zero, null, cts.Token));
+        Assert.Contains(h.Calls, c => c.Url.EndsWith("/import-jobs/j1/cancel"));
+    }
+}
