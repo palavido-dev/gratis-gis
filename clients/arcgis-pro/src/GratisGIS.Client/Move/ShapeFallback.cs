@@ -44,7 +44,7 @@ public interface IPreparesShapes
 public static class ShapeGeoJson
 {
     /// <summary>What a reader of the portal's GeoJSON says about itself: the portal stores two dimensional WGS84 shapes, and the export is already in them.</summary>
-    public static readonly ShapeReaderFacts PortalFacts = new(false, false, "EPSG:4326", "none");
+    public static readonly ShapeReaderFacts PortalFacts = new(false, false, "EPSG:4326", ShapeTransformation.None);
 
     public static ShapeRead Parse(JsonElement geometry)
     {

@@ -102,6 +102,21 @@ public class MoveCheckTests
     }
 
     [Fact]
+    public void A_transformation_with_no_datum_step_is_decided_by_the_layers_datum_and_asks_only_when_it_is_unknown()
+    {
+        var t = ShapeTransformation.Format(2231, 4326, null);
+        var unknown = Ev(Clean() with { SourceWkid = 2231, Transformation = t });
+        Assert.True(unknown.Ready);
+        Assert.Contains("reproject-no-step", Codes(unknown, Severity.Warning));
+        var same = Ev(Clean() with { SourceWkid = 3857, SourceGeographicWkid = 4326, Transformation = ShapeTransformation.Format(3857, 4326, null) });
+        Assert.True(same.Ready);
+        Assert.DoesNotContain("reproject-no-step", Codes(same, Severity.Warning));
+        var other = Ev(Clean() with { SourceWkid = 2231, SourceGeographicWkid = 4269, Transformation = t });
+        Assert.False(other.Ready);
+        Assert.Contains("transformation-no-step", Codes(other, Severity.Stop));
+    }
+
+    [Fact]
     public void ACoordinateSystemOtherThanWgs84NeedsANamedTransformation()
     {
         var none = Ev(Clean() with { SourceWkid = 2231 });
@@ -115,6 +130,7 @@ public class MoveCheckTests
         Assert.Contains("one way", w.Title);
 
         Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = null }), Severity.Stop));
+        Assert.Contains("no-coordinate-system", Codes(Ev(Clean() with { SourceWkid = 0 }), Severity.Stop));   // a custom system has no WKID: Pro says 0
         Assert.DoesNotContain("reproject", Codes(Ev(Clean()), Severity.Warning));
     }
 
