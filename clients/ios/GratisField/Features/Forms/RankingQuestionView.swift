@@ -33,8 +33,8 @@ struct RankingQuestionView: View {
                     }
                     Spacer()
                     if enabled {
-                        button("chevron.up", "form_rank_up", v, id: "up", off: i == 0) { onChange(RankingOrder.move(ranked, from: i, to: i - 1)) }
-                        button("chevron.down", "form_rank_down", v, id: "down", off: i == ranked.count - 1) { onChange(RankingOrder.move(ranked, from: i, to: i + 1)) }
+                        button("chevron.up", "form_rank_up", v, id: "up", off: i == 0) { moveTo(v, i - 1, in: ranked) }
+                        button("chevron.down", "form_rank_down", v, id: "down", off: i == ranked.count - 1) { moveTo(v, i + 1, in: ranked) }
                         button("xmark.circle", "form_rank_remove", v, id: "remove", off: false) { onChange(RankingOrder.remove(ranked, v)) }
                     }
                 }
@@ -55,6 +55,15 @@ struct RankingQuestionView: View {
             }
         }
         .accessibilityIdentifier("form.input.\(path)")
+    }
+
+    /// Moves `v` to place `to` and says where it went, since nothing on screen does for VoiceOver: "Beta, 2 of 4".
+    private func moveTo(_ v: String, _ to: Int, in ranked: [String]) {
+        guard let from = ranked.firstIndex(of: v) else { return }
+        let next = RankingOrder.move(ranked, from: from, to: to)
+        guard next != ranked, let at = next.firstIndex(of: v) else { return }
+        onChange(next)
+        UIAccessibility.post(notification: .announcement, argument: String(format: String(localized: "form_rank_moved"), name(v), at + 1, next.count))
     }
 
     private func name(_ v: String) -> String { question.choices.first(where: { $0.value == v })?.label ?? v }

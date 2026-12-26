@@ -114,4 +114,5 @@
     <string name="form_rank_down">Bajar en la clasificación</string>
     <string name="form_rank_remove">Quitar de la clasificación</string>
     <string name="form_rank_removed">Ya no es una opción</string>
+    <string name="form_rank_moved">%1$s, %2$d de %3$d</string>
 </resources>
