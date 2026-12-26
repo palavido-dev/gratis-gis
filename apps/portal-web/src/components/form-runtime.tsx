@@ -2538,7 +2538,7 @@ function ImageHotspotInput({
             style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
             className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
           >
-            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-2xs font-medium text-white shadow-xs">
+            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-2xs font-medium text-accent-foreground shadow-xs">
               {i + 1}
             </div>
           </div>

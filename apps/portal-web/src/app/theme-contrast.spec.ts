@@ -9,6 +9,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { ENTITY_BADGE_PALETTE } from '@gratis-gis/ui';
+
 type Rgb = [number, number, number];
 type Tokens = Record<string, Rgb>;
 
@@ -98,5 +100,38 @@ describe('theme contrast (#1550)', () => {
   }
   it('dark: dimmed (90% and 80%) semantic text still reads on every surface', () => {
     expect(lowPairs(themes[1]![1], SURFACES, [0.9, 0.8])).toEqual([]);
+  });
+});
+
+describe('field edge (#1550)', () => {
+  for (const [name, t] of themes) {
+    it(`${name}: the edge of a text field is 3:1 on every surface`, () => {
+      const low = SURFACES.filter((s) => ratio(t['field-border']!, t[s]!) < 3);
+      expect(low).toEqual([]);
+    });
+  }
+});
+
+describe('tinted chips (#1550)', () => {
+  // A chip written as `bg-<colour>/15 text-<colour>` (item type pills, status badges).
+  for (const [name, t] of themes) {
+    it(`${name}: each colour reads on its own 15% tint over every surface`, () => {
+      const low: string[] = [];
+      for (const s of SURFACES) {
+        for (const c of ['accent', 'success', 'warn', 'danger', 'info']) {
+          const r = ratio(t[c]!, over(t[c]!, t[s]!, 0.15));
+          if (r < 4.5) low.push(`${c} on ${c}/15 over ${s}: ${r.toFixed(2)}`);
+        }
+      }
+      expect(low).toEqual([]);
+    });
+  }
+});
+
+describe('entity badge initials (#1550)', () => {
+  const hex = (h: string): Rgb => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as Rgb;
+  it('every palette pair reads at 4.5:1', () => {
+    const low = ENTITY_BADGE_PALETTE.filter(([bg, fg]) => ratio(hex(fg), hex(bg)) < 4.5);
+    expect(low).toEqual([]);
   });
 });

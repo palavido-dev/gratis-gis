@@ -346,7 +346,7 @@ export function EditDetail({ id }: { id: string }) {
             <button
               type="button"
               disabled={busy || (Boolean(b.summary.confirmRequired) && !confirmed)}
-              onClick={() => void act('approve', b.planHash)} className={`${btn} bg-accent text-white`}
+              onClick={() => void act('approve', b.planHash)} className={`${btn} bg-accent text-accent-foreground`}
             >
               {t('assistantEdits.approve')}
             </button>

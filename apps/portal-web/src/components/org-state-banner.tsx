@@ -57,7 +57,7 @@ export function OrgStateBanner({ children }: { children: React.ReactNode }) {
         <p className="mt-3 text-sm text-ink-1">{t('orgState.suspendedBody')}</p>
         <Link
           href={ADMIN_EXPORT_PATH}
-          className="mt-5 inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-white hover:bg-accent/90"
+          className="mt-5 inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:bg-accent/90"
         >
           {t('orgState.exportData')}
         </Link>

@@ -223,7 +223,7 @@ export function AttributeForm({
             onSubmit(changedOnly ? changedProperties(seed, values) : values)
           }
           disabled={!canSubmit}
-          className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
         >
           {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           {submitLabel}

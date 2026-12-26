@@ -176,7 +176,7 @@ export function ShareExpiryPicker({
               type="button"
               onClick={commitCustom}
               disabled={!draft}
-              className="h-7 rounded border border-accent bg-accent px-2 text-2xs font-medium text-white disabled:opacity-50"
+              className="h-7 rounded border border-accent bg-accent px-2 text-2xs font-medium text-accent-foreground disabled:opacity-50"
             >
               {t('sharing.set')}
             </button>

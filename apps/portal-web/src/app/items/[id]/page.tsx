@@ -849,7 +849,7 @@ export default async function ItemDetailPage(props: Props) {
               href={`/forms/${item.id}/respond`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent bg-accent px-3 text-xs font-medium text-white shadow-card hover:bg-accent/90"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent bg-accent px-3 text-xs font-medium text-accent-foreground shadow-card hover:bg-accent/90"
               title={t('itemDetail.openFormTitle', undefined, locale)}
             >
               <ExternalLink className="h-3.5 w-3.5" />
@@ -1653,7 +1653,7 @@ export default async function ItemDetailPage(props: Props) {
           {itemCanEdit ? (
             <Link
               href={`/items/${item.id}?view=configure`}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-accent/90"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground shadow-xs transition-colors hover:bg-accent/90"
             >
               {t('itemDetail.openBuilder', undefined, locale)}
             </Link>

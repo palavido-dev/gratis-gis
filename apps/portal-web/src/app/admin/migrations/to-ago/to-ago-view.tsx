@@ -223,7 +223,7 @@ export function ToAgoView() {
             type="button"
             disabled={!ready || busy}
             onClick={() => void signIn()}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground disabled:opacity-50"
           >
             <LogIn className="h-4 w-4" />
             {t('adminExportAgo.signIn')}
@@ -341,7 +341,7 @@ export function ToAgoView() {
               type="button"
               disabled={busy}
               onClick={() => void post(`/jobs/${job.id}/run`, plan.selection)}
-              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground disabled:opacity-50"
             >
               {t('adminExportAgo.send')}
             </button>
