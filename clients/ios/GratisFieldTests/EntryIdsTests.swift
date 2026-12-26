@@ -126,7 +126,7 @@ final class EntryIdsTests: XCTestCase {
     func testTheClipGoesIntoItsOwnEntryWhereverThatEntryIsNow() {
         // It began in the second entry ("b"). Then the first was removed and another added: the count is the same.
         let stored = obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#)
-        let r = LateClips.place(stored, storedIds: ["visits": ["b", "n"]], path: "visits[1].memo", counts: ["visits": 2],
+        let r = LateClips.place(stored, storedIds: ["visits": ["b", "n"]], path: "visits[1].memo",
                                 entryKeys: ["visits": "b"], blobId: "clip")
         guard case .put(let next) = r else { return XCTFail("expected put, got \(r)") }
         XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].memo")), ["clip"])
@@ -135,20 +135,20 @@ final class EntryIdsTests: XCTestCase {
 
     func testTheClipGoesNowhereWhenItsEntryWasRemoved() {
         let stored = obj(#"{"visits":[{"note":"one"},{"note":"new"}]}"#)
-        let r = LateClips.place(stored, storedIds: ["visits": ["a", "n"]], path: "visits[1].memo", counts: ["visits": 2],
+        let r = LateClips.place(stored, storedIds: ["visits": ["a", "n"]], path: "visits[1].memo",
                                 entryKeys: ["visits": "b"], blobId: "clip")
         XCTAssertEqual(r, .gone)
     }
 
     func testStoredAnswersWithoutIdsNeverPickAnEntryByGuess() {
         let stored = obj(#"{"visits":[{"note":"one"},{"note":"two"}]}"#)
-        let r = LateClips.place(stored, storedIds: [:], path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip")
+        let r = LateClips.place(stored, storedIds: [:], path: "visits[1].memo", entryKeys: ["visits": "b"], blobId: "clip")
         XCTAssertEqual(r, .unproven, "a draft saved before ids were kept: the file stays")
     }
 
     func testIdsThatDoNotMatchTheEntriesThereAreAreNotTrusted() {
         let stored = obj(#"{"visits":[{"note":"one"},{"note":"two"}]}"#)
-        let r = LateClips.place(stored, storedIds: ["visits": ["a"]], path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip")
+        let r = LateClips.place(stored, storedIds: ["visits": ["a"]], path: "visits[1].memo", entryKeys: ["visits": "b"], blobId: "clip")
         XCTAssertEqual(r, .unproven)
     }
 
@@ -156,7 +156,7 @@ final class EntryIdsTests: XCTestCase {
         let keys = ["visits": "v2", "visits[1].parts": "p3"]
         let moved = obj(#"{"visits":[{"parts":[{"x":"2"},{"x":"3"}]}]}"#)
         let movedIds = ["visits": ["v2"], "visits[0].parts": ["p2", "p3"]]
-        guard case .put(let next) = LateClips.place(moved, storedIds: movedIds, path: "visits[1].parts[1].memo", counts: [:], entryKeys: keys, blobId: "clip")
+        guard case .put(let next) = LateClips.place(moved, storedIds: movedIds, path: "visits[1].parts[1].memo", entryKeys: keys, blobId: "clip")
         else { return XCTFail("expected put") }
         XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].parts[1].memo")), ["clip"])
         XCTAssertEqual(LateClips.resolve(moved, storedIds: movedIds, path: "visits[1].parts[1].memo", entryKeys: keys), .at("visits[0].parts[1].memo"))
@@ -167,7 +167,7 @@ final class EntryIdsTests: XCTestCase {
     }
 
     func testAQuestionOutsideAnyEntryNeedsNoIds() {
-        guard case .put(let next) = LateClips.place(obj(#"{"a":"x"}"#), storedIds: [:], path: "memo", counts: [:], entryKeys: [:], blobId: "clip")
+        guard case .put(let next) = LateClips.place(obj(#"{"a":"x"}"#), storedIds: [:], path: "memo", entryKeys: [:], blobId: "clip")
         else { return XCTFail("expected put") }
         XCTAssertEqual(AnswerCodec.toBlobIds(next["memo"]), ["clip"])
     }
@@ -187,7 +187,7 @@ final class EntryIdsTests: XCTestCase {
 
     private func put(_ db: FieldDatabase, keys: [String: String], lineage: String? = "L") async throws -> FieldDatabase.ClipPlace {
         try await db.addClipToStored(scope: scope, collectionId: "c", dataLayerId: "dl", layerKey: "pts", globalId: "g1",
-                                     path: "visits[1].memo", counts: ["visits": 2], entryKeys: keys, lineage: lineage, blobId: "clip")
+                                     path: "visits[1].memo", entryKeys: keys, lineage: lineage, blobId: "clip")
     }
 
     func testAStoredDraftTakesTheClipIntoItsEntryByIdAndKeepsTheIds() async throws {
@@ -305,22 +305,22 @@ final class EntryIdsTests: XCTestCase {
         return s
     }
 
-    private func open(_ s: FormSnapshot, _ counts: [String: Int], key: String = "b", lineage: String? = "L") -> LateClips.ClipResult {
-        LateClips.placeInOpen(s, path: "visits[1].memo", counts: counts, entryKeys: ["visits": key], lineage: lineage, blobId: "clip")
+    private func open(_ s: FormSnapshot, key: String = "b", lineage: String? = "L") -> LateClips.ClipResult {
+        LateClips.placeInOpen(s, path: "visits[1].memo", entryKeys: ["visits": key], lineage: lineage, blobId: "clip")
     }
 
     func testInTheOwnFamilyAnEntryIsFoundByIdAndOnlyThereCanItBeGone() {
         let gone = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["a", "n"]], lineage: "L")
-        XCTAssertEqual(open(gone, ["visits": 2]), .gone)
+        XCTAssertEqual(open(gone), .gone)
         let moved = snap(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ids: ["visits": ["b", "n"]], lineage: "L")
-        guard case .put(let next) = open(moved, ["visits": 2]) else { return XCTFail("expected put") }
+        guard case .put(let next) = open(moved) else { return XCTFail("expected put") }
         XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].memo")), ["clip"])
     }
 
     func testRemovingAnEarlierEntryAndAddingOneInTheSameOpeningStillFindsTheEntry() {
         // Same opening: an entry was removed and another added, so the count is the same, and the ids still tell them apart.
         let s = snap(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ids: ["visits": ["b", "n"]], lineage: "L")
-        guard case .put(let next) = open(s, ["visits": 2]) else { return XCTFail("expected put") }
+        guard case .put(let next) = open(s) else { return XCTFail("expected put") }
         XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].memo")), ["clip"])
         XCTAssertTrue(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[1].memo")).isEmpty)
     }
@@ -329,39 +329,37 @@ final class EntryIdsTests: XCTestCase {
         // The edit was never changed, so nothing was stored: the reopened form's ids are another family's. The entry may well
         // be at the same position, but nothing proves it, so the file is kept and the person told.
         let same = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["x", "y"]], lineage: "M")
-        XCTAssertEqual(open(same, ["visits": 2]), .unproven)
-        XCTAssertEqual(open(same, ["visits": 2], lineage: nil), .unproven)
-        XCTAssertEqual(open(same, [:]), .unproven)
+        XCTAssertEqual(open(same), .unproven)
+        XCTAssertEqual(open(same, lineage: nil), .unproven)
     }
 
     func testAMiddleOpeningThatSwappedAnEntryAndSubmittedNeverLetsALaterOnePlaceByPosition() {
         // A: the recording began in entry "b" under family "A". B removed "a", added a new entry (the count is still 2) and
         // SUBMITTED, which clears the kept edit. C opens with no stored ids, so its family is its own and the count matches.
         let c = snap(obj(#"{"visits":[{"note":"b"},{"note":"new"}]}"#), ids: ["visits": ["c1", "c2"]], lineage: "C")
-        XCTAssertEqual(open(c, ["visits": 2], lineage: "A"), .unproven)
+        XCTAssertEqual(open(c, lineage: "A"), .unproven)
         // The same with the form closed: nothing is stored, so there is nothing to place the clip in.
         XCTAssertEqual(LateClips.placeStored(obj(#"{"visits":[{"note":"b"},{"note":"new"}]}"#), storedIds: [:], storedLineage: nil, lineage: "A",
-                                             path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+                                             path: "visits[1].memo", entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
     }
 
     func testThreeOpeningsNeverDeleteAClipWhoseEntryIsStillThere() {
         // A: the recording began under family "A" in entry "b". B changed the record and stored its own ids ("B"). C loaded them.
         // Entry 2 is still there, but nothing proves it: the file is kept, not deleted.
         let c = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["y1", "y2"]], lineage: "B")
-        XCTAssertEqual(open(c, ["visits": 2], lineage: "A"), .unproven)
+        XCTAssertEqual(open(c, lineage: "A"), .unproven)
         // With the form closed, the draft holds B's ids: the file is kept too.
         let stored = obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#)
         XCTAssertEqual(LateClips.placeStored(stored, storedIds: ["visits": ["y1", "y2"]], storedLineage: "B", lineage: "A", path: "visits[1].memo",
-                                             counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+                                             entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
     }
 
     func testARecordingMadeWithoutIdsInsideAnEntryIsNeverPlacedByPosition() {
         let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: [:], lineage: "")
-        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], lineage: nil, blobId: "clip"), .unproven)
-        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 3], entryKeys: [:], lineage: nil, blobId: "clip"), .unproven)
+        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", entryKeys: [:], lineage: nil, blobId: "clip"), .unproven)
         XCTAssertEqual(LateClips.placeStored(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), storedIds: [:], storedLineage: nil, lineage: nil,
-                                             path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], blobId: "clip"), .unproven)
+                                             path: "visits[1].memo", entryKeys: [:], blobId: "clip"), .unproven)
         // A question outside any entry needs no ids.
-        guard case .put = LateClips.placeInOpen(s, path: "memo", counts: [:], entryKeys: [:], lineage: nil, blobId: "clip") else { return XCTFail("expected put") }
+        guard case .put = LateClips.placeInOpen(s, path: "memo", entryKeys: [:], lineage: nil, blobId: "clip") else { return XCTFail("expected put") }
     }
 }

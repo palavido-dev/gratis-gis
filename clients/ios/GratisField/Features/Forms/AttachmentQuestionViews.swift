@@ -67,7 +67,6 @@ struct AttachmentQuestionView: View {
             }
         }
         .sheet(item: $run) { started in
-            let counts = started.counts
             let entryKeys = started.entryKeys
             let lineage = started.lineage
             let support = photos
@@ -78,7 +77,7 @@ struct AttachmentQuestionView: View {
                     let key = support.recordKey
                     OpenRecords.shared.clipStarted(key)
                     Task {
-                        await add(data, name, "audio/mp4", counts: counts, entryKeys: entryKeys, lineage: lineage)
+                        await add(data, name, "audio/mp4", entryKeys: entryKeys, lineage: lineage)
                         OpenRecords.shared.clipEnded(key)
                     }
                 }
@@ -112,7 +111,7 @@ struct AttachmentQuestionView: View {
             }
             .buttonStyle(.bordered)
         case .audio:
-            Button { run = RecorderRun(counts: LateClips.entryCounts(response(), path: path), entryKeys: LateClips.entryKeys(entryIds(), path: path),
+            Button { run = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path),
                                                 lineage: entryLineage().isEmpty ? nil : entryLineage()) } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }.buttonStyle(.bordered)
         default:
             Button { showPicker = true } label: { Label(String(localized: "form_add_file"), systemImage: "doc.badge.plus") }.buttonStyle(.bordered)
@@ -136,7 +135,7 @@ struct AttachmentQuestionView: View {
         }
     }
 
-    private func add(_ data: Data, _ name: String, _ mime: String, counts: [String: Int] = [:], entryKeys: [String: String] = [:],
+    private func add(_ data: Data, _ name: String, _ mime: String, entryKeys: [String: String] = [:],
                      lineage: String? = nil) async {
         message = nil
         do {
@@ -144,7 +143,7 @@ struct AttachmentQuestionView: View {
             // The form was left while the clip was saving: it goes to the same record's open form, its stored draft or kept edit.
             let formOpen = await photos.formIsOpen()
             if question.kind == .audio, !formOpen {
-                _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, counts: counts, entryKeys: entryKeys, lineage: lineage)
+                _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage)
                 return
             }
             onChange(ids + [added.record.id], [added.record.id: added.facts])
@@ -305,11 +304,9 @@ struct SignaturePadSheet: View {
     }
 }
 
-/// One recording in progress: how many entries each repeating group of the form held when it started, and the id of the
-/// entry it began in on each group (so it finds that entry again wherever it is later).
+/// One recording in progress: the id of the entry it began in on each group (so it finds that entry again wherever it is later).
 struct RecorderRun: Identifiable {
     let id = UUID()
-    let counts: [String: Int]
     var entryKeys: [String: String] = [:]
     /// The family token of the ids `entryKeys` came from.
     var lineage: String?

@@ -840,6 +840,75 @@ class FeatureEditTest {
     assertEquals("one new record, not two", 1, queue().count { it.op == "insert" })
   }
 
+  private val repeatingVoiceForm = """
+    {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Visits survey",
+     "questions":[{"id":"visits","type":"group","label":"Visits","repeat":{"min":0},
+       "children":[{"id":"note","type":"text","label":"Note"},{"id":"memo","type":"audio","label":"Memo"}]}]}
+  """.trimIndent()
+
+  private fun visitCount(vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel) =
+    (vm.state.value.snapshot.response["visits"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+
+  @Test
+  fun aRecordingStartedInAnEntryOfARealFormFindsItsEntryAfterTheFormIsTornDown() {
+    openMap(repeatingVoiceForm)
+    val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
+    val point = kotlinx.serialization.json.buildJsonObject {
+      put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+      put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+    }
+    lateinit var vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, null, point) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
+    }
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    vm.addEntry("visits")
+    flow.waitFor(what = "the first entry") { visitCount(vm) == 1 }
+    vm.addEntry("visits")
+    flow.waitFor(what = "the second entry") { visitCount(vm) == 2 }
+    // The recording starts in the second entry.
+    val target = vm.photoTarget("visits[1].memo")
+    assertTrue("the target names the entry by its id", target.entryKeys.containsKey("visits"))
+    assertNotNull("and the family of the form's ids", target.entryLineage)
+    // The first entry is removed while the recording runs: the entry it began in is now the first.
+    vm.removeEntry("visits", 0)
+    flow.waitFor(what = "the first entry to be removed") { visitCount(vm) == 1 }
+    val draftId = vm.state.value.draftId
+    flow.waitFor(what = "the draft with the entry ids to be stored") {
+      runBlocking(Dispatchers.IO) { app.db.drafts().get(draftId) }?.responseJson?.contains("_entryIds") == true
+    }
+
+    // The recorder had started its shot (that is how the form knows a clip is coming) when the screen is torn down.
+    val shot = app.photoResults.shotStarted(target.recordKey)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    val clip = runBlocking(Dispatchers.IO) {
+      org.gratisgis.field.feature.camera.MediaSaver(app.blobStore).saveBytes(target, scope, byteArrayOf(1, 2, 3), "m4a", "audio/mp4", "clip.m4a")
+    }
+    // The clip arrives the way a finished recording does: into the closing form's hand-over or the stored draft.
+    val delivered = runBlocking(Dispatchers.IO) {
+      org.gratisgis.field.feature.camera.AudioDelivery.deliver(app.photoResults, shot, target, clip.id, late = org.gratisgis.field.ui.formcapture.LateClips(app))
+    }
+    app.photoResults.shotEnded(target.recordKey, shot)
+    assertTrue("the clip is taken, not thrown away", delivered)
+    flow.waitFor(timeoutMs = 60_000, what = "the clip to be in the stored draft") {
+      runBlocking(Dispatchers.IO) { app.db.drafts().get(draftId) }?.responseJson?.contains(clip.id) == true
+    }
+
+    val stored = checkNotNull(runBlocking(Dispatchers.IO) { app.db.drafts().get(draftId) })
+    val visits = Json.parseToJsonElement(stored.responseJson).jsonObject["visits"]!!.jsonArray
+    assertEquals("one entry is left", 1, visits.size)
+    assertEquals(
+      "the clip is in the entry it began in, now the first", listOf(clip.id),
+      visits[0].jsonObject["memo"]!!.jsonArray.map { it.jsonPrimitive.content },
+    )
+    assertNotNull("and the file is still held", runBlocking(Dispatchers.IO) { app.db.blobs().get(clip.id) })
+  }
+
   @Test
   fun anEditRestoredAfterAKillNeverTakesOverAKeptEditThatCannotBeRead() {
     openMap(FieldFlow.NO_PHOTO_FORM)
