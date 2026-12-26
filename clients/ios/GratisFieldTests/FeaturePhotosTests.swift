@@ -126,4 +126,20 @@ final class FeaturePhotosTests: XCTestCase {
         XCTAssertNil(PhotoPaging.target(page: 4, count: 5, delta: 1))
         XCTAssertNil(PhotoPaging.target(page: 0, count: 1, delta: 1))
     }
+
+    /// Checks only the helper the pager's selection goes through (`PhotoPaging.clamped`), not the crash itself, which was
+    /// never seen on a device: a third-party summary of the iOS 27 SDK says a selection on a missing page may crash. The
+    /// cases: the last picture goes, or the one on screen, or all of them.
+    func testThePagerSelectionHelperStaysInsideTheList() {
+        XCTAssertEqual(PhotoPaging.clamped(page: 2, count: 3), 2)
+        XCTAssertEqual(PhotoPaging.clamped(page: 2, count: 2), 1, "the last of three was deleted")
+        XCTAssertEqual(PhotoPaging.clamped(page: 4, count: 1), 0)
+        XCTAssertEqual(PhotoPaging.clamped(page: 0, count: 0), 0, "no pictures left")
+        XCTAssertEqual(PhotoPaging.clamped(page: 3, count: 0), 0)
+        XCTAssertEqual(PhotoPaging.clamped(page: -1, count: 3), 0)
+        for count in 0...6 { for page in -2...8 {
+            let shown = PhotoPaging.clamped(page: page, count: count)
+            XCTAssertTrue(shown >= 0 && (count == 0 ? shown == 0 : shown < count), "page \(page) of \(count) gave \(shown)")
+        } }
+    }
 }

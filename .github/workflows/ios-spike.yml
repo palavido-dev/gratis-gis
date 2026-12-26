@@ -106,14 +106,39 @@ jobs:
           # Apple requires the iOS 27 SDK (Xcode 27) for uploads from April 2027 (warning ITMS-90725).
           # Take the newest Xcode on the runner that is not a beta or release candidate; a beta SDK
           # cannot be uploaded. If the runner image has no newer one, this keeps the default.
-          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc|candidate|preview' | sort -V | tail -n 1)"
+          # A name that looks final can be a link to a release candidate, so the real path is checked too.
+          newest=""
+          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
+            if echo "$app $(realpath "$app")" | grep -q -i -E 'beta|_rc|candidate|preview'; then continue; fi
+            newest="$app"
+          done
           if [ -n "$newest" ]; then
-            echo "Selecting $newest"
+            echo "Selecting $newest (real path $(realpath "$newest"))"
+            echo "Xcode selected: $newest (real path $(realpath "$newest"))" >> "$GITHUB_STEP_SUMMARY"
             sudo xcode-select -s "$newest/Contents/Developer"
           else
             echo "No versioned Xcode found; keeping the default"
           fi
           ls -d /Applications/Xcode*.app
+
+      - name: Check the Xcode is 27 and record it
+        run: |
+          # Apple wants the iOS 27 SDK for uploads from April 2027 (#1951). A runner image that quietly fell back to an
+          # older Xcode would make every check below pass on the wrong SDK, so say which one this job uses and stop if not 27.
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          {
+            echo "### Xcode used by this job"
+            echo '```'
+            xcodebuild -version
+            echo "Developer dir: $(xcode-select -p) (real path $(realpath "$(xcode-select -p)"))"
+            echo "iOS SDK $sdk"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$major" != "27" ]; then
+            echo "::error::This job picked Xcode $major with iOS SDK $sdk, not Xcode 27. Either this is not the Xcode 27 runner image, or every Xcode 27 on it is a beta or release candidate."
+            exit 1
+          fi
 
       - name: Tools
         run: |
@@ -281,7 +306,7 @@ jobs:
     runs-on: macos-latest
     # The UI step took 24 to 40 minutes on macos-latest. Worst case of the steps: set up and simulator about 7, package fetch
     # up to 24, UI tests up to 50, summaries and uploads about 15, publish up to 5. The limit leaves room for all of them.
-    timeout-minutes: 100
+    timeout-minutes: 105
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
@@ -310,9 +335,15 @@ jobs:
 
       - name: Use the newest released Xcode
         run: |
-          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc|candidate|preview' | sort -V | tail -n 1)"
+          # A name that looks final can be a link to a release candidate, so the real path is checked too.
+          newest=""
+          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
+            if echo "$app $(realpath "$app")" | grep -q -i -E 'beta|_rc|candidate|preview'; then continue; fi
+            newest="$app"
+          done
           if [ -n "$newest" ]; then
-            echo "Selecting $newest"
+            echo "Selecting $newest (real path $(realpath "$newest"))"
+            echo "Xcode selected: $newest (real path $(realpath "$newest"))" >> "$GITHUB_STEP_SUMMARY"
             sudo xcode-select -s "$newest/Contents/Developer"
           fi
           xcodebuild -version
@@ -674,9 +705,15 @@ jobs:
           # Apple requires the iOS 27 SDK (Xcode 27) for uploads from April 2027 (warning ITMS-90725).
           # Take the newest Xcode on the runner that is not a beta or release candidate; a beta SDK
           # cannot be uploaded. If the runner image has no newer one, this keeps the default.
-          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc|candidate|preview' | sort -V | tail -n 1)"
+          # A name that looks final can be a link to a release candidate, so the real path is checked too.
+          newest=""
+          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
+            if echo "$app $(realpath "$app")" | grep -q -i -E 'beta|_rc|candidate|preview'; then continue; fi
+            newest="$app"
+          done
           if [ -n "$newest" ]; then
-            echo "Selecting $newest"
+            echo "Selecting $newest (real path $(realpath "$newest"))"
+            echo "Xcode selected: $newest (real path $(realpath "$newest"))" >> "$GITHUB_STEP_SUMMARY"
             sudo xcode-select -s "$newest/Contents/Developer"
           else
             echo "No versioned Xcode found; keeping the default"
