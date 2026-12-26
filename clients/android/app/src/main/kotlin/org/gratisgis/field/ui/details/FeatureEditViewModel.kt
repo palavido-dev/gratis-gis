@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import org.gratisgis.field.core.engine.OversizedInline
 import org.gratisgis.field.feature.camera.FileTooLargeException
 import org.gratisgis.field.feature.camera.GalleryPhotoImporter
 import org.gratisgis.field.feature.camera.MediaSaver
@@ -66,6 +67,8 @@ data class FeatureEditState(
   val blobs: Map<String, BlobInfo> = emptyMap(),
   /** The names of the files each file question already holds on the record, in order (what Remove acts on). */
   val storedFiles: Map<String, List<String>> = emptyMap(),
+  /** Repeating sections that hold a picture too big for this phone: shown as they are and not editable here. */
+  val lockedRepeats: Set<String> = emptySet(),
 )
 
 /**
@@ -202,7 +205,8 @@ class FeatureEditViewModel(
       val kept = (found as? EditDrafts.Found.Readable)?.draft
       draftHash = kept?.schemaHash ?: current.layer.schemaHash
       val feature = if (kept != null) current.copy(properties = kept.properties, observationId = kept.base) else current
-      draftBase = feature.observationId to feature.properties
+      // The kept copy never holds a picture too big for this phone: its row must stay readable (a window of about 2 MB).
+      draftBase = feature.observationId to OversizedInline.strip(feature.properties)
       loaded = feature
       val form = FormSchemas.forLayer(app, feature.layer)
       _state.update { it.copy(layerLabel = feature.layer.label, canAttach = feature.layer.attachmentsEnabled) }
@@ -231,7 +235,11 @@ class FeatureEditViewModel(
         )
       }
       // The service's own columns (leading underscore) are not answers.
-      original = JsonObject(feature.properties.filterKeys { !it.startsWith("_") })
+      // A picture too big for this phone (a sketch drawn on the web) is a stand-in here, whether the record came from the
+      // downloaded copy or straight from the portal, so no copy of the answers kept for this edit ever holds it whole.
+      original = JsonObject(OversizedInline.strip(feature.properties).filterKeys { !it.startsWith("_") })
+      // A repeat is sent whole, so one holding a stand-in cannot be edited without overwriting the real pictures.
+      val lockedRepeats = OversizedInline.lockedKeys(original)
       existingPhotos = s.blobIds.associateWith { photoList(original[it]) }
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
       val first = s.open(initial)
@@ -246,7 +254,7 @@ class FeatureEditViewModel(
       // The ids of the entries the kept edit had, so a recording that ends later still finds its entry; an edit kept before
       // they were stored gets them as it opens.
       val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back.get("entryIds")), EntryIds.lineageOf(back.get("entryIdsLineage"))) else first
-      _state.update { it.copy(model = s.model, snapshot = snap) }
+      _state.update { it.copy(model = s.model, snapshot = snap, lockedRepeats = lockedRepeats) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
       // The files held for the entries of a repeating group, each under its answer's path. The ones a waiting write of
@@ -865,6 +873,7 @@ class FeatureEditViewModel(
               }
             }
             closed = true
+            sketchDrafts.clear()
             persist(null)
             EditDrafts.settle()
             photoWatch?.cancel()

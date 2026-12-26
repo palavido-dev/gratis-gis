@@ -60,7 +60,7 @@ object LayerDeltaApply {
         put("type", "Feature")
         put("id", change.entity)
         put("geometry", change.geometry ?: JsonNull)
-        put("properties", props)
+        put("properties", org.gratisgis.field.core.engine.OversizedInline.strip(props))
       }
       byEntity[change.entity] = Entry.Upsert(
         FeatureEntity(

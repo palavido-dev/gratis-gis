@@ -46,6 +46,28 @@ interface FeatureDao {
       "AND featureJson LIKE '%' || :text || '%' ESCAPE '\\'",
   )
   suspend fun forLayerMentioning(collectionId: String, dataLayerId: String, layerKey: String, text: String): List<FeatureEntity>
+  /**
+   * The rows whose JSON is longer than [minChars], by key only (the rows themselves can be too big to read back). Android reads
+   * a row through a window of about 2 MB, so a record from before big inline pictures were replaced on the way in may not be readable.
+   */
+  @Query("SELECT collectionId, dataLayerId, layerKey, globalId FROM feature WHERE length(featureJson) > :minChars")
+  suspend fun keysLongerThan(minChars: Int): List<FeatureKey>
+  @Query(
+    "SELECT length(featureJson) FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId",
+  )
+  suspend fun jsonLength(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): Int?
+  /** [count] characters of the row's JSON from [from] (counted from 1), so a row over the window is read in pieces. */
+  @Query(
+    "SELECT substr(featureJson, :from, :count) FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId",
+  )
+  suspend fun jsonSlice(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, from: Int, count: Int): String?
+  @Query(
+    "UPDATE feature SET featureJson = :json WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId AND length(featureJson) = :expectedLength",
+  )
+  suspend fun replaceJson(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, json: String, expectedLength: Int): Int
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?

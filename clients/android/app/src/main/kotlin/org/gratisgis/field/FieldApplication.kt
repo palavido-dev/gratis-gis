@@ -239,6 +239,8 @@ class FieldApplication : Application() {
       }
     }
     appScope.launch { Tracks.closeInterrupted(db.tracks()) }
+    // Records from the web with a picture too big for the phone's row window are made readable again.
+    appScope.launch { org.gratisgis.field.feature.sync.OversizedRows.repair(db) }
   }
 
   private val _fieldPolicy = kotlinx.coroutines.flow.MutableStateFlow(FieldPolicy.DEFAULT)

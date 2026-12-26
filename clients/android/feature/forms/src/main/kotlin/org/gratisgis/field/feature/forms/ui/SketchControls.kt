@@ -78,6 +78,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.FormQuestion
+import org.gratisgis.field.core.engine.OversizedInline
 import org.gratisgis.field.feature.forms.model.SketchBudget
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -108,6 +109,11 @@ class SketchDrafts {
   /** Starts [path] with these strokes (fractions of the canvas, a flat x, y list per stroke); for tests of a long drawing. */
   fun hold(path: String, strokes: List<List<Float>>) {
     held[path] = mutableStateOf(strokes)
+  }
+
+  /** Every drawing in progress is let go: the record was sent, so no stroke may carry over to the next one. */
+  fun clear() {
+    held.clear()
   }
 
   /** The drawing is saved or given up: nothing is kept for it. */
@@ -237,13 +243,16 @@ fun SketchQuestion(
 ) {
   val answer = (stored as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
   val aspect = SketchBudget.aspect(q.aspectRatio)
+  // A sketch from the web too big for this phone is only a stand-in here: the portal still has the picture. It is shown as
+  // such, can be cleared (asking first) but not drawn over, and the stand-in is never sent (see OversizedInline).
+  val tooLarge = OversizedInline.isMarker(stored)
   var settled by remember(answer) { mutableStateOf(false) }
   val picture by produceState<Bitmap?>(null, answer) {
-    value = answer?.let { withContext(Dispatchers.Default) { SketchRender.decode(it, DISPLAY_EDGE) } }
+    value = answer?.takeIf { !tooLarge }?.let { withContext(Dispatchers.Default) { SketchRender.decode(it, DISPLAY_EDGE) } }
     settled = true
   }
   // A saved drawing that could not be read cannot be edited, because the new strokes would replace it with nothing.
-  val unreadable = answer != null && settled && picture == null
+  val unreadable = answer != null && settled && picture == null && !tooLarge
   var open by rememberSaveable { mutableStateOf(false) }
   var askClear by remember { mutableStateOf(false) }
   Column(modifier = Modifier.fillMaxWidth().testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,6 +275,11 @@ fun SketchQuestion(
           contentScale = ContentScale.Fit,
           modifier = Modifier.fillMaxSize().testTag("form.sketch.picture.$path"),
         )
+        tooLarge -> Text(
+          stringResource(R.string.form_sketch_too_large_here),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("form.sketch.too_large.$path"),
+        )
         answer != null -> Text(description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.sketch.picture.$path"))
         else -> Text(
           stringResource(R.string.form_sketch_empty),
@@ -285,7 +299,7 @@ fun SketchQuestion(
     }
     if (enabled) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!unreadable && (answer == null || settled)) {
+        if (!unreadable && !tooLarge && (answer == null || settled)) {
           Button(onClick = { open = true }, modifier = Modifier.testTag("form.sketch.open.$path")) {
             Text(stringResource(if (answer == null) R.string.form_sketch_draw else R.string.form_sketch_edit))
           }

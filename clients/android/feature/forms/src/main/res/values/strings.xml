@@ -147,6 +147,8 @@
     <string name="form_sketch_canvas">Drawing area. Draw with a finger or a stylus.</string>
     <string name="form_sketch_background_missing">The picture behind this drawing is not available, so you are drawing on a blank page.</string>
     <string name="form_sketch_cannot_edit">The saved drawing can\'t be edited on this phone. You can clear it and draw again.</string>
+    <string name="form_repeat_picture_too_large">This section holds a drawing that is too large for this phone. It stays as it is; change it on the web.</string>
+    <string name="form_sketch_too_large_here">Sketch too large to show here</string>
     <string name="form_sketch_lost">Your unfinished drawing could not be kept after the app was closed. Please draw it again.</string>
     <string name="form_sketch_clear_title">Clear this drawing?</string>
     <string name="form_sketch_clear_body">The saved drawing is removed from this answer.</string>

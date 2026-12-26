@@ -422,6 +422,30 @@ class FeatureEditTest {
   }
 
   @Test
+  fun anUpdateHoldingTheStandInForATooLargePictureIsNeverSentAndStaysInTheOutboxWithAReason() {
+    openMap()
+    app.connectivity.setOverride(null)
+    val marker = org.gratisgis.field.core.engine.OversizedInline.MARKER
+    // The stand-in sits inside an entry of a repeat, where a diff of top-level keys would carry it along.
+    val props = """{"name":"Pool A","rows":[{"s":"$marker"},{"s":"data:image/png;base64,AAAA"}]}"""
+    runBlocking(Dispatchers.IO) {
+      app.db.queue().upsert(
+        QueueEntity(
+          id = "marker-row", collectionId = ids.COLLECTION, op = "update", dataLayerId = ids.DATA_LAYER, layerKey = "points",
+          globalId = "feat-point-1", geometryJson = null, propertiesJson = props, queuedAt = "2026-12-26T08:00:00Z",
+          schemaHash = "fixture", syncStatus = "pending", failureJson = null, lastAttemptAt = null, retryCount = null,
+          ownerUserId = scope.userId, baseObservationId = "obs-feat-point-1", portal = scope.portal,
+        ),
+      )
+    }
+    drain()
+    assertTrue("nothing was sent", portal.requests.none { it.method == "PATCH" })
+    val row = queue().single { it.id == "marker-row" }
+    assertTrue(row.failureJson!!.contains("sync.sketchTooLarge"))
+    assertEquals("rejected", row.syncStatus)
+  }
+
+  @Test
   fun aSentCaptureStaysOnTheMapAndIsNeverInNeitherTheQueueNorTheCache() {
     openMap()
     val before = MapTestHooks.controller!!.renderedFeatureCount(pointsSpec) ?: 0

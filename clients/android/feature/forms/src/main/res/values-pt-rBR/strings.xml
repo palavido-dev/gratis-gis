@@ -147,6 +147,8 @@
     <string name="form_sketch_canvas">Área de desenho. Desenhe com o dedo ou uma caneta.</string>
     <string name="form_sketch_background_missing">A imagem de fundo deste desenho não está disponível, então você desenha em uma página em branco.</string>
     <string name="form_sketch_cannot_edit">O desenho guardado não pode ser editado neste telefone. Você pode limpá-lo e desenhar de novo.</string>
+    <string name="form_repeat_picture_too_large">Esta seção contém um desenho grande demais para este telefone. Ela continua como está; altere-a na web.</string>
+    <string name="form_sketch_too_large_here">Esboço grande demais para ser exibido aqui</string>
     <string name="form_sketch_lost">Não foi possível manter seu desenho inacabado depois que o aplicativo foi fechado. Desenhe de novo.</string>
     <string name="form_sketch_clear_title">Limpar este desenho?</string>
     <string name="form_sketch_clear_body">O desenho guardado é removido desta resposta.</string>

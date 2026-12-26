@@ -81,6 +81,11 @@ class FormCallbacks(
   val loadPicture: PictureLoader = { _, _ -> null },
   /** Drawings in progress, kept by the form screen's view model so a rotation never loses them. */
   val sketchDrafts: SketchDrafts = SketchDrafts(),
+  /**
+   * Repeating sections of the record being edited that hold a picture too big for this phone. A repeat is sent whole, so
+   * editing one entry would overwrite the real pictures in the others: it is shown as it is, with a line saying to change it on the web.
+   */
+  val lockedRepeats: Set<String> = emptySet(),
 )
 
 /**
@@ -127,7 +132,14 @@ private fun QuestionRow(
       Text(q.label, style = MaterialTheme.typography.titleMedium)
       for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope)
     }
-    QuestionKind.REPEAT -> RepeatGroup(q, path, snap, cb, blobs, scope, error)
+    QuestionKind.REPEAT -> if (path in cb.lockedRepeats) {
+      Column(modifier = Modifier.fillMaxWidth().testTag("form.repeat.locked.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(q.label, style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.form_repeat_picture_too_large), style = MaterialTheme.typography.bodyMedium)
+      }
+    } else {
+      RepeatGroup(q, path, snap, cb, blobs, scope, error)
+    }
     QuestionKind.DIVIDER -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
     QuestionKind.NOTE -> Column(Modifier.fillMaxWidth().testTag("form.q.$path")) {
       Text(q.label, style = MaterialTheme.typography.bodyLarge)

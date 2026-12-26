@@ -147,6 +147,8 @@
     <string name="form_sketch_canvas">Zeichenfläche. Zeichnen Sie mit dem Finger oder einem Stift.</string>
     <string name="form_sketch_background_missing">Das Bild hinter dieser Zeichnung ist nicht verfügbar, Sie zeichnen auf einer leeren Seite.</string>
     <string name="form_sketch_cannot_edit">Die gespeicherte Zeichnung lässt sich auf diesem Telefon nicht bearbeiten. Sie können sie löschen und neu zeichnen.</string>
+    <string name="form_repeat_picture_too_large">Dieser Abschnitt enthält eine Zeichnung, die für dieses Telefon zu groß ist. Er bleibt unverändert; ändern Sie ihn im Web.</string>
+    <string name="form_sketch_too_large_here">Skizze zu groß für die Anzeige hier</string>
     <string name="form_sketch_lost">Ihre unfertige Zeichnung konnte nach dem Schließen der App nicht behalten werden. Bitte zeichnen Sie sie erneut.</string>
     <string name="form_sketch_clear_title">Diese Zeichnung löschen?</string>
     <string name="form_sketch_clear_body">Die gespeicherte Zeichnung wird aus dieser Antwort entfernt.</string>

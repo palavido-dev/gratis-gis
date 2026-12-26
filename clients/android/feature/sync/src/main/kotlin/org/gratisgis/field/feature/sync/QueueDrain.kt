@@ -315,6 +315,11 @@ class QueueDrain(
     var head: String? = null
     var sent: JsonObject? = null
     var photoIds: List<String> = emptyList()
+    // The stand-in for a picture too big for this phone is never an answer: sending it would overwrite the real picture the
+    // server holds. Nothing leaves the phone; the row stays in the Outbox with this reason.
+    if ((r.op == "insert" || r.op == "update") && org.gratisgis.field.core.engine.OversizedInline.containsMarker(properties)) {
+      return Replay.Refused(message("sync.sketchTooLarge"), terminal = true)
+    }
     return try {
       when (r.op) {
         "insert" -> {

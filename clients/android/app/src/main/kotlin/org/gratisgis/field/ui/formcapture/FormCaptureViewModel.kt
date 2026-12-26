@@ -1131,6 +1131,7 @@ class FormCaptureViewModel(
             }
             submitted = true
             closed = true
+            sketchDrafts.clear()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()

@@ -214,6 +214,7 @@ fun FeatureHost(
               onRemovePhoto = vm::removePhoto,
               onSaveSignature = vm::saveSignature,
               storedFiles = { question -> st.storedFiles[question].orEmpty() },
+              lockedRepeats = st.lockedRepeats,
               onRemoveStored = vm::removeStored,
               onAddEntry = vm::addEntry,
               onRemoveEntry = vm::removeEntry,
