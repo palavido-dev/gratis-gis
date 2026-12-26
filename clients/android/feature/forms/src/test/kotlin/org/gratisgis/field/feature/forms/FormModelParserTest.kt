@@ -45,6 +45,19 @@ class FormModelParserTest {
   }
 
   @Test
+  fun aRankingWithChoicesIsAnsweredOnThePhoneAndKeepsItsCap() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"r","type":"ranking","label":"R","maxRanked":2,"choices":[{"value":"a","label":"A"},{"value":"b","label":"B"},{"value":"c","label":"C"}]},
+        {"id":"p","type":"ranking","label":"P","pickListId":"pl","choices":[]}]}""",
+    )
+    val (r, p) = m.questions
+    assertEquals(QuestionKind.RANKING, r.kind)
+    assertEquals(2, r.maxRanked)
+    assertEquals("a pick list that is not on the phone stays a web row", QuestionKind.UNSUPPORTED, p.kind)
+  }
+
+  @Test
   fun consentNameAndAddressKeepTheirWords() {
     val m = parse(
       """{"title":"T","questions":[
@@ -89,6 +102,7 @@ class FormModelParserTest {
       "rating" to QuestionKind.RATING,
       "likert" to QuestionKind.LIKERT,
       "nps" to QuestionKind.NPS,
+      "ranking" to QuestionKind.UNSUPPORTED,
       "matrix-single" to QuestionKind.UNSUPPORTED,
       "video" to QuestionKind.UNSUPPORTED,
       "page" to QuestionKind.PAGE,

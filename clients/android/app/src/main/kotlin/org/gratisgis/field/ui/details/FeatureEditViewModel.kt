@@ -242,7 +242,7 @@ class FeatureEditViewModel(
       publishStored()
       // The ids of the entries the kept edit had, so a recording that ends later still finds its entry; an edit kept before
       // they were stored gets them as it opens.
-      val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back?.get("entryIds")), EntryIds.lineageOf(back?.get("entryIdsLineage"))) else first
+      val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back.get("entryIds")), EntryIds.lineageOf(back.get("entryIdsLineage"))) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))

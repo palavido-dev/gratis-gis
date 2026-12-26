@@ -7114,6 +7114,7 @@ export const en = {
     available: "Available",
     rankingEmpty: "No items ranked yet. Tap an item below to add it.",
     removeFromRankingAria: "Remove from ranking",
+    rankingChoiceRemoved: "No longer an option",
     rankUpAria: "Move up in the ranking",
     rankDownAria: "Move down in the ranking",
     placeholders: {

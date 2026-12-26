@@ -57,7 +57,7 @@ class QuestionTypeFixtureTest {
     val situations = sortedSetOf<String>()
 
     // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
-    for (type in listOf("select-one", "select-many")) {
+    for (type in listOf("select-one", "select-many", "ranking")) {
       val bare = Json.parseToJsonElement(
         """{"title":"T","questions":[{"id":"q","type":"$type","label":"Q","pickListId":"missing"}]}""",
       ).jsonObject

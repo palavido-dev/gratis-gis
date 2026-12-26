@@ -40,6 +40,9 @@ enum class QuestionKind {
   AUDIO,
   FILE,
 
+  /** Choices put in order, best first; the answer is the picked choices' values in that order. */
+  RANKING,
+
   /** A range slider: a number between the author's min and max, in steps. */
   SLIDER,
 
@@ -105,6 +108,8 @@ data class FormQuestion(
   val maxBytes: Long? = null,
   /** The author's chosen pick list, resolved at runtime. Null when the choices are inline. */
   val pickListId: String? = null,
+  /** A ranking's cap on how many choices can be ranked; null means all of them. */
+  val maxRanked: Int? = null,
   /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
   val formats: List<String> = emptyList(),
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
@@ -246,6 +251,7 @@ object FormModelParser {
       min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
+      maxRanked = (q["maxRanked"] as? JsonPrimitive)?.intOrNull,
       calculated = calculated,
       step = (q["step"] as? JsonPrimitive)?.doubleOrNull,
       points = (q["points"] as? JsonPrimitive)?.intOrNull,
@@ -296,6 +302,7 @@ object FormModelParser {
       "acknowledge" -> QuestionKind.ACKNOWLEDGE
       "name" -> QuestionKind.NAME
       "address" -> QuestionKind.ADDRESS
+      "ranking" -> if (hasInlineChoices) QuestionKind.RANKING else QuestionKind.UNSUPPORTED
       "slider" -> QuestionKind.SLIDER
       "rating" -> QuestionKind.RATING
       "likert" -> QuestionKind.LIKERT

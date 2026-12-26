@@ -63,7 +63,10 @@ import { useFormat } from '@/lib/i18n/format';
 import {
   addRepeatInstance,
   applyValueUpdate,
+  isRemovedRankedValue,
   moveRankedItem,
+  rankedValues,
+  rankingChoicesKnown,
   removeRepeatInstance,
   updateGroupAnswer,
   updateRepeatInstance,
@@ -3368,12 +3371,9 @@ function RankingInput({
   onChange: (v: unknown) => void;
 }) {
   const t = useT();
-  const ranked: string[] = Array.isArray(value)
-    ? (value as string[]).filter(
-        (v): v is string =>
-          typeof v === 'string' && q.choices.some((c) => c.value === v),
-      )
-    : [];
+  // A value that is not one of the choices any more (the author removed it) stays in the list, so the person can see
+  // why the engine refuses the answer and take it out.
+  const ranked = rankedValues(value);
   const rankedSet = new Set(ranked);
   const unranked = q.choices.filter((c) => !rankedSet.has(c.value));
 
@@ -3407,6 +3407,12 @@ function RankingInput({
   function labelFor(v: string): string {
     return q.choices.find((c) => c.value === v)?.label ?? v;
   }
+  // Until the pick list is here (or when it never was) the values are shown as they are, with nothing to change: a
+  // value cannot be called removed, or moved, or taken out, by a list nobody has seen.
+  const known = rankingChoicesKnown(q);
+  function isRemovedChoice(v: string): boolean {
+    return isRemovedRankedValue(q, v);
+  }
 
   return (
     <div className="space-y-2">
@@ -3423,7 +3429,7 @@ function RankingInput({
             {ranked.map((v, i) => (
               <li
                 key={v}
-                draggable={!readOnly}
+                draggable={!readOnly && known}
                 onDragStart={(e) => onDragStart(e, i)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => onDrop(e, i)}
@@ -3431,7 +3437,7 @@ function RankingInput({
                   readOnly ? '' : 'cursor-grab active:cursor-grabbing'
                 }`}
               >
-                {!readOnly ? (
+                {!readOnly && known ? (
                   <GripVertical
                     className="h-3.5 w-3.5 shrink-0 text-muted"
                     aria-hidden="true"
@@ -3439,9 +3445,14 @@ function RankingInput({
                 ) : null}
                 <span className="w-5 text-xs tabular-nums text-muted">{i + 1}.</span>
                 <span className="flex-1 truncate">{labelFor(v)}</span>
+                {isRemovedChoice(v) ? (
+                  <span className="shrink-0 text-2xs text-danger">
+                    {t('formRuntime.rankingChoiceRemoved')}
+                  </span>
+                ) : null}
                 {/* Drag and drop does not work on touch screens, so
                     these are the way to reorder on a phone. */}
-                {!readOnly ? (
+                {!readOnly && known ? (
                   <>
                     <button
                       type="button"
@@ -3463,7 +3474,7 @@ function RankingInput({
                     </button>
                   </>
                 ) : null}
-                {!readOnly ? (
+                {!readOnly && known ? (
                   <button
                     type="button"
                     onClick={() => unrank(v)}

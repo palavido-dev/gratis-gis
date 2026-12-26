@@ -112,10 +112,13 @@ shows the whole text, never a cut-off version.
  picks one column per row, multi picks several, dropdown gives
  each column its own list of choices, and rating gives each row a
  number.
-- **Ranking**. The responder puts a list of choices in order.
+- **Ranking**. The responder puts a list of choices in order. On the
+ web they drag, or use the arrows. On the phones they use the arrows
+ (up, down and remove), and tap a choice in the Available list to add
+ it at the end. The answer is the ranked choices, best first.
 
-Grids and ranking work on the web. They do not work on the phones
-yet (see the table at the end of this page).
+Ranking works on the web and in both phone apps. Grids work on the
+web only for now (see the table at the end of this page).
 
 ## Spatial
 
@@ -165,7 +168,7 @@ apps. Today a few do not:
 | Question type | Web | Android and iPhone |
 |---|---|---|
 | Everything on this page not listed below | yes | yes |
-| Matrix (all four kinds), ranking | yes | not yet |
+| Matrix (all four kinds) | yes | not yet |
 | Image choice, image, image hotspot, sketch | yes | not yet |
 | Video | yes | not yet |
 | Photo, signature, audio or file question inside a repeating group | yes | not yet |

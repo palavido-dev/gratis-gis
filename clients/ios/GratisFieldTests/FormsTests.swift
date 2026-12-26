@@ -71,6 +71,17 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("m")?.kind, .unsupported)
     }
 
+    func testARankingWithChoicesIsAnsweredOnThePhoneAndKeepsItsCap() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"r","type":"ranking","label":"R","maxRanked":2,"choices":[{"value":"a","label":"A"},{"value":"b","label":"B"},{"value":"c","label":"C"}]},
+          {"id":"p","type":"ranking","label":"P","pickListId":"pl","choices":[]}]}
+        """))
+        XCTAssertEqual(model.find("r")?.kind, .ranking)
+        XCTAssertEqual(model.find("r")?.maxRanked, 2)
+        XCTAssertEqual(model.find("p")?.kind, .unsupported, "a pick list that is not on the phone stays a web row")
+    }
+
     func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
         let model = FormModelParser.parse(obj("""
         {"title":"T","questions":[
