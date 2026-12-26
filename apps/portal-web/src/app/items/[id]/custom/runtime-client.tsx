@@ -6440,7 +6440,7 @@ function ChartPlot({
                   textAnchor={x > cx ? 'start' : 'end'}
                   dominantBaseline="central"
                   fontSize={12}
-                  style={{ fill: 'hsl(var(--app-ink))' }}
+                  style={{ fill: 'hsl(var(--app-ink-0))' }}
                 >
                   {`${Math.round(share)}%`}
                 </text>
@@ -6494,7 +6494,7 @@ function ChartPlot({
             // is 3.1:1 for green and amber on a light tile. The swatch
             // keeps the colour; the words take the app's text colour.
             formatter={(value: string) => (
-              <span style={{ color: 'hsl(var(--app-ink))' }}>{value}</span>
+              <span style={{ color: 'hsl(var(--app-ink-0))' }}>{value}</span>
             )}
           />
         </Recharts.PieChart>

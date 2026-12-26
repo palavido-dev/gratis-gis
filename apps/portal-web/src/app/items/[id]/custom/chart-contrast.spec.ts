@@ -16,6 +16,16 @@ const runtime = readFileSync(join(here, 'runtime-client.tsx'), 'utf8');
 const table = readFileSync(join(here, '..', 'map', 'attribute-table.tsx'), 'utf8');
 
 describe('dashboard text contrast (source)', () => {
+  it('only uses app colour variables that exist', () => {
+    // `--app-ink` is not defined anywhere; a fill or colour set from it is
+    // invalid, so SVG text falls back to black and HTML text to whatever
+    // it inherits. The app's text colours are --app-ink-0 and --app-ink-1.
+    const used = new Set(runtime.match(/--app-ink[a-z0-9-]*/g));
+    for (const name of used) expect(['--app-ink', '--app-ink-0', '--app-ink-1']).toContain(name);
+    const added = runtime.slice(runtime.indexOf('<Recharts.Pie'), runtime.indexOf('</Recharts.PieChart>'));
+    expect(added).not.toMatch(/--app-ink\)/);
+  });
+
   it('gives every axis title a fill instead of the library grey', () => {
     const titles = runtime.match(/label: \{ value: [xy]Label.*\} \}/g) ?? [];
     expect(titles.length).toBeGreaterThanOrEqual(6);
@@ -25,7 +35,7 @@ describe('dashboard text contrast (source)', () => {
   it('draws pie percent labels in the app text colour, not the slice colour', () => {
     const start = runtime.indexOf('<Recharts.Pie');
     const block = runtime.slice(start, runtime.indexOf('labelLine={false}', start));
-    expect(block).toContain('hsl(var(--app-ink))');
+    expect(block).toContain('hsl(var(--app-ink-0))');
     expect(block).not.toMatch(/return share >= 8 \? `/);
   });
 
@@ -33,7 +43,7 @@ describe('dashboard text contrast (source)', () => {
     const start = runtime.indexOf('<Recharts.Legend');
     const block = runtime.slice(start, runtime.indexOf('/>', start));
     expect(block).toContain('formatter=');
-    expect(block).toContain('hsl(var(--app-ink))');
+    expect(block).toContain('hsl(var(--app-ink-0))');
     // Pie is the only chart that draws a legend.
     expect(runtime.match(/<Recharts\.Legend/g)?.length).toBe(1);
   });
