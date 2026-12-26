@@ -53,6 +53,15 @@ object RescueFile {
   /** The collection's own title, or [REMOVED_TITLE] when the collection is gone or has no title. */
   fun titleFor(stored: String?): String = stored?.trim()?.takeIf { it.isNotEmpty() } ?: REMOVED_TITLE
 
+  /** [name], or [name] with -2, -3 and so on before the extension when [used] already holds it, so one file never replaces another. */
+  fun uniqueName(name: String, used: MutableSet<String>): String {
+    val stem = name.removeSuffix(".zip")
+    var candidate = name
+    var n = 2
+    while (!used.add(candidate)) candidate = "$stem-${n++}.zip"
+    return candidate
+  }
+
   /** `pending-<collection>-<user>-<day>.zip`, readable by a person. */
   fun fileName(title: String, userId: String, exportedAt: Instant): String {
     fun slug(text: String, fallback: String): String =

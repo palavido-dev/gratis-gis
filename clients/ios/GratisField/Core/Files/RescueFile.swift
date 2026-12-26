@@ -49,6 +49,15 @@ enum RescueFile {
         return trimmed.isEmpty ? removedTitle : trimmed
     }
 
+    /// `name`, or `name` with -2, -3 and so on before the extension when `used` already holds it, so one file never replaces another.
+    static func uniqueName(_ name: String, used: inout Set<String>) -> String {
+        let stem = name.hasSuffix(".zip") ? String(name.dropLast(4)) : name
+        var candidate = name
+        var n = 2
+        while !used.insert(candidate).inserted { candidate = "\(stem)-\(n).zip"; n += 1 }
+        return candidate
+    }
+
     /// `pending-<collection>-<user>-<day>.zip`, readable by a person.
     static func fileName(title: String, userId: String, exportedAt: Date) -> String {
         func slug(_ text: String, _ fallback: String) -> String {

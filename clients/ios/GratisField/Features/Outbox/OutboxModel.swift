@@ -312,13 +312,14 @@ final class OutboxViewModel: ObservableObject {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ids = Array(Set(rows.map(\.collectionId) + blobRows.map(\.collectionId))).sorted()
             var made: [URL] = []
+            var usedNames = Set<String>()
             for id in ids {
                 let title = RescueFile.title(for: (try await db.collection(id: id))?.title)
                 let input = RescueFile.Input(collectionId: id, title: title, userId: account.userId, exportedAt: now,
                                              rows: rows.filter { $0.collectionId == id }, blobs: blobRows.filter { $0.collectionId == id })
                 var name = RescueFile.fileName(title: title, userId: account.userId, exportedAt: now)
                 if ids.count > 1 { name = String(name.dropLast(4)) + "-" + String(id.prefix(6)) + ".zip" }
-                let url = dir.appendingPathComponent(name)
+                let url = dir.appendingPathComponent(RescueFile.uniqueName(name, used: &usedNames))
                 try RescueFile.write(input, to: url) { self.blobs?.url($0) ?? dir.appendingPathComponent($0) }
                 made.append(url)
             }

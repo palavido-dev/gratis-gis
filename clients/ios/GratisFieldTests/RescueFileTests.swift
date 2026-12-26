@@ -115,6 +115,14 @@ final class RescueFileTests: XCTestCase {
         XCTAssertEqual(RescueFile.fileName(title: RescueFile.title(for: nil), userId: "ada", exportedAt: day), "pending-removed-collection-ada-2026-12-19.zip")
     }
 
+    func testANameThatIsTakenGetsANumberSoNoFileReplacesAnother() {
+        var used = Set<String>()
+        XCTAssertEqual(RescueFile.uniqueName("pending-a-ada-2026-12-19.zip", used: &used), "pending-a-ada-2026-12-19.zip")
+        XCTAssertEqual(RescueFile.uniqueName("pending-a-ada-2026-12-19.zip", used: &used), "pending-a-ada-2026-12-19-2.zip")
+        XCTAssertEqual(RescueFile.uniqueName("pending-a-ada-2026-12-19.zip", used: &used), "pending-a-ada-2026-12-19-3.zip")
+        XCTAssertEqual(RescueFile.uniqueName("pending-b-ada-2026-12-19.zip", used: &used), "pending-b-ada-2026-12-19.zip")
+    }
+
     func testFileNameIsReadableAndSafe() {
         XCTAssertEqual(RescueFile.fileName(title: "Maple Street", userId: "ada", exportedAt: day), "pending-maple-street-ada-2026-12-19.zip")
         XCTAssertEqual(RescueFile.safeName("..", fallback: "file"), "file")

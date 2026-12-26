@@ -705,8 +705,9 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }
 
-    /// A draft saved on the live map of a collection that is not on the phone cannot be opened from the collection's drafts
-    /// list: it says why and offers the download (the same dialog a draft of a removed collection gets), and the draft stays.
+    /// A draft whose collection is no longer on the phone cannot be opened: it says why and offers the download, and the
+    /// draft stays. The state is made as a removal leaves it: the draft is saved on the live map, the app is closed, and
+    /// the next launch (which keeps the saved data) drops the collection's copy but not the draft.
     func testADraftOfACollectionThatIsNotOnThePhoneSaysItNeedsTheDownload() {
         launchAndSignIn()
         openMap()
@@ -719,22 +720,29 @@ final class FieldFlowTests: FieldUITestCase {
         let formBack = app.buttons["Back"].firstMatch
         XCTAssertTrue(waitFor(formBack, 10, "the form has no Back"))
         formBack.tap()
-        // Out of the map, to the Collections list, where the collection's card offers its drafts.
-        let mapBack = app.navigationBars.buttons.element(boundBy: 0)
-        XCTAssertTrue(waitFor(mapBack, 20, "the map has no way back to the Collections list"))
-        mapBack.tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 20, "the map did not come back after the draft was saved"))
+        // Close the app and open it again with the collection forgotten but the draft kept.
+        app.terminate()
+        app.launchEnvironment["GG_UITEST_KEEP_DATA"] = "1"
+        app.launchEnvironment["GG_UITEST_FORGET_COLLECTIONS"] = "1"
+        launchAndSignIn()
         let drafts = element("collections.drafts")
-        XCTAssertTrue(waitFor(drafts, 20, "the Collections list does not offer the saved draft"))
+        XCTAssertTrue(waitFor(drafts, 30, "the Collections list does not offer the saved draft"))
         shot("removed-draft-list")
         drafts.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sample points'")).firstMatch
-        XCTAssertTrue(waitFor(row, 15, "the drafts list has no row for the draft"))
+        // Its layer is gone too, so the row names it "Feature".
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Feature' AND NOT (label BEGINSWITH 'Discard')")).firstMatch
+        XCTAssertTrue(waitFor(row, 20, "the drafts list has no row for the draft"))
         row.tap()
         let title = app.alerts.staticTexts["Download this collection to continue"]
-        XCTAssertTrue(waitFor(title, 15, "the draft did not say it needs the collection downloaded"))
+        XCTAssertTrue(waitFor(title, 20, "the draft did not say it needs the collection downloaded"))
         shot("removed-draft-needs-download")
-        // Not now: the dialog goes and the draft stays, so the collection's page still lists it.
+        // Not now: the dialog goes and the draft stays, so the collection's page still counts it.
         app.alerts.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(waitFor(element("collection.drafts"), 15, "the draft is gone from the collection page after the dialog was dismissed"))
+        let tile = element("collection.drafts")
+        XCTAssertTrue(waitFor(tile, 15, "the collection page has no drafts tile"))
+        let one = NSPredicate(format: "label == 'Drafts, 1'")
+        wait(for: [XCTNSPredicateExpectation(predicate: one, object: tile)], timeout: 15)
+        XCTAssertEqual(tile.label, "Drafts, 1", "the draft is gone after the dialog was dismissed")
     }
 }
