@@ -341,6 +341,8 @@ final class QueueDrain {
                 return await updateConflict(r, e, geometry: geometry, properties: properties)
             }
             return await refused(e, op: r.op)
+        } catch is LiveRecordUnreadable {
+            return .refused(Self.message("sync.liveRecordUnreadable", [:]), terminal: false)
         } catch is CancellationError {
             return .cancelled
         } catch let e as URLError {
@@ -1181,7 +1183,7 @@ extension QueueDrain {
     /// other version could bring back a photo somebody removed or drop one they added, so then nothing is sent, the row
     /// stays queued, and the next try plans again.
     private func liveProperties(_ row: QueueRecord, base: String?) async throws -> JSONObject {
-        let unreadable = PortalError.server(status: 0, message: "The photos this record already has could not be read, so nothing was sent.")
+        let unreadable = LiveRecordUnreadable()
         if let live = await currentFeature(row), let props = live["properties"]?.objectValue {
             guard base == nil || props["_observation_id"]?.stringValue == base else { throw unreadable }
             return props
@@ -1191,3 +1193,7 @@ extension QueueDrain {
         return parked
     }
 }
+
+/// The portal's current version of a record, and the parked one, could not be read, so a photo could not join the photos it
+/// already has. Nothing was sent. The Outbox says so in the person's language (code `sync.liveRecordUnreadable`).
+struct LiveRecordUnreadable: Error {}

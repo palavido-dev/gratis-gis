@@ -273,7 +273,8 @@ class QueueDrain(
       // CancellationException from inside a call while we are still
       // active is that call failing, and is parked like any other.
       currentCoroutineContext().ensureActive()
-      Replay.Refused(message("sync.unexpected", "error" to JsonPrimitive(t.message ?: t.toString())), terminal = false)
+      if (t is LiveRecordUnreadable) Replay.Refused(message("sync.liveRecordUnreadable"), terminal = false)
+      else Replay.Refused(message("sync.unexpected", "error" to JsonPrimitive(t.message ?: t.toString())), terminal = false)
     }
 
   /** The cached related records of a deleted feature, down every `delete` link (a `keep` table keeps its records). */

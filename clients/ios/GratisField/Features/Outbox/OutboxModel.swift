@@ -64,6 +64,7 @@ struct OutboxReason: Equatable {
             let detail = params["error"].flatMap { $0.isEmpty || Self.isPlainOffline($0) ? nil : $0 }
             return detail.map { String(localized: "outbox_reason_network") + " (" + $0 + ")" } ?? String(localized: "outbox_reason_network")
         case "sync.unknownOp": return String(format: String(localized: "outbox_reason_unknown_op"), params["op"] ?? "")
+        case "sync.liveRecordUnreadable": return String(localized: "outbox_reason_live_unreadable")
         case "sync.unexpected": return String(format: String(localized: "outbox_reason_unexpected"), params["error"] ?? "")
         default: return String(format: String(localized: "outbox_reason_other"), code)
         }

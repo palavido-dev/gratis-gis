@@ -30368,6 +30368,41 @@
         }
       }
     },
+    "outbox_reason_live_unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The portal's current version of this record could not be read, so nothing was sent. Try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La version actuelle de cet enregistrement sur le portail n'a pas pu être lue, donc rien n'a été envoyé. Réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer la versión actual de este registro en el portal, así que no se envió nada. Inténtelo de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die aktuelle Version dieses Datensatzes im Portal konnte nicht gelesen werden, daher wurde nichts gesendet. Versuchen Sie es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler a versão atual deste registro no portal, então nada foi enviado. Tente novamente."
+          }
+        }
+      }
+    },
     "outbox_reason_network": {
       "extractionState": "manual",
       "localizations": {

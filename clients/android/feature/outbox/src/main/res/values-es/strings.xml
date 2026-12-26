@@ -36,6 +36,7 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">El portal rechazó esta edición.</string>
     <string name="outbox_reason_unexpected">La aplicación no pudo enviar esta edición: %1$s</string>
+    <string name="outbox_reason_live_unreadable">No se pudo leer la versión actual de este registro en el portal, así que no se envió nada. Inténtelo de nuevo.</string>
     <string name="outbox_pass_timed_out">El envío tardó demasiado y se detuvo. Se volverá a intentar.</string>
     <string name="outbox_reason_other">El portal dio un motivo que esta versión de la aplicación no puede mostrar (%1$s).</string>
     <string name="outbox_your_edit">Su edición</string>
