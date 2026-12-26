@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type {
-  ItemMeta,
-  MetaUi,
-  MetaUiDownload,
-  MetaUiLayer,
+import {
+  withMapDataDefaults,
+  type ItemMeta,
+  type MetaUi,
+  type MetaUiDownload,
+  type MetaUiLayer,
 } from '@gratis-gis/shared-types';
 
 /**
@@ -53,13 +54,22 @@ export function buildMetaUi(item: MetaUiItemInput): MetaUi {
   };
 }
 
-/** Stamp `meta.ui` onto an item row after thumbnail synthesis. */
+/**
+ * Stamp `meta.ui` onto an item row after thumbnail synthesis.
+ *
+ * A map's layers also get their missing defaults filled in here, because
+ * every single-item read (the portal's own, and the public one) passes
+ * through this function. The API stores a map as it was sent, so a layer
+ * written by a script or the QGIS plugin can lack the blocks that print,
+ * the custom app runtime and the field apps read without checking.
+ */
 export function withMetaUi<T extends MetaUiItemInput>(
   row: T,
 ): T & { meta: ItemMeta } {
+  const full = row.type === 'map' ? { ...row, data: withMapDataDefaults(row.data) } : row;
   return {
-    ...row,
-    meta: { ui: buildMetaUi(row) },
+    ...full,
+    meta: { ui: buildMetaUi(full) },
   };
 }
 

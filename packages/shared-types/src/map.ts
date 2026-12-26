@@ -1353,6 +1353,60 @@ export const DEFAULT_LAYER_ACCESS: MapLayerAccess = {
   entries: [],
 };
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * A map layer with every field the readers rely on filled in.
+ *
+ * The item API stores a map's `data` as sent, so a layer written by a
+ * script, the QGIS plugin or an older release can arrive with only an id,
+ * a source and a few settings. The map editor tops these up when it opens
+ * one, but print, the custom app runtime and the field apps read the layer
+ * directly and fell over on the first missing block (`interactions`,
+ * `style`, `labels`). Filling them in once, where the API returns a map,
+ * means no reader has to.
+ *
+ * A missing block takes the default; a present settings block keeps what it
+ * has and takes defaults for the keys it lacks. `renderer`, `style`, `popup`
+ * and `filter` are only filled when absent: a partial renderer is not safe to
+ * mix with the default one. Nothing present is dropped, and a value that is
+ * not an object is returned as it is. Safe to run twice.
+ */
+export function withMapLayerDefaults<T>(raw: T): T {
+  if (!isPlainObject(raw)) return raw;
+  const l: Record<string, unknown> = { ...raw };
+  const id = typeof l.id === 'string' ? l.id : '';
+  if (typeof l.title !== 'string' || l.title.length === 0) {
+    l.title = typeof l.name === 'string' && l.name.length > 0 ? l.name : id;
+  }
+  if (typeof l.visible !== 'boolean') l.visible = true;
+  if (typeof l.opacity !== 'number' || !Number.isFinite(l.opacity)) l.opacity = 1;
+  const fill = (key: string, fallback: unknown, merge: boolean): void => {
+    const have = l[key];
+    if (!isPlainObject(have)) l[key] = structuredClone(fallback);
+    else if (merge) l[key] = { ...structuredClone(fallback as object), ...have };
+  };
+  fill('style', DEFAULT_LAYER_STYLE, false);
+  fill('renderer', DEFAULT_LAYER_RENDERER, false);
+  // Only when absent: the editor infers `mode` from a legacy popup's picked
+  // fields, which a merged-in default `mode` would hide.
+  fill('popup', DEFAULT_LAYER_POPUP, false);
+  fill('interactions', DEFAULT_LAYER_INTERACTIONS, true);
+  fill('labels', DEFAULT_LAYER_LABELS, true);
+  fill('search', DEFAULT_LAYER_SEARCH, true);
+  fill('scale', DEFAULT_LAYER_SCALE, true);
+  fill('access', DEFAULT_LAYER_ACCESS, true);
+  if (l.filter === undefined) l.filter = null;
+  return l as T;
+}
+
+/** `data` of a map with every layer run through `withMapLayerDefaults`. */
+export function withMapDataDefaults<T>(data: T): T {
+  if (!isPlainObject(data) || !Array.isArray(data.layers)) return data;
+  return { ...data, layers: data.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
+}
+
 /**
  * MapLibre's widest permissible zoom range. We use these when a
  * layer's scale bound is `null`: MapLibre's default min/maxzoom

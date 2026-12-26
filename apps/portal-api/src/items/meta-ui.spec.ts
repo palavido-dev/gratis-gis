@@ -213,3 +213,28 @@ describe('filterMapForViewer backing items', () => {
     expect(asked.sort()).toEqual(['priv', 'pub']);
   });
 });
+
+describe('withMetaUi on a map', () => {
+  const layer = { id: 'qgis-x', title: 'X', visible: true, opacity: 1, source: { kind: 'data-layer', itemId: 'i', layerKey: 'k' } };
+  const row = (type: string) => ({
+    id: '11111111-1111-4111-8111-111111111111',
+    type,
+    title: 'T',
+    data: { version: 1, layers: [layer] },
+  });
+
+  it('fills a map layer that the QGIS plugin published without symbology blocks', () => {
+    const out = withMetaUi(row('map'));
+    const l = (out.data as { layers: Array<Record<string, unknown>> }).layers[0]!;
+    for (const key of ['style', 'renderer', 'popup', 'interactions', 'labels', 'search', 'scale', 'access']) {
+      expect(l[key]).toBeDefined();
+    }
+    expect(l.filter).toBeNull();
+    expect(l.source).toEqual(layer.source);
+  });
+
+  it('does not touch the data of any other item type', () => {
+    const out = withMetaUi(row('web_app'));
+    expect((out.data as { layers: unknown[] }).layers[0]).toEqual(layer);
+  });
+});
