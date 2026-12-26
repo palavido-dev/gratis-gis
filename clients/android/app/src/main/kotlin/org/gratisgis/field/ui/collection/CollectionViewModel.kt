@@ -274,6 +274,8 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       try {
         val removal = CollectionRemoval(app.db, app.blobStore)
         val id = _state.value.collection.id
+        // A kept edit queued a moment ago lands first, so the removal deletes it; it cannot write its row back afterwards.
+        org.gratisgis.field.ui.details.EditDrafts.settle()
         when (removal.removeConfirmed(scope, id, confirmed = ask.preview)) {
           CollectionRemoval.Result.Sending -> fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
           // The wait for a running download can be long; work saved meanwhile was not in what the person agreed to lose.
