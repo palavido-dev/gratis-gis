@@ -52,13 +52,14 @@ enum LateClips {
     /// Put `blobId` into `answers` for the question at `path`. A question inside an entry is found by the entry's id in
     /// `storedIds` (the ids kept beside the answers), wherever the entry is now. When the stored answers have no ids the
     /// entry cannot be told from another one, so nothing is guessed: `unproven`, and the file stays. When the ids are there
-    /// and the entry's is not, the entry was removed: `gone`. A recording made without ids (a test, or an older build) falls
-    /// back to the count rule of `withClip`.
+    /// and the entry's is not, the entry was removed: `gone`. A question inside an entry whose recording has no ids is `unproven`
+    /// too: no recording lacks ids, and a position proves nothing.
     static func place(_ answers: JSONObject, storedIds: [String: [String]], path: String, counts: [String: Int],
                       entryKeys: [String: String], blobId: String) -> ClipResult {
-        if !path.contains("[") || entryKeys.isEmpty {
+        if !path.contains("[") {
             return withClip(answers, path: path, counts: counts, blobId: blobId).map { .put($0) } ?? .gone
         }
+        if entryKeys.isEmpty { return .unproven }
         switch resolve(answers, storedIds: storedIds, path: path, entryKeys: entryKeys) {
         case .gone: return .gone
         case .unproven: return .unproven
@@ -75,9 +76,10 @@ enum LateClips {
     /// another opening), prove nothing: `unproven`, and the file stays.
     static func placeStored(_ answers: JSONObject, storedIds: [String: [String]], storedLineage: String?, lineage: String?, path: String,
                             counts: [String: Int], entryKeys: [String: String], blobId: String) -> ClipResult {
-        if !path.contains("[") || entryKeys.isEmpty {
+        if !path.contains("[") {
             return place(answers, storedIds: storedIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
         }
+        if entryKeys.isEmpty { return .unproven }
         guard let lineage, lineage == storedLineage else { return .unproven }
         return place(answers, storedIds: storedIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
     }
@@ -86,11 +88,11 @@ enum LateClips {
     /// lineage token: the same opening, or an opening that read that opening's stored ids) the entry is found by id, and
     /// only then can it be gone. Ids of another family, or none, prove nothing about an entry the recording knew, and
     /// neither does its position (a middle opening may have swapped an entry and sent the record, leaving no trace): the
-    /// clip is not placed, the file stays and the person is told (`unproven`). A recording made without ids keeps the
-    /// count rule.
+    /// clip is not placed, the file stays and the person is told (`unproven`). So is a question inside an entry whose recording
+    /// has no ids.
     static func placeInOpen(_ snap: FormSnapshot, path: String, counts: [String: Int], entryKeys: [String: String], lineage: String?,
                             blobId: String) -> ClipResult {
-        if !path.contains("[") || entryKeys.isEmpty || (lineage != nil && lineage == snap.entryLineage) {
+        if !path.contains("[") || (!entryKeys.isEmpty && lineage != nil && lineage == snap.entryLineage) {
             return place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
         }
         return .unproven
@@ -104,10 +106,10 @@ enum LateClips {
     }
 
     /// The path of the question at `path` as it is now in `answers`, finding each entry on it by its id in `storedIds`
-    /// (see `place`). A path with no entry on it, or a recording made without ids, stays as it is.
+    /// (see `place`). A path with no entry on it stays as it is; one with entries but no ids is `unproven`.
     static func resolve(_ answers: JSONObject, storedIds: [String: [String]], path: String, entryKeys: [String: String]) -> Resolved {
-        if !path.contains("[") || entryKeys.isEmpty { return .at(path) }
-        if storedIds.isEmpty { return .unproven }
+        if !path.contains("[") { return .at(path) }
+        if entryKeys.isEmpty || storedIds.isEmpty { return .unproven }
         guard let steps = ResponsePath.parse(path) else { return .gone }
         var then = ""   // the path as it was when the recording began
         var now = ""    // the same path in the answers now

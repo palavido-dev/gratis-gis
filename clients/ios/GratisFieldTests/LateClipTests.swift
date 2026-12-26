@@ -73,21 +73,16 @@ final class LateClipTests: XCTestCase {
         XCTAssertEqual(stored?.responseJson, "{}")
     }
 
-    func testAnEntryClipLandsOnlyWhenTheGroupStillHasTheSameNumberOfEntries() async throws {
+    func testAnEntryClipWithoutIdsIsNeverPlacedByPositionAndTheDraftIsUnchanged() async throws {
         let db = try FieldDatabase()
         try await db.saveDraft(draft(#"{"visits":[{"note":"a"},{"note":"b"}]}"#))
-        // Recorded for entry 2 of 3 entries; one has been removed since, so index 1 may be another entry now.
-        let stale = try await add(db, path: "visits[1].memo", counts: ["visits": 3])
-        XCTAssertFalse(stale)
-        var stored = try await db.draft(id: "g1")
+        // A recording made without ids cannot say which entry it began in, whatever the count: the file is kept.
+        for count in [3, 2] {
+            let placed = try await place(db, path: "visits[1].memo", counts: ["visits": count])
+            XCTAssertEqual(placed, .keep)
+        }
+        let stored = try await db.draft(id: "g1")
         XCTAssertEqual(stored?.responseJson, JSONValue.parse(#"{"visits":[{"note":"a"},{"note":"b"}]}"#)?.jsonString ?? "", "the draft is unchanged")
-        let same = try await add(db, path: "visits[1].memo", counts: ["visits": 2])
-        XCTAssertTrue(same)
-        stored = try await db.draft(id: "g1")
-        let entries = JSONValue.parse(stored?.responseJson ?? "")?["visits"]
-        guard case .array(let list)? = entries else { return XCTFail("group lost") }
-        XCTAssertNil(list[0].objectValue?["memo"])
-        XCTAssertEqual(AnswerCodec.toBlobIds(list[1].objectValue?["memo"]), ["clip"])
     }
 
     func testEntryCountsNameEveryGroupOnThePath() {
@@ -112,11 +107,12 @@ final class LateClipTests: XCTestCase {
         XCTAssertEqual(stored?.responseJson, "[]")
     }
 
-    func testAnEntryThatChangedIsNowhereToPutIt() async throws {
+    func testAnEntryClipWithoutIdsIsKeptNotCalledNowhere() async throws {
         let db = try FieldDatabase()
         try await db.saveDraft(draft(#"{"visits":[{"note":"a"}]}"#))
+        // Without the entry's id nothing proves where the clip belongs, so it is kept, not called nowhere.
         let placed = try await place(db, path: "visits[0].memo", counts: ["visits": 2])
-        XCTAssertEqual(placed, .nowhere)
+        XCTAssertEqual(placed, .keep)
     }
 
     // MARK: with a form model

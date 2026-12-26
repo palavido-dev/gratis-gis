@@ -168,8 +168,11 @@ class LateClipPlaceTest {
   }
 
   @Test
-  fun aTargetMadeWithoutIdsKeepsItsKeyInTheOpenForm() {
-    val t = target("visits[1].memo", emptyMap())
-    assertEquals(ClipPath.At("visits[1].memo"), LateClips.resolveOpen(snap(two, emptyMap(), ""), t))
+  fun aTargetMadeWithoutIdsInsideAnEntryIsNeverPlacedByPosition() {
+    val t = target("visits[1].memo", emptyMap()).copy(entryCounts = mapOf("visits" to 2))
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(snap(two, emptyMap(), ""), t))
+    assertEquals(LateClips.ClipResult.Unproven, LateClips.place(answers(two), emptyMap(), null, t, "clip"))
+    // A question outside any entry needs no ids.
+    assertEquals(ClipPath.At("memo"), LateClips.resolveOpen(snap(two, emptyMap(), ""), target("memo", emptyMap())))
   }
 }

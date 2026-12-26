@@ -355,10 +355,13 @@ final class EntryIdsTests: XCTestCase {
                                              counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
     }
 
-    func testARecordingMadeWithoutIdsKeepsTheCountRuleInTheOpenForm() {
+    func testARecordingMadeWithoutIdsInsideAnEntryIsNeverPlacedByPosition() {
         let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: [:], lineage: "")
-        guard case .put = LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], lineage: nil, blobId: "clip")
-        else { return XCTFail("expected put") }
-        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 3], entryKeys: [:], lineage: nil, blobId: "clip"), .gone)
+        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], lineage: nil, blobId: "clip"), .unproven)
+        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 3], entryKeys: [:], lineage: nil, blobId: "clip"), .unproven)
+        XCTAssertEqual(LateClips.placeStored(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), storedIds: [:], storedLineage: nil, lineage: nil,
+                                             path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], blobId: "clip"), .unproven)
+        // A question outside any entry needs no ids.
+        guard case .put = LateClips.placeInOpen(s, path: "memo", counts: [:], entryKeys: [:], lineage: nil, blobId: "clip") else { return XCTFail("expected put") }
     }
 }

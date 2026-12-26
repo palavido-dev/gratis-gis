@@ -132,15 +132,14 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
      * [storedIds] (the ids stored beside the answers), wherever the entry is now, when they are of the recording's own
      * family ([storedLineage] is the target's). When the stored answers have no ids, or ids of another family, the entry
      * cannot be told from another one, so nothing is guessed: [ClipResult.Unproven], and the file stays. When the ids
-     * are of the same family and the entry's is not there, the entry was removed: [ClipResult.Gone]. A target made without ids
-     * (only a test or an older build makes one) falls back to the count rule of [withClip].
+     * are of the same family and the entry's is not there, the entry was removed: [ClipResult.Gone]. A question inside an
+     * entry whose target has no ids is [ClipResult.Unproven] too: no recording lacks ids, and a position proves nothing.
      */
     internal fun place(
       answers: JsonObject, storedIds: Map<String, List<String>>, storedLineage: String?, target: PhotoTarget, blobId: String,
     ): ClipResult {
-      if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) {
-        return withClip(answers, target, blobId)?.let { ClipResult.Put(it) } ?: ClipResult.Gone
-      }
+      if (!target.questionKey.contains('[')) return withClip(answers, target, blobId)?.let { ClipResult.Put(it) } ?: ClipResult.Gone
+      if (target.entryKeys.isEmpty()) return ClipResult.Unproven
       // Only ids of the same family as the recording's can say its entry was removed. Others (an older draft, or one stored
       // by another opening) prove nothing: the file stays.
       if (target.entryLineage == null || target.entryLineage != storedLineage) return ClipResult.Unproven
@@ -162,11 +161,12 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
      * (the same lineage token: the same opening, or an opening that read that opening's stored ids) the entry is found
      * by id, and only then can it be gone. Ids of another family, or none, prove nothing about an entry the recording
      * knew, and neither does its position (a middle opening may have swapped an entry and sent the record, leaving no
-     * trace): the clip is not placed, the file stays and the person is told ([ClipPath.Unproven]). A target made without
-     * ids keeps its key.
+     * trace): the clip is not placed, the file stays and the person is told ([ClipPath.Unproven]). So does a question
+     * inside an entry whose target has no ids. A question outside any entry keeps its key.
      */
     internal fun resolveOpen(snap: FormSnapshot, target: PhotoTarget): ClipPath {
-      if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) return ClipPath.At(target.questionKey)
+      if (!target.questionKey.contains('[')) return ClipPath.At(target.questionKey)
+      if (target.entryKeys.isEmpty()) return ClipPath.Unproven
       if (target.entryLineage != null && target.entryLineage == snap.entryLineage) {
         return resolveKey(snap.response, snap.entryIds, target.questionKey, target.entryKeys)
       }
@@ -175,15 +175,15 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
 
     /**
      * Where the question at [questionKey] is in [answers] now, finding each entry on its path by the id it had when the
-     * recording began ([entryKeys]) in [storedIds]. Nothing to find (no entry on the path, or a recording made without
-     * ids) keeps the key. No ids stored, or ids that do not match the entries there are: [ClipPath.Unproven]. The id
+     * recording began ([entryKeys]) in [storedIds]. Nothing to find (no entry on the path) keeps the key. A path with
+     * entries but no [entryKeys], no ids stored, or ids that do not match the entries there are: [ClipPath.Unproven]. The id
      * missing from the stored list: its entry was removed, [ClipPath.Gone].
      */
     internal fun resolveKey(
       answers: JsonObject, storedIds: Map<String, List<String>>, questionKey: String, entryKeys: Map<String, String>,
     ): ClipPath {
-      if (!questionKey.contains('[') || entryKeys.isEmpty()) return ClipPath.At(questionKey)
-      if (storedIds.isEmpty()) return ClipPath.Unproven
+      if (!questionKey.contains('[')) return ClipPath.At(questionKey)
+      if (entryKeys.isEmpty() || storedIds.isEmpty()) return ClipPath.Unproven
       val steps = ResponsePath.parse(questionKey) ?: return ClipPath.Gone
       var then = ""   // the path as it was when the recording began
       var now = ""    // the same path in the answers now

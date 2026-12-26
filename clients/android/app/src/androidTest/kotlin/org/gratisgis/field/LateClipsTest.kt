@@ -123,21 +123,17 @@ class LateClipsTest {
   }
 
   @Test
-  fun aClipInARepeatingEntryOnlyGoesInWhenTheGroupStillHasTheSameNumberOfEntries() = runBlocking(Dispatchers.IO) {
+  fun aClipInAnEntryWithoutIdsIsNeverPlacedByPositionAndTheDraftIsUnchanged() = runBlocking(Dispatchers.IO) {
     val response = """{"visits":[{"note":"a"},{"note":"b"}]}"""
     app.db.drafts().upsert(draft("rec-4", response))
-    // Recorded for entry 1 of 2; an entry was removed meanwhile, so the index could now point at another one.
-    val stale = target("rec-4", "visits[1].voice", counts = mapOf("visits" to 3))
-    val lost = clip(stale)
-    assertFalse(late.add(stale, lost.id))
+    // A recording made without ids cannot say which entry it began in, whatever the count: the file is kept.
+    for (count in listOf(3, 2)) {
+      val t = target("rec-4", "visits[1].voice", counts = mapOf("visits" to count))
+      val row = clip(t)
+      assertFalse(late.add(t, row.id))
+      assertNotNull("the file is kept", app.db.blobs().get(row.id))
+    }
     assertEquals("the draft is unchanged", response, app.db.drafts().get("rec-4")?.responseJson)
-    // The same count: the clip goes into that entry.
-    val ok = target("rec-4", "visits[1].voice", counts = mapOf("visits" to 2))
-    val row = clip(ok)
-    assertTrue(late.add(ok, row.id))
-    val visits = Json.parseToJsonElement(checkNotNull(app.db.drafts().get("rec-4")).responseJson).jsonObject["visits"]!!.jsonArray
-    assertEquals(listOf(row.id), visits[1].jsonObject["voice"]!!.jsonArray.map { (it as JsonPrimitive).content })
-    assertNull("the other entry has none", visits[0].jsonObject["voice"])
   }
 
   @Test
