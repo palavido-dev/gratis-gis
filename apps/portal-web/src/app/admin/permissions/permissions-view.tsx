@@ -53,7 +53,7 @@ export function PermissionsView() {
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
-          className="rounded-md bg-accent px-3 py-2 text-sm text-white disabled:opacity-60"
+          className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-60"
           onClick={() => void load()}
           disabled={loading}
         >

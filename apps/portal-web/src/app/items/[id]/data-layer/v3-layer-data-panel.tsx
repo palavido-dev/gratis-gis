@@ -616,7 +616,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              className="inline-flex items-center rounded border border-border bg-accent px-2 py-1 text-2xs font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded border border-border bg-accent px-2 py-1 text-2xs font-medium text-accent-foreground hover:opacity-90"
               onClick={() => void confirmSourcePick()}
             >
               {t('layerDataPanel.sourceLayerConfirm')}

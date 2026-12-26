@@ -1471,7 +1471,7 @@ function Palette({
                 type="button"
                 onClick={() => toggleGroup(groupId)}
                 disabled={isSearching}
-                className="flex w-full items-center gap-1 px-0.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-muted/80 hover:text-ink-1 disabled:cursor-default disabled:opacity-90"
+                className="flex w-full items-center gap-1 px-0.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-muted hover:text-ink-1 disabled:cursor-default disabled:opacity-90"
               >
                 {isOpen ? (
                   <ChevronDown className="h-3 w-3" />
@@ -4786,7 +4786,7 @@ function ExpressionBuilderModal({
           <button
             type="button"
             onClick={() => onSave(treeToExpression(tree))}
-            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90"
+            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-foreground hover:opacity-90"
           >
             {t('formDesigner.expressionBuilder.save')}
           </button>

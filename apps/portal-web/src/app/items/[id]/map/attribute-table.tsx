@@ -2451,7 +2451,7 @@ function AttrTableExportMenu({
                 type="button"
                 disabled={bundleRunning}
                 onClick={() => void runBundle()}
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
               >
                 {bundleRunning ? (
                   <Loader2 className="h-3 w-3 animate-spin" />

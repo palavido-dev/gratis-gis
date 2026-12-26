@@ -272,7 +272,7 @@ export function BackupView({ initialConfig, initialRuns, orgName }: Props) {
             type="button"
             onClick={handleRunNow}
             disabled={running}
-            className="inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
           >
             {running ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -641,7 +641,7 @@ function SettingsCard({
             type="button"
             onClick={handleSave}
             disabled={!dirty || saving || customCronInvalid}
-            className="inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />

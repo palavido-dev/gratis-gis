@@ -547,7 +547,7 @@ export function ItemSharingIndicator({
         <meta.Icon className="h-3 w-3" />
         <span>{accessLabel(t, currentAccess)}</span>
         {shareCount > 0 ? (
-          <span className="ml-0.5 rounded-full bg-white/50 px-1 text-2xs leading-4 text-current">
+          <span className="ml-0.5 rounded-full bg-white/50 px-1 text-2xs leading-4 text-current dark:bg-black/30">
             +{shareCount}
           </span>
         ) : null}
