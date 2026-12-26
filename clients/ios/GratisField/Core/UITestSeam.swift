@@ -32,15 +32,17 @@ enum UITestSeam {
     static func makeModel() -> AppModel {
         // The app's own requests to the fixture portal must not depend on the simulator's trust store (see below).
         URLProtocol.registerClass(LocalhostTrustProtocol.self)
+        let env = ProcessInfo.processInfo.environment
         if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
         let fm = FileManager.default
-        if let support = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+        // GG_UITEST_KEEP_DATA=1: a test that closes the app and opens it again keeps what the first run saved (the database
+        // and the files), so it can look at that work after something else has changed. The sign-in starts over either way.
+        if env["GG_UITEST_KEEP_DATA"] != "1", let support = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
             try? fm.removeItem(at: support.appendingPathComponent("GratisGIS", isDirectory: true))
         }
         let auth = AuthSession(store: InMemoryTokenStore())
         // The store screenshot run (.github/workflows/store-screenshots.yml) signs in to the public demo with its
         // tester account instead of the fixture portal, and keeps anything the test submits from leaving the device.
-        let env = ProcessInfo.processInfo.environment
         let web: WebAuthenticating
         if let user = env["GG_DEMO_USER"], let password = env["GG_DEMO_PASSWORD"], !user.isEmpty, !password.isEmpty {
             web = DemoWebAuthenticator(user: user, password: password)
@@ -55,6 +57,14 @@ enum UITestSeam {
             model = AppModel(auth: auth, web: web, storageError: String(describing: error))
         }
         keepTheFixFresh(model)
+        // GG_UITEST_FORGET_COLLECTIONS=1: at launch, drop every collection the phone holds (its layers and records) but keep the
+        // work saved for it, which is the state a removed collection leaves behind a draft saved after the removal.
+        if env["GG_UITEST_FORGET_COLLECTIONS"] == "1" {
+            let db = model.database
+            // Nothing waits for this drop: the sign-in takes seconds before any screen reads a collection, and the drop takes
+            // milliseconds, so it is done by the time the list is drawn. Only a Debug build with this variable ever runs it.
+            Task { for c in (try? await db.allCollections()) ?? [] { try? await db.deleteCollection(id: c.id) } }
+        }
         return model
     }
 

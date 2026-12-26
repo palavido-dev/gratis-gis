@@ -395,6 +395,8 @@ class FieldApplication : Application() {
       val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull { it !in tried } ?: break
       tried += marker
       try {
+        // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
+        org.gratisgis.field.ui.details.EditDrafts.settle()
         val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
         clearSessionCaches()
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
@@ -441,6 +443,7 @@ class FieldApplication : Application() {
   suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) { clearMutex.withLock {
     if (held.clearUnsent) {
       // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
+      org.gratisgis.field.ui.details.EditDrafts.settle()
       if (revokeClear.clearHeld(held)) saveHeld(org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, held.scope))
     } else {
       saveHeld(org.gratisgis.field.feature.offline.HeldWork.replace(heldWork.value, held.copy(dismissed = true)))
