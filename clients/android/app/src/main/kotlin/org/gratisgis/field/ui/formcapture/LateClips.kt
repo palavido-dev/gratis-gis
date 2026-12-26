@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.formcapture
+
+import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.feature.camera.AudioLateSink
+import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.ResponsePath
+import org.gratisgis.field.ui.details.EditDrafts
+import org.gratisgis.field.ui.details.FeatureRef
+import java.time.Instant
+
+/**
+ * A recording finished after the form of its record was closed. The record's stored draft (a new record) or kept edit
+ * (an edit) takes the clip, so reopening the record shows it. When there is nowhere to put it (the record was sent,
+ * deleted or discarded) the clip is removed and the caller tells the person; after a sign-out it stays with its account
+ * like that account's other held files. A clip never goes to another record or question than the one it started on.
+ * Only used when the record's form is not open: an open form takes its clip itself (see `PhotoResultHolder.addIfOpen`).
+ */
+class LateClips(private val app: FieldApplication) : AudioLateSink {
+
+  /** What became of one clip. Only [Nowhere] removes the file: an error, or a signed-out owner, never does. */
+  private enum class Placed { Added, Nowhere, Keep }
+
+  override suspend fun add(target: PhotoTarget, blobId: String): Boolean = withContext(Dispatchers.IO) {
+    lock.withLock {
+      val placed = try {
+        place(target, blobId)
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Throwable) {
+        // The record may well still exist: the file and its row stay, and the person is told.
+        Placed.Keep
+      }
+      if (placed == Placed.Nowhere) app.blobStore.delete(blobId)
+      placed == Placed.Added
+    }
+  }
+
+  private suspend fun place(target: PhotoTarget, blobId: String): Placed {
+    val row = app.db.blobs().get(blobId) ?: return Placed.Keep
+    val owner = AccountScope(row.ownerUserId ?: return Placed.Keep, row.portal ?: return Placed.Keep)
+    // Signed out, or someone else signed in: the clip stays with its account and the person is told.
+    if (app.accountScope() != owner) return Placed.Keep
+    return when (intoDraft(owner, target, blobId)) {
+      EditDrafts.Update.Changed -> Placed.Added
+      EditDrafts.Update.Missing -> when (intoKeptEdit(owner, target, blobId)) {
+        EditDrafts.Update.Changed -> Placed.Added
+        // A kept edit that cannot be read is not proof the record is gone: the clip stays.
+        EditDrafts.Update.Unreadable -> Placed.Keep
+        else -> Placed.Nowhere
+      }
+      EditDrafts.Update.Unreadable -> Placed.Keep
+      EditDrafts.Update.Refused -> Placed.Nowhere
+    }
+  }
+
+  /** A new record's draft: the draft row's id is the record's id. Read and written in one transaction. */
+  private suspend fun intoDraft(owner: AccountScope, target: PhotoTarget, blobId: String): EditDrafts.Update = app.db.withTransaction {
+    val draft = app.db.drafts().get(target.globalId) ?: return@withTransaction EditDrafts.Update.Missing
+    if (!(owner.ownsDraft(draft) && draft.collectionId == target.collectionId && draft.dataLayerId == target.dataLayerId && draft.layerKey == target.layerKey)) {
+      return@withTransaction EditDrafts.Update.Missing
+    }
+    val answers = Json.parseToJsonElement(draft.responseJson) as? JsonObject ?: return@withTransaction EditDrafts.Update.Unreadable
+    val next = withClip(answers, target, blobId) ?: return@withTransaction EditDrafts.Update.Refused
+    app.db.drafts().upsert(draft.copy(responseJson = next.toString(), updatedAt = Instant.now().toString()))
+    EditDrafts.Update.Changed
+  }
+
+  /** An edit's kept copy, read and written in one job of the queue the form uses. A kept edit that cannot be read is left alone. */
+  private suspend fun intoKeptEdit(owner: AccountScope, target: PhotoTarget, blobId: String): EditDrafts.Update {
+    val key = EditDrafts.key(owner, FeatureRef(target.collectionId, target.dataLayerId, target.layerKey, target.globalId))
+    return EditDrafts.update(app.db, key) { kept ->
+      val edit = Json.parseToJsonElement(kept.edit) as? JsonObject ?: return@update null
+      val answers = edit["answers"] as? JsonObject ?: JsonObject(emptyMap())
+      val next: JsonObject = if (target.questionKey.contains('[')) {
+        // An entry's files are named by the entry's own answer.
+        val changed = withClip(answers, target, blobId) ?: return@update null
+        JsonObject(edit + ("answers" to changed))
+      } else {
+        val photos = edit["photos"] as? JsonObject ?: JsonObject(emptyMap())
+        val have = (photos[target.questionKey] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+        if (blobId in have) edit
+        else JsonObject(edit + ("photos" to JsonObject(photos + (target.questionKey to JsonArray((have + blobId).map { JsonPrimitive(it) })))))
+      }
+      kept.copy(edit = next.toString())
+    }
+  }
+
+  companion object {
+    /** Late clips are added one at a time. */
+    private val lock = Mutex()
+
+    /**
+     * [answers] with [blobId] added to the question's answer, or null when it must not go in: a question inside an
+     * entry of a repeating group only when every group on its path still has the number of entries it had when the
+     * recording started (an index alone can point at another entry once one was removed).
+     */
+    internal fun withClip(answers: JsonObject, target: PhotoTarget, blobId: String): JsonObject? {
+      for ((group, count) in target.entryCounts) if (ResponsePath.entryCount(answers, group) != count) return null
+      val have = AnswerCodec.toBlobIds(ResponsePath.get(answers, target.questionKey))
+      if (blobId in have) return answers
+      val next = ResponsePath.set(answers, target.questionKey, AnswerCodec.fromBlobIds(have + blobId))
+      // A path that leads nowhere changes nothing: then the clip has not been put anywhere.
+      return next.takeIf { blobId in AnswerCodec.toBlobIds(ResponsePath.get(it, target.questionKey)) }
+    }
+
+    /** How many entries each repeating group on [path] holds in [response] right now. Empty for a question outside any entry. */
+    fun entryCountsOn(response: JsonObject, path: String): Map<String, Int> {
+      val steps = ResponsePath.parse(path) ?: return emptyMap()
+      val out = LinkedHashMap<String, Int>()
+      var prefix = ""
+      for (step in steps) {
+        if (step.index != null) {
+          val group = prefix + step.id
+          out[group] = ResponsePath.entryCount(response, group)
+          prefix = "$group[${step.index}]."
+        } else {
+          prefix += step.id
+        }
+      }
+      return out
+    }
+  }
+}

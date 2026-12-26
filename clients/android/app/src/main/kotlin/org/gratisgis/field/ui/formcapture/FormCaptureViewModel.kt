@@ -429,7 +429,11 @@ class FormCaptureViewModel(
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, heldAttachments)
       // From now this record's form is the one photos are added to.
       openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
-        .also { app.photoResults.openRecord(it) }
+        .also {
+          app.photoResults.openRecord(it)
+          // Which opening of the record this is, for a delayed save or close after the screen is gone.
+          openedGeneration = app.photoResults.generation(it)
+        }
       _state.update { it.copy(attachments = heldAttachments) }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
@@ -599,7 +603,11 @@ class FormCaptureViewModel(
     globalId = _state.value.draftId,
     questionKey = questionKey,
     maxPhotos = _state.value.model?.photoCap(questionKey),
+    entryCounts = if (questionKey.contains('[')) LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
   )
+
+  /** Where a recording goes if it finishes after this form has closed (see [LateClips]). */
+  val lateClips: LateClips by lazy { LateClips(app) }
 
   /** Make each photo question's answer the holder's list for it. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
@@ -645,8 +653,11 @@ class FormCaptureViewModel(
   /** The record whose form this is, once it has opened. */
   private var openedRecord: String? = null
 
-  private fun clearHolder() {
-    openedRecord?.let { app.photoResults.closeRecord(it) }
+  /** The number of this form's opening of its record (see `PhotoResultHolder.generation`). */
+  private var openedGeneration: Long? = null
+
+  private fun clearHolder(closeRecord: Boolean = true) {
+    if (closeRecord) openedRecord?.let { app.photoResults.closeRecord(it) }
     session?.blobIds?.forEach { app.photoResults.clear(it) }
     session?.let { s ->
       val response = _state.value.snapshot.response
@@ -830,17 +841,23 @@ class FormCaptureViewModel(
   }
 
   /** Write the draft now. */
-  private suspend fun persist() {
+  private suspend fun persist(arrived: Map<String, List<String>> = emptyMap()) {
     if (submitted || closed || session == null) return
     val owner = scope ?: return
     persistLock.withLock {
       if (closed) return
       val snap = _state.value.snapshot
+      // Files that arrived after the screen was torn down belong to their questions.
+      var response = snap.response
+      for ((path, ids) in arrived) {
+        val have = AnswerCodec.toBlobIds(ResponsePath.get(response, path))
+        response = ResponsePath.set(response, path, AnswerCodec.fromBlobIds(have + ids.filter { it !in have }))
+      }
       val id = _state.value.draftId
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
       // neither is not. Held photos count too: the draft is how they are found again.
-      if (snap.response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
+      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
         app.db.drafts().delete(id)
         return
       }
@@ -851,7 +868,7 @@ class FormCaptureViewModel(
           formId = formId ?: layer.layerKey,
           layerKey = layer.layerKey,
           dataLayerId = layer.dataLayerId,
-          responseJson = ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(snap.response, capturedHash), parent), classPreset).toString(),
+          responseJson = ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(response, capturedHash), parent), classPreset).toString(),
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,
@@ -1086,13 +1103,28 @@ class FormCaptureViewModel(
 
   override fun onCleared() {
     parentAnswer?.complete(null)
-    // The holder is shared: leave nothing of this form for the next.
-    clearHolder()
-    // The answers are written after every change; this only covers a
-    // change still in flight when the screen is torn down.
-    // Off the main thread: a slow disk must never hold the UI.
-    if (!submitted && !closed && session != null) {
-      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { persist() } }
+    // The answers are written after every change; this only covers a change still in flight when the screen is torn
+    // down. Off the main thread: a slow disk must never hold the UI.
+    // The record stays open until its draft is written (as in leave()): a clip still being saved arrives in the holder,
+    // goes into that draft, and a clip that comes after the record is closed takes the late path, which writes after it.
+    val record = openedRecord
+    val write = !submitted && !closed && session != null
+    val holder = app.photoResults
+    // Which opening of the record this form is: the record may be reopened before the delayed save below runs.
+    val opening = openedGeneration
+    // What the form already saw is in its answers; only files arriving during the final wait are new.
+    if (record != null && opening != null) org.gratisgis.field.feature.camera.TearDownHandOver.discardEarlier(holder, record, opening)
+    clearHolder(closeRecord = false)
+    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      if (record == null || opening == null) return@launch
+      when (val outcome = org.gratisgis.field.feature.camera.TearDownHandOver.decide(holder, record, opening, write, PHOTO_WAIT_MS)) {
+        // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
+        is org.gratisgis.field.feature.camera.TearDownHandOver.Outcome.HandOver -> outcome.files.forEach { holder.add(it.questionKey, it.blobId) }
+        is org.gratisgis.field.feature.camera.TearDownHandOver.Outcome.Save -> {
+          if (write) runCatching { persist(outcome.arrived) }
+          holder.closeRecord(record, opening)
+        }
+      }
     }
     super.onCleared()
   }

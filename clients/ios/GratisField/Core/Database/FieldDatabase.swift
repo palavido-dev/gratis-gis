@@ -372,6 +372,45 @@ final class FieldDatabase {
     /// pick list waits for it. nil when none is running (tests), which reads as done.
     var pickListsMigrated: Task<Bool, Never>?
 
+    /// What became of a clip put into a record's stored state.
+    enum ClipPlace: Equatable {
+        case added
+        /// The record has no draft and no kept edit (or the entry changed): the clip has no home.
+        case nowhere
+        /// The record may well exist but could not be judged (its draft or kept edit cannot be read): the file stays.
+        case keep
+    }
+
+    /// Put a clip's id into the stored draft (a new record) or kept edit (an edit) of its record, in ONE write, so it cannot
+    /// race another writer. A database error is thrown: the caller keeps the file then. Android `LateClips`.
+    func addClipToStored(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
+                         path: String, counts: [String: Int], blobId: String) async throws -> ClipPlace {
+        try await queue.write { db in
+            let now = QueueDrain.stamp(Date())
+            if var draft = try DraftRecord.fetchOne(db, key: globalId), scope.ownsDraft(draft), draft.collectionId == collectionId,
+               draft.dataLayerId == dataLayerId, draft.layerKey == layerKey {
+                guard case .object(let answers)? = JSONValue.parse(draft.responseJson) else { return .keep }
+                guard let next = LateClips.withClip(answers, path: path, counts: counts, blobId: blobId) else { return .nowhere }
+                draft.responseJson = JSONValue.object(next).jsonString
+                draft.updatedAt = now
+                try draft.save(db)
+                return .added
+            }
+            let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+            if var row = try FormRecord.fetchOne(db, key: key) {
+                // A kept edit that cannot be read is not proof the record is gone: the clip stays, the row is untouched.
+                guard var kept = EditDraft.decode(row.schemaJson) else { return .keep }
+                guard let next = LateClips.withClip(kept.answers, path: path, counts: counts, blobId: blobId) else { return .nowhere }
+                kept.answers = next
+                row.schemaJson = kept.json
+                row.cachedAt = now
+                try row.save(db)
+                return .added
+            }
+            return .nowhere
+        }
+    }
+
     /// One collection's pick lists, read strictly (see `PickListRefs.strictIds`).
     func strictPickListIds(collectionId: String) async throws -> [String] {
         try await queue.read { db in try PickListRefs.strictIds(db, collectionId: collectionId) }

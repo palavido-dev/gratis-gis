@@ -2511,6 +2511,41 @@
         }
       }
     },
+    "audio_not_added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recording could not be added. Please record it again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’enregistrement audio n’a pas pu être ajouté. Enregistrez-le de nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir la grabación. Vuelva a grabarla."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Aufnahme konnte nicht hinzugefügt werden. Bitte nehmen Sie sie erneut auf."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar a gravação. Grave novamente."
+          }
+        }
+      }
+    },
     "audio_permission_allow": {
       "extractionState": "manual",
       "localizations": {

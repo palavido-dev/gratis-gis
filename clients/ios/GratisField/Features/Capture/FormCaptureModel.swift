@@ -91,6 +91,60 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var capturedHash: String?
     private var sub: AnyCancellable?
     private var closed = false
+    /// Whether this form is still the one on screen (a recording that ends later asks).
+    var isOpen: Bool { !closed && !closing }
+    /// The form has finished: its last write is done.
+    var isClosed: Bool { closed }
+    /// The form is between its last wait and its last write (a clip that ends now waits for it to finish).
+    var isClosing: Bool { closing && !closed }
+
+    /// Wait for any clip still being saved, telling the person ("Saving..."), for at most ten seconds.
+    private func waitForClips() async {
+        let key = openKey
+        guard OpenRecords.shared.pendingClips(key) > 0 else { return }
+        let note = String(localized: "photo_saving")
+        message = note
+        await OpenRecords.shared.awaitClips(key)
+        if message == note { message = nil }
+    }
+    /// Set once the form has waited for its clips and is about to take its last snapshot: a clip that ends after this takes the late path.
+    private var closing = false
+
+    /// The key this form's record is found under while it is open (see `OpenRecords`).
+    var openKey: String {
+        OpenRecords.key(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId)
+    }
+
+    /// The same, for a form that is still loading: it is waited for (a few seconds at most).
+    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) async -> LateTake {
+        var waited = 0
+        while isOpen, !controller.ready, waited < 200 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
+        if isOpen, !controller.ready { return .notReady }
+        if takeLateClip(path: path, blobId: blobId, facts: facts, counts: counts) { return .taken }
+        return isOpen ? .refused : .closed
+    }
+
+    /// What became of a clip offered to a reopened form.
+    enum LateTake: Equatable {
+        case taken
+        /// The form is open and ready, and the clip does not belong in it (the entry is another one now).
+        case refused
+        /// The form never finished loading in the time given: nothing is known about it, so nothing is decided.
+        case notReady
+        /// The form closed (or began to) while the clip waited: look again.
+        case closed
+    }
+
+    /// A recording of this record that finished while the form was reopened: it goes into the open form, never the stored
+    /// draft behind it, where this form's next save would overwrite it. False when the form is closed or the entry the
+    /// clip was recorded for is no longer the same one.
+    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) -> Bool {
+        guard isOpen, controller.ready,
+              LateClips.withClip(controller.snapshot.response, path: path, counts: counts, blobId: blobId) != nil else { return false }
+        let ids = AnswerCodec.toBlobIds(ResponsePath.get(controller.snapshot.response, path))
+        controller.setBlobs(path, ids: ids.contains(blobId) ? ids : ids + [blobId], facts: facts.map { [blobId: $0] } ?? [:])
+        return true
+    }
     /// Set when the form's location question places the record (see `FormPlacement`); its answer is the geometry.
     private(set) var locationQuestionId: String?
     /// The receiver fix last handed to the form's Location question by "Use my location".
@@ -576,6 +630,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     func leave() async {
         // A question left open is answered as Go back, so the save does not wait forever.
         chooseParent(nil)
+        // A clip just recorded arrives in this form first; one that ends later takes the late path.
+        await waitForClips()
+        closing = true
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
             sub?.cancel()
@@ -625,6 +682,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         saving = true
         message = nil
         defer { saving = false }
+        // A clip just recorded arrives in this form first; one that ends later takes the late path. A refused submit reopens the form.
+        await waitForClips()
+        closing = true
+        defer { if !closed { closing = false } }
         guard let outcome = await controller.submit() else { return false }
         guard case .valid(_, var properties, var blobs) = outcome else {
             await healAfterRefusal()

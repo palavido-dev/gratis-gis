@@ -201,7 +201,7 @@ fun FormCaptureScreen(
                 results = viewModel.photoResults,
                 onDone = { overlay = null },
                 maxSeconds = open.maxSeconds,
-                saveScope = viewModel.saveScope,
+                late = viewModel.lateClips,
               )
             }
           }

@@ -47,7 +47,14 @@ final class PhotoSupport {
         var liveFix: @MainActor () -> GpsFix? = { nil }
         var hold: @MainActor () -> LocationHold? = { nil }
         var copyToGallery: @MainActor () -> Bool = { false }
+        /// Who is signed in now, so a clip of someone who has signed out is left with that account.
+        var currentScope: () async -> AccountScope? = { nil }
+        /// Tells the person something, when the form it belongs to has gone.
+        var notify: @MainActor (String) -> Void = { _ in }
     }
+
+    /// Whether the form these files belong to is still open. Set by the form's model.
+    var formIsOpen: @MainActor () -> Bool = { true }
 
     var environment = Environment()
 
@@ -117,6 +124,55 @@ final class PhotoSupport {
                              capturedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
         let saved = try await store.save(row, data: data)
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
+    }
+
+    /// The key of this form's record in `OpenRecords`.
+    var recordKey: String { OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId) }
+
+    /// A recording that finished after its form was left: into the same record's form if it was reopened meanwhile (waiting
+    /// for that form to finish loading), otherwise into its stored draft or kept edit. With nowhere to put it the clip is
+    /// removed, and the person is told. A clip is removed ONLY when its record is known to have nowhere to put it: after an
+    /// error, or after a sign-out, the file stays (with its account) and the person is told. Returns whether it was added.
+    @MainActor
+    func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, counts: [String: Int]) async -> Bool {
+        var waits = 0
+        while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed {
+            if model.isOpen {
+                switch await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) {
+                case .taken: return true
+                case .closed: continue
+                case .refused:
+                    // The reopened form is in another state (another entry now): not the stored draft behind it either.
+                    await removeFiles([blobId])
+                    environment.notify(String(localized: "audio_not_added"))
+                    return false
+                case .notReady:
+                    // A form that never loaded says nothing about the clip: the file stays, and the person is told.
+                    environment.notify(String(localized: "audio_not_added"))
+                    return false
+                }
+            }
+            // A form that is closing finishes its last write first, so that write cannot undo this one. When the wait runs
+            // out nothing is written under it and nothing is deleted.
+            if waits >= 300 {
+                environment.notify(String(localized: "audio_not_added"))
+                return false
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            waits += 1
+        }
+        // Signed out, or someone else signed in: the clip stays with its account.
+        let current = await environment.currentScope()
+        if current == scope {
+            switch try? await db.addClipToStored(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
+                                                 globalId: featureId, path: path, counts: counts, blobId: blobId) {
+            case .added?: return true
+            case .nowhere?: await removeFiles([blobId])
+            case .keep?, nil: break
+            }
+        }
+        environment.notify(String(localized: "audio_not_added"))
+        return false
     }
 
     /// Not while the drain is sending it: a file mid-upload is left to the send.

@@ -74,6 +74,9 @@ struct RootView: View {
                     .overlay(alignment: .bottom) { UndoCaptureBar() }
             }
         }
+        .alert(model.lateNotice ?? "", isPresented: Binding(get: { model.lateNotice != nil }, set: { if !$0 { model.lateNotice = nil } })) {
+            Button(String(localized: "camera_done"), role: .cancel) {}
+        }
         // A collection link or QR code (#1815), from the camera app, Safari or a message.
         .onOpenURL { url in
             if let link = CollectionLink.parse(url.absoluteString) { model.acceptLink(link) }
