@@ -569,6 +569,11 @@ jobs:
       - name: Run the journeys
         run: pnpm -C e2e exec playwright test tests/ux-journeys.spec.ts
 
+      # The landing page renders here without the API. Its version badge comes from the API, so that one test is left
+      # out; the What's new card and the keyboard skip link (a focused link must be visible) run.
+      - name: Run the landing page checks
+        run: pnpm -C e2e exec playwright test tests/landing.spec.ts --grep-invert "version badge"
+
       - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
