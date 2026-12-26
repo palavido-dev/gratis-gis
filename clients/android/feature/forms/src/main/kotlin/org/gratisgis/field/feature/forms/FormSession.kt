@@ -36,6 +36,12 @@ data class FormSnapshot(
    * stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
    */
   val entryLineage: String = "",
+  /**
+   * True when this opening was given stored ids (a draft's or a kept edit's), whether or not it could keep their family. An
+   * opening that loaded some means an earlier opening saved the record, and entries may have been swapped there: a recording
+   * of another family then cannot be placed by position.
+   */
+  val entryIdsLoaded: Boolean = false,
   /** An entry was added or removed since this opening. */
   val entriesChanged: Boolean = false,
 )
@@ -162,7 +168,9 @@ class FormSession(
     // Stored ids keep their token only if they are all still good: when opening has to replace a missing, empty or repeated
     // id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
     val kept = lineage?.takeIf { entryIds.isNotEmpty() && entryIdsFor(response, entryIds) == entryIds }
-    return refresh(FormSnapshot(response = response, entryIds = entryIds, entryLineage = kept ?: EntryIds.newLineage()))
+    return refresh(FormSnapshot(
+        response = response, entryIds = entryIds, entryLineage = kept ?: EntryIds.newLineage(), entryIdsLoaded = entryIds.isNotEmpty(),
+      ))
   }
 
   /**

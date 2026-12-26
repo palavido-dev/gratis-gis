@@ -85,14 +85,15 @@ enum LateClips {
     /// Where a clip goes in the form that is open now. When this form's ids are of the recording's own family (the same
     /// lineage token: the same opening, or an opening that read that opening's stored ids) the entry is found by id, and
     /// only then can it be gone. Ids of another family prove nothing about an entry the recording knew, so the clip goes
-    /// in by position only when no entry was added or removed in this opening and each group has the number of entries
-    /// it had when the recording began; otherwise it is `unproven` and the file stays.
+    /// in by position only when this opening made its ids (it loaded none: an opening that loaded stored ids means an
+    /// earlier opening saved the record, maybe with entries swapped), no entry was added or removed in this opening and
+    /// each group has the number of entries it had when the recording began; otherwise it is `unproven` and the file stays.
     static func placeInOpen(_ snap: FormSnapshot, path: String, counts: [String: Int], entryKeys: [String: String], lineage: String?,
                             blobId: String) -> ClipResult {
         if !path.contains("[") || entryKeys.isEmpty || (lineage != nil && lineage == snap.entryLineage) {
             return place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
         }
-        if snap.entriesChanged || counts.isEmpty { return .unproven }
+        if snap.entryIdsLoaded || snap.entriesChanged || counts.isEmpty { return .unproven }
         for (group, count) in counts where ResponsePath.entryCount(snap.response, group) != count { return .unproven }
         return place(snap.response, storedIds: [:], path: path, counts: counts, entryKeys: [:], blobId: blobId)
     }

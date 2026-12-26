@@ -124,6 +124,10 @@ class EntryIdsTest {
     assertNotEquals("every fresh opening is its own family", a.entryLineage, b.entryLineage)
     val stored = s.open(entries("one", "two"), mapOf("visits" to listOf("a", "b")), "fam")
     assertEquals("fam", stored.entryLineage)
+    assertTrue("it was given stored ids", stored.entryIdsLoaded)
+    assertFalse("a fresh opening was given none", a.entryIdsLoaded)
+    // Loaded stays loaded for the whole opening, whatever is added or removed.
+    assertTrue(s.addEntry(stored, "visits").entryIdsLoaded)
     // The family survives every change of the form, adding and removing included.
     assertEquals("fam", s.addEntry(stored, "visits").entryLineage)
     assertEquals("fam", s.removeEntry(stored, "visits", 0).entryLineage)

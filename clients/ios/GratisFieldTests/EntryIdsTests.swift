@@ -260,6 +260,8 @@ final class EntryIdsTests: XCTestCase {
         XCTAssertNotEqual(a.entryLineage, b.entryLineage, "every fresh opening is its own family")
         let stored = try await s.open(entries("one", "two"), entryIds: ["visits": ["a", "b"]], lineage: "fam")
         XCTAssertEqual(stored.entryLineage, "fam")
+        XCTAssertTrue(stored.entryIdsLoaded, "it was given stored ids")
+        XCTAssertFalse(a.entryIdsLoaded, "a fresh opening was given none")
         // The family survives every change of the form, adding and removing included.
         let added = try await s.addEntry(stored, groupPath: "visits")
         XCTAssertEqual(added.entryLineage, "fam")
@@ -300,8 +302,9 @@ final class EntryIdsTests: XCTestCase {
         XCTAssertEqual(EditDraft.decode(kept.json)?.entryLineage, "fam")
     }
 
-    private func snap(_ answers: JSONObject, ids: [String: [String]], lineage: String, changed: Bool = false) -> FormSnapshot {
+    private func snap(_ answers: JSONObject, ids: [String: [String]], lineage: String, changed: Bool = false, loaded: Bool = false) -> FormSnapshot {
         var s = FormSnapshot()
+        s.entryIdsLoaded = loaded
         s.response = answers
         s.entryIds = ids
         s.entryLineage = lineage
@@ -344,13 +347,21 @@ final class EntryIdsTests: XCTestCase {
     }
 
     func testThreeOpeningsNeverDeleteAClipWhoseEntryIsStillThere() {
-        // A: the recording began under family "A" in entry "b". B stored its own ids ("B"). C read B's. Entry 2 is still there.
-        let c = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["y1", "y2"]], lineage: "B")
-        guard case .put = open(c, ["visits": 2], lineage: "A") else { return XCTFail("kept in place") }
-        // With the form closed, the draft holds B's ids: the file is kept, not deleted.
+        // A: the recording began under family "A" in entry "b". B changed the record and stored its own ids ("B"). C loaded them.
+        // Entry 2 is still there, but position proves nothing once an earlier opening saved: the file is kept, not deleted.
+        let c = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["y1", "y2"]], lineage: "B", loaded: true)
+        XCTAssertEqual(open(c, ["visits": 2], lineage: "A"), .unproven)
+        // With the form closed, the draft holds B's ids: the file is kept too.
         let stored = obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#)
         XCTAssertEqual(LateClips.placeStored(stored, storedIds: ["visits": ["y1", "y2"]], storedLineage: "B", lineage: "A", path: "visits[1].memo",
                                              counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+    }
+
+    func testAMiddleOpeningThatSwappedAnEntryAndSavedNeverLetsALaterOnePlaceByPosition() {
+        // B removed entry "a" and added a new one (the count is still 2) and saved. C loaded B's family: position would put the
+        // clip, which began in "b" of A, into whatever is second now.
+        let c = snap(obj(#"{"visits":[{"note":"b"},{"note":"new"}]}"#), ids: ["visits": ["y1", "y2"]], lineage: "B", loaded: true)
+        XCTAssertEqual(open(c, ["visits": 2], lineage: "A"), .unproven)
     }
 
     func testARecordingMadeWithoutIdsKeepsTheCountRuleInTheOpenForm() {

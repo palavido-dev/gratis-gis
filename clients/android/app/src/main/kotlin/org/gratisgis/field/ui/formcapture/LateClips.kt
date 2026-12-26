@@ -161,8 +161,10 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
      * Where [target]'s question is in the form that is open now. When this form's ids are of the recording's own family
      * (the same lineage token: the same opening, or an opening that read that opening's stored ids) the entry is found
      * by id, and only then can it be gone. Ids of another family prove nothing about an entry the recording knew, so the
-     * clip goes in by position only when no entry was added or removed in this opening and each group has the number of
-     * entries it had when the recording began; otherwise it is [ClipPath.Unproven] and the file stays. A target made
+     * clip goes in by position only when this opening made its ids (it loaded none: an opening that loaded stored ids means
+     * an earlier opening saved the record, maybe with entries swapped), no entry was added or removed in this opening and
+     * each group has the number of entries it had when the recording began; otherwise it is [ClipPath.Unproven] and the file
+     * stays. A target made
      * without ids keeps its key.
      */
     internal fun resolveOpen(snap: FormSnapshot, target: PhotoTarget): ClipPath {
@@ -170,7 +172,7 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
       if (target.entryLineage != null && target.entryLineage == snap.entryLineage) {
         return resolveKey(snap.response, snap.entryIds, target.questionKey, target.entryKeys)
       }
-      if (snap.entriesChanged || target.entryCounts.isEmpty()) return ClipPath.Unproven
+      if (snap.entryIdsLoaded || snap.entriesChanged || target.entryCounts.isEmpty()) return ClipPath.Unproven
       val same = target.entryCounts.all { (group, count) -> ResponsePath.entryCount(snap.response, group) == count }
       return if (same) ClipPath.At(target.questionKey) else ClipPath.Unproven
     }
