@@ -190,7 +190,10 @@ final class LateClipTests: XCTestCase {
         XCTAssertNil(gone)
 
         let (id2, facts2) = try await clip(support)
-        try await db.saveDraft(draft("not json"))
+        // A draft of this very record (the form in this test lives in collection c1) that cannot be read.
+        var broken = draft("not json")
+        broken.collectionId = "c1"
+        try await db.saveDraft(broken)
         let kept = await support.addLateClip(id2, facts: facts2, path: "memo", counts: [:])
         XCTAssertFalse(kept)
         let still = try await db.blob(id: id2)
