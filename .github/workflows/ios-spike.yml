@@ -88,8 +88,9 @@ jobs:
     name: Unit tests on a simulator
     needs: engine
     # The Xcode 27 image (GitHub: generally available Oct 15 2026; free for public repositories like the standard runners).
-    # Apple requires the iOS 27 SDK for uploads from April 2027 (#1951). The release job below stays on macos-latest
-    # until these jobs have run clean on this image, then moves too.
+    # Apple requires the iOS 27 SDK for uploads from April 2027 (#1951). Only this job moved: it builds and passes on
+    # Xcode 27. The UI job below stays on macos-latest (Xcode 26, what TestFlight builds use today) because on the Xcode 27
+    # image its UI step ran 55 minutes without a single test starting (#2236). So does the TestFlight job.
     runs-on: xcode-27
     timeout-minutes: 70
     steps:
@@ -140,16 +141,18 @@ jobs:
           key: swiftpm-${{ runner.os }}-${{ steps.xcodekey.outputs.version }}-${{ hashFiles('clients/ios/project.yml') }}
 
       - name: Fetch the Swift packages
-        timeout-minutes: 22
+        timeout-minutes: 24
         working-directory: clients/ios
         run: |
           # Runs a command in its own process group with a time limit. After the limit the whole group gets TERM, then KILL 10 s later.
           # Returns the command's own status; a stopped command returns non-zero. Neither kill can end the watchdog early.
           set -m
+          echo "Shell process $$ is in process group $(ps -o pgid= -p $$ | tr -d ' ')"
           run_limited() {
             limit="$1"; shift
             "$@" &
             pid=$!
+            echo "Started $1 as process $pid in process group $(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
             (
               sleep "$limit"
               echo "Over $limit s; stopping the process group of $pid."
@@ -274,10 +277,11 @@ jobs:
     # and does not block a merge until it has proved steady (the app is a universal one and iPad was never run).
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
-    runs-on: xcode-27
-    # Worst case of the steps: set up and simulator about 7, package fetch up to 22, UI tests up to 55, summaries and uploads
-    # about 15, publish up to 5. The limit leaves room for all of them, so the summary is always saved.
-    timeout-minutes: 110
+    # macos-latest, not xcode-27: see the note on the unit job. Moving it is separate work, once a UI test can start there.
+    runs-on: macos-latest
+    # The UI step took 24 to 40 minutes on macos-latest. Worst case of the steps: set up and simulator about 7, package fetch
+    # up to 24, UI tests up to 50, summaries and uploads about 15, publish up to 5. The limit leaves room for all of them.
+    timeout-minutes: 100
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
@@ -336,16 +340,18 @@ jobs:
           key: swiftpm-${{ runner.os }}-${{ steps.xcodekey.outputs.version }}-${{ hashFiles('clients/ios/project.yml') }}
 
       - name: Fetch the Swift packages
-        timeout-minutes: 22
+        timeout-minutes: 24
         working-directory: clients/ios
         run: |
           # Runs a command in its own process group with a time limit. After the limit the whole group gets TERM, then KILL 10 s later.
           # Returns the command's own status; a stopped command returns non-zero. Neither kill can end the watchdog early.
           set -m
+          echo "Shell process $$ is in process group $(ps -o pgid= -p $$ | tr -d ' ')"
           run_limited() {
             limit="$1"; shift
             "$@" &
             pid=$!
+            echo "Started $1 as process $pid in process group $(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
             (
               sleep "$limit"
               echo "Over $limit s; stopping the process group of $pid."
@@ -454,7 +460,7 @@ jobs:
       # run that goes over still reaches the steps below (times, screenshots, results). A single test that hangs is cut off
       # by name: xcodebuild fails it after the allowance below instead of letting it use up the job.
       - name: UI tests
-        timeout-minutes: 55
+        timeout-minutes: 50
         working-directory: clients/ios
         env:
           UDID: ${{ steps.sim.outputs.udid }}
