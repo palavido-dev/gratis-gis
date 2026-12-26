@@ -36,6 +36,7 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">Das Portal hat diese Änderung abgelehnt.</string>
     <string name="outbox_reason_unexpected">Die App konnte diese Änderung nicht senden: %1$s</string>
+    <string name="outbox_reason_live_unreadable">Die aktuelle Version dieses Datensatzes im Portal konnte nicht gelesen werden, daher wurde der Datensatz nicht geändert. Versuchen Sie es erneut.</string>
     <string name="outbox_pass_timed_out">Das Senden dauerte zu lange und wurde abgebrochen. Es wird erneut versucht.</string>
     <string name="outbox_reason_other">Das Portal nannte einen Grund, den diese App-Version nicht anzeigen kann (%1$s).</string>
     <string name="outbox_your_edit">Ihre Änderung</string>

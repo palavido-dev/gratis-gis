@@ -479,7 +479,11 @@ final class EntryFileDrainTests: XCTestCase {
         do {
             _ = try await queueDrain(db, store, api).reapply(row, plan: plan, scope: scope)
             XCTFail("nothing may be sent on photos it could not read")
-        } catch {}
+        } catch {
+            XCTAssertTrue(error is LiveRecordUnreadable, "the named error, not a server error")
+            // What the Outbox shows after the re-apply: the translated sentence, not a system error text.
+            XCTAssertEqual(AppModel.describe(error), String(localized: "outbox_reason_live_unreadable"))
+        }
         XCTAssertTrue(api.patched.isEmpty, "no write went out")
         let queued = try await db.queuedRows(scope: scope)
         XCTAssertEqual(queued.count, 1, "the row stays queued for the next send")

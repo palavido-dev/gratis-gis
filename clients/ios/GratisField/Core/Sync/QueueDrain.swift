@@ -1181,7 +1181,7 @@ extension QueueDrain {
     /// other version could bring back a photo somebody removed or drop one they added, so then nothing is sent, the row
     /// stays queued, and the next try plans again.
     private func liveProperties(_ row: QueueRecord, base: String?) async throws -> JSONObject {
-        let unreadable = PortalError.server(status: 0, message: "The photos this record already has could not be read, so nothing was sent.")
+        let unreadable = LiveRecordUnreadable()
         if let live = await currentFeature(row), let props = live["properties"]?.objectValue {
             guard base == nil || props["_observation_id"]?.stringValue == base else { throw unreadable }
             return props
@@ -1190,4 +1190,11 @@ extension QueueDrain {
               base == nil || parked["_observation_id"]?.stringValue == base else { throw unreadable }
         return parked
     }
+}
+
+/// The portal's current version of a record, and the parked one, could not be read, so a photo could not join the photos it
+/// already has. The record was not changed (the new photos may already be on the portal). Shown by the Outbox after a
+/// re-apply, in the person's language, through `localizedDescription`.
+struct LiveRecordUnreadable: LocalizedError {
+    var errorDescription: String? { String(localized: "outbox_reason_live_unreadable") }
 }

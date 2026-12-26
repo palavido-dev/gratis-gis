@@ -207,7 +207,13 @@ class DeviceRulesTest {
     // A portal that sends no zone leaves the last one alone; a new zone replaces it.
     api.timeZone = null
     assertEquals("America/Los_Angeles", DeviceRuleSources(api, store).load("dl", "a").timeZone)
+    // An empty zone is no zone: the last good one stands, as on the iPhone.
+    api.timeZone = ""
+    assertEquals("America/Los_Angeles", DeviceRuleSources(api, store).load("dl", "a").timeZone)
     api.timeZone = "UTC"
     assertEquals("UTC", DeviceRuleSources(api, store).load("dl", "a").timeZone)
+    // A stored empty zone is read as none.
+    store.put(RuleLists.timeZoneKey("empty"), "")
+    assertNull(DeviceRuleSources(null, store).load("empty", "a").timeZone)
   }
 }
