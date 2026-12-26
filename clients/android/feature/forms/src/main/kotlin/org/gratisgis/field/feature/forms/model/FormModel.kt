@@ -271,7 +271,7 @@ object FormModelParser {
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
       maxRanked = (q["maxRanked"] as? JsonPrimitive)?.intOrNull,
-      multi = (q["multi"] as? JsonPrimitive)?.contentOrNull == "true",
+      multi = (q["multi"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       minSelected = (q["minSelected"] as? JsonPrimitive)?.intOrNull,
       maxSelected = (q["maxSelected"] as? JsonPrimitive)?.intOrNull,
       imageUrl = q.str("imageUrl"),

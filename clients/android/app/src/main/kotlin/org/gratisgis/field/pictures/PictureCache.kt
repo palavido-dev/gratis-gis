@@ -38,6 +38,9 @@ class PictureCache(
   private val slots = Semaphore(parallel)
   private val disk = Mutex()
 
+  /** Bumped by [clearAll]: a fetch that began before it must not put its picture away afterwards. */
+  @Volatile private var generation = 0
+
   /** The picture at [address] as the bytes of an image file, or null for none (placeholder). */
   suspend fun bytes(address: String?): ByteArray? {
     val acct = account() ?: return null
@@ -53,9 +56,12 @@ class PictureCache(
   private suspend fun cached(acct: String, url: String, fetch: suspend () -> ByteArray?): ByteArray? {
     val file = fileFor(acct, url)
     readIfHere(file)?.let { return it }
+    val began = generation
     val got = slots.withPermit { fetch() } ?: return null
     if (got.isEmpty() || got.size > maxBytes) return null
     disk.withLock {
+      // Signed out (or switched account) while it was on its way: show it this once, keep nothing.
+      if (generation != began || account() != acct) return got
       runCatching {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -90,6 +96,7 @@ class PictureCache(
 
   /** Every picture of every account: sign-out and account clearing. */
   fun clearAll() {
+    generation += 1
     root.deleteRecursively()
   }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -58,7 +59,8 @@ private sealed interface Shown {
 @Composable
 internal fun PictureBox(
   address: String?,
-  description: String,
+  /** What a screen reader says for the picture; null when the words beside it already say it. */
+  description: String?,
   maxEdge: Int,
   load: PictureLoader,
   tag: String,
@@ -70,7 +72,10 @@ internal fun PictureBox(
   }
   Box(modifier = modifier.testTag(tag), contentAlignment = Alignment.Center) {
     when (val s = shown) {
-      Shown.Loading -> CircularProgressIndicator(Modifier.size(24.dp).testTag("$tag.loading"))
+      Shown.Loading -> {
+        val loading = stringResource(R.string.form_picture_loading)
+        CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = loading }.testTag("$tag.loading"))
+      }
       Shown.Missing -> Text(
         stringResource(R.string.form_picture_unavailable),
         style = MaterialTheme.typography.bodySmall,
@@ -95,7 +100,8 @@ internal fun ImageDisplayQuestion(q: FormQuestion, path: String, load: PictureLo
     if (q.label.isNotBlank()) Text(q.label, style = questionLabelStyle())
     PictureBox(
       address = q.imageUrl,
-      description = q.alt?.takeIf { it.isNotBlank() } ?: q.label,
+      // The label is read above the picture already, so it is not read again as the picture's name.
+      description = q.alt?.takeIf { it.isNotBlank() && it != q.label },
       maxEdge = DISPLAY_EDGE,
       load = load,
       tag = "form.image.picture.$path",
@@ -180,19 +186,23 @@ private fun ChoiceTile(
   ) {
     PictureBox(
       address = c.imageUrl,
-      description = c.alt?.takeIf { it.isNotBlank() } ?: c.label,
+      // The tile reads its label; the picture adds only what the author wrote that says something else.
+      description = c.alt?.takeIf { it.isNotBlank() && it != c.label },
       maxEdge = TILE_EDGE,
       load = load,
       tag = "form.image.picture.$path.${c.value}",
       fill = ContentScale.Crop,
       modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
     )
-    // A tick as well as the border, so the selection does not rest on colour alone.
-    Text(
-      (if (selected) "\u2713 " else "") + c.label,
-      style = MaterialTheme.typography.bodyMedium,
+    Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-    )
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      // A tick as well as the border, so the selection does not rest on colour alone. A screen reader already hears
+      // "selected", so the tick itself is hidden from it.
+      if (selected) Text("\u2713", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clearAndSetSemantics {})
+      Text(c.label, style = MaterialTheme.typography.bodyMedium)
+    }
   }
 }
 

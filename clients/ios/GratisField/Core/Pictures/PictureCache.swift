@@ -28,6 +28,8 @@ actor PictureCache {
     private let totalCap: Int
     private let now: @Sendable () -> Date
     private let gate: Gate
+    /// Bumped by `clearAll`: a fetch that began before it must not put its picture away afterwards.
+    private let generation = Generation()
 
     init(root: URL, account: @escaping @Sendable () async -> String?, apiBaseUrl: @escaping @Sendable () async -> String?,
          signedIn: @escaping @Sendable (String, Int) async -> Data?, plain: @escaping @Sendable (String, Int) async -> Data?,
@@ -61,10 +63,13 @@ actor PictureCache {
             touch(file)
             return held
         }
+        let began = generation.value
         await gate.enter()
         let got = await fetch()
         await gate.leave()
         guard let got, !got.isEmpty, got.count <= maxBytes else { return nil }
+        // Signed out (or switched account) while it was on its way: show it this once, keep nothing.
+        guard generation.value == began, await account() == acct else { return got }
         let dir = file.deletingLastPathComponent()
         let manager = FileManager.default
         try? manager.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -97,7 +102,10 @@ actor PictureCache {
     }
 
     /// Every picture of every account: sign-out and account clearing.
-    nonisolated func clearAll() { try? FileManager.default.removeItem(at: root) }
+    nonisolated func clearAll() {
+        generation.bump()
+        try? FileManager.default.removeItem(at: root)
+    }
 
     /// Who the pictures belong to right now, or nil when nobody is signed in.
     func currentAccount() async -> String? { await account() }
@@ -133,4 +141,12 @@ actor Gate {
     func leave() {
         if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
     }
+}
+
+/// A counter that can be bumped from anywhere, for the picture cache's clear.
+final class Generation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
+    func bump() { lock.lock(); n += 1; lock.unlock() }
 }

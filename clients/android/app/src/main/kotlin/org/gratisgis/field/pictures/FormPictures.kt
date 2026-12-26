@@ -20,7 +20,9 @@ class FormPictures(private val cache: PictureCache) {
   /** The picture at [address], no wider than [maxEdge] pixels on its long side, or null when there is none to show. */
   suspend fun bitmap(address: String?, maxEdge: Int): Bitmap? {
     val acct = cache.currentAccount() ?: return null
-    val key = "$acct|$maxEdge|$address"
+    // A data: picture can be megabytes of text, so a long address is keyed by its hash.
+    val shown = address.orEmpty().let { if (it.length > 512) PictureCache.hash(it) else it }
+    val key = "$acct|$maxEdge|$shown"
     memory.get(key)?.let { return it }
     return withContext(Dispatchers.IO) {
       val bytes = cache.bytes(address) ?: return@withContext null
@@ -55,7 +57,16 @@ class FormPictures(private val cache: PictureCache) {
       val h = bounds.outHeight
       if (w <= 0 || h <= 0 || w.toLong() * h > MAX_PIXELS) return null
       val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(w, h, maxEdge) }
-      return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
+      val sampled = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull() ?: return null
+      // Sampling only halves, so the picture can still be up to twice [maxEdge]: scale it to the size asked for.
+      val long = maxOf(sampled.width, sampled.height)
+      if (long <= maxEdge) return sampled
+      val ratio = maxEdge.toFloat() / long
+      val scaled = runCatching {
+        Bitmap.createScaledBitmap(sampled, maxOf(1, (sampled.width * ratio).toInt()), maxOf(1, (sampled.height * ratio).toInt()), true)
+      }.getOrNull() ?: return sampled
+      if (scaled !== sampled) sampled.recycle()
+      return scaled
     }
   }
 }

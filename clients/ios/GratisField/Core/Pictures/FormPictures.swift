@@ -55,7 +55,9 @@ final class FormPictures: @unchecked Sendable {
     func image(_ address: String?, maxEdge: Int) async -> UIImage? {
         let cache = current()
         guard let acct = await cache.currentAccount() else { return nil }
-        let key = "\(acct)|\(maxEdge)|\(address ?? "")" as NSString
+        // A data: picture can be megabytes of text, so a long address is keyed by its hash.
+        let shown = (address ?? "").count > 512 ? PictureCache.hash(address ?? "") : (address ?? "")
+        let key = "\(acct)|\(maxEdge)|\(shown)" as NSString
         if let hit = memory.object(forKey: key) { return hit }
         guard let bytes = await cache.bytes(for: address), let image = Self.decode(bytes, maxEdge: maxEdge) else { return nil }
         memory.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))

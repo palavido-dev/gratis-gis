@@ -23,6 +23,10 @@ final class PictureAddressTests: XCTestCase {
         }
     }
 
+    func testTheHostIsNotCaseSensitive() {
+        XCTAssertEqual(classify("https://PORTAL.example/api/files/cat.jpg"), .portal("https://PORTAL.example/api/files/cat.jpg"))
+    }
+
     func testARelativeAddressResolvesAgainstThePortal() {
         XCTAssertEqual(classify("/uploads/cat.jpg"), .plain("https://portal.example/uploads/cat.jpg"))
         XCTAssertEqual(classify("//images.example/cat.jpg"), .plain("https://images.example/cat.jpg"))

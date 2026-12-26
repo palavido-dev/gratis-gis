@@ -123,4 +123,40 @@ class PictureCacheTest {
     c.clearAll()
     assertFalse(File(tmp.root, "pics").exists())
   }
+
+  @Test
+  fun aPictureStillOnItsWayWhenTheDeviceIsClearedIsNotPutAwayAfterwards() = runTest {
+    lateinit var c: PictureCache
+    c = PictureCache(
+      root = File(tmp.root, "pics"),
+      account = { who },
+      apiBaseUrl = { api },
+      signedIn = { _, _ -> null },
+      plain = { _, _ ->
+        // The sign-out lands while the picture is being fetched.
+        c.clearAll()
+        byteArrayOf(1, 2, 3)
+      },
+      now = { clock++ },
+    )
+    assertArrayEquals(byteArrayOf(1, 2, 3), c.bytes("https://images.example/a.png"))
+    assertFalse("nothing is kept after the clear", File(tmp.root, "pics").exists())
+  }
+
+  @Test
+  fun aPictureStillOnItsWayWhenTheAccountChangesIsNotPutAwayUnderTheOldOne() = runTest {
+    val c = PictureCache(
+      root = File(tmp.root, "pics"),
+      account = { who },
+      apiBaseUrl = { api },
+      signedIn = { _, _ -> null },
+      plain = { _, _ ->
+        who = "u2|portal"
+        byteArrayOf(1)
+      },
+      now = { clock++ },
+    )
+    assertArrayEquals(byteArrayOf(1), c.bytes("https://images.example/a.png"))
+    assertFalse(File(tmp.root, "pics").exists())
+  }
 }

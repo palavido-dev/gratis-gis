@@ -35,10 +35,19 @@ final class PictureFetcher: Sendable {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
             if response.expectedContentLength > Int64(maxBytes) { return nil }
             var data = Data()
+            // Taken in pieces: appending a byte at a time to a 10 MB picture is slow.
+            var piece = [UInt8]()
+            piece.reserveCapacity(64 * 1024)
             for try await byte in stream {
-                data.append(byte)
-                if data.count > maxBytes { return nil }
+                piece.append(byte)
+                if piece.count == 64 * 1024 {
+                    data.append(contentsOf: piece)
+                    piece.removeAll(keepingCapacity: true)
+                    if data.count > maxBytes { return nil }
+                }
             }
+            data.append(contentsOf: piece)
+            if data.count > maxBytes { return nil }
             return data.isEmpty ? nil : data
         } catch {
             return nil

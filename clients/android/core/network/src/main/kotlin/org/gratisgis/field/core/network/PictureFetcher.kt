@@ -5,7 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.readAvailable
@@ -36,28 +36,31 @@ class PictureFetcher(
     for (hop in 0..MAX_REDIRECTS) {
       if (!current.startsWith("https://", ignoreCase = true)) return null
       val answer: Answer = try {
-        val response = http.get(current)
-        val code = response.status.value
-        when {
-          code in 300..399 -> Answer.Redirect(response.headers[HttpHeaders.Location])
-          code !in 200..299 -> return null
-          else -> {
-            val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-            if (declared != null && declared > maxBytes) return null
-            val out = ByteArrayOutputStream()
-            val channel = response.bodyAsChannel()
-            val buffer = ByteArray(32 * 1024)
-            while (true) {
-              val n = channel.readAvailable(buffer, 0, buffer.size)
-              if (n < 0) break
-              if (n == 0) {
-                if (channel.isClosedForRead) break
-                continue
+        // Read as it arrives, inside `execute`, and stop at the cap: a host that sends no length cannot make the phone
+        // hold more than the cap, and returning early cancels the rest of the body.
+        http.prepareGet(current).execute { response ->
+          val code = response.status.value
+          when {
+            code in 300..399 -> Answer.Redirect(response.headers[HttpHeaders.Location])
+            code !in 200..299 -> Answer.Failed
+            else -> {
+              val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+              if (declared != null && declared > maxBytes) return@execute Answer.Failed
+              val out = ByteArrayOutputStream()
+              val channel = response.bodyAsChannel()
+              val buffer = ByteArray(32 * 1024)
+              while (true) {
+                val n = channel.readAvailable(buffer, 0, buffer.size)
+                if (n < 0) break
+                if (n == 0) {
+                  if (channel.isClosedForRead) break
+                  continue
+                }
+                out.write(buffer, 0, n)
+                if (out.size() > maxBytes) return@execute Answer.Failed
               }
-              out.write(buffer, 0, n)
-              if (out.size() > maxBytes) return null
+              Answer.Body(out.toByteArray())
             }
-            Answer.Body(out.toByteArray())
           }
         }
       } catch (e: kotlinx.coroutines.CancellationException) {
@@ -66,6 +69,7 @@ class PictureFetcher(
         return null
       }
       when (answer) {
+        is Answer.Failed -> return null
         is Answer.Body -> return answer.bytes.takeIf { it.isNotEmpty() }
         is Answer.Redirect -> current = resolve(current, answer.location) ?: return null
       }
@@ -74,6 +78,7 @@ class PictureFetcher(
   }
 
   private sealed interface Answer {
+    data object Failed : Answer
     class Body(val bytes: ByteArray) : Answer
     class Redirect(val location: String?) : Answer
   }

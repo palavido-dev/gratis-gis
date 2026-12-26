@@ -119,6 +119,30 @@ final class PictureCacheTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
 
+    func testAPictureStillOnItsWayWhenTheDeviceIsClearedIsNotPutAwayAfterwards() async {
+        final class Holder: @unchecked Sendable { var cache: PictureCache? }
+        let holder = Holder()
+        let box = self.box
+        let c = PictureCache(root: root, account: { box.who }, apiBaseUrl: { "https://portal.example/api" },
+                             signedIn: { _, _ in nil },
+                             plain: { _, _ in holder.cache?.clearAll(); return Data([1, 2, 3]) },
+                             now: { box.tick() })
+        holder.cache = c
+        let got = await c.bytes(for: "https://images.example/a.png")
+        XCTAssertEqual(got, Data([1, 2, 3]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "nothing is kept after the clear")
+    }
+
+    func testAPictureStillOnItsWayWhenTheAccountChangesIsNotPutAwayUnderTheOldOne() async {
+        let box = self.box
+        let c = PictureCache(root: root, account: { box.who }, apiBaseUrl: { "https://portal.example/api" },
+                             signedIn: { _, _ in nil }, plain: { _, _ in box.who = "u2|portal"; return Data([1]) },
+                             now: { box.tick() })
+        let got = await c.bytes(for: "https://images.example/a.png")
+        XCTAssertEqual(got, Data([1]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
     func testAPictureIsDecodedNoLargerThanAskedAndAHugeOneIsRefused() throws {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2000, height: 1000), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
         let png = renderer.pngData { ctx in UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2000, height: 1000)) }

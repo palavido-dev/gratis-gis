@@ -5,7 +5,8 @@ import SwiftUI
 /// on the phone, refused, too big, not a picture), a line saying so. Nothing the person answers depends on it.
 struct PictureView: View {
     let address: String?
-    let alt: String
+    /// What VoiceOver says for the picture; nil when the words beside it already say it.
+    let alt: String?
     let maxEdge: Int
     let id: String
     var fill = false
@@ -17,7 +18,7 @@ struct PictureView: View {
         Group {
             switch shown {
             case .loading:
-                ProgressView().accessibilityIdentifier("\(id).loading")
+                ProgressView().accessibilityLabel(Text("form_picture_loading")).accessibilityIdentifier("\(id).loading")
             case .missing:
                 Text("form_picture_unavailable").font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .multilineTextAlignment(.center).padding(Spacing.s8)
@@ -25,7 +26,8 @@ struct PictureView: View {
             case .ready(let image):
                 Image(uiImage: image).resizable()
                     .aspectRatio(contentMode: fill ? .fill : .fit)
-                    .accessibilityLabel(Text(verbatim: alt))
+                    .accessibilityHidden(alt == nil)
+                    .accessibilityLabel(Text(verbatim: alt ?? ""))
                     .accessibilityIdentifier("\(id).ready")
             }
         }
@@ -45,7 +47,8 @@ struct ImageDisplayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if !question.label.isEmpty { Text(verbatim: question.label).font(FieldFont.label).foregroundStyle(Contour.ink) }
-            PictureView(address: question.imageUrl, alt: (question.alt?.isEmpty == false ? question.alt : nil) ?? question.label,
+            // The label is read above the picture already, so it is not read again as the picture's name.
+            PictureView(address: question.imageUrl, alt: question.alt.flatMap { !$0.isEmpty && $0 != question.label ? $0 : nil },
                         maxEdge: FormPictures.displayEdge, id: "form.image.picture.\(path)")
                 .frame(minHeight: 64)
             if let caption = question.caption, !caption.isEmpty {
@@ -100,12 +103,18 @@ struct ImageChoiceView: View {
     private func tile(_ c: FormChoice, selected: Bool, held: [String]) -> some View {
         Button { onChange(ImageChoices.tap(question, held, c.value)) } label: {
             VStack(spacing: 0) {
-                PictureView(address: c.imageUrl, alt: (c.alt?.isEmpty == false ? c.alt : nil) ?? c.label, maxEdge: FormPictures.tileEdge,
+                // The tile reads its label; the picture adds only what the author wrote that says something else.
+                PictureView(address: c.imageUrl, alt: c.alt.flatMap { !$0.isEmpty && $0 != c.label ? $0 : nil }, maxEdge: FormPictures.tileEdge,
                             id: "form.image.picture.\(path).\(c.value)", fill: true)
                     .frame(maxWidth: .infinity).aspectRatio(4.0 / 3.0, contentMode: .fit).clipped()
                 // A tick as well as the border, so the selection does not rest on colour alone.
-                Text(verbatim: (selected ? "\u{2713} " : "") + c.label).font(FieldFont.body).foregroundStyle(Contour.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s8)
+                HStack(spacing: Spacing.s4) {
+                    // The tick is for the eyes; VoiceOver already hears "selected".
+                    if selected { Text(verbatim: "\u{2713}").accessibilityHidden(true) }
+                    Text(verbatim: c.label)
+                }
+                .font(FieldFont.body).foregroundStyle(Contour.ink)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s8)
             }
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Contour.accent : Contour.border, lineWidth: selected ? 3 : 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))

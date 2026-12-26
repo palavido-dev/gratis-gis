@@ -706,7 +706,9 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     /// `isApiUrl` for a portal address given as text, so the picture rules can use it without a client.
     static func isApiUrl(_ url: URL, apiBase apiBaseUrl: String) -> Bool {
         guard let base = URL(string: apiBaseUrl) else { return false }
-        guard url.scheme == base.scheme, url.host == base.host, url.port == base.port else { return false }
+        // Scheme and host are not case sensitive.
+        guard url.scheme?.lowercased() == base.scheme?.lowercased(), url.host?.lowercased() == base.host?.lowercased(),
+              url.port == base.port else { return false }
         // A dot segment can step out of the API path on the same host, so it is never the API.
         guard !hasDotSegment(url) else { return false }
         let basePath = base.path.trimmingTrailingSlashes()
