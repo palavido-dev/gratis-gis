@@ -21,6 +21,9 @@ object OversizedRows {
   /** How many rows were made smaller, and whether every row looked at was dealt with (so the work need not run again). */
   data class Result(val repaired: Int, val complete: Boolean)
 
+  /** A row that cannot be read or parsed is tried this many launches, then counted as dealt with so the work stops running. */
+  const val TRIES = 3
+
   /** Every cached record and every kept edit. A row that cannot be repaired is left as it is, never stops the others, and makes [Result.complete] false. */
   suspend fun repair(db: FieldDatabase): Result {
     var repaired = 0

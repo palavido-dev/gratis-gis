@@ -244,8 +244,14 @@ class FieldApplication : Application() {
     appScope.launch {
       val settings = getSharedPreferences("gratisgis.field.repairs", MODE_PRIVATE)
       if (!settings.getBoolean(OVERSIZED_ROWS_REPAIRED, false)) {
-        val done = runCatching { org.gratisgis.field.feature.sync.OversizedRows.repair(db).complete }.getOrDefault(false)
-        if (done) settings.edit().putBoolean(OVERSIZED_ROWS_REPAIRED, true).apply()
+        val complete = runCatching { org.gratisgis.field.feature.sync.OversizedRows.repair(db).complete }.getOrDefault(false)
+        // A row that can never be read must not make every launch scan the table: after a few launches it counts as dealt with.
+        val tried = settings.getInt(OVERSIZED_ROWS_TRIES, 0) + 1
+        if (complete || tried >= org.gratisgis.field.feature.sync.OversizedRows.TRIES) {
+          settings.edit().putBoolean(OVERSIZED_ROWS_REPAIRED, true).apply()
+        } else {
+          settings.edit().putInt(OVERSIZED_ROWS_TRIES, tried).apply()
+        }
       }
     }
   }
@@ -878,3 +884,4 @@ class PortalSettings(context: Context) {
 
 /** Set once the launch repair of rows too big for the row window has finished (see OversizedRows); bump the number to run it again. */
 private const val OVERSIZED_ROWS_REPAIRED = "oversized_rows_repaired_v1"
+private const val OVERSIZED_ROWS_TRIES = "oversized_rows_repair_tries_v1"

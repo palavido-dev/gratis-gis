@@ -249,14 +249,16 @@ object WebMapStyles {
     for (m in LABEL_TOKEN.findAll(template)) {
       if (m.range.first > last) parts.add(JsonPrimitive(template.substring(last, m.range.first)))
       val base = arr(JsonPrimitive("to-string"), arr(JsonPrimitive("get"), JsonPrimitive(m.groupValues[1])))
-      parts.add(when (m.groupValues[2].lowercase()) {
+      val shown = when (m.groupValues[2].lowercase()) {
         "upper" -> arr(JsonPrimitive("upcase"), base)
         "lower" -> arr(JsonPrimitive("downcase"), base)
         // The web's `number-format` needs an options object that the iOS bridge silently drops, so both apps
         // write the value read as a number plainly (no thousands separator) and show the same text.
         "number" -> arr(JsonPrimitive("to-string"), arr(JsonPrimitive("to-number"), arr(JsonPrimitive("get"), JsonPrimitive(m.groupValues[1]))))
         else -> base
-      })
+      }
+      // A value that is only the stand-in for a picture too big for this phone is no label: it is left empty.
+      parts.add(arr(JsonPrimitive("case"), arr(JsonPrimitive("=="), base, JsonPrimitive(org.gratisgis.field.core.engine.OversizedInline.MARKER)), JsonPrimitive(""), shown))
       last = m.range.last + 1
     }
     if (last < template.length) parts.add(JsonPrimitive(template.substring(last)))
