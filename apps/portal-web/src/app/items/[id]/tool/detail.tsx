@@ -406,7 +406,7 @@ export function ToolDetail({ itemId, initial, updatedAt, canEdit }: Props) {
             type="button"
             onClick={() => void save()}
             disabled={saving}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />

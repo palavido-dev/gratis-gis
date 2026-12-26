@@ -40,7 +40,7 @@ const inputClass =
 const buttonClass =
   'inline-flex items-center rounded border border-border bg-surface-1 px-2 py-1 text-2xs text-ink-1 hover:bg-surface-2 disabled:opacity-50';
 const primaryClass =
-  'inline-flex items-center rounded border border-border bg-accent px-2 py-1 text-2xs font-medium text-white hover:opacity-90 disabled:opacity-50';
+  'inline-flex items-center rounded border border-border bg-accent px-2 py-1 text-2xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50';
 
 /**
  * A layer that refreshes itself from a web address on a schedule

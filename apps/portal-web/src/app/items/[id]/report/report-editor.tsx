@@ -514,7 +514,7 @@ export function ReportTemplateEditor({ itemId, title, initial, canEdit }: Props)
               />
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
                 disabled={selected.size === 0 || busy !== null || dirty || !savedSourceMatches}
                 title={dirty ? t('reportTemplate.saveFirst') : undefined}
                 onClick={() => void downloadPdf([...selected])}

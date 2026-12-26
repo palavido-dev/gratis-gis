@@ -868,7 +868,7 @@ function CredentialsCard({
                 <button
                   type="button"
                   onClick={() => setEditorOpen(true)}
-                  className="ml-auto h-7 rounded border border-accent bg-accent px-2 text-2xs font-medium text-white hover:bg-accent/90"
+                  className="ml-auto h-7 rounded border border-accent bg-accent px-2 text-2xs font-medium text-accent-foreground hover:bg-accent/90"
                 >
                   Add credential
                 </button>
@@ -955,7 +955,7 @@ function CredentialsCard({
                   type="button"
                   onClick={() => void saveCredential()}
                   disabled={busy}
-                  className="h-7 rounded border border-accent bg-accent px-2 text-2xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                  className="h-7 rounded border border-accent bg-accent px-2 text-2xs font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
                 >
                   {busy ? 'Saving...' : 'Save credential'}
                 </button>

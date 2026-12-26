@@ -290,7 +290,10 @@ class FormTypesTest {
   fun anImageChoiceIsAnsweredByItsTileEvenWithNoPictureAndTheSameTileAgainClearsIt() {
     openForm(schema(imageChoice))
     // No connection to the picture host: each tile says so and can still be chosen.
-    flow.waitForTag("form.image.picture.tree.oak.missing")
+    // A tile is one selectable element, so the line inside it is only in the unmerged tree.
+    flow.waitFor(what = "the tile to say its picture is not available") {
+      compose.onAllNodesWithTag("form.image.picture.tree.oak.missing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
     click("form.image.tile.tree.elm")
     flow.waitFor(what = "the choice to be stored") { draftHas("\"elm\"") }
     click("form.image.tile.tree.oak")

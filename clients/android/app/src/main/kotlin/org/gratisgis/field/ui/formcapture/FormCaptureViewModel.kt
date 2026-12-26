@@ -613,7 +613,6 @@ class FormCaptureViewModel(
     globalId = _state.value.draftId,
     questionKey = questionKey,
     maxPhotos = _state.value.model?.photoCap(questionKey),
-    entryCounts = if (questionKey.contains('[')) LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
     entryKeys = if (questionKey.contains('[')) LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
     entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )

@@ -1131,7 +1131,7 @@ function PickConnectionPanel({
         </p>
         <Link
           href="/admin/migrations/from-ago/connections"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90"
         >
           <Plus className="h-4 w-4" />
           Add AGO connection
@@ -1164,7 +1164,7 @@ function PickConnectionPanel({
         <button
           type="button"
           disabled={!selectedId || busy !== null}
-          className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
           onClick={onSignIn}
         >
           {busy === 'auth' ? (
@@ -1248,7 +1248,7 @@ function SignedInPanel({
         <button
           type="button"
           disabled={!canRun || busy !== null}
-          className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
           onClick={onRun}
         >
           {busy === 'run' ? (
