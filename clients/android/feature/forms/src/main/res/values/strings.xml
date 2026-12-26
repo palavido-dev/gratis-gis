@@ -155,4 +155,8 @@
     <string name="form_sketch_clear_title">Clear this drawing?</string>
     <string name="form_sketch_clear_body">The saved drawing is removed from this answer.</string>
     <string name="form_sketch_keep_it">Keep it</string>
+    <string name="form_no_video">No video recorded yet. Clips are kept on this device and uploaded with the record.</string>
+    <string name="form_video_count">Video clips: %1$d</string>
+    <string name="form_record_video">Record video</string>
+    <string name="form_record_video_again">Record another video</string>
 </resources>

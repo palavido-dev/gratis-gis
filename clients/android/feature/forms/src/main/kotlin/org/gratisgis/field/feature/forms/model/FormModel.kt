@@ -38,6 +38,7 @@ enum class QuestionKind {
   GEOPOINT,
   BARCODE,
   AUDIO,
+  VIDEO,
   FILE,
 
   /** Choices put in order, best first; the answer is the picked choices' values in that order. */
@@ -334,6 +335,7 @@ object FormModelParser {
       "photo" -> QuestionKind.PHOTO
       "signature" -> QuestionKind.SIGNATURE
       "audio" -> QuestionKind.AUDIO
+      "video" -> QuestionKind.VIDEO
       "file" -> QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
       "barcode" -> QuestionKind.BARCODE

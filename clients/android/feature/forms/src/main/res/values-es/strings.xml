@@ -155,4 +155,8 @@
     <string name="form_sketch_clear_title">¿Borrar este dibujo?</string>
     <string name="form_sketch_clear_body">El dibujo guardado se quita de esta respuesta.</string>
     <string name="form_sketch_keep_it">Conservarlo</string>
+    <string name="form_no_video">Aún no hay vídeo grabado. Los clips se guardan en este dispositivo y se suben con el registro.</string>
+    <string name="form_video_count">Clips de vídeo: %1$d</string>
+    <string name="form_record_video">Grabar vídeo</string>
+    <string name="form_record_video_again">Grabar otro vídeo</string>
 </resources>

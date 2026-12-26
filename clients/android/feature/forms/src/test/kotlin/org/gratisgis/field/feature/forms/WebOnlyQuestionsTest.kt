@@ -14,10 +14,10 @@ class WebOnlyQuestionsTest {
     Json.parseToJsonElement(
       """{"title":"T","questions":[
         {"id":"a","type":"text","label":"A"},
-        {"id":"v","type":"video","label":"Clip"},
+        {"id":"v","type":"route","label":"Clip"},
         {"id":"m","type":"matrix-single","label":"Grid"},
         {"id":"t","type":"geotrace","label":"Route walked"},
-        {"id":"h","type":"video","label":"Hidden clip"}
+        {"id":"h","type":"route","label":"Hidden clip"}
       ]}""",
     ).jsonObject,
   )
@@ -58,7 +58,7 @@ class WebOnlyQuestionsTest {
         """{"title":"T","questions":[
           {"id":"s","type":"select-one","label":"Soil","pickListId":"p1","choices":[]},
           {"id":"o","type":"select-many","label":"Notes","pickListId":"p2","choices":[]},
-          {"id":"v","type":"video","label":"Clip"}
+          {"id":"v","type":"route","label":"Clip"}
         ]}""",
       ).jsonObject,
     )

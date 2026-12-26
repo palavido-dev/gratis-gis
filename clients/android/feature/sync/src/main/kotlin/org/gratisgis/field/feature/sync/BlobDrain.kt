@@ -213,13 +213,14 @@ internal class BlobDrain(
     }
     val file = File(row.filePath)
     if (!file.isFile) throw PortalError.Validation(422, "The file ${row.fileName} is no longer on the device.")
-    val bytes = file.readBytes()
-    val presign = portal.presignAttachmentUpload(row.mimeType, bytes.size.toLong())
+    // Read from the file as it is sent: a 25 MB clip is never held in memory whole.
+    val size = file.length()
+    val presign = portal.presignAttachmentUpload(row.mimeType, size)
     val cap = presign.maxBytes
-    if (cap != null && bytes.size > cap) {
-      throw PortalError.Validation(422, "The file ${row.fileName} is ${bytes.size} bytes; this portal accepts at most $cap.")
+    if (cap != null && size > cap) {
+      throw PortalError.Validation(422, "The file ${row.fileName} is $size bytes; this portal accepts at most $cap.")
     }
-    portal.putPresigned(presign.uploadUrl, bytes, row.mimeType, onBytes = onProgress)
+    portal.putPresignedFile(presign.uploadUrl, file, row.mimeType, onBytes = onProgress)
     db.blobs().setStorage(row.id, presign.key, presign.publicUrl, Instant.now().toString())
     return presign.key to presign.publicUrl
   }

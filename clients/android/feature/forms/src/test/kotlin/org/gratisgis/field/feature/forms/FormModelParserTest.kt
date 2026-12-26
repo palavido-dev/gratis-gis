@@ -108,7 +108,7 @@ class FormModelParserTest {
       "image-hotspot" to QuestionKind.IMAGE_HOTSPOT,
       "sketch" to QuestionKind.SKETCH,
       "matrix-single" to QuestionKind.UNSUPPORTED,
-      "video" to QuestionKind.UNSUPPORTED,
+      "video" to QuestionKind.VIDEO,
       "page" to QuestionKind.PAGE,
       "hidden" to QuestionKind.SKIPPED,
     )
