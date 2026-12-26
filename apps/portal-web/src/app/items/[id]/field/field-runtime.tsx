@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -3666,7 +3667,7 @@ function buildTemplates(
  * point layers, line.color for lines, fill.color for polygons.
  */
 function pickFallbackColor(ml: MapLayer): string {
-  const s = ml.style;
+  const s = layerStyleOrDefault(ml);
   // Best-effort: try every kind so an unset color falls through.
   const point = (s.point as { color?: string } | undefined)?.color;
   const line = (s.line as { color?: string } | undefined)?.color;
