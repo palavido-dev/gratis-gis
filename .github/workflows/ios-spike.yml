@@ -169,6 +169,20 @@ jobs:
         run: |
           grep -E "error: -\[|Test Case .* failed" "$RUNNER_TEMP/test.log" 2>/dev/null | head -n 40 || true
 
+      # The tail above hides most of a failed build. Put every distinct compiler error line into the job summary, so a
+      # failure can be read from the cloud (it cannot download the artifact) and not only from the full log.
+      - name: List the compiler errors in the job summary
+        if: failure()
+        run: |
+          for name in test.log release-build.log ui-test.log; do
+            file="$RUNNER_TEMP/$name"
+            [ -f "$file" ] || continue
+            found="$(grep -E 'error:|Failed to produce diagnostic|Stack dump|While (type-checking|evaluating|emitting|silgen)' "$file" | sed -E 's#/Users/runner/work/[^/]+/[^/]+/##' | sort -u | head -n 80 || true)"
+            if [ -n "$found" ]; then
+              { echo "### Errors in $name"; echo '```'; echo "$found"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
       # GitHub's macOS runners cannot draw a MapLibre map, so the offline basemap test skips there. Say so
       # loudly, so a green run is not read as proof that offline maps draw. The Account screen has a
       # "Check offline basemap" action that proves it on a real phone.
@@ -331,6 +345,20 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/ui-test.log" | tail -n 200
+
+      # The tail above hides most of a failed build. Put every distinct compiler error line into the job summary, so a
+      # failure can be read from the cloud (it cannot download the artifact) and not only from the full log.
+      - name: List the compiler errors in the job summary
+        if: failure()
+        run: |
+          for name in test.log release-build.log ui-test.log; do
+            file="$RUNNER_TEMP/$name"
+            [ -f "$file" ] || continue
+            found="$(grep -E 'error:|Failed to produce diagnostic|Stack dump|While (type-checking|evaluating|emitting|silgen)' "$file" | sed -E 's#/Users/runner/work/[^/]+/[^/]+/##' | sort -u | head -n 80 || true)"
+            if [ -n "$found" ]; then
+              { echo "### Errors in $name"; echo '```'; echo "$found"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Summarise the run
         if: always()
