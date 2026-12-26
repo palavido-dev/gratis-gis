@@ -105,12 +105,34 @@ class PictureCache(
     }.getOrNull()
   }
 
+  /**
+   * Moves [from] over [to], replacing it. `File.renameTo` does not replace an existing file on every system (it fails on
+   * Windows, where the unit tests also run), so a second write of the index or a picture was silently dropped.
+   */
+  private fun replace(from: File, to: File) {
+    if (!moved(from, to)) from.delete()
+  }
+
+  private fun moved(from: File, to: File): Boolean = try {
+    try {
+      java.nio.file.Files.move(
+        from.toPath(), to.toPath(),
+        java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+      )
+    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+      java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+    true
+  } catch (_: java.io.IOException) {
+    false
+  }
+
   /** Writes [bytes] to [target] by way of a temporary file, so a reader never sees half a picture. */
   private fun store(target: File, bytes: ByteArray) {
     target.parentFile?.mkdirs()
     val tmp = File(target.parentFile, target.name + ".tmp")
     tmp.writeBytes(bytes)
-    if (!tmp.renameTo(target)) tmp.delete()
+    replace(tmp, target)
     target.setLastModified(now())
   }
 
@@ -143,7 +165,7 @@ class PictureCache(
         val kept = keptFile(acct, h)
         if (lazy.isFile && !kept.isFile) {
           kept.parentFile?.mkdirs()
-          if (!lazy.renameTo(kept)) lazy.delete()
+          if (!moved(lazy, kept)) lazy.delete()
         }
       }
     }
@@ -224,7 +246,7 @@ class PictureCache(
     file.parentFile?.mkdirs()
     val tmp = File(file.parentFile, file.name + ".tmp")
     tmp.writeText(text)
-    if (!tmp.renameTo(file)) tmp.delete()
+    replace(tmp, file)
   }
 
   /** Deletes the kept files no entry of [index] lists. */
@@ -239,7 +261,7 @@ class PictureCache(
       if (!f.isFile) continue
       val to = lazyFile(acct, f.name)
       to.parentFile?.mkdirs()
-      if (f.name.endsWith(".tmp") || !f.renameTo(to)) f.delete()
+      if (f.name.endsWith(".tmp") || !moved(f, to)) f.delete()
     }
     indexFile(acct).delete()
   }
