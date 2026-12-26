@@ -45,6 +45,8 @@ class LateClipsTest {
   @Before
   fun signIn() {
     FixtureSession.install(signedIn = true)
+    // No screen is launched here, so the app connects to the fixture portal from its cached sign-in the way a screen would.
+    app.outboxEnvironment.accountScope()
     me = checkNotNull(app.accountScope())
   }
 
