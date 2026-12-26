@@ -75,6 +75,25 @@ export function rankedValues(value: unknown): string[] {
   return out;
 }
 
+interface RankingChoices {
+  choices?: ReadonlyArray<{ value: string }> | undefined;
+  pickListId?: string | undefined;
+}
+
+/**
+ * Whether a ranking question's choices are known. A question that names a pick list and has no choices yet is still
+ * waiting for the list (it loads after the form opens, or not at all when it was never cached offline), so nothing can
+ * be said about its values. A question with no pick list and no choices has none left: every value is a removed one.
+ */
+export function rankingChoicesKnown(q: RankingChoices): boolean {
+  return (q.choices?.length ?? 0) > 0 || !q.pickListId;
+}
+
+/** True only when the choices are known and [value] is not among them. */
+export function isRemovedRankedValue(q: RankingChoices, value: string): boolean {
+  return rankingChoicesKnown(q) && !(q.choices ?? []).some((c) => c.value === value);
+}
+
 /**
  * Move one ranked item onto another's place. Dropping on an item means
  * taking its place, so dragging down by one or to the end works; the
