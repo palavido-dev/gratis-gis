@@ -113,7 +113,8 @@ jobs:
             newest="$app"
           done
           if [ -n "$newest" ]; then
-            echo "Selecting $newest"
+            echo "Selecting $newest (real path $(realpath "$newest"))"
+            echo "Xcode selected: $newest (real path $(realpath "$newest"))" >> "$GITHUB_STEP_SUMMARY"
             sudo xcode-select -s "$newest/Contents/Developer"
           else
             echo "No versioned Xcode found; keeping the default"
@@ -341,7 +342,8 @@ jobs:
             newest="$app"
           done
           if [ -n "$newest" ]; then
-            echo "Selecting $newest"
+            echo "Selecting $newest (real path $(realpath "$newest"))"
+            echo "Xcode selected: $newest (real path $(realpath "$newest"))" >> "$GITHUB_STEP_SUMMARY"
             sudo xcode-select -s "$newest/Contents/Developer"
           fi
           xcodebuild -version
@@ -710,7 +712,8 @@ jobs:
             newest="$app"
           done
           if [ -n "$newest" ]; then
-            echo "Selecting $newest"
+            echo "Selecting $newest (real path $(realpath "$newest"))"
+            echo "Xcode selected: $newest (real path $(realpath "$newest"))" >> "$GITHUB_STEP_SUMMARY"
             sudo xcode-select -s "$newest/Contents/Developer"
           else
             echo "No versioned Xcode found; keeping the default"

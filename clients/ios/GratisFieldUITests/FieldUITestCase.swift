@@ -437,6 +437,12 @@ enum FixtureHooks {
                 }
                 return result.data
             }
+            // A 4xx (a mistyped hook name, a bad query) is the test's own mistake: trying again would only repeat it.
+            if let status = result.status, (400..<500).contains(status) {
+                logLine("fixture hook \(hook): refused with HTTP \(status), not tried again")
+                XCTFail("the fixture portal refused \(hook) with HTTP \(status)", file: file, line: line)
+                return nil
+            }
             last = result.error ?? "HTTP \(result.status ?? 0)"
             logLine("fixture hook \(hook): try \(tryNumber) failed after \(String(format: "%.1f", result.seconds)) s: \(last)")
             // A fast refusal (the connection was reset at once) is not hammered: the pause grows to 5 s.
