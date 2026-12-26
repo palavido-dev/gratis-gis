@@ -38153,6 +38153,41 @@
         }
       }
     },
+    "video_over_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This question already holds more videos than it allows. Remove one before recording another."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette question contient déjà plus de vidéos que permis. Supprimez-en une avant d’en enregistrer une autre."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pregunta ya contiene más vídeos de los permitidos. Elimine uno antes de grabar otro."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Frage enthält bereits mehr Videos als erlaubt. Entfernen Sie eines, bevor Sie ein weiteres aufnehmen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pergunta já contém mais vídeos do que o permitido. Remova um antes de gravar outro."
+          }
+        }
+      }
+    },
     "video_permission_allow": {
       "extractionState": "manual",
       "localizations": {
