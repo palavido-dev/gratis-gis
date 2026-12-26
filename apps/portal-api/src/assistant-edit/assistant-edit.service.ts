@@ -794,6 +794,7 @@ export class AssistantEditService {
       op.kind === 'update_rows'
         ? prepareUpdateRows(op, fields, schema.pickLists, this.protectedFields(fields))
         : null;
+    const mapRules = await this.features.mapRulesFor(batch.itemId, batch.layerKey);
     const all = op.kind === 'add_rows' ? op.features.map((f) => f.globalId!) : op.ids;
 
     for (let at = 0; at < all.length; at += step) {
@@ -822,7 +823,8 @@ export class AssistantEditService {
                 globalId: t.id,
                 principal: principal(),
                 source: source(src),
-                properties: t.properties,
+                // Map answers are cleaned like every other write; what the row held is what "unchanged" means.
+                properties: this.features.cleanMaps(mapRules, t.properties, { ...t.properties, ...t.before }) ?? t.properties,
                 geometry: (access.isTable ? null : t.geometry) as never,
                 expectedHeadObservationId: t.head!,
               })),
@@ -865,7 +867,7 @@ export class AssistantEditService {
                 globalId: id,
                 principal: principal(),
                 source: source(src),
-                properties: byId.get(id)!.properties,
+                properties: this.features.cleanMaps(mapRules, byId.get(id)!.properties),
                 geometry: (access.isTable ? null : (byId.get(id)!.geometry ?? null)) as never,
               })),
               tx,
@@ -1002,6 +1004,7 @@ export class AssistantEditService {
     let failedAccess = false;
     let rows = tuning.chunkRows;
 
+    const mapRules = await this.features.mapRulesFor(batch.itemId, batch.layerKey);
     await this.streamLayer(batch.itemId, batch.layerKey, batch.planAsOf, scopeFilter, isTable, async (page) => {
       const halt = await guard.check();
       if (halt) {
@@ -1038,7 +1041,7 @@ export class AssistantEditService {
               globalId: c.id,
               principal: principal(),
               source: stamped,
-              properties: c.properties,
+              properties: this.features.cleanMaps(mapRules, c.properties, { ...c.properties, [p.spec.field]: c.before }) ?? c.properties,
               geometry: (isTable ? null : c.geometry) as never,
               expectedHeadObservationId: c.head!,
             })),

@@ -1,41 +1,71 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { MapAnswerError, cleanMapAnswers, mapQuestionTypes } from './map-answer-write.js';
+import {
+  MapAnswerError,
+  cachedMapRules,
+  cleanMapAnswers,
+  cleanMapAnswersBatch,
+  clearMapRulesCache,
+  mapRulesFor,
+  type MapRules,
+} from './map-answer-write.js';
 
 const form = {
+  linkedLayerKey: 'main',
   questions: [
     { id: 'name', type: 'text' },
     { id: 'path', type: 'geotrace' },
     { id: 'buffer', type: 'area-buffer' },
     { id: 'pick', type: 'pick-feature' },
     { id: 'box', type: 'group', children: [{ id: 'route', type: 'route' }] },
-    { id: 'visits', type: 'group', repeat: {}, children: [{ id: 'inner', type: 'geoshape' }] },
+    { id: 'visits', type: 'group', repeat: {}, children: [{ id: 'inner', type: 'geoshape' }, { id: 'note', type: 'text' }] },
+    { id: 'plain', type: 'group', repeat: {}, children: [{ id: 'note', type: 'text' }] },
   ],
 };
-const types = mapQuestionTypes([form]);
+const rules = mapRulesFor([form], 'main');
+const line = { type: 'LineString', coordinates: [[1.123456789, 2], [3, 4]] };
+const ring = (n: number) => ({
+  type: 'Polygon',
+  coordinates: [[...Array.from({ length: n }, (_, i) => [i / 1e4 + 0.123456, 45.123456]), [0.123456, 45.123456]]],
+});
+const big = (n: number) => ({ type: 'LineString', coordinates: Array.from({ length: n }, (_, i) => [i / 1e4 + 0.123456, 45.123456]) });
 
-describe('mapQuestionTypes', () => {
-  it('lists the map questions at the top level and in plain groups, not inside a repeat', () => {
-    expect([...types.entries()]).toEqual([
+describe('mapRulesFor', () => {
+  it('lists the layer\'s own map questions, plain groups included, and the repeats apart', () => {
+    expect([...rules.types.entries()]).toEqual([
       ['path', 'geotrace'],
       ['buffer', 'area-buffer'],
       ['pick', 'pick-feature'],
       ['route', 'route'],
     ]);
+    expect([...rules.repeats.keys()]).toEqual(['visits']);
+    expect([...rules.repeats.get('visits')!.entries()]).toEqual([['inner', 'geoshape']]);
+  });
+
+  it('gives a repeat\'s related layer the questions inside the group, found by the group id or its binding', () => {
+    expect([...mapRulesFor([form], 'visits').types.entries()]).toEqual([['inner', 'geoshape']]);
+    const bound = { linkedLayerKey: 'main', questions: [{ id: 'g', type: 'group', repeat: {}, bindTo: { layerKey: 'kids' }, children: [{ id: 'p', type: 'geotrace' }] }] };
+    expect([...mapRulesFor([bound], 'kids').types.keys()]).toEqual(['p']);
+    expect(mapRulesFor([bound], 'g').types.size).toBe(0);
+    expect(mapRulesFor([form], 'plain').types.size).toBe(0);
+  });
+
+  it('applies a form that names no layer to any layer, and one for another layer to none', () => {
+    const loose = { questions: [{ id: 'p', type: 'geotrace' }] };
+    expect(mapRulesFor([loose], 'anything').types.size).toBe(1);
+    expect(mapRulesFor([form], 'other').types.size).toBe(0);
   });
 });
 
 describe('cleanMapAnswers', () => {
-  const line = { type: 'LineString', coordinates: [[1.123456789, 2], [3, 4]] };
-
   it('leaves a write with no map answer, or a layer with no map question, untouched', () => {
     const props = { name: 'x' };
-    expect(cleanMapAnswers(types, props)).toBe(props);
-    expect(cleanMapAnswers(new Map(), { path: line })).toEqual({ path: line });
-    expect(cleanMapAnswers(types, undefined)).toBeUndefined();
+    expect(cleanMapAnswers(rules, props)).toBe(props);
+    expect(cleanMapAnswers({ types: new Map(), repeats: new Map() }, { path: line })).toEqual({ path: line });
+    expect(cleanMapAnswers(rules, undefined)).toBeUndefined();
   });
 
   it('drops what only the server may write and rounds coordinates', () => {
-    const out = cleanMapAnswers(types, {
+    const out = cleanMapAnswers(rules, {
       path: line,
       buffer: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5, geometry: { type: 'Polygon', coordinates: [] } },
       route: { waypoints: [[1, 2], [3, 4]], profile: 'walking', geometry: line, distanceMeters: 9, durationSec: 4 },
@@ -49,34 +79,92 @@ describe('cleanMapAnswers', () => {
 
   it('does not change the object it was given', () => {
     const props = { buffer: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5, geometry: {} } };
-    cleanMapAnswers(types, props);
+    cleanMapAnswers(rules, props);
     expect(props.buffer.geometry).toEqual({});
   });
 
-  it('leaves an answer that is unchanged from the stored one exactly as it is', () => {
+  it('leaves an answer unchanged from the stored one as it is, whatever the order of its keys', () => {
     const stored = { buffer: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5, geometry: { type: 'Polygon', coordinates: [] } } };
-    const props = { buffer: JSON.parse(JSON.stringify(stored.buffer)) as unknown };
-    expect(cleanMapAnswers(types, props, stored)).toBe(props);
+    const reordered = { buffer: { geometry: { coordinates: [], type: 'Polygon' }, distanceMeters: 5, input: { coordinates: [1, 2], type: 'Point' } } };
+    expect(cleanMapAnswers(rules, reordered, stored)).toBe(reordered);
   });
 
-  it('keeps an old-shaped list of points, capped at 2,000 on a new answer but not when it is already stored', () => {
+  it('keeps an old list of points, capped at 2,000 on a new answer but not when it is already stored (any key order)', () => {
     const many = Array.from({ length: 2500 }, (_, i) => ({ lat: i / 1e5, lng: 0 }));
     const few = many.slice(0, 5);
-    expect(cleanMapAnswers(types, { path: few })).toEqual({ path: few });
-    expect(() => cleanMapAnswers(types, { path: many })).toThrow(MapAnswerError);
-    // Already stored, and sent back unchanged with another answer edited: stays editable.
-    expect(cleanMapAnswers(types, { path: many, name: 'x' }, { path: many })).toEqual({ path: many, name: 'x' });
+    expect(cleanMapAnswers(rules, { path: few })).toEqual({ path: few });
+    expect(() => cleanMapAnswers(rules, { path: many })).toThrow(MapAnswerError);
+    expect(cleanMapAnswers(rules, { path: many, name: 'x' }, { path: many })).toEqual({ path: many, name: 'x' });
+    const flipped = many.map((p) => ({ lng: p.lng, lat: p.lat }));
+    expect(cleanMapAnswers(rules, { path: flipped }, { path: many })).toEqual({ path: flipped });
   });
 
-  it('refuses a record whose map answers together are more than a phone can read back', () => {
-    const big = (n: number) => ({ type: 'LineString', coordinates: Array.from({ length: n }, (_, i) => [i / 1e4 + 0.123456, 45.123456]) });
-    expect(() => cleanMapAnswers(types, { path: big(1900), route: { waypoints: [[1, 2], [3, 4]] } })).not.toThrow();
+  it('refuses a write that makes the record\'s map detail too big, but not an edit of a record already over', () => {
     const route = { waypoints: Array.from({ length: 10 }, () => [1, 2]) };
-    // Two near-cap answers and the stored one this write does not mention add up.
-    const stored = { path: big(2000) };
-    const wide = { buffer: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5, filler: 'x'.repeat(10) }, route };
-    expect(() => cleanMapAnswers(types, wide, stored)).not.toThrow();
-    const hugeStored = { path: { type: 'LineString', coordinates: Array.from({ length: 20_000 }, (_, i) => [i / 1e4 + 0.123456, 45.123456]) } };
-    expect(() => cleanMapAnswers(types, { route }, hugeStored)).toThrow(MapAnswerError);
+    const hugeStored = { path: big(20_000) };
+    expect(() => cleanMapAnswers(rules, { route }, hugeStored)).toThrow(MapAnswerError);
+    // Over before and over after, with nothing added: another field is edited, or the same answer sent back.
+    expect(cleanMapAnswers(rules, { name: 'x' }, hugeStored)).toEqual({ name: 'x' });
+    expect(cleanMapAnswers(rules, { path: hugeStored.path }, hugeStored)).toEqual({ path: hugeStored.path });
+    // A smaller answer in place of the big one is always fine.
+    expect(() => cleanMapAnswers(rules, { path: big(5) }, hugeStored)).not.toThrow();
+  });
+
+  it('cleans, and counts, the entries of a repeat on the parent row', () => {
+    const out = cleanMapAnswers(rules, {
+      visits: [{ inner: ring(3), note: 'a' }, { inner: ring(3), note: 'b', extra: 1 }, 'odd', { note: 'c' }],
+    })!;
+    const visits = out.visits as Array<Record<string, unknown>>;
+    expect((visits[0]!.inner as { coordinates: number[][][] }).coordinates[0]![0]).toEqual([0.123456, 45.123456]);
+    expect(visits[1]!.note).toBe('b');
+    expect(visits[2]).toBe('odd');
+    expect(visits[3]).toEqual({ note: 'c' });
+    // Forty entries holding a large area each are over the budget together.
+    const entries = Array.from({ length: 40 }, () => ({ inner: ring(1_800) }));
+    expect(() => cleanMapAnswers(rules, { visits: entries })).toThrow(MapAnswerError);
+    // An old entry unchanged at its position is left alone.
+    const stored = { visits: [{ inner: { type: 'Polygon', coordinates: [[[1.123456789, 2], [3, 4], [5, 6], [1.123456789, 2]]] } }] };
+    const resend = JSON.parse(JSON.stringify(stored)) as typeof stored;
+    expect(cleanMapAnswers(rules, resend, stored)).toBe(resend);
+  });
+
+  it('cleans the answers of a repeat\'s own related layer', () => {
+    const child = mapRulesFor([form], 'visits');
+    const out = cleanMapAnswers(child, { inner: ring(3), note: 'x', _meta: 1 })!;
+    expect((out.inner as { coordinates: number[][][] }).coordinates[0]![0]).toEqual([0.123456, 45.123456]);
+    expect(() => cleanMapAnswers(child, { inner: { type: 'Polygon', coordinates: [[[0, 0]]] } })).not.toThrow();
+  });
+});
+
+describe('cleanMapAnswersBatch', () => {
+  it('names the row of a bad answer, counting from the rows before the batch', () => {
+    const many = Array.from({ length: 2500 }, (_, i) => ({ lat: i / 1e5, lng: 0 }));
+    expect(() => cleanMapAnswersBatch(rules, [{ name: 'a' }, { path: many }])).toThrow('Row 2: "path" can have at most 2000 points.');
+    expect(() => cleanMapAnswersBatch(rules, [{ path: many }], 100)).toThrow(/^Row 101: /);
+    const none: MapRules = { types: new Map(), repeats: new Map() };
+    expect(cleanMapAnswersBatch(none, [{ a: 1 }])).toEqual([{ a: 1 }]);
+  });
+});
+
+describe('cachedMapRules', () => {
+  beforeEach(() => clearMapRulesCache());
+
+  it('loads once a few seconds, again after, and again after a form is saved', async () => {
+    const load = jest.fn(async () => rules);
+    await cachedMapRules('i', 'main', load, 1_000);
+    await cachedMapRules('i', 'main', load, 2_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    await cachedMapRules('i', 'main', load, 7_000);
+    expect(load).toHaveBeenCalledTimes(2);
+    clearMapRulesCache();
+    await cachedMapRules('i', 'main', load, 7_100);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not keep a failed load', async () => {
+    const load = jest.fn().mockRejectedValueOnce(new Error('db')).mockResolvedValue(rules);
+    await expect(cachedMapRules('i', 'main', load, 1_000)).rejects.toThrow('db');
+    await new Promise((r) => setImmediate(r));
+    await expect(cachedMapRules('i', 'main', load, 1_001)).resolves.toBe(rules);
   });
 });
