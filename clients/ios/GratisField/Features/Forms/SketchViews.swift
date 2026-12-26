@@ -117,6 +117,8 @@ struct SketchQuestionView: View {
             .frame(maxWidth: .infinity)
             .aspectRatio(CGFloat(aspect), contentMode: .fit)
             .overlay(Rectangle().stroke(Contour.border, lineWidth: 1))
+            // A container keeps its own id and lets the ids inside it (the picture) through; a bare id would replace them.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("form.sketch.preview.\(path)")
             if unreadable {
                 Text("form_sketch_cannot_edit").font(FieldFont.caption).foregroundStyle(Contour.muted)
