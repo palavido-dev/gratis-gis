@@ -2,6 +2,7 @@
 package org.gratisgis.field.pictures
 
 import java.io.File
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -187,8 +188,8 @@ class PictureCacheTest {
   fun twoDownloadsAtOnceBothKeepTheirEntries() = runTest {
     val c = cache()
     kotlinx.coroutines.coroutineScope {
-      val one = kotlinx.coroutines.async { c.keep("col1", listOf(a)) }
-      val two = kotlinx.coroutines.async { c.keep("col2", listOf(b)) }
+      val one = async { c.keep("col1", listOf(a)) }
+      val two = async { c.keep("col2", listOf(b)) }
       one.await()
       two.await()
     }
