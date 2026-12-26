@@ -47,6 +47,12 @@ enum class QuestionKind {
   /** A grid with one choice per row: the answer is an object of row id to the chosen column's value. */
   MATRIX_SINGLE,
 
+  /** A grid with several choices per row: the answer is an object of row id to the list of chosen column values. */
+  MATRIX_MULTI,
+
+  /** A grid with a dropdown for each column of each row: the answer is row id to (column value to chosen value). */
+  MATRIX_DROPDOWN,
+
   /** A grid with one rating per row (stars, hearts or thumbs): the answer is an object of row id to a whole number. */
   MATRIX_RATING,
 
@@ -106,7 +112,7 @@ data class FormChoice(
 data class MatrixRow(val id: String, val label: String)
 
 /** A column of a single-choice grid; the value is what the answer holds. */
-data class MatrixColumn(val value: String, val label: String)
+data class MatrixColumn(val value: String, val label: String, val choices: List<FormChoice> = emptyList())
 
 data class FormQuestion(
   val id: String,
@@ -145,6 +151,9 @@ data class FormQuestion(
   val rows: List<MatrixRow> = emptyList(),
   val columns: List<MatrixColumn> = emptyList(),
   val perRowRequired: Boolean = false,
+  /** A several-choices grid's bounds on how many columns a row may have chosen. */
+  val perRowMin: Int? = null,
+  val perRowMax: Int? = null,
   /** An image choice's multiple selection, and its bounds on how many may be picked. */
   val multi: Boolean = false,
   val minSelected: Int? = null,
@@ -285,9 +294,14 @@ object FormModelParser {
     val columns = (q["columns"] as? JsonArray).orEmpty().mapNotNull { c ->
       val o = c as? JsonObject ?: return@mapNotNull null
       val v = o.str("value") ?: return@mapNotNull null
-      MatrixColumn(v, o.str("label") ?: v)
+      val colChoices = (o["choices"] as? JsonArray).orEmpty().mapNotNull { ch ->
+        val co = ch as? JsonObject ?: return@mapNotNull null
+        val cv = co.str("value") ?: return@mapNotNull null
+        FormChoice(cv, co.str("label") ?: cv)
+      }
+      MatrixColumn(v, o.str("label") ?: v, colChoices)
     }
-    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat, hasGrid = rows.isNotEmpty() && (type != "matrix-single" || columns.isNotEmpty()))
+    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat, hasGrid = rows.isNotEmpty() && (type == "matrix-rating" || columns.isNotEmpty()))
     val repeatObj = q["repeat"] as? JsonObject
     return FormQuestion(
       id = id,
@@ -314,6 +328,8 @@ object FormModelParser {
       maxRanked = (q["maxRanked"] as? JsonPrimitive)?.intOrNull,
       rows = rows,
       columns = columns,
+      perRowMin = (q["perRowMinSelected"] as? JsonPrimitive)?.intOrNull,
+      perRowMax = (q["perRowMaxSelected"] as? JsonPrimitive)?.intOrNull,
       perRowRequired = (q["perRowRequired"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       multi = (q["multi"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       minSelected = (q["minSelected"] as? JsonPrimitive)?.intOrNull,
@@ -377,6 +393,8 @@ object FormModelParser {
       "address" -> QuestionKind.ADDRESS
       "ranking" -> if (hasInlineChoices) QuestionKind.RANKING else QuestionKind.UNSUPPORTED
       "matrix-single" -> if (hasGrid) QuestionKind.MATRIX_SINGLE else QuestionKind.UNSUPPORTED
+      "matrix-multi" -> if (hasGrid) QuestionKind.MATRIX_MULTI else QuestionKind.UNSUPPORTED
+      "matrix-dropdown" -> if (hasGrid) QuestionKind.MATRIX_DROPDOWN else QuestionKind.UNSUPPORTED
       "matrix-rating" -> if (hasGrid) QuestionKind.MATRIX_RATING else QuestionKind.UNSUPPORTED
       "slider" -> QuestionKind.SLIDER
       "rating" -> QuestionKind.RATING

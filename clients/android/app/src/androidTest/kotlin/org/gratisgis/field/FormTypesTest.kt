@@ -348,6 +348,67 @@ class FormTypesTest {
   }
 
   @Test
+  fun clearingTheLastRowOfAGridLeavesAnEmptyObjectLikeTheWeb() {
+    openForm(schema(grid))
+    click("form.matrix.cell.grid.pump.ok")
+    flow.waitFor(what = "the row to be stored") { draftHas("\"pump\":\"ok\"") }
+    click("form.matrix.clear.grid.pump")
+    flow.waitFor(what = "an empty object to be stored") { draftHas("\"grid\":{}") }
+  }
+
+  @Test
+  fun everyRowIsMarkedWhileItIsStillToAnswerAfterASendIsTried() {
+    openForm(schema("""{"id":"grid","type":"matrix-single","label":"Grid","required":true,"perRowRequired":true,
+      "rows":[{"id":"pump","label":"Pump"},{"id":"valve","label":"Valve"}],"columns":[{"value":"ok","label":"Working"}]}"""))
+    click("form.matrix.cell.grid.pump.ok")
+    submit()
+    flow.waitForTag("form.matrix.missing.grid.valve")
+    assertTrue(absent("form.matrix.missing.grid.pump"))
+  }
+
+  @Test
+  fun aSeveralChoiceGridKeepsTheOrderChosenAndStopsAtItsMaximum() {
+    openForm(
+      schema(
+        """{"id":"tools","type":"matrix-multi","label":"Tools","perRowMaxSelected":2,"rows":[{"id":"crew","label":"Crew"}],
+          "columns":[{"value":"s","label":"Shovel"},{"value":"p","label":"Pick"},{"value":"r","label":"Rake"}]}""",
+      ),
+    )
+    click("form.matrix.cell.tools.crew.p")
+    click("form.matrix.cell.tools.crew.s")
+    flow.waitFor(what = "both choices in the order picked") { draftHas("\"crew\":[\"p\",\"s\"]") }
+    flow.waitFor(what = "the third choice to be turned off") { !flow.isEnabledNow("form.matrix.cell.tools.crew.r") }
+    click("form.matrix.cell.tools.crew.p")
+    flow.waitFor(what = "the third choice to be turned on again") { flow.isEnabledNow("form.matrix.cell.tools.crew.r") }
+    click("form.matrix.cell.tools.crew.s")
+    flow.waitFor(what = "an empty object once the row has none left") { draftHas("\"tools\":{}") }
+  }
+
+  @Test
+  fun aDropdownGridStoresACellPerColumnAndAGridInARepeatKeepsEachEntrysOwn() {
+    openForm(
+      schema(
+        """{"id":"visits","type":"group","label":"Visits","repeat":{"min":0},"children":[
+          {"id":"state","type":"matrix-dropdown","label":"State","rows":[{"id":"pump","label":"Pump"}],
+           "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"},{"value":"b","label":"Broken"}]}]}]}""",
+      ),
+    )
+    addEntry()
+    flow.waitForTag("form.input.visits[0].state")
+    click("form.matrix.drop.visits[0].state.pump.now")
+    click("form.matrix.drop.item.visits[0].state.pump.now.g")
+    addEntry()
+    flow.waitForTag("form.input.visits[1].state")
+    click("form.matrix.drop.visits[1].state.pump.now")
+    click("form.matrix.drop.item.visits[1].state.pump.now.b")
+    flow.waitFor(what = "each entry to keep its own cell") { draftHas("\"now\":\"g\"") && draftHas("\"now\":\"b\"") }
+    submit()
+    val entries = properties()["visits"]!!.jsonArray
+    assertEquals("g", entries[0].jsonObject["state"]!!.jsonObject["pump"]!!.jsonObject["now"]!!.jsonPrimitive.content)
+    assertEquals("b", entries[1].jsonObject["state"]!!.jsonObject["pump"]!!.jsonObject["now"]!!.jsonPrimitive.content)
+  }
+
+  @Test
   fun aHotspotWithNoPictureSaysItNeedsOneAndTheFormStillSavesItsOtherAnswers() {
     openForm(
       schema(

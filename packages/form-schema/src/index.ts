@@ -2014,10 +2014,14 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'matrix-single': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      // An untouched grid (null or undefined) reads as {} so the per-row
+      // check below names the first missing row, as it does once a row
+      // has been cleared on the web.
+      const given = value ?? {};
+      if (typeof given !== 'object' || Array.isArray(given)) {
         return 'Expected one choice per row.';
       }
-      const map = value as Record<string, unknown>;
+      const map = given as Record<string, unknown>;
       const validValues = new Set(q.columns.map((c) => c.value));
       for (const row of q.rows) {
         const v = map[row.id];
@@ -2101,10 +2105,11 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'matrix-rating': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      const given = value ?? {};
+      if (typeof given !== 'object' || Array.isArray(given)) {
         return 'Expected a rating per row.';
       }
-      const map = value as Record<string, unknown>;
+      const map = given as Record<string, unknown>;
       const max = q.max ?? 5;
       for (const row of q.rows) {
         const v = map[row.id];

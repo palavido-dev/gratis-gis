@@ -130,6 +130,22 @@ class FormReadoutTest {
   }
 
   @Test
+  fun severalChoiceAndDropdownGridsReadAsLabelsInTheOrderTheyWereChosen() {
+    val form = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"A","questions":[
+          {"id":"m","type":"matrix-multi","label":"Tools","rows":[{"id":"r1","label":"Crew"}],"columns":[{"value":"s","label":"Shovel"},{"value":"p","label":"Pick"}]},
+          {"id":"d","type":"matrix-dropdown","label":"State","rows":[{"id":"r1","label":"Pump"}],
+           "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"}]},{"value":"goal","label":"Goal","choices":[{"value":"b","label":"Better"}]}]}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement("""{"m":{"r1":["p","s"]},"d":{"r1":{"goal":"b","now":"g"}}}""").jsonObject
+    val rows = FormReadout.rows(form.questions, response, emptyMap(), words)
+    assertEquals("Crew: Pick, Shovel", rows.first { it.id == "m" }.value)
+    assertEquals("Pump: Now: Good; Goal: Better", rows.first { it.id == "d" }.value)
+  }
+
+  @Test
   fun aStoredFileWithNoNameUsesTheTranslatedFallback() {
     val answer = Json.parseToJsonElement("""[{"url":"/u/x"}]""")
     assertEquals(listOf("Fichier"), FormReadout.fileNames(answer, emptyMap(), "Fichier"))
