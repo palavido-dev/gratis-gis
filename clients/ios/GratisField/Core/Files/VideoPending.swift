@@ -16,8 +16,32 @@ enum VideoPending {
         return dir
     }
 
-    /// Where the recorder writes a new clip.
-    static func newOriginal() throws -> URL { try folder().appendingPathComponent("rec-\(UUID().uuidString).mov") }
+    /// Recordings this run of the app is working on (being recorded, repackaged or delivered): the launch recovery leaves
+    /// them alone, and never works on one twice at the same time.
+    private static var busyPaths = Set<String>()
+    private static let busyLock = NSLock()
+
+    static func claim(_ url: URL) -> Bool {
+        busyLock.lock(); defer { busyLock.unlock() }
+        return busyPaths.insert(url.path).inserted
+    }
+
+    static func release(_ url: URL) {
+        busyLock.lock(); defer { busyLock.unlock() }
+        busyPaths.remove(url.path)
+    }
+
+    static func isBusy(_ url: URL) -> Bool {
+        busyLock.lock(); defer { busyLock.unlock() }
+        return busyPaths.contains(url.path)
+    }
+
+    /// Where the recorder writes a new clip. It is busy (not the launch recovery's) until it is discarded.
+    static func newOriginal() throws -> URL {
+        let url = try folder().appendingPathComponent("rec-\(UUID().uuidString).mov")
+        _ = claim(url)
+        return url
+    }
 
     /// The clip as an MP4 in a new file, the original untouched. Nothing is encoded again.
     static func repackage(_ original: URL) async throws -> URL {
@@ -41,6 +65,9 @@ enum VideoPending {
     /// What a recording was made for, written beside it when it starts: enough to finish the clip and put it in its form
     /// even if the app ended first.
     struct Sidecar: Codable, Equatable {
+        /// The id the clip is kept under, chosen when the recording starts: delivering the same recording again finds the
+        /// clip already there and adds nothing.
+        var blobId: String
         var questionKey: String
         var path: String
         var entryKeys: [String: String]
@@ -72,6 +99,7 @@ enum VideoPending {
 
     /// The recording is no longer needed (its clip is kept): it and its note go.
     static func discard(_ original: URL) {
+        release(original)
         try? FileManager.default.removeItem(at: original)
         try? FileManager.default.removeItem(at: sidecarURL(for: original))
     }
@@ -99,14 +127,30 @@ enum VideoPending {
         }
     }
 
+    /// Account data cleared or a collection taken off the phone: that collection's recordings (unsent work) go with it.
+    static func discardRecordings(scope: AccountScope, collectionId: String) {
+        guard let dir = try? folder() else { return }
+        for original in ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []) where original.pathExtension == "mov" {
+            guard !isBusy(original), let note = readSidecar(for: original), note.collectionId == collectionId,
+                  note.userId == scope.userId, note.portal == scope.portal else { continue }
+            discard(original)
+        }
+    }
+
     /// At launch: each recording left in the pending folder is finished and delivered the way a late audio clip is. Only a
     /// recording that cannot be played (cut off while it was written) is deleted, and a note whose recording is gone. A
     /// playable clip is never deleted for its age: it stays until it is delivered. A clip of an account that is not the
-    /// one signed in stays for a later launch.
-    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment, in pending: URL? = nil) async {
+    /// one signed in stays for a later launch. A recording made since the app started (`launchedAt`), or that this run is
+    /// working on, is not a leftover and is never touched; one being delivered is not delivered a second time.
+    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment, launchedAt: Date, in pending: URL? = nil) async {
         let fm = FileManager.default
-        guard let dir = pending ?? (try? folder()), let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        guard let dir = pending ?? (try? folder()),
+              let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         for original in files where original.pathExtension == "mov" {
+            let modified = (try? original.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
+            if modified >= launchedAt { continue }
+            guard claim(original) else { continue }
+            defer { release(original) }
             let playable = (try? await AVURLAsset(url: original).load(.isPlayable)) ?? false
             guard playable else { discard(original); continue }
             guard let note = readSidecar(for: original) else { continue }
@@ -115,6 +159,15 @@ enum VideoPending {
             let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: note.collectionId, dataLayerId: note.dataLayerId,
                                        layerKey: note.layerKey, featureId: note.featureId)
             support.environment = environment
+            let notAdded = String(localized: "video_not_added")
+            // The same recording again (the app ended after the clip was kept but before the recording was cleared): the
+            // clip is already in the store under its id, so it is only put in its record (which does nothing when it is there).
+            if let kept = try? await db.blob(id: note.blobId) {
+                let facts = BlobFacts(fileName: kept.fileName, mimeType: kept.mimeType, sizeBytes: kept.sizeBytes)
+                _ = await support.addLateClip(kept.id, facts: facts, path: note.path, entryKeys: note.entryKeys, lineage: note.lineage, notAdded: notAdded)
+                discard(original)
+                continue
+            }
             let suffix = String(UUID().uuidString.prefix(4)).lowercased()
             var file = original, name = "", mime = ""
             if let mp4 = try? await repackage(original) {
@@ -127,8 +180,11 @@ enum VideoPending {
                 mime = "video/quicktime"
             } else { continue }
             do {
-                let added = try await support.addFile(questionKey: note.questionKey, movingFile: file, fileName: name, mimeType: mime, limit: note.maxBytes)
-                _ = await support.addLateClip(added.record.id, facts: added.facts, path: note.path, entryKeys: note.entryKeys, lineage: note.lineage)
+                // A clip that takes the question over its limit is added all the same: nothing older is deleted, and the
+                // form shows the over-limit state so the person chooses which to keep.
+                let added = try await support.addFile(questionKey: note.questionKey, movingFile: file, fileName: name, mimeType: mime,
+                                                      limit: note.maxBytes, id: note.blobId)
+                _ = await support.addLateClip(added.record.id, facts: added.facts, path: note.path, entryKeys: note.entryKeys, lineage: note.lineage, notAdded: notAdded)
                 discard(original)
             } catch is FileTooLargeError {
                 discard(original)

@@ -90,6 +90,8 @@ struct CollectionRemoval {
         case .sending: return .sending
         case .discarded(let blobIds):
             if let blobs { for id in blobIds { try? FileManager.default.removeItem(at: blobs.url(id)) } }
+            // A video recording not yet delivered is unsent work of this collection too.
+            VideoPending.discardRecordings(scope: scope, collectionId: collectionId)
         }
         for pkg in try await db.packages(collectionId: collectionId) {
             try await db.deletePackage(collectionId: collectionId, areaId: pkg.areaId)

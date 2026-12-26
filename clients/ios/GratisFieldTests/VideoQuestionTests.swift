@@ -141,7 +141,7 @@ final class VideoQuestionTests: XCTestCase {
         let original = FileManager.default.temporaryDirectory.appendingPathComponent("rec-" + UUID().uuidString + ".mov")
         try Data([1, 2, 3]).write(to: original)
         defer { VideoPending.discard(original) }
-        let note = VideoPending.Sidecar(questionKey: "clip", path: "rows.0.clip", entryKeys: ["rows.0": "e1"], lineage: "L", started: Date(timeIntervalSince1970: 1_700_000_000),
+        let note = VideoPending.Sidecar(blobId: UUID().uuidString, questionKey: "clip", path: "rows.0.clip", entryKeys: ["rows.0": "e1"], lineage: "L", started: Date(timeIntervalSince1970: 1_700_000_000),
                                         maxBytes: 5_000_000, userId: "u", portal: "https://p", collectionId: "c", dataLayerId: "d", layerKey: "k", featureId: "f")
         VideoPending.write(note, for: original)
         XCTAssertEqual(VideoPending.readSidecar(for: original), note)
@@ -197,7 +197,7 @@ final class VideoQuestionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = BlobStore(supportDir: root, db: db)
         func note(_ key: String) -> VideoPending.Sidecar {
-            VideoPending.Sidecar(questionKey: key, path: "clip", entryKeys: [:], lineage: nil, started: Date(timeIntervalSince1970: 1_700_000_000), maxBytes: nil,
+            VideoPending.Sidecar(blobId: UUID().uuidString, questionKey: key, path: "clip", entryKeys: [:], lineage: nil, started: Date(timeIntervalSince1970: 1_700_000_000), maxBytes: nil,
                                  userId: scope.userId, portal: scope.portal, collectionId: "c", dataLayerId: "dl", layerKey: "pts", featureId: "g1")
         }
         let good = pending.appendingPathComponent("rec-good.mov")
@@ -215,7 +215,7 @@ final class VideoQuestionTests: XCTestCase {
         environment.currentScope = { scope }
         environment.notify = { notices.append($0) }
 
-        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(60), in: pending)
 
         let stored = try await db.draft(id: "g1")
         let json = JSONValue.parse(stored?.responseJson ?? "")?.objectValue ?? [:]
@@ -231,7 +231,7 @@ final class VideoQuestionTests: XCTestCase {
         XCTAssertEqual(left, [], "the delivered clip, the cut-off one and the stray note are all gone")
 
         // A second launch finds nothing to do and adds nothing.
-        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(60), in: pending)
         let again = JSONValue.parse(try await db.draft(id: "g1")?.responseJson ?? "")?.objectValue ?? [:]
         XCTAssertEqual(AnswerCodec.toBlobIds(again["clip"]), ids)
     }
@@ -246,13 +246,73 @@ final class VideoQuestionTests: XCTestCase {
         let store = BlobStore(supportDir: root, db: db)
         let good = pending.appendingPathComponent("rec-other.mov")
         try await makeMovie(at: good)
-        VideoPending.write(VideoPending.Sidecar(questionKey: "clip", path: "clip", entryKeys: [:], lineage: nil, started: Date(), maxBytes: nil,
+        VideoPending.write(VideoPending.Sidecar(blobId: UUID().uuidString, questionKey: "clip", path: "clip", entryKeys: [:], lineage: nil, started: Date(), maxBytes: nil,
                                                 userId: "someone-else", portal: "https://portal.test/api", collectionId: "c", dataLayerId: "dl",
                                                 layerKey: "pts", featureId: "g1"), for: good)
         var environment = PhotoSupport.Environment()
         environment.currentScope = { AccountScope(userId: "u1", portal: "https://portal.test/api") }
-        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(60), in: pending)
         XCTAssertTrue(FileManager.default.fileExists(atPath: good.path), "a playable clip of another account is never deleted")
         XCTAssertNotNil(VideoPending.readSidecar(for: good))
+    }
+
+    @MainActor
+    func testARecordingStillBeingMadeIsNeverTouchedByTheLaunchRecovery() async throws {
+        let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+        let db = try FieldDatabase()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("recover-" + UUID().uuidString, isDirectory: true)
+        let pending = root.appendingPathComponent("pending", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = BlobStore(supportDir: root, db: db)
+        var environment = PhotoSupport.Environment()
+        environment.currentScope = { scope }
+        // Unfinished, so it cannot be played: held by the recorder (busy) it must stay.
+        let recording = pending.appendingPathComponent("rec-live.mov")
+        try Data(repeating: 7, count: 2000).write(to: recording)
+        XCTAssertTrue(VideoPending.claim(recording))
+        defer { VideoPending.release(recording) }
+        // And one made after the app started (its date is later than the launch).
+        let recent = pending.appendingPathComponent("rec-recent.mov")
+        try Data(repeating: 7, count: 2000).write(to: recent)
+        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(-3600), in: pending)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recording.path), "a recording the recorder holds is never deleted")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path), "a recording made after the launch is not a leftover")
+        // A recording being delivered cannot be taken up a second time at once.
+        XCTAssertFalse(VideoPending.claim(recording))
+    }
+
+    @MainActor
+    func testTheSameRecordingDeliveredTwiceAddsTheClipOnceAndKeepsAnOlderOne() async throws {
+        let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+        let db = try FieldDatabase()
+        // The question already holds one clip; the recovered one makes two. Nothing older is deleted.
+        try await db.saveDraft(DraftRecord(id: "g1", collectionId: "c", formId: "f", layerKey: "pts", dataLayerId: "dl", responseJson: #"{"clip":["older"]}"#,
+                                           updatedAt: "2026-12-25T10:00:00Z", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("recover-" + UUID().uuidString, isDirectory: true)
+        let pending = root.appendingPathComponent("pending", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = BlobStore(supportDir: root, db: db)
+        let note = VideoPending.Sidecar(blobId: "fixed-id", questionKey: "clip", path: "clip", entryKeys: [:], lineage: nil, started: Date(timeIntervalSince1970: 1_700_000_000),
+                                        maxBytes: nil, userId: scope.userId, portal: scope.portal, collectionId: "c", dataLayerId: "dl", layerKey: "pts", featureId: "g1")
+        var environment = PhotoSupport.Environment()
+        environment.currentScope = { scope }
+        func leave() async throws {
+            let movie = pending.appendingPathComponent("rec-same.mov")
+            try await makeMovie(at: movie)
+            VideoPending.write(note, for: movie)
+        }
+        let launched = Date().addingTimeInterval(60)
+        try await leave()
+        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: launched, in: pending)
+        // The app ended before the recording was cleared: it is there again, with the same note.
+        try await leave()
+        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: launched, in: pending)
+        let json = JSONValue.parse(try await db.draft(id: "g1")?.responseJson ?? "")?.objectValue ?? [:]
+        XCTAssertEqual(AnswerCodec.toBlobIds(json["clip"]), ["older", "fixed-id"])
+        let rows = try await db.blobs(collectionId: "c")
+        XCTAssertEqual(rows.filter { $0.id == "fixed-id" }.count, 1)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: pending.path)) ?? [], [])
     }
 }

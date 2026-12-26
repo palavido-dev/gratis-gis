@@ -230,13 +230,15 @@ struct AttachmentQuestionView: View {
     private func addClip(_ url: URL, _ name: String, mime: String, original: URL, entryKeys: [String: String], lineage: String?) async {
         message = nil
         do {
-            let added = try await photos.addFile(questionKey: fileKey ?? question.id, movingFile: url, fileName: name, mimeType: mime, limit: question.maxBytes)
-            // The clip is kept: the recording it came from is no longer needed. Until here a failure left the original and
-            // its note in the pending folder, and the next launch delivers it.
-            VideoPending.discard(original)
+            let added = try await photos.addFile(questionKey: fileKey ?? question.id, movingFile: url, fileName: name, mimeType: mime, limit: question.maxBytes,
+                                              id: VideoPending.readSidecar(for: original)?.blobId)
+            // The recording and its note go only once the clip is in the answer: until then a failure (or the app ending)
+            // leaves them in the pending folder, and the next launch delivers the clip under the same id.
             let formOpen = await photos.formIsOpen()
             if !formOpen {
-                _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage)
+                _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage,
+                                             notAdded: String(localized: "video_not_added"))
+                VideoPending.discard(original)
                 return
             }
             // The clips the question holds now, not the ones it held when the recorder opened: a second clip recorded
@@ -250,6 +252,7 @@ struct AttachmentQuestionView: View {
             }
             latest = all
             onChange(all, [added.record.id: added.facts])
+            VideoPending.discard(original)
         } catch is FileTooLargeError {
             // Over the cap: there is nothing to try again.
             VideoPending.discard(original)
