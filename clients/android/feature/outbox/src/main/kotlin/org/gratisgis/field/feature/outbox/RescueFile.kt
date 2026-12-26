@@ -47,6 +47,12 @@ object RescueFile {
     return if (cleaned.isBlank() || cleaned.all { it == '.' }) fallback else cleaned
   }
 
+  /** What the copy is called when the collection is no longer on the phone: never its raw id, which means nothing to a person. */
+  const val REMOVED_TITLE = "Removed collection"
+
+  /** The collection's own title, or [REMOVED_TITLE] when the collection is gone or has no title. */
+  fun titleFor(stored: String?): String = stored?.trim()?.takeIf { it.isNotEmpty() } ?: REMOVED_TITLE
+
   /** `pending-<collection>-<user>-<day>.zip`, readable by a person. */
   fun fileName(title: String, userId: String, exportedAt: Instant): String {
     fun slug(text: String, fallback: String): String =

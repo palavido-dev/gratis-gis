@@ -108,6 +108,13 @@ final class RescueFileTests: XCTestCase {
         XCTAssertEqual(ZipStoreWriter.crc32(0, Data("123456789".utf8)), 0xCBF43926)
     }
 
+    func testACollectionThatIsGoneIsNamedInWordsAndNotByItsId() {
+        XCTAssertEqual(RescueFile.title(for: nil), "Removed collection")
+        XCTAssertEqual(RescueFile.title(for: "  "), "Removed collection")
+        XCTAssertEqual(RescueFile.title(for: "Maple Street"), "Maple Street")
+        XCTAssertEqual(RescueFile.fileName(title: RescueFile.title(for: nil), userId: "ada", exportedAt: day), "pending-removed-collection-ada-2026-12-19.zip")
+    }
+
     func testFileNameIsReadableAndSafe() {
         XCTAssertEqual(RescueFile.fileName(title: "Maple Street", userId: "ada", exportedAt: day), "pending-maple-street-ada-2026-12-19.zip")
         XCTAssertEqual(RescueFile.safeName("..", fallback: "file"), "file")

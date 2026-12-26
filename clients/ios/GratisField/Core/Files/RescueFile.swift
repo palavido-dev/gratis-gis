@@ -40,6 +40,15 @@ enum RescueFile {
         return out.trimmingCharacters(in: .whitespaces).isEmpty || out.allSatisfy({ $0 == "." }) ? fallback : out
     }
 
+    /// What the copy is called when the collection is no longer on the phone: never its raw id, which means nothing to a person.
+    static let removedTitle = "Removed collection"
+
+    /// The collection's own title, or `removedTitle` when the collection is gone or has no title.
+    static func title(for stored: String?) -> String {
+        let trimmed = stored?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? removedTitle : trimmed
+    }
+
     /// `pending-<collection>-<user>-<day>.zip`, readable by a person.
     static func fileName(title: String, userId: String, exportedAt: Date) -> String {
         func slug(_ text: String, _ fallback: String) -> String {

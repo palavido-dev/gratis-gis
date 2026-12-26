@@ -313,7 +313,7 @@ final class OutboxViewModel: ObservableObject {
             let ids = Array(Set(rows.map(\.collectionId) + blobRows.map(\.collectionId))).sorted()
             var made: [URL] = []
             for id in ids {
-                let title = (try await db.collection(id: id))?.title ?? id
+                let title = RescueFile.title(for: (try await db.collection(id: id))?.title)
                 let input = RescueFile.Input(collectionId: id, title: title, userId: account.userId, exportedAt: now,
                                              rows: rows.filter { $0.collectionId == id }, blobs: blobRows.filter { $0.collectionId == id })
                 var name = RescueFile.fileName(title: title, userId: account.userId, exportedAt: now)

@@ -704,4 +704,37 @@ final class FieldFlowTests: FieldUITestCase {
         while FixtureHooks.featurePosts().accepted < 1 && Date() < acceptedBy { sleep(2) }
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }
+
+    /// A draft saved on the live map of a collection that is not on the phone cannot be opened from the collection's drafts
+    /// list: it says why and offers the download (the same dialog a draft of a removed collection gets), and the draft stays.
+    func testADraftOfACollectionThatIsNotOnThePhoneSaysItNeedsTheDownload() {
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let save = element("form.save_draft")
+        for _ in 0..<8 where !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(save, 10, "the form has no Save draft"))
+        save.tap()
+        sleep(2)
+        let formBack = app.buttons["Back"].firstMatch
+        XCTAssertTrue(waitFor(formBack, 10, "the form has no Back"))
+        formBack.tap()
+        // Out of the map, to the Collections list, where the collection's card offers its drafts.
+        let mapBack = app.navigationBars.buttons.element(boundBy: 0)
+        XCTAssertTrue(waitFor(mapBack, 20, "the map has no way back to the Collections list"))
+        mapBack.tap()
+        let drafts = element("collections.drafts")
+        XCTAssertTrue(waitFor(drafts, 20, "the Collections list does not offer the saved draft"))
+        shot("removed-draft-list")
+        drafts.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sample points'")).firstMatch
+        XCTAssertTrue(waitFor(row, 15, "the drafts list has no row for the draft"))
+        row.tap()
+        let title = app.alerts.staticTexts["Download this collection to continue"]
+        XCTAssertTrue(waitFor(title, 15, "the draft did not say it needs the collection downloaded"))
+        shot("removed-draft-needs-download")
+        // Not now: the dialog goes and the draft stays, so the collection's page still lists it.
+        app.alerts.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(waitFor(element("collection.drafts"), 15, "the draft is gone from the collection page after the dialog was dismissed"))
+    }
 }
