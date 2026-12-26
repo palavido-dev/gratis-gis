@@ -9,6 +9,8 @@ import {
   QUESTION_TYPES,
   QUESTION_TYPE_ENGINE_VERSION,
   CURRENT_FORM_SCHEMA_VERSION,
+  REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
+  UNCAPTURABLE_QUESTION_TYPES,
   engineRequirement,
   engineSupports,
   requiredEngineVersion,
@@ -213,6 +215,23 @@ describe('a required map question', () => {
           form([q({ id: 'g', type: 'group', repeat: {}, children: [q({ id: 'm', type, required: true })] })]),
         ),
       ).toBe(1);
+    }
+  });
+});
+
+describe('switching on the required map question rule', () => {
+  const MAP_TYPES = ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const;
+
+  // Taking a type off the uncapturable set makes the engine ask for it. A phone on an older engine would then capture a
+  // form with a required one, skip it, and be refused at send, and forms saved before keep their old stamp. So the same
+  // change must raise the engine version, register the behaviour and let the restamp pass run again.
+  it('needs the engine version raised and the behaviour registered as soon as any map type is capturable', () => {
+    const capturable = MAP_TYPES.filter((t) => !UNCAPTURABLE_QUESTION_TYPES.has(t));
+    if (capturable.length === 0) return;
+    expect(ENGINE_VERSION).toBeGreaterThanOrEqual(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
+    expect((BEHAVIOUR_ENGINE_VERSION as Record<string, number>)['required-map-capture']).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
+    for (const type of capturable) {
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
     }
   });
 });

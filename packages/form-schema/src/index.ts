@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
-import { isLonLat, lineStringProblem, pointProblem, polygonProblem } from './map-answers';
+import { bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
 export {
@@ -2381,10 +2381,11 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     case 'calculated':
       return null;
+    // An old-shaped value (a list of {lat, lng}) is accepted so a record that holds one stays editable.
     case 'geotrace':
-      return lineStringProblem(value);
+      return isLegacyPointList(value) ? null : lineStringProblem(value);
     case 'geoshape':
-      return polygonProblem(value);
+      return isLegacyPointList(value) ? null : polygonProblem(value);
     case 'pick-feature': {
       // Required pick: must be an object carrying a featureId (the feature's stable global id), and only the
       // reference is stored (itemId, layerKey, featureId): the label is looked up when the record is read.
@@ -2436,8 +2437,8 @@ function validateType(q: Question, value: unknown): string | null {
       ) {
         return 'Capture a location and a buffer distance.';
       }
-      // v1 buffers a point; a line as the input comes later.
-      if (pointProblem((value as { input: unknown }).input)) {
+      // v1 captures a point; a stored line stays valid.
+      if (bufferInputProblem((value as { input: unknown }).input)) {
         return 'Capture a location and a buffer distance.';
       }
       if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
@@ -3218,6 +3219,7 @@ export {
   BUILTIN_ENGINE_VERSION,
   FORM_SCHEMA_ENGINE_VERSION,
   BEHAVIOUR_ENGINE_VERSION,
+  REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
   engineRequirement,
   requiredEngineVersion,
   engineSupports,

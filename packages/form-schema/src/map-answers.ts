@@ -165,3 +165,24 @@ export function geometryChars(value: unknown): number {
   if (value === null || value === undefined) return 0;
   return JSON.stringify(value).length;
 }
+
+/**
+ * A path or area saved before the shapes were fixed: a list of `{lat, lng}` points (from the API or an import; nothing
+ * captured them). It is accepted when checked so a record that holds one stays editable, and it is never written: a
+ * changed answer is a GeoJSON geometry, and the readers show the stored one as it is.
+ */
+export function isLegacyPointList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (p) => isObject(p) && typeof p.lat === 'number' && typeof p.lng === 'number' && Number.isFinite(p.lat) && Number.isFinite(p.lng),
+    )
+  );
+}
+
+/** A point or a line, the inputs an area buffer has accepted. v1 captures a point; a stored line stays valid. */
+export function bufferInputProblem(value: unknown): string | null {
+  if (isObject(value) && value.type === 'LineString') return lineStringProblem(value);
+  return pointProblem(value);
+}

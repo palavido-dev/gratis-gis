@@ -18,7 +18,6 @@ describe('map answers are checked against their stored shapes', () => {
   it('takes a path as a LineString of two or more points', () => {
     expect(validate(form({ type: 'geotrace' }), { q: line }).ok).toBe(true);
     expect(validate(form({ type: 'geotrace' }), { q: { type: 'LineString', coordinates: [[0, 0]] } }).ok).toBe(false);
-    expect(validate(form({ type: 'geotrace' }), { q: [{ lat: 1, lng: 2 }] }).ok).toBe(false);
     expect(validate(form({ type: 'geotrace' }), { q: { type: 'LineString', coordinates: [[0, 0], [200, 0]] } }).ok).toBe(false);
   });
 
@@ -36,10 +35,18 @@ describe('map answers are checked against their stored shapes', () => {
     expect(validate(form({ type: 'geotrace' }), { q: { type: 'LineString', coordinates: many.slice(0, MAX_GEOMETRY_VERTICES) } }).ok).toBe(true);
   });
 
+  it('still accepts a path or area saved as a list of points, so an old record stays editable', () => {
+    const old = [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }];
+    expect(validate(form({ type: 'geotrace' }), { q: old }).ok).toBe(true);
+    expect(validate(form({ type: 'geoshape' }), { q: old }).ok).toBe(true);
+    expect(validate(form({ type: 'geotrace' }), { q: [{ lat: 'x' }] }).ok).toBe(false);
+    const buffer = form({ type: 'area-buffer' });
+    expect(validate(buffer, { q: { input: line, distanceMeters: 100 } }).ok).toBe(true);
+  });
+
   it('takes a buffer around a point and a pick as a reference', () => {
     const buffer = form({ type: 'area-buffer', maxDistanceMeters: 500 });
     expect(validate(buffer, { q: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 100 } }).ok).toBe(true);
-    expect(validate(buffer, { q: { input: line, distanceMeters: 100 } }).ok).toBe(false);
     expect(validate(buffer, { q: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 900 } }).ok).toBe(false);
     const pick = form({ type: 'pick-feature', sourceItemId: 'i' });
     expect(validate(pick, { q: { itemId: 'i', layerKey: 'l', featureId: 'f1' } }).ok).toBe(true);
