@@ -40,7 +40,7 @@ final class QuestionTypeFixtureTests: XCTestCase {
         }
         var situations = Set<String>()
         // A select question whose pick list is not on the phone has no choices to show. This is a situation, not a type.
-        for type in ["select-one", "select-many"] {
+        for type in ["select-one", "select-many", "ranking"] {
             let bare = FormModelParser.parse(object(#"{"title":"T","questions":[{"id":"q","type":"\#(type)","label":"Q","pickListId":"missing"}]}"#))
             if bare.questions.first?.kind == .unsupported { situations.insert("\(type)@picklist-offline") }
         }
