@@ -159,4 +159,5 @@
     <string name="form_video_count">Clipes de vídeo: %1$d</string>
     <string name="form_record_video">Gravar vídeo</string>
     <string name="form_record_video_again">Gravar outro vídeo</string>
+    <string name="form_video_length">%1$d s</string>
 </resources>
