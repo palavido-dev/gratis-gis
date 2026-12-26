@@ -4,7 +4,12 @@ package org.gratisgis.field.ui
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -43,7 +48,7 @@ fun DiscardDraftDialog(photoCount: Int, onConfirm: () -> Unit, onCancel: () -> U
  */
 @Composable
 fun DraftNotSavedDialogs(onRetry: () -> Unit, onStay: () -> Unit, onLeave: () -> Unit) {
-  var confirming by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+  var confirming by remember { mutableStateOf(false) }
   if (confirming) {
     AlertDialog(
       onDismissRequest = { confirming = false },
@@ -66,7 +71,7 @@ fun DraftNotSavedDialogs(onRetry: () -> Unit, onStay: () -> Unit, onLeave: () ->
       TextButton(onClick = onRetry, modifier = Modifier.testTag("draft.retry")) { Text(stringResource(R.string.draft_save_retry)) }
     },
     dismissButton = {
-      androidx.compose.foundation.layout.Row {
+      Row {
         TextButton(onClick = { confirming = true }, modifier = Modifier.testTag("draft.leave")) { Text(stringResource(R.string.draft_save_leave)) }
         TextButton(onClick = onStay, modifier = Modifier.testTag("draft.stay")) { Text(stringResource(R.string.draft_save_stay)) }
       }
