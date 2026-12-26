@@ -115,6 +115,47 @@ export interface FlattenedDrawings {
  * Flatten drawing sets into a FeatureCollection plus the list of
  * set ids that should be filtered out of the MapLibre layers.
  */
+/** WCAG relative luminance of a `#rrggbb` colour; null when it is not one. */
+function hexLuminance(hex: string): number | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1]!, 16);
+  const lin = (v: number): number => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+/**
+ * The colour a drawing's text label is drawn in: the set's own colour,
+ * darkened until it reaches 4.5:1 against the white halo around the
+ * text. The palette's red, orange, amber, green, cyan, blue, violet
+ * and pink are 1.9 to 3.9:1 on white, so a label drawn in them was
+ * hard to read (#1550). Lines, fills and markers keep the true colour;
+ * only the words change, and the hue is kept.
+ */
+export function readableLabelColor(hex: string, minRatio = 4.5): string {
+  const lum = hexLuminance(hex);
+  if (lum === null) return hex;
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())!;
+  const n = parseInt(m[1]!, 16);
+  let r = (n >> 16) & 255;
+  let g = (n >> 8) & 255;
+  let b = n & 255;
+  const ratio = (): number => 1.05 / ((hexLuminance(toHex(r, g, b)) ?? 0) + 0.05);
+  for (let i = 0; i < 60 && ratio() < minRatio; i++) {
+    r = Math.round(r * 0.93);
+    g = Math.round(g * 0.93);
+    b = Math.round(b * 0.93);
+  }
+  return toHex(r, g, b);
+}
+
+function toHex(r: number, g: number, b: number): string {
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
 export function flattenDrawingSets(
   sets: DrawingSetForRender[],
 ): FlattenedDrawings {
@@ -128,6 +169,7 @@ export function flattenDrawingSets(
       const props = {
         setId: set.id,
         color,
+        textColor: readableLabelColor(color),
         kind: f.kind,
         label: f.label ?? '',
         strokeWidth: f.style?.strokeWidth ?? (f.kind === 'arrow' ? 4 : 3),
@@ -304,7 +346,7 @@ export function syncDrawings(
         'text-allow-overlap': true,
       },
       paint: {
-        'text-color': ['get', 'color'],
+        'text-color': ['coalesce', ['get', 'textColor'], ['get', 'color']],
         'text-halo-color': '#ffffff',
         'text-halo-width': 1.5,
       },

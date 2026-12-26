@@ -357,6 +357,13 @@ interface CustomMapsCtx {
   setPopupSuppressed: (mapWidgetId: string, on: boolean) => void;
 }
 
+/**
+ * Colour of a chart's axis titles. Recharts draws them in mid grey
+ * (#808080), which is 3.9:1 on a light dashboard, so they take the
+ * app's own muted text colour, the one the value labels already use.
+ */
+const CHART_AXIS_TITLE_FILL = 'hsl(var(--app-muted))';
+
 const CustomMapsContext = createContext<CustomMapsCtx | null>(null);
 
 /**
@@ -6396,21 +6403,48 @@ function ChartPlot({
             the circle. With the default margin the top and bottom
             ones were clipped by the plot edge, which reads as a
             rendering fault rather than a spacing one. */}
-        <Recharts.PieChart margin={{ top: 14, right: 4, bottom: 14, left: 4 }}>
+        <Recharts.PieChart margin={{ top: 14, right: 4, bottom: 14, left: 32 }}>
           <Recharts.Pie
             data={sliced}
             dataKey="value"
             nameKey="name"
-            cx="32%"
-            outerRadius="70%"
+            cx="36%"
+            outerRadius="58%"
             isAnimationActive={false}
             // Percent labels on the slices big enough to hold one, so
             // the chart still says something when the legend is
             // scrolled or the tile is narrow. Below 8% the label would
             // collide with its neighbours and is left to the tooltip.
-            label={(entry: { value?: number }) => {
-              const share = ((entry.value ?? 0) / total) * 100;
-              return share >= 8 ? `${Math.round(share)}%` : '';
+            // Drawn in the app's text colour rather than the slice's
+            // own: green and amber text on a light tile is 3.1 to 3.2:1.
+            label={(p: {
+              value?: number;
+              cx?: number;
+              cy?: number;
+              midAngle?: number;
+              outerRadius?: number;
+            }) => {
+              const share = ((p.value ?? 0) / total) * 100;
+              if (share < 8) return <g />;
+              const rad = Math.PI / 180;
+              const cx = p.cx ?? 0;
+              const cy = p.cy ?? 0;
+              const angle = (p.midAngle ?? 0) * rad;
+              const r = (p.outerRadius ?? 0) + 16;
+              const x = cx + r * Math.cos(-angle);
+              const y = cy + r * Math.sin(-angle);
+              return (
+                <text
+                  x={x}
+                  y={y}
+                  textAnchor={x > cx ? 'start' : 'end'}
+                  dominantBaseline="central"
+                  fontSize={12}
+                  style={{ fill: 'hsl(var(--app-ink))' }}
+                >
+                  {`${Math.round(share)}%`}
+                </text>
+              );
             }}
             labelLine={false}
             cursor={cursor}
@@ -6473,7 +6507,7 @@ function ChartPlot({
             dataKey="name"
             tick={{ fontSize: 11 }}
             {...(xLabel
-              ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11 } }
+              ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.YAxis
@@ -6481,7 +6515,7 @@ function ChartPlot({
             tickFormatter={fmt}
             tick={{ fontSize: 11 }}
             {...(yLabel
-              ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11 } }
+              ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.Tooltip />
@@ -6530,7 +6564,7 @@ function ChartPlot({
             tickFormatter={fmt}
             tick={{ fontSize: 11 }}
             {...(yLabel
-              ? { label: { value: yLabel, position: 'insideBottom', offset: -14, fontSize: 11 } }
+              ? { label: { value: yLabel, position: 'insideBottom', offset: -14, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.YAxis
@@ -6546,7 +6580,7 @@ function ChartPlot({
             interval={0}
             tick={{ fontSize: 11 }}
             {...(xLabel
-              ? { label: { value: xLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11 } }
+              ? { label: { value: xLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.Tooltip />
@@ -6598,7 +6632,7 @@ function ChartPlot({
           dataKey="name"
           tick={{ fontSize: 11 }}
           {...(xLabel
-            ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11 } }
+            ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
             : {})}
         />
         <Recharts.YAxis
@@ -6606,7 +6640,7 @@ function ChartPlot({
           tickFormatter={fmt}
           tick={{ fontSize: 11 }}
           {...(yLabel
-            ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11 } }
+            ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
             : {})}
         />
         <Recharts.Tooltip />
