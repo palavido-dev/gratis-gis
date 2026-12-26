@@ -189,7 +189,9 @@ fun VideoRecorderScreen(
   // Asked first: replacing the earlier clip (a full question), and deleting one.
   var askRetake by remember { mutableStateOf(false) }
   // A clip already stored on the record fills the question: it must be removed first, or the portal refuses the record.
-  val blocked = target.maxPhotos == 0
+  // Over the limit (a recovered or web-added clip made it so): nothing is deleted for the person, who removes one first.
+  val over = target.maxPhotos?.let { clips.size > it } == true
+  val blocked = target.maxPhotos == 0 || over
   var askDelete by remember { mutableStateOf<String?>(null) }
   val currentClips by rememberUpdatedState(clips)
   val previewView = remember {
@@ -362,7 +364,7 @@ fun VideoRecorderScreen(
         modifier = Modifier.fillMaxWidth().testTag("video.toggle"),
       ) { Text(stringResource(if (active != null) R.string.video_stop else if (full) R.string.video_retake else R.string.video_record)) }
     }
-    if (blocked) Text(stringResource(R.string.video_full_stored), modifier = Modifier.testTag("video.full"))
+    if (blocked) Text(stringResource(if (over) R.string.video_over_limit else R.string.video_full_stored), modifier = Modifier.testTag("video.full"))
     problem?.let { id ->
       val text = if (id == R.string.video_too_big) stringResource(id, VideoLimits.megabytes(tooBigAt)) else stringResource(id)
       Text(text, modifier = Modifier.testTag("video.problem"))

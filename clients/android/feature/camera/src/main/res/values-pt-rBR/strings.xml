@@ -44,8 +44,8 @@
     <string name="video_no_space">Não há espaço livre suficiente neste telefone para gravar um vídeo. Libere espaço e tente de novo.</string>
     <string name="video_unavailable">A câmera não está disponível para vídeo neste dispositivo.</string>
     <string name="video_save_failed">Não foi possível salvar o vídeo. Tente de novo.</string>
-    <string name="video_not_added">Não foi possível adicionar o vídeo. Grave novamente.</string>
     <string name="video_not_added">Não foi possível adicionar o vídeo. Grave-o de novo.</string>
+    <string name="video_over_limit">Esta pergunta já contém mais vídeos do que o permitido. Remova um antes de gravar outro.</string>
     <string name="video_too_big">O vídeo é maior que o permitido (%1$s) e não foi mantido.</string>
     <string name="video_retake">Gravar novamente</string>
     <string name="video_retake_title">Substituir o vídeo anterior?</string>
