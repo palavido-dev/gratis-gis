@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerRendererOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
@@ -2632,7 +2633,7 @@ function LayerListWidgetRender({ widget }: { widget: CustomWidget }) {
  * upstream renderer overrides our local style.
  */
 function LegendSwatch({ layer }: { layer: MapLayer }) {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   // A declared geometry beats the heuristic below. The style-branch
   // guess reaches for `polygon` first and every layer carries a full
   // polygon block whether or not it will ever draw one, so a point

@@ -3,9 +3,10 @@ import {
   DEFAULT_LAYER_ACCESS,
   DEFAULT_LAYER_INTERACTIONS,
   DEFAULT_LAYER_LABELS,
-  DEFAULT_LAYER_RENDERER,
   DEFAULT_LAYER_SEARCH,
   DEFAULT_LAYER_STYLE,
+  effectiveStyleAtZoom,
+  scaledStyleExpression,
   withMapDataDefaults,
   withMapLayerDefaults,
 } from './map';
@@ -21,10 +22,8 @@ const minimal = {
 };
 
 describe('withMapLayerDefaults', () => {
-  it('fills every block the readers rely on', () => {
+  it('fills the settings blocks the readers use without checking', () => {
     const out = withMapLayerDefaults(minimal) as Record<string, unknown>;
-    expect(out.style).toEqual(DEFAULT_LAYER_STYLE);
-    expect(out.renderer).toEqual(DEFAULT_LAYER_RENDERER);
     expect(out.interactions).toEqual(DEFAULT_LAYER_INTERACTIONS);
     expect(out.labels).toEqual(DEFAULT_LAYER_LABELS);
     expect(out.search).toEqual(DEFAULT_LAYER_SEARCH);
@@ -35,19 +34,22 @@ describe('withMapLayerDefaults', () => {
     expect(out.source).toEqual(minimal.source);
   });
 
+  it('never invents a style or a renderer: the phones read their absence as "plain palette"', () => {
+    const out = withMapLayerDefaults(minimal) as Record<string, unknown>;
+    expect('style' in out).toBe(false);
+    expect('renderer' in out).toBe(false);
+  });
+
   it('keeps what is there and tops up a partly filled settings block', () => {
     const out = withMapLayerDefaults({
       ...minimal,
       interactions: { editingEnabled: true },
       labels: { enabled: true, template: '{{name}}' },
-      renderer: { kind: 'unique-value', field: 'status' },
     }) as Record<string, any>;
     expect(out.interactions).toEqual({ ...DEFAULT_LAYER_INTERACTIONS, editingEnabled: true });
     expect(out.labels.enabled).toBe(true);
     expect(out.labels.template).toBe('{{name}}');
     expect(out.labels.size).toBe(DEFAULT_LAYER_LABELS.size);
-    // A present renderer is never mixed with the default one.
-    expect(out.renderer).toEqual({ kind: 'unique-value', field: 'status' });
   });
 
   it('leaves a legacy popup alone so the editor can still infer its mode', () => {
@@ -55,9 +57,10 @@ describe('withMapLayerDefaults', () => {
     expect((withMapLayerDefaults({ ...minimal, popup }) as any).popup).toEqual(popup);
   });
 
-  it('uses the name when a layer has no title, and the id when it has neither', () => {
+  it('uses the name when a layer has no title, and leaves the title absent otherwise', () => {
     expect((withMapLayerDefaults({ id: 'x', name: 'Roads' }) as any).title).toBe('Roads');
-    expect((withMapLayerDefaults({ id: 'x' }) as any).title).toBe('x');
+    // The phones fall back to the dataset's label when the title is missing.
+    expect('title' in (withMapLayerDefaults({ id: 'x' }) as object)).toBe(false);
     expect((withMapLayerDefaults({ id: 'x' }) as any).visible).toBe(true);
     expect((withMapLayerDefaults({ id: 'x' }) as any).opacity).toBe(1);
   });
@@ -86,5 +89,19 @@ describe('withMapDataDefaults', () => {
   it('leaves data with no layers array alone', () => {
     expect(withMapDataDefaults({ version: 1 })).toEqual({ version: 1 });
     expect(withMapDataDefaults(null)).toBeNull();
+  });
+});
+
+describe('style readers on a layer with no style', () => {
+  it('effectiveStyleAtZoom and scaledStyleExpression fall back to the default style', () => {
+    const layer = { ...minimal } as never;
+    expect(effectiveStyleAtZoom(layer, 5)).toEqual(DEFAULT_LAYER_STYLE);
+    const expr = scaledStyleExpression(layer, (st) => st.polygon.fillColor);
+    expect(expr).toBe(DEFAULT_LAYER_STYLE.polygon.fillColor);
+  });
+
+  it('fills a partial style per geometry', () => {
+    const layer = { ...minimal, style: { point: { color: '#ff0000' } } } as never;
+    expect(effectiveStyleAtZoom(layer, 5).line).toEqual(DEFAULT_LAYER_STYLE.line);
   });
 });
