@@ -359,7 +359,7 @@ class FieldApplication : Application() {
   /** The held account whose rescue file is being saved, so the Outbox can find its work with nobody signed in. */
   @Volatile var heldRescueScope: AccountScope? = null
 
-  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore) }
+  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore, pictures.keeper) }
   private val clearMutex = kotlinx.coroutines.sync.Mutex()
 
   /**

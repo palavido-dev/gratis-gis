@@ -166,7 +166,7 @@ struct RevokeClear {
     /// The app's per-collection locks, so a download still running cannot write an account's data back after the clear.
     let locks: CollectionLocks
 
-    private var removal: CollectionRemoval { CollectionRemoval(db: db, blobs: blobs, supportDir: supportDir) }
+    private var removal: CollectionRemoval { CollectionRemoval(db: db, blobs: blobs, supportDir: supportDir, pictures: FormPictures.shared.keeper) }
 
     /// Clear this account's downloaded layers, features, offline maps and cached collections. A collection with unsent
     /// work keeps only its description (so the work can still be read and later sent); its features and maps go too.

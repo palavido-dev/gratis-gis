@@ -49,6 +49,9 @@ final class FormPictures: @unchecked Sendable {
         memory.removeAllObjects()
     }
 
+    /// What a download and a removal call to keep a collection's pictures and let them go. It follows the signed-in account.
+    var keeper: PictureKeeper { current() }
+
     private func current() -> PictureCache { lock.lock(); defer { lock.unlock() }; return cache }
 
     /// The picture at `address`, no larger than `maxEdge` pixels on its long side, or nil when there is none to show.

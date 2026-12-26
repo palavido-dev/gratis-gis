@@ -93,6 +93,8 @@ final class OfflineDownloader {
     /// path changes when the app is updated.
     private let supportDir: URL
     private let clock: () -> Date
+    /// Keeps the pictures the collection's forms show; nil where the host has none. Never fails a download.
+    private let pictures: PictureKeeper?
 
     /// Page size for the keyset-paged full GeoJSON pull.
     static let fullPageLimit = 5_000
@@ -100,13 +102,14 @@ final class OfflineDownloader {
     init(api: DownloadAPI, db: FieldDatabase, supportDir: URL,
          schemaHash: @escaping (JSONValue) async throws -> String,
          deltaNext: @escaping (JSONValue) async throws -> JSONValue,
-         clock: @escaping () -> Date = Date.init) {
+         clock: @escaping () -> Date = Date.init, pictures: PictureKeeper? = nil) {
         self.api = api
         self.db = db
         self.supportDir = supportDir
         self.deltaNext = deltaNext
         self.schemaHash = schemaHash
         self.clock = clock
+        self.pictures = pictures
     }
 
     enum DownloadError: Error, LocalizedError {
@@ -226,6 +229,7 @@ final class OfflineDownloader {
         report { $0.phase = .forms }
         var formCount = 0
         var pickListIds: [String] = []
+        var pictureAddresses: [String] = []
         func addPickLists(_ ids: [String]) { for id in ids where !pickListIds.contains(id) { pickListIds.append(id) } }
         for layer in layersAfter { addPickLists(PickListRefs.fromFields(layer.fieldsJson)) }
         var formIds: [String] = []
@@ -238,6 +242,7 @@ final class OfflineDownloader {
                 try await db.upsert(FormRecord(id: formId, schemaJson: schema.jsonString,
                                                requiredEngineVersion: schema["requiredEngineVersion"]?.intValue, cachedAt: cachedAt))
                 addPickLists(PickListRefs.fromQuestions(schema["questions"]))
+                for a in PictureRefs.fromQuestions(schema["questions"]) where !pictureAddresses.contains(a) { pictureAddresses.append(a) }
                 formCount += 1
                 report { $0.forms = formCount }
             } catch {
@@ -265,6 +270,10 @@ final class OfflineDownloader {
         await DeviceRules.downloadLists(db: db, api: api, collectionId: collection.id, layers: layersAfter) { label in
             shortfall("rule lists \(label)")
         }
+
+        // The forms' pictures: bounded in time and number, and a picture that does not arrive is a later fetch, not a shortfall.
+        try Task.checkCancellation()
+        await pictures?.keep(collectionId: collection.id, addresses: pictureAddresses)
 
         // Prepared basemap packages: every ready area.
         report { $0.phase = .packages }
