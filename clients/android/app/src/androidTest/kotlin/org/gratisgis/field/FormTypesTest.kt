@@ -563,7 +563,9 @@ class FormTypesTest {
   /** A stored file for [question] of the feature being filled in, as the recorder or picker leaves one. */
   private fun addBlob(question: String, ext: String, mime: String, fileName: String): String = runBlocking(Dispatchers.IO) {
     val layer = app.db.layers().forCollection(collectionId).first { it.layerKey == "points" }
-    val draft = drafts().single()
+    // The draft this form is writing: the one holding what was typed. A form torn down at the end of the test before
+    // can still write its draft after the tables were cleared, and the collection id is the fixture's every time.
+    val draft = drafts().single { it.responseJson.contains("Mill Creek") }
     val target = PhotoTarget(collectionId, layer.dataLayerId, layer.layerKey, draft.id, question)
     val row = MediaSaver(app.blobStore).saveBytes(target, app.accountScope()!!, ByteArray(2048) { it.toByte() }, ext, mime, fileName)
     app.photoResults.add(question, row.id)
