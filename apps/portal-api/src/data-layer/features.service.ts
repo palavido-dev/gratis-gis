@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { cleanEntryProperties } from './entry-ids.js';
+import { MapAnswerError, cleanMapAnswers, mapQuestionTypes } from './map-answer-write.js';
 import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -302,6 +303,33 @@ export class DataLayerFeaturesService {
     @Optional() private readonly expressions?: ExpressionsService,
     @Optional() private readonly formPhotos?: DataLayerAttachmentsService,
   ) {}
+
+  /** The map questions (path, area, buffer, pick, route) of the forms linked to this layer, by question id. */
+  private async mapQuestionTypesFor(itemId: string, layerId: string) {
+    const forms = await this.prisma.item.findMany({
+      where: { type: 'form', deletedAt: null, data: { path: ['linkedLayerId'], equals: itemId } },
+      select: { data: true },
+      take: 20,
+    });
+    const own = forms
+      .map((f) => f.data as { linkedLayerKey?: unknown } | null)
+      .filter((d) => d !== null && (typeof d.linkedLayerKey !== 'string' || d.linkedLayerKey === layerId));
+    return mapQuestionTypes(own);
+  }
+
+  /** Server-owned map answer keys dropped, coordinates rounded, size budget kept (see map-answer-write.ts). */
+  private cleanMaps(
+    types: ReturnType<typeof mapQuestionTypes>,
+    props: Record<string, unknown> | undefined,
+    existing?: Record<string, unknown>,
+  ) {
+    try {
+      return cleanMapAnswers(types, props, existing);
+    } catch (e) {
+      if (e instanceof MapAnswerError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
 
   /**
    * Fire-and-forget bbox refresh after a feature mutation (#85).
@@ -1349,6 +1377,10 @@ export class DataLayerFeaturesService {
 
     // The field apps' entry ids never reach storage (and an entry file key is never a property).
     for (const f of inputs) f.properties = cleanEntryProperties(f.properties);
+    const mapTypes = await this.mapQuestionTypesFor(itemId, layerId);
+    if (mapTypes.size > 0) {
+      for (const f of inputs) f.properties = this.cleanMaps(mapTypes, f.properties);
+    }
 
     const principal = { sub: user.id, displayName: user.username ?? '' };
     // Schema check before anything is written, in 'create' mode so a
@@ -2124,6 +2156,7 @@ export class DataLayerFeaturesService {
       const cleaned = cleanEntryProperties(patch.properties);
       patch = cleaned === undefined ? { ...patch } : { ...patch, properties: cleaned };
     }
+    const mapTypes = patch.properties !== undefined ? await this.mapQuestionTypesFor(itemId, layerId) : new Map();
 
     const implicitBase = opts.baseObservationId === undefined;
     for (let attempt = 1; ; attempt += 1) {
@@ -2171,11 +2204,15 @@ export class DataLayerFeaturesService {
           : existing.geometry;
 
       const base = stripUnderscoreKeys(existing.properties);
+      const mapCleaned =
+        patch.properties !== undefined && mapTypes.size > 0
+          ? this.cleanMaps(mapTypes, patch.properties, base)
+          : patch.properties;
       const patchProps =
-        patch.properties !== undefined
+        mapCleaned !== undefined
           ? dropGpsReviewFieldsOnPeerRow(
               opts.ownRowOnlyFields,
-              patch.properties,
+              mapCleaned,
               existing.properties['_created_by'],
               user.id,
             )

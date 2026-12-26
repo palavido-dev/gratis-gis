@@ -40,6 +40,10 @@ export function responseValueToGeoJson(
 
 /** A one-line description of a path, area, buffer, route or picked feature, or null for any other answer. */
 export function mapAnswerPhrase(type: string, value: object): string | null {
+  // An older list of {lat, lng} points (before the shapes were fixed) reads the same way.
+  if (Array.isArray(value) && (type === 'geotrace' || type === 'geoshape')) {
+    return type === 'geotrace' ? `Path, ${value.length} points` : `Area, ${value.length} corners`;
+  }
   const v = value as Record<string, unknown>;
   if (type === 'geotrace' && v.type === 'LineString' && Array.isArray(v.coordinates)) {
     return `Path, ${v.coordinates.length} points`;
