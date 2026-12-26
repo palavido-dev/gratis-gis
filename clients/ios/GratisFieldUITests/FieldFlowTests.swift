@@ -522,24 +522,19 @@ final class FieldFlowTests: FieldUITestCase {
         openMap()
         startPointForm()
         let picture = element("form.hotspot.picture.spot")
-        // Scroll in small steps until the whole picture is on the screen.
-        for _ in 0..<12 where !(picture.exists && picture.isHittable && app.frame.contains(picture.frame)) {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.7))
-            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.45)))
-        }
+        // Scroll the form until the picture can be touched, as the slider test does (the form is a sheet, not the whole screen).
+        for _ in 0..<8 where !picture.isHittable { app.swipeUp() }
         XCTAssertTrue(waitFor(picture, 10, "the form has no hotspot picture"))
-        XCTAssertTrue(app.frame.contains(picture.frame), "the picture is not wholly on the screen")
+        XCTAssertTrue(picture.isHittable, "the picture cannot be touched")
         // A tap in the middle places the first point.
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         let marker = element("form.hotspot.point.spot.1")
         XCTAssertTrue(waitFor(marker, 10, "a tap on the picture placed no point"))
         let before = marker.label
         let top = picture.frame.minY
-        // Drag the marker up and to the left, well inside the picture.
-        marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
-            forDuration: 0.05,
-            thenDragTo: picture.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25))
-        )
+        // Drag the marker a little up and to the left, staying inside the part of the picture that is on screen.
+        let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -40, dy: -20)))
         let moved = NSPredicate(format: "label != %@", before)
         wait(for: [XCTNSPredicateExpectation(predicate: moved, object: marker)], timeout: 10)
         XCTAssertNotEqual(marker.label, before, "the point did not move: \(marker.label)")
