@@ -56,6 +56,7 @@ import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.camera.ClipResolver
 import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
@@ -439,6 +440,11 @@ class FormCaptureViewModel(
           app.photoResults.openRecord(it)
           // Which opening of the record this is, for a delayed save or close after the screen is gone.
           openedGeneration = app.photoResults.generation(it)
+          // A recording that ends while this form is open finds its entry by id, wherever the entry is by then.
+          app.photoResults.setResolver(it, openedGeneration, ClipResolver { t ->
+            val snap = _state.value.snapshot
+            LateClips.resolveKey(snap.response, snap.entryIds, t.questionKey, t.entryKeys)
+          })
         }
       _state.update { it.copy(attachments = heldAttachments) }
       photoWatch = viewModelScope.launch {

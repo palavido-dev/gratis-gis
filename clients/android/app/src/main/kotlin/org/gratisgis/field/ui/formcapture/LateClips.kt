@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.feature.camera.AudioLateSink
+import org.gratisgis.field.feature.camera.ClipPath
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.EntryIds
@@ -33,6 +34,11 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
 
   /** What became of one clip. Only [Nowhere] removes the file: an error, or a signed-out owner, never does. */
   private enum class Placed { Added, Nowhere, Keep }
+
+  /** The clip's entry was removed from the form that is open for its record: nothing keeps the file. */
+  override suspend fun discard(blobId: String) {
+    withContext(Dispatchers.IO) { app.blobStore.delete(blobId) }
+  }
 
   override suspend fun add(target: PhotoTarget, blobId: String): Boolean = withContext(Dispatchers.IO) {
     lock.withLock {
@@ -131,27 +137,47 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
       if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) {
         return withClip(answers, target, blobId)?.let { ClipResult.Put(it) } ?: ClipResult.Gone
       }
-      if (storedIds.isEmpty()) return ClipResult.Unproven
-      val steps = ResponsePath.parse(target.questionKey) ?: return ClipResult.Gone
+      return when (val at = resolveKey(answers, storedIds, target.questionKey, target.entryKeys)) {
+        ClipPath.Gone -> ClipResult.Gone
+        ClipPath.Unproven -> ClipResult.Unproven
+        is ClipPath.At -> {
+          val now = at.questionKey
+          val have = AnswerCodec.toBlobIds(ResponsePath.get(answers, now))
+          if (blobId in have) return ClipResult.Put(answers)
+          val next = ResponsePath.set(answers, now, AnswerCodec.fromBlobIds(have + blobId))
+          if (blobId in AnswerCodec.toBlobIds(ResponsePath.get(next, now))) ClipResult.Put(next) else ClipResult.Gone
+        }
+      }
+    }
+
+    /**
+     * Where the question at [questionKey] is in [answers] now, finding each entry on its path by the id it had when the
+     * recording began ([entryKeys]) in [storedIds]. Nothing to find (no entry on the path, or a recording made without
+     * ids) keeps the key. No ids stored, or ids that do not match the entries there are: [ClipPath.Unproven]. The id
+     * missing from the stored list: its entry was removed, [ClipPath.Gone].
+     */
+    internal fun resolveKey(
+      answers: JsonObject, storedIds: Map<String, List<String>>, questionKey: String, entryKeys: Map<String, String>,
+    ): ClipPath {
+      if (!questionKey.contains('[') || entryKeys.isEmpty()) return ClipPath.At(questionKey)
+      if (storedIds.isEmpty()) return ClipPath.Unproven
+      val steps = ResponsePath.parse(questionKey) ?: return ClipPath.Gone
       var then = ""   // the path as it was when the recording began
-      var now = ""    // the same path in the stored answers
+      var now = ""    // the same path in the answers now
       for (step in steps) {
         val index = step.index
         if (index == null) { now += step.id; continue }
         val group = "$then${step.id}"
-        val id = target.entryKeys[group] ?: return ClipResult.Unproven
+        val id = entryKeys[group] ?: return ClipPath.Unproven
         val here = "$now${step.id}"
-        val list = storedIds[here] ?: return ClipResult.Gone
+        val list = storedIds[here] ?: return ClipPath.Gone
         // Ids that do not match the entries there are cannot be trusted to name one.
-        if (list.size != ResponsePath.entryCount(answers, here)) return ClipResult.Unproven
-        val at = list.indexOf(id).takeIf { it >= 0 } ?: return ClipResult.Gone
+        if (list.size != ResponsePath.entryCount(answers, here)) return ClipPath.Unproven
+        val at = list.indexOf(id).takeIf { it >= 0 } ?: return ClipPath.Gone
         then = "$group[$index]."
         now = "$here[$at]."
       }
-      val have = AnswerCodec.toBlobIds(ResponsePath.get(answers, now))
-      if (blobId in have) return ClipResult.Put(answers)
-      val next = ResponsePath.set(answers, now, AnswerCodec.fromBlobIds(have + blobId))
-      return if (blobId in AnswerCodec.toBlobIds(ResponsePath.get(next, now))) ClipResult.Put(next) else ClipResult.Gone
+      return ClipPath.At(now)
     }
 
     /** The id of the entry on each group of [path] in [ids], by group path: what a target remembers. */

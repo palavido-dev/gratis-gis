@@ -223,6 +223,9 @@ private val FILE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd
  */
 fun interface AudioLateSink {
   suspend fun add(target: PhotoTarget, blobId: String): Boolean
+
+  /** The clip's entry was removed from the open form of its record: the file goes (it is not kept anywhere). */
+  suspend fun discard(blobId: String) {}
 }
 
 /** How long a clip waits for its record's closing form to finish its last write. */
@@ -240,7 +243,16 @@ object AudioDelivery {
   ): Boolean {
     val deadline = System.currentTimeMillis() + waitMs
     while (true) {
-      if (results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)) return true
+      // The open form says where the question is now: an entry before its own may have been removed since the recording began.
+      when (val path = results.resolve(target)) {
+        ClipPath.Gone -> {
+          late.discard(blobId)
+          return false
+        }
+        // Nothing is decided about an entry that cannot be told apart from another one: the file stays and the person is told.
+        ClipPath.Unproven -> return false
+        is ClipPath.At -> if (results.addIfOpen(shot, target.recordKey, path.questionKey, blobId)) return true
+      }
       // Nobody has the record open: its stored draft or kept edit takes the clip.
       val opening = results.openGeneration(target.recordKey) ?: break
       // An open form gave up on this clip and is closing: it finishes its last write first, so that write cannot undo
@@ -251,7 +263,7 @@ object AudioDelivery {
     if (!late.add(target, blobId)) return false
     // The record's form may have been reopened (and read its stored state) while the clip was being written there:
     // it takes the clip too. The same id twice is a no-op.
-    results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)
+    (results.resolve(target) as? ClipPath.At)?.let { results.addIfOpen(shot, target.recordKey, it.questionKey, blobId) }
     return true
   }
 }

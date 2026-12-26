@@ -264,7 +264,14 @@ class FeatureEditViewModel(
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, ids(back?.get("attachments")))
       // From now this record's form is the one photos are added to.
       openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
-        .also { app.photoResults.openRecord(it) }
+        .also {
+          app.photoResults.openRecord(it)
+          // A recording that ends while this form is open finds its entry by id, wherever the entry is by then.
+          app.photoResults.setResolver(it, app.photoResults.generation(it), org.gratisgis.field.feature.camera.ClipResolver { t ->
+            val snap = _state.value.snapshot
+            org.gratisgis.field.ui.formcapture.LateClips.resolveKey(snap.response, snap.entryIds, t.questionKey, t.entryKeys)
+          })
+        }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
           if (closed) return@collect

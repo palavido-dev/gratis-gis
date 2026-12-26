@@ -50,8 +50,8 @@ class LateClipsTest {
     me = checkNotNull(app.accountScope())
   }
 
-  private fun target(globalId: String, question: String = "voice", counts: Map<String, Int> = emptyMap()) =
-    PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryCounts = counts)
+  private fun target(globalId: String, question: String = "voice", counts: Map<String, Int> = emptyMap(), keys: Map<String, String> = emptyMap()) =
+    PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryCounts = counts, entryKeys = keys)
 
   private fun clip(target: PhotoTarget, owner: AccountScope = me): BlobEntity = runBlocking(Dispatchers.IO) {
     MediaSaver(app.blobStore).saveBytes(target, owner, byteArrayOf(1, 2, 3), "m4a", "audio/mp4", "clip.m4a")
@@ -187,5 +187,65 @@ class LateClipsTest {
     EditDrafts.keep(app.db, key, null)
     EditDrafts.settle()
     assertEquals(EditDrafts.Update.Missing, EditDrafts.update(app.db, key) { it })
+  }
+
+  @Test
+  fun aClipForAnEntryGoesIntoItsStoredDraftByIdWhereverTheEntryIsNow() = runBlocking(Dispatchers.IO) {
+    // Entry "b" is the first one now: the entry before it was removed and another added since the recording began.
+    app.db.drafts().upsert(draft("rec-5", """{"visits":[{"note":"two"},{"note":"new"}],"_entryIds":{"visits":["b","n"]}}"""))
+    val t = target("rec-5", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val row = clip(t)
+    assertTrue(late.add(t, row.id))
+    val saved = Json.parseToJsonElement(checkNotNull(app.db.drafts().get("rec-5")).responseJson).jsonObject
+    val visits = saved["visits"]!!.jsonArray
+    assertEquals(listOf(row.id), visits[0].jsonObject["voice"]?.jsonArray?.map { (it as JsonPrimitive).content })
+    assertNull("not the entry that has that position now", visits[1].jsonObject["voice"])
+    assertNotNull("the ids stay with the answers", saved["_entryIds"])
+  }
+
+  @Test
+  fun aClipForAnEntryRemovedFromItsStoredDraftIsRemoved() = runBlocking(Dispatchers.IO) {
+    app.db.drafts().upsert(draft("rec-6", """{"visits":[{"note":"a"},{"note":"new"}],"_entryIds":{"visits":["a","n"]}}"""))
+    val t = target("rec-6", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertNull("its entry is gone, so the file is too", app.db.blobs().get(row.id))
+  }
+
+  @Test
+  fun aClipForAnEntryOfADraftSavedWithoutIdsKeepsTheFileAndTheDraft() = runBlocking(Dispatchers.IO) {
+    val text = """{"visits":[{"note":"a"},{"note":"b"}]}"""
+    app.db.drafts().upsert(draft("rec-7", text))
+    val t = target("rec-7", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertNotNull("the entry cannot be proven, so the file stays", app.db.blobs().get(row.id))
+    assertEquals(text, checkNotNull(app.db.drafts().get("rec-7")).responseJson)
+  }
+
+  @Test
+  fun aClipForAnEntryGoesIntoItsKeptEditByIdAndWithoutIdsTheFileStays() = runBlocking(Dispatchers.IO) {
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-10")
+    val key = EditDrafts.key(me, ref)
+    EditDrafts.keep(app.db, key, EditDrafts.Draft(
+      """{"answers":{"visits":[{"note":"two"},{"note":"new"}]},"entryIds":{"visits":["b","n"]},"photos":{},"attachments":[]}""", "base", JsonObject(emptyMap())))
+    EditDrafts.settle()
+    val t = target("feat-10", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val row = clip(t)
+    assertTrue(late.add(t, row.id))
+    val kept = (EditDrafts.find(app.db, key) as EditDrafts.Found.Readable).draft
+    val answers = Json.parseToJsonElement(kept.edit).jsonObject["answers"]!!.jsonObject
+    assertEquals(listOf(row.id), answers["visits"]!!.jsonArray[0].jsonObject["voice"]?.jsonArray?.map { (it as JsonPrimitive).content })
+    // The same edit kept before ids were stored: nothing is guessed, the edit is untouched and the file stays.
+    val older = ref.copy(globalId = "feat-11")
+    val olderKey = EditDrafts.key(me, older)
+    val olderText = """{"answers":{"visits":[{"note":"a"},{"note":"b"}]},"photos":{},"attachments":[]}"""
+    EditDrafts.keep(app.db, olderKey, EditDrafts.Draft(olderText, "base", JsonObject(emptyMap())))
+    EditDrafts.settle()
+    val t2 = target("feat-11", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val row2 = clip(t2)
+    assertFalse(late.add(t2, row2.id))
+    assertNotNull(app.db.blobs().get(row2.id))
+    assertEquals(olderText, (EditDrafts.find(app.db, olderKey) as EditDrafts.Found.Readable).draft.edit)
   }
 }

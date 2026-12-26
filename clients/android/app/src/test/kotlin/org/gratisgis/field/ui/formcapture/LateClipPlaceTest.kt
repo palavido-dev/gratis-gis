@@ -4,6 +4,7 @@ package org.gratisgis.field.ui.formcapture
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import org.gratisgis.field.feature.camera.ClipPath
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -75,5 +76,15 @@ class LateClipPlaceTest {
     val r = LateClips.place(answers("""{"a":"x"}"""), emptyMap(), target("memo", emptyMap()), "clip")
     r as LateClips.ClipResult.Put
     assertEquals(listOf("clip"), clips(r.answers, "memo"))
+  }
+
+  @Test
+  fun anOpenFormFindsTheQuestionWhereItsEntryIsNow() {
+    val now = answers("""{"visits":[{"note":"two"},{"note":"new"}]}""")
+    val ids = mapOf("visits" to listOf("b", "n"))
+    assertEquals(ClipPath.At("visits[0].memo"), LateClips.resolveKey(now, ids, "visits[1].memo", mapOf("visits" to "b")))
+    assertEquals(ClipPath.Gone, LateClips.resolveKey(now, ids, "visits[1].memo", mapOf("visits" to "zzz")))
+    assertEquals(ClipPath.Unproven, LateClips.resolveKey(now, emptyMap(), "visits[1].memo", mapOf("visits" to "b")))
+    assertEquals(ClipPath.At("memo"), LateClips.resolveKey(now, emptyMap(), "memo", emptyMap()))
   }
 }
