@@ -17,6 +17,8 @@ struct EditDraft: Equatable {
     /// The stable id of each entry of each repeating group in `answers` (see `EntryIds`), kept beside the answers. Empty
     /// for an edit kept before ids were stored.
     var entryIds: [String: [String]] = [:]
+    /// The family token of `entryIds` (see `EntryIds.newLineage`), or nil for an edit kept before it was stored.
+    var entryLineage: String? = nil
 
     /// What reading a record's kept edit came to.
     enum Read: Equatable {
@@ -37,13 +39,14 @@ struct EditDraft: Equatable {
             "base": base.map { JSONValue.string($0) } ?? JSONValue.null,
             "schemaHash": schemaHash.map { JSONValue.string($0) } ?? JSONValue.null,
             "entryIds": EntryIds.toJSON(entryIds),
+            "entryIdsLineage": entryLineage.map { JSONValue.string($0) } ?? JSONValue.null,
         ]).jsonString
     }
 
     static func decode(_ text: String?) -> EditDraft? {
         guard let text, let v = JSONValue.parse(text), let answers = v["answers"]?.objectValue, let original = v["original"]?.objectValue else { return nil }
         return EditDraft(answers: answers, original: original, base: v["base"]?.stringValue, schemaHash: v["schemaHash"]?.stringValue,
-                         entryIds: EntryIds.fromJSON(v["entryIds"]))
+                         entryIds: EntryIds.fromJSON(v["entryIds"]), entryLineage: EntryIds.lineage(v["entryIdsLineage"]))
     }
 
     /// The kept edit under [key]: none, one that can be used, or a row that is there but cannot be read. A database that

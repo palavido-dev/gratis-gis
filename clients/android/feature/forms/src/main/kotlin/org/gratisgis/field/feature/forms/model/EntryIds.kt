@@ -20,15 +20,38 @@ object EntryIds {
   /** Where a draft row keeps them, beside the answers. Leading underscore: never an answer. */
   const val KEY = "_entryIds"
 
+  /** Where a draft row keeps the lineage token of its ids (see [newLineage]). */
+  const val LINEAGE_KEY = "_entryIdsLineage"
+
   fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(12)
+
+  /**
+   * A token for one family of ids. A form that opens with no usable stored ids makes its own ids and a new token; ids read
+   * from storage bring their token with them. A recording keeps the token it started under, so it can tell whether the
+   * ids of the form it ends in are the ones it knew: only then can "its id is not there" mean the entry was removed.
+   */
+  fun newLineage(): String = newId()
 
   /** The ids of an answers object stamped by [stamp]; empty when there are none or they cannot be read. */
   fun read(response: JsonObject): Map<String, List<String>> = fromJson(response[KEY])
 
-  fun strip(response: JsonObject): JsonObject = if (KEY in response) JsonObject(response - KEY) else response
+  /** The lineage token stamped beside the ids, or null. */
+  fun readLineage(response: JsonObject): String? = lineageOf(response[LINEAGE_KEY])
 
-  fun stamp(response: JsonObject, ids: Map<String, List<String>>): JsonObject =
-    if (ids.isEmpty()) strip(response) else JsonObject(response + (KEY to toJson(ids)))
+  fun lineageOf(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+
+  fun strip(response: JsonObject): JsonObject =
+    if (KEY in response || LINEAGE_KEY in response) JsonObject(response - KEY - LINEAGE_KEY) else response
+
+  fun stamp(response: JsonObject, ids: Map<String, List<String>>, lineage: String = ""): JsonObject =
+    if (ids.isEmpty()) {
+      strip(response)
+    } else {
+      val out = LinkedHashMap<String, JsonElement>(strip(response))
+      out[KEY] = toJson(ids)
+      if (lineage.isNotEmpty()) out[LINEAGE_KEY] = JsonPrimitive(lineage)
+      JsonObject(out)
+    }
 
   fun toJson(ids: Map<String, List<String>>): JsonObject =
     JsonObject(ids.filterValues { it.isNotEmpty() }.mapValues { (_, v) -> JsonArray(v.map { JsonPrimitive(it) }) })

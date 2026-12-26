@@ -70,13 +70,26 @@ enum LateClips {
         }
     }
 
-    /// Where a clip goes in the form that is open now. An entry may count as gone only when this opening's ids were read
-    /// from storage (the lineage the recording's ids came from). Ids made at this opening prove nothing about an entry an
-    /// earlier opening knew, so then the clip goes in by position only when no entry was added or removed since this
-    /// opening and each group has the number of entries it had when the recording began; otherwise it is `unproven` and
-    /// the file stays.
-    static func placeInOpen(_ snap: FormSnapshot, path: String, counts: [String: Int], entryKeys: [String: String], blobId: String) -> ClipResult {
-        if !path.contains("[") || entryKeys.isEmpty || snap.idsFromStorage {
+    /// Where a clip goes in stored answers (a draft or a kept edit). Only ids of the recording's own family (the same
+    /// lineage token) can say its entry was removed. No ids, or ids of another family (an older draft, or one stored by
+    /// another opening), prove nothing: `unproven`, and the file stays.
+    static func placeStored(_ answers: JSONObject, storedIds: [String: [String]], storedLineage: String?, lineage: String?, path: String,
+                            counts: [String: Int], entryKeys: [String: String], blobId: String) -> ClipResult {
+        if !path.contains("[") || entryKeys.isEmpty {
+            return place(answers, storedIds: storedIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
+        }
+        guard let lineage, lineage == storedLineage else { return .unproven }
+        return place(answers, storedIds: storedIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
+    }
+
+    /// Where a clip goes in the form that is open now. When this form's ids are of the recording's own family (the same
+    /// lineage token: the same opening, or an opening that read that opening's stored ids) the entry is found by id, and
+    /// only then can it be gone. Ids of another family prove nothing about an entry the recording knew, so the clip goes
+    /// in by position only when no entry was added or removed in this opening and each group has the number of entries
+    /// it had when the recording began; otherwise it is `unproven` and the file stays.
+    static func placeInOpen(_ snap: FormSnapshot, path: String, counts: [String: Int], entryKeys: [String: String], lineage: String?,
+                            blobId: String) -> ClipResult {
+        if !path.contains("[") || entryKeys.isEmpty || (lineage != nil && lineage == snap.entryLineage) {
             return place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
         }
         if snap.entriesChanged || counts.isEmpty { return .unproven }

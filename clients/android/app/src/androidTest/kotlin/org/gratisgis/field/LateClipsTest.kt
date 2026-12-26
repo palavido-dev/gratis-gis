@@ -50,8 +50,10 @@ class LateClipsTest {
     me = checkNotNull(app.accountScope())
   }
 
-  private fun target(globalId: String, question: String = "voice", counts: Map<String, Int> = emptyMap(), keys: Map<String, String> = emptyMap()) =
-    PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryCounts = counts, entryKeys = keys)
+  private fun target(
+    globalId: String, question: String = "voice", counts: Map<String, Int> = emptyMap(), keys: Map<String, String> = emptyMap(),
+    lineage: String? = if (keys.isEmpty()) null else "L",
+  ) = PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryCounts = counts, entryKeys = keys, entryLineage = lineage)
 
   private fun clip(target: PhotoTarget, owner: AccountScope = me): BlobEntity = runBlocking(Dispatchers.IO) {
     MediaSaver(app.blobStore).saveBytes(target, owner, byteArrayOf(1, 2, 3), "m4a", "audio/mp4", "clip.m4a")
@@ -192,7 +194,7 @@ class LateClipsTest {
   @Test
   fun aClipForAnEntryGoesIntoItsStoredDraftByIdWhereverTheEntryIsNow() = runBlocking(Dispatchers.IO) {
     // Entry "b" is the first one now: the entry before it was removed and another added since the recording began.
-    app.db.drafts().upsert(draft("rec-5", """{"visits":[{"note":"two"},{"note":"new"}],"_entryIds":{"visits":["b","n"]}}"""))
+    app.db.drafts().upsert(draft("rec-5", """{"visits":[{"note":"two"},{"note":"new"}],"_entryIds":{"visits":["b","n"]},"_entryIdsLineage":"L"}"""))
     val t = target("rec-5", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertTrue(late.add(t, row.id))
@@ -205,7 +207,7 @@ class LateClipsTest {
 
   @Test
   fun aClipForAnEntryRemovedFromItsStoredDraftIsRemoved() = runBlocking(Dispatchers.IO) {
-    app.db.drafts().upsert(draft("rec-6", """{"visits":[{"note":"a"},{"note":"new"}],"_entryIds":{"visits":["a","n"]}}"""))
+    app.db.drafts().upsert(draft("rec-6", """{"visits":[{"note":"a"},{"note":"new"}],"_entryIds":{"visits":["a","n"]},"_entryIdsLineage":"L"}"""))
     val t = target("rec-6", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertFalse(late.add(t, row.id))
@@ -228,7 +230,7 @@ class LateClipsTest {
     val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-10")
     val key = EditDrafts.key(me, ref)
     EditDrafts.keep(app.db, key, EditDrafts.Draft(
-      """{"answers":{"visits":[{"note":"two"},{"note":"new"}]},"entryIds":{"visits":["b","n"]},"photos":{},"attachments":[]}""", "base", JsonObject(emptyMap())))
+      """{"answers":{"visits":[{"note":"two"},{"note":"new"}]},"entryIds":{"visits":["b","n"]},"entryIdsLineage":"L","photos":{},"attachments":[]}""", "base", JsonObject(emptyMap())))
     EditDrafts.settle()
     val t = target("feat-10", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
     val row = clip(t)
@@ -247,5 +249,17 @@ class LateClipsTest {
     assertFalse(late.add(t2, row2.id))
     assertNotNull(app.db.blobs().get(row2.id))
     assertEquals(olderText, (EditDrafts.find(app.db, olderKey) as EditDrafts.Found.Readable).draft.edit)
+  }
+
+  @Test
+  fun aClipForADraftStoredByAnotherOpeningKeepsTheFileAndTheDraft() = runBlocking(Dispatchers.IO) {
+    // The recording began under family "L"; the draft holds the ids another opening made ("OTHER"), and "b" is not among them.
+    val text = """{"visits":[{"note":"a"},{"note":"b"}],"_entryIds":{"visits":["y1","y2"]},"_entryIdsLineage":"OTHER"}"""
+    app.db.drafts().upsert(draft("rec-8", text))
+    val t = target("rec-8", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertNotNull("its entry may well be there: the file is kept", app.db.blobs().get(row.id))
+    assertEquals(text, checkNotNull(app.db.drafts().get("rec-8")).responseJson)
   }
 }

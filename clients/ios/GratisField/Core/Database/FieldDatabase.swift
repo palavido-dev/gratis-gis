@@ -384,7 +384,8 @@ final class FieldDatabase {
     /// Put a clip's id into the stored draft (a new record) or kept edit (an edit) of its record, in ONE write, so it cannot
     /// race another writer. A database error is thrown: the caller keeps the file then. Android `LateClips`.
     func addClipToStored(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
-                         path: String, counts: [String: Int], entryKeys: [String: String] = [:], blobId: String) async throws -> ClipPlace {
+                         path: String, counts: [String: Int], entryKeys: [String: String] = [:], lineage: String? = nil,
+                         blobId: String) async throws -> ClipPlace {
         try await queue.write { db in
             let now = QueueDrain.stamp(Date())
             if var draft = try DraftRecord.fetchOne(db, key: globalId), scope.ownsDraft(draft), draft.collectionId == collectionId,
@@ -392,7 +393,8 @@ final class FieldDatabase {
                 guard case .object(let answers)? = JSONValue.parse(draft.responseJson) else { return .keep }
                 // The stored ids of the entries ride beside the answers; a draft kept before they were stored has none.
                 let next: JSONObject
-                switch LateClips.place(answers, storedIds: EntryIds.read(answers), path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
+                switch LateClips.placeStored(answers, storedIds: EntryIds.read(answers), storedLineage: EntryIds.readLineage(answers), lineage: lineage,
+                                             path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
                 case .gone: return .nowhere
                 case .unproven: return .keep
                 case .put(let placed): next = placed
@@ -407,7 +409,8 @@ final class FieldDatabase {
                 // A kept edit that cannot be read is not proof the record is gone: the clip stays, the row is untouched.
                 guard var kept = EditDraft.decode(row.schemaJson) else { return .keep }
                 let next: JSONObject
-                switch LateClips.place(kept.answers, storedIds: kept.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
+                switch LateClips.placeStored(kept.answers, storedIds: kept.entryIds, storedLineage: kept.entryLineage, lineage: lineage,
+                                             path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
                 case .gone: return .nowhere
                 case .unproven: return .keep
                 case .put(let placed): next = placed

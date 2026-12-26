@@ -121,11 +121,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// The same, for a form that is still loading: it is waited for (a few seconds at most).
-    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:]) async -> LateTake {
+    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:],
+                               lineage: String? = nil) async -> LateTake {
         var waited = 0
         while isOpen, !controller.ready, waited < 200 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
         if isOpen, !controller.ready { return .notReady }
-        switch offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys) {
+        switch offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys, lineage: lineage) {
         case .taken: return .taken
         // The entry cannot be told apart from another one: nothing is decided, the file stays.
         case .unproven: return isOpen ? .notReady : .closed
@@ -149,22 +150,24 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// A recording of this record that finished while the form was reopened: it goes into the open form, never the stored
     /// draft behind it, where this form's next save would overwrite it. False when the form is closed or the entry the
     /// clip was recorded for is no longer the same one.
-    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:]) -> Bool {
-        offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys) == .taken
+    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:],
+                      lineage: String? = nil) -> Bool {
+        offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys, lineage: lineage) == .taken
     }
 
-    private func offerLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String]) -> Offer {
+    private func offerLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String],
+                               lineage: String?) -> Offer {
         guard isOpen, controller.ready else { return .refused }
         let snap = controller.snapshot
         // The open form knows its entries' ids, so the entry is found wherever it is now.
-        switch LateClips.placeInOpen(snap, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
+        switch LateClips.placeInOpen(snap, path: path, counts: counts, entryKeys: entryKeys, lineage: lineage, blobId: blobId) {
         case .gone: return .refused
         case .unproven: return .unproven
         case .put(let placed):
             // The question's path where the entry is NOW: the same as `path` unless an entry before it was removed.
             var target = path
-            // Only ids read from storage move the question: ids made at this opening leave it where it was.
-            if snap.idsFromStorage, case .at(let now) = LateClips.resolve(snap.response, storedIds: snap.entryIds, path: path, entryKeys: entryKeys) { target = now }
+            // Only ids of the recording's own family move the question: another family's leave it where it was.
+            if let lineage, lineage == snap.entryLineage, case .at(let now) = LateClips.resolve(snap.response, storedIds: snap.entryIds, path: path, entryKeys: entryKeys) { target = now }
             let ids = AnswerCodec.toBlobIds(ResponsePath.get(placed, target))
             controller.setBlobs(target, ids: ids.contains(blobId) ? ids : ids + [blobId], facts: facts.map { [blobId: $0] } ?? [:])
             return .taken
@@ -254,7 +257,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         saved.removeValue(forKey: ClassPreset.key)
         // The ids of the entries the draft held ride beside its answers, never in them.
         let savedEntryIds = own != nil ? EntryIds.read(saved) : [:]
+        let savedLineage = own != nil ? EntryIds.readLineage(saved) : nil
         saved.removeValue(forKey: EntryIds.key)
+        saved.removeValue(forKey: EntryIds.lineageKey)
         setup.classPreset = setup.editing == nil ? preset : nil
         // It starts the styling field as an ordinary answer, editable when the question is. A question hidden now may
         // show later, so it is seeded wherever the form has it; a field the form lacks is filled when the record is saved.
@@ -354,7 +359,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
         await controller.open(openAnswers ?? SchemaDrift.strip(saved), entryIds: resumed?.entryIds ?? savedEntryIds,
-                              requiredEngineVersion: requiredVersion)
+                              lineage: resumed != nil ? resumed?.entryLineage : savedLineage, requiredEngineVersion: requiredVersion)
         if setup.editing == nil {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
             model.watch()
@@ -576,7 +581,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private func persistEdit() async {
         guard !closed, !saving, !draftUnreadable, controller.ready, let editing = setup.editing, controller.touched else { return }
         let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId,
-                              schemaHash: draftHash ?? setup.layer.schemaHash, entryIds: controller.snapshot.entryIds)
+                              schemaHash: draftHash ?? setup.layer.schemaHash, entryIds: controller.snapshot.entryIds,
+                              entryLineage: controller.snapshot.entryLineage)
         try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
     }
 
@@ -611,7 +617,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let row = DraftRecord(
             id: setup.featureId, collectionId: setup.collection.id, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
             layerKey: setup.layer.layerKey, dataLayerId: setup.layer.dataLayerId,
-            responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash), entryIds: snap.entryIds)).jsonString,
+            responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash), entryIds: snap.entryIds, lineage: snap.entryLineage)).jsonString,
             updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
             geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
         do { try await db.saveDraft(row); return true } catch { message = error.localizedDescription; return false }
@@ -650,11 +656,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     func clearLeaveFailed() { leaveFailed = false }
 
     /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
-    private func withParent(_ response: JSONObject, entryIds: [String: [String]]) -> JSONObject {
+    private func withParent(_ response: JSONObject, entryIds: [String: [String]], lineage: String) -> JSONObject {
         var out = response
         if let parent = setup.relatedTo { out[RelatedParent.key] = parent.json }
         if let preset = setup.classPreset { out[ClassPreset.key] = preset.json }
-        return EntryIds.stamp(out, entryIds)
+        return EntryIds.stamp(out, entryIds, lineage: lineage)
     }
 
     /// The wording of a question's kind that `ClassPreset.typed` reads a value by.

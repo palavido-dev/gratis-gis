@@ -121,7 +121,8 @@ struct QuestionBody: View {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
                                        fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,
                                        response: { controller.snapshot.response },
-                                       entryIds: { controller.snapshot.entryIds }) { ids, facts in
+                                       entryIds: { controller.snapshot.entryIds },
+                                       entryLineage: { controller.snapshot.entryLineage }) { ids, facts in
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             } else {

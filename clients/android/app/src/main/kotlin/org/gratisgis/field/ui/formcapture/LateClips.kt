@@ -82,7 +82,7 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
     }
     val answers = Json.parseToJsonElement(draft.responseJson) as? JsonObject ?: return@withTransaction EditDrafts.Update.Unreadable
     // The stored ids of the entries ride beside the answers; a draft kept before they were stored has none.
-    val next = when (val r = place(answers, EntryIds.read(answers), target, blobId)) {
+    val next = when (val r = place(answers, EntryIds.read(answers), EntryIds.readLineage(answers), target, blobId)) {
       is ClipResult.Put -> r.answers
       ClipResult.Gone -> return@withTransaction EditDrafts.Update.Refused
       ClipResult.Unproven -> return@withTransaction EditDrafts.Update.Unreadable
@@ -99,7 +99,7 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
       val answers = edit["answers"] as? JsonObject ?: JsonObject(emptyMap())
       val next: JsonObject = if (target.questionKey.contains('[')) {
         // An entry's files are named by the entry's own answer.
-        val changed = when (val r = place(answers, EntryIds.fromJson(edit["entryIds"]), target, blobId)) {
+        val changed = when (val r = place(answers, EntryIds.fromJson(edit["entryIds"]), EntryIds.lineageOf(edit["entryIdsLineage"]), target, blobId)) {
           is ClipResult.Put -> r.answers
           ClipResult.Gone -> return@update null
           // The entry cannot be proven: the file stays and the person is told (the caller keeps it on an error).
@@ -129,15 +129,21 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
 
     /**
      * Put [blobId] into stored [answers] for [target]. A question inside an entry is found by the entry's id in
-     * [storedIds] (the ids stored beside the answers), wherever the entry is now. When the stored answers have no ids
-     * the entry cannot be told from another one, so nothing is guessed: [ClipResult.Unproven], and the file stays. When
-     * the ids are there and the entry's is not, the entry was removed: [ClipResult.Gone]. A target made without ids
+     * [storedIds] (the ids stored beside the answers), wherever the entry is now, when they are of the recording's own
+     * family ([storedLineage] is the target's). When the stored answers have no ids, or ids of another family, the entry
+     * cannot be told from another one, so nothing is guessed: [ClipResult.Unproven], and the file stays. When the ids
+     * are of the same family and the entry's is not there, the entry was removed: [ClipResult.Gone]. A target made without ids
      * (only a test or an older build makes one) falls back to the count rule of [withClip].
      */
-    internal fun place(answers: JsonObject, storedIds: Map<String, List<String>>, target: PhotoTarget, blobId: String): ClipResult {
+    internal fun place(
+      answers: JsonObject, storedIds: Map<String, List<String>>, storedLineage: String?, target: PhotoTarget, blobId: String,
+    ): ClipResult {
       if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) {
         return withClip(answers, target, blobId)?.let { ClipResult.Put(it) } ?: ClipResult.Gone
       }
+      // Only ids of the same family as the recording's can say its entry was removed. Others (an older draft, or one stored
+      // by another opening) prove nothing: the file stays.
+      if (target.entryLineage == null || target.entryLineage != storedLineage) return ClipResult.Unproven
       return when (val at = resolveKey(answers, storedIds, target.questionKey, target.entryKeys)) {
         ClipPath.Gone -> ClipResult.Gone
         ClipPath.Unproven -> ClipResult.Unproven
@@ -152,15 +158,18 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
     }
 
     /**
-     * Where [target]'s question is in the form that is open now. An entry may count as gone only when this opening's ids
-     * were read from storage (the lineage the recording's ids came from). Ids made at this opening prove nothing about
-     * an entry an earlier opening knew, so then the clip goes in by position only when no entry was added or removed
-     * since this opening and each group has the number of entries it had when the recording began; otherwise it is
-     * [ClipPath.Unproven] and the file stays. A target made without ids keeps its key.
+     * Where [target]'s question is in the form that is open now. When this form's ids are of the recording's own family
+     * (the same lineage token: the same opening, or an opening that read that opening's stored ids) the entry is found
+     * by id, and only then can it be gone. Ids of another family prove nothing about an entry the recording knew, so the
+     * clip goes in by position only when no entry was added or removed in this opening and each group has the number of
+     * entries it had when the recording began; otherwise it is [ClipPath.Unproven] and the file stays. A target made
+     * without ids keeps its key.
      */
     internal fun resolveOpen(snap: FormSnapshot, target: PhotoTarget): ClipPath {
       if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) return ClipPath.At(target.questionKey)
-      if (snap.idsFromStorage) return resolveKey(snap.response, snap.entryIds, target.questionKey, target.entryKeys)
+      if (target.entryLineage != null && target.entryLineage == snap.entryLineage) {
+        return resolveKey(snap.response, snap.entryIds, target.questionKey, target.entryKeys)
+      }
       if (snap.entriesChanged || target.entryCounts.isEmpty()) return ClipPath.Unproven
       val same = target.entryCounts.all { (group, count) -> ResponsePath.entryCount(snap.response, group) == count }
       return if (same) ClipPath.At(target.questionKey) else ClipPath.Unproven

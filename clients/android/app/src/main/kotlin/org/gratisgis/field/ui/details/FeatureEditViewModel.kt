@@ -242,7 +242,7 @@ class FeatureEditViewModel(
       publishStored()
       // The ids of the entries the kept edit had, so a recording that ends later still finds its entry; an edit kept before
       // they were stored gets them as it opens.
-      val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back?.get("entryIds"))) else first
+      val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back?.get("entryIds")), EntryIds.lineageOf(back?.get("entryIdsLineage"))) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
@@ -446,6 +446,7 @@ class FeatureEditViewModel(
     return buildJsonObject {
       put("answers", _state.value.snapshot.response)
       put("entryIds", EntryIds.toJson(_state.value.snapshot.entryIds))
+      put("entryIdsLineage", JsonPrimitive(_state.value.snapshot.entryLineage))
       put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
       put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
     }.toString()
@@ -568,6 +569,7 @@ class FeatureEditViewModel(
     maxPhotos = photoRoom(questionKey),
     entryCounts = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
     entryKeys = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
+    entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )
 
   /** Where a recording goes if it finishes after this form has closed (see [org.gratisgis.field.ui.formcapture.LateClips]). */

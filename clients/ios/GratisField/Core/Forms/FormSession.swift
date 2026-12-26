@@ -13,10 +13,9 @@ struct FormSnapshot: Equatable {
     /// A stable id for each entry of each repeating group, by group path (see `EntryIds`). Never part of `response`:
     /// nothing the engine, a check, a comparison or a send reads contains them.
     var entryIds: [String: [String]] = [:]
-    /// True when `entryIds` were read from the phone's storage at open (a draft's or a kept edit's), so a recording that
-    /// began in an earlier opening can find its entry by them. False when they were made at this opening: they are no proof
-    /// about an entry that an earlier opening knew.
-    var idsFromStorage = false
+    /// The token of the family these `entryIds` belong to (see `EntryIds.newLineage`). A form that opens with no usable
+    /// stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
+    var entryLineage = ""
     /// An entry was added or removed since this opening.
     var entriesChanged = false
 }
@@ -110,8 +109,13 @@ final class FormSession {
 
     /// Start from `initial` (a restored draft, a record being edited, or empty). A file of an entry that a waiting write
     /// of the record names (a placeholder) opens as the plain id of the file on the phone, as a draft's does.
-    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:]) async throws -> FormSnapshot {
-        try await refresh(FormSnapshot(response: PendingFiles.toIds(initial), entryIds: entryIds, idsFromStorage: !entryIds.isEmpty))
+    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], lineage: String? = nil) async throws -> FormSnapshot {
+        let response = PendingFiles.toIds(initial)
+        // Stored ids keep their token only if they are all still good: when opening has to replace a missing, empty or
+        // repeated id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
+        var family = EntryIds.newLineage()
+        if let lineage, !entryIds.isEmpty, self.entryIds(for: response, given: entryIds) == entryIds { family = lineage }
+        return try await refresh(FormSnapshot(response: response, entryIds: entryIds, entryLineage: family))
     }
 
     /// The ids of the entries of every repeating group in `response`, fitted to the entries there are: an id that is text

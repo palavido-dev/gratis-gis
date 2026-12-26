@@ -116,16 +116,45 @@ class EntryIdsTest {
   }
 
   @Test
-  fun theSnapshotSaysWhereItsIdsCameFromAndWhetherEntriesChanged() = runTest {
+  fun aFreshOpeningMakesANewFamilyAndStoredIdsKeepTheirs() = runTest {
     val s = FormSession(schema, PassEngine())
-    val fresh = s.open(entries("one"))
-    assertFalse("made at this opening", fresh.idsFromStorage)
-    val stored = s.open(entries("one"), mapOf("visits" to listOf("a")))
-    assertTrue("read from storage", stored.idsFromStorage)
-    assertFalse(stored.entriesChanged)
-    assertTrue(s.addEntry(stored, "visits").entriesChanged)
-    assertTrue(s.removeEntry(stored, "visits", 0).entriesChanged)
-    // Typing is not a change of entries.
-    assertFalse(s.set(stored, "visits[0].note", JsonPrimitive("x")).entriesChanged)
+    val a = s.open(entries("one"))
+    val b = s.open(entries("one"))
+    assertTrue(a.entryLineage.isNotEmpty())
+    assertNotEquals("every fresh opening is its own family", a.entryLineage, b.entryLineage)
+    val stored = s.open(entries("one", "two"), mapOf("visits" to listOf("a", "b")), "fam")
+    assertEquals("fam", stored.entryLineage)
+    // The family survives every change of the form, adding and removing included.
+    assertEquals("fam", s.addEntry(stored, "visits").entryLineage)
+    assertEquals("fam", s.removeEntry(stored, "visits", 0).entryLineage)
+    assertEquals("fam", s.set(stored, "visits[0].note", JsonPrimitive("x")).entryLineage)
+  }
+
+  @Test
+  fun storedIdsThatCannotBeTrustedMakeANewFamily() = runTest {
+    val s = FormSession(schema, PassEngine())
+    // An id missing for an entry, a repeated id, an empty one, and ids for entries that are not there.
+    for (bad in listOf(
+      mapOf("visits" to listOf("a")),
+      mapOf("visits" to listOf("a", "a")),
+      mapOf("visits" to listOf("a", "")),
+      mapOf("visits" to listOf("a", "b", "c")),
+      mapOf("visits" to listOf("a", "b"), "visits[5].parts" to listOf("z")),
+    )) {
+      assertNotEquals("fam", s.open(entries("one", "two"), bad, "fam").entryLineage)
+    }
+    // No stored family, or no stored ids, is not a family either.
+    assertNotEquals("fam", s.open(entries("one"), emptyMap(), "fam").entryLineage)
+    assertNotEquals("", s.open(entries("one"), mapOf("visits" to listOf("a")), null).entryLineage)
+  }
+
+  @Test
+  fun theFamilyIsStampedBesideTheIdsAndStrippedWithThem() {
+    val answers = entries("one")
+    val stamped = EntryIds.stamp(answers, mapOf("visits" to listOf("a")), "fam")
+    assertEquals("fam", EntryIds.readLineage(stamped))
+    assertEquals(mapOf("visits" to listOf("a")), EntryIds.read(stamped))
+    assertEquals(answers, EntryIds.strip(stamped))
+    assertEquals(null, EntryIds.readLineage(answers))
   }
 }

@@ -48,13 +48,13 @@ final class FormController: ObservableObject {
     }
 
     /// Start from `initial` (a restored draft, an existing record's answers, or empty).
-    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], requiredEngineVersion: Int? = nil) async {
+    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], lineage: String? = nil, requiredEngineVersion: Int? = nil) async {
         if let message = await session.engineGate(requiredVersion: requiredEngineVersion) {
             blocked = message
             return
         }
         do {
-            snapshot = try await session.open(initial, entryIds: entryIds)
+            snapshot = try await session.open(initial, entryIds: entryIds, lineage: lineage)
             statesAtOpen = snapshot.states
             ready = true
         } catch {

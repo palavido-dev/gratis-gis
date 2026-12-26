@@ -185,15 +185,15 @@ final class EntryIdsTests: XCTestCase {
                     updatedAt: "2026-12-26T10:00:00Z", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil)
     }
 
-    private func put(_ db: FieldDatabase, keys: [String: String]) async throws -> FieldDatabase.ClipPlace {
+    private func put(_ db: FieldDatabase, keys: [String: String], lineage: String? = "L") async throws -> FieldDatabase.ClipPlace {
         try await db.addClipToStored(scope: scope, collectionId: "c", dataLayerId: "dl", layerKey: "pts", globalId: "g1",
-                                     path: "visits[1].memo", counts: ["visits": 2], entryKeys: keys, blobId: "clip")
+                                     path: "visits[1].memo", counts: ["visits": 2], entryKeys: keys, lineage: lineage, blobId: "clip")
     }
 
     func testAStoredDraftTakesTheClipIntoItsEntryByIdAndKeepsTheIds() async throws {
         let db = try FieldDatabase()
         // Entry "b" is the first one now: the entry before it was removed and another added since the recording began.
-        let stored = EntryIds.stamp(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ["visits": ["b", "n"]])
+        let stored = EntryIds.stamp(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ["visits": ["b", "n"]], lineage: "L")
         try await db.saveDraft(draft(stored))
         let placed = try await put(db, keys: ["visits": "b"])
         XCTAssertEqual(placed, .added)
@@ -213,9 +213,20 @@ final class EntryIdsTests: XCTestCase {
         XCTAssertEqual(row?.responseJson, JSONValue.parse(text)?.jsonString)
     }
 
+    func testAStoredDraftOfAnotherOpeningKeepsTheFileAndIsNotChanged() async throws {
+        let db = try FieldDatabase()
+        // The recording began under family "L"; the draft holds ids another opening made, and "b" is not among them.
+        let text = EntryIds.stamp(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ["visits": ["y1", "y2"]], lineage: "OTHER")
+        try await db.saveDraft(draft(text))
+        let placed = try await put(db, keys: ["visits": "b"])
+        XCTAssertEqual(placed, .keep)
+        let row = try await db.draft(id: "g1")
+        XCTAssertEqual(row?.responseJson, JSONValue.object(text).jsonString)
+    }
+
     func testAStoredDraftWhoseEntryWasRemovedHasNowhereToPutIt() async throws {
         let db = try FieldDatabase()
-        try await db.saveDraft(draft(EntryIds.stamp(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ["visits": ["a", "n"]])))
+        try await db.saveDraft(draft(EntryIds.stamp(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ["visits": ["a", "n"]], lineage: "L")))
         let placed = try await put(db, keys: ["visits": "b"])
         XCTAssertEqual(placed, .nowhere)
     }
@@ -224,7 +235,7 @@ final class EntryIdsTests: XCTestCase {
         let db = try FieldDatabase()
         let editKey = EditDraft.key(scope: scope, collectionId: "c", dataLayerId: "dl", layerKey: "pts", globalId: "g1")
         var kept = EditDraft(answers: obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), original: [:], base: "o1", schemaHash: "h",
-                             entryIds: ["visits": ["b", "n"]])
+                             entryIds: ["visits": ["b", "n"]], entryLineage: "L")
         try await db.upsert(FormRecord(id: editKey, schemaJson: kept.json, requiredEngineVersion: nil, cachedAt: "t"))
         let placed = try await put(db, keys: ["visits": "b"])
         XCTAssertEqual(placed, .added)
@@ -233,6 +244,7 @@ final class EntryIdsTests: XCTestCase {
         XCTAssertEqual(now.entryIds, ["visits": ["b", "n"]])
         // The same edit kept before ids were stored: the entry cannot be proven.
         kept.entryIds = [:]
+        kept.entryLineage = nil
         try await db.upsert(FormRecord(id: editKey, schemaJson: kept.json, requiredEngineVersion: nil, cachedAt: "t"))
         let again = try await put(db, keys: ["visits": "b"])
         XCTAssertEqual(again, .keep)
@@ -240,61 +252,111 @@ final class EntryIdsTests: XCTestCase {
 
     // MARK: a form opened again
 
-    func testTheSnapshotSaysWhereItsIdsCameFromAndWhetherEntriesChanged() async throws {
+    func testAFreshOpeningMakesANewFamilyAndStoredIdsKeepTheirs() async throws {
         let s = try session()
-        let fresh = try await s.open(entries("one"))
-        XCTAssertFalse(fresh.idsFromStorage, "made at this opening")
-        let stored = try await s.open(entries("one"), entryIds: ["visits": ["a"]])
-        XCTAssertTrue(stored.idsFromStorage)
-        XCTAssertFalse(stored.entriesChanged)
+        let a = try await s.open(entries("one"))
+        let b = try await s.open(entries("one"))
+        XCTAssertFalse(a.entryLineage.isEmpty)
+        XCTAssertNotEqual(a.entryLineage, b.entryLineage, "every fresh opening is its own family")
+        let stored = try await s.open(entries("one", "two"), entryIds: ["visits": ["a", "b"]], lineage: "fam")
+        XCTAssertEqual(stored.entryLineage, "fam")
+        // The family survives every change of the form, adding and removing included.
         let added = try await s.addEntry(stored, groupPath: "visits")
+        XCTAssertEqual(added.entryLineage, "fam")
         XCTAssertTrue(added.entriesChanged)
         let removed = try await s.removeEntry(stored, groupPath: "visits", index: 0)
+        XCTAssertEqual(removed.entryLineage, "fam")
         XCTAssertTrue(removed.entriesChanged)
         let typed = try await s.set(stored, path: "visits[0].note", value: .string("x"))
+        XCTAssertEqual(typed.entryLineage, "fam")
         XCTAssertFalse(typed.entriesChanged, "typing is not a change of entries")
     }
 
-    private func snap(_ answers: JSONObject, ids: [String: [String]], fromStorage: Bool, changed: Bool = false) -> FormSnapshot {
+    func testStoredIdsThatCannotBeTrustedMakeANewFamily() async throws {
+        let s = try session()
+        // An id missing for an entry, a repeated id, an empty one, ids for entries that are not there, and a group that is not.
+        let bad: [[String: [String]]] = [
+            ["visits": ["a"]], ["visits": ["a", "a"]], ["visits": ["a", ""]], ["visits": ["a", "b", "c"]],
+            ["visits": ["a", "b"], "visits[5].parts": ["z"]],
+        ]
+        for ids in bad {
+            let opened = try await s.open(entries("one", "two"), entryIds: ids, lineage: "fam")
+            XCTAssertNotEqual(opened.entryLineage, "fam", "\(ids)")
+        }
+        let none = try await s.open(entries("one"), entryIds: [:], lineage: "fam")
+        XCTAssertNotEqual(none.entryLineage, "fam")
+        let unnamed = try await s.open(entries("one"), entryIds: ["visits": ["a"]], lineage: nil)
+        XCTAssertFalse(unnamed.entryLineage.isEmpty)
+    }
+
+    func testTheFamilyIsStampedBesideTheIdsAndStrippedWithThem() {
+        let answers = entries("one")
+        let stamped = EntryIds.stamp(answers, ["visits": ["a"]], lineage: "fam")
+        XCTAssertEqual(EntryIds.readLineage(stamped), "fam")
+        XCTAssertEqual(EntryIds.read(stamped), ["visits": ["a"]])
+        XCTAssertEqual(EntryIds.strip(stamped), answers)
+        XCTAssertNil(EntryIds.readLineage(answers))
+        let kept = EditDraft(answers: answers, original: [:], base: "o", schemaHash: "h", entryIds: ["visits": ["a"]], entryLineage: "fam")
+        XCTAssertEqual(EditDraft.decode(kept.json)?.entryLineage, "fam")
+    }
+
+    private func snap(_ answers: JSONObject, ids: [String: [String]], lineage: String, changed: Bool = false) -> FormSnapshot {
         var s = FormSnapshot()
         s.response = answers
         s.entryIds = ids
-        s.idsFromStorage = fromStorage
+        s.entryLineage = lineage
         s.entriesChanged = changed
         return s
     }
 
-    func testAFormWithStoredIdsCallsAMissingEntryGoneAndFindsAMovedOne() {
-        let gone = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["a", "n"]], fromStorage: true)
-        XCTAssertEqual(LateClips.placeInOpen(gone, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .gone)
-        let moved = snap(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ids: ["visits": ["b", "n"]], fromStorage: true)
-        guard case .put(let next) = LateClips.placeInOpen(moved, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip")
-        else { return XCTFail("expected put") }
+    private func open(_ s: FormSnapshot, _ counts: [String: Int], key: String = "b", lineage: String? = "L") -> LateClips.ClipResult {
+        LateClips.placeInOpen(s, path: "visits[1].memo", counts: counts, entryKeys: ["visits": key], lineage: lineage, blobId: "clip")
+    }
+
+    func testInTheOwnFamilyAnEntryIsFoundByIdAndOnlyThereCanItBeGone() {
+        let gone = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["a", "n"]], lineage: "L")
+        XCTAssertEqual(open(gone, ["visits": 2]), .gone)
+        let moved = snap(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ids: ["visits": ["b", "n"]], lineage: "L")
+        guard case .put(let next) = open(moved, ["visits": 2]) else { return XCTFail("expected put") }
         XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].memo")), ["clip"])
     }
 
-    func testAFormWhoseIdsWereJustMadeNeverCallsAnEntryGone() {
-        // The edit was never changed, so nothing was stored: the reopened form's ids are new and "b" is not among them.
-        let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["x", "y"]], fromStorage: false)
-        guard case .put(let next) = LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip")
-        else { return XCTFail("the entry is still there, so it goes in by position") }
-        XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[1].memo")), ["clip"])
+    func testRemovingAnEarlierEntryAndAddingOneInTheSameOpeningStillFindsTheEntry() {
+        // Same opening: an entry was removed and another added, so the count is the same, and the ids still tell them apart.
+        let s = snap(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ids: ["visits": ["b", "n"]], lineage: "L", changed: true)
+        guard case .put(let next) = open(s, ["visits": 2]) else { return XCTFail("expected put") }
+        XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].memo")), ["clip"])
+        XCTAssertTrue(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[1].memo")).isEmpty)
     }
 
-    func testAFormWhoseIdsWereJustMadeKeepsTheFileWhenTheCountDiffersOrAnEntryWasAddedAndRemoved() {
-        let fewer = snap(obj(#"{"visits":[{"note":"a"}]}"#), ids: ["visits": ["x"]], fromStorage: false)
-        XCTAssertEqual(LateClips.placeInOpen(fewer, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+    func testAnotherFamilyNeverCallsAnEntryGoneAndPlacesByPositionOnlyWhenNothingMoved() {
+        // The edit was never changed, so nothing was stored: the reopened form's ids are another family's.
+        let same = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["x", "y"]], lineage: "M")
+        guard case .put(let next) = open(same, ["visits": 2]) else { return XCTFail("the entry is still there, so it goes in by position") }
+        XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[1].memo")), ["clip"])
+        let fewer = snap(obj(#"{"visits":[{"note":"a"}]}"#), ids: ["visits": ["x"]], lineage: "M")
+        XCTAssertEqual(open(fewer, ["visits": 2]), .unproven)
         // One entry removed and another added in this opening: the count is the same again, and that proves nothing.
-        let swapped = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["x", "z"]], fromStorage: false, changed: true)
-        XCTAssertEqual(LateClips.placeInOpen(swapped, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+        let swapped = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["x", "z"]], lineage: "M", changed: true)
+        XCTAssertEqual(open(swapped, ["visits": 2]), .unproven)
         // A recording with ids but no counts cannot be checked by position.
-        let plain = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["x", "y"]], fromStorage: false)
-        XCTAssertEqual(LateClips.placeInOpen(plain, path: "visits[1].memo", counts: [:], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+        XCTAssertEqual(open(same, [:]), .unproven)
+    }
+
+    func testThreeOpeningsNeverDeleteAClipWhoseEntryIsStillThere() {
+        // A: the recording began under family "A" in entry "b". B stored its own ids ("B"). C read B's. Entry 2 is still there.
+        let c = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["y1", "y2"]], lineage: "B")
+        guard case .put = open(c, ["visits": 2], lineage: "A") else { return XCTFail("kept in place") }
+        // With the form closed, the draft holds B's ids: the file is kept, not deleted.
+        let stored = obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#)
+        XCTAssertEqual(LateClips.placeStored(stored, storedIds: ["visits": ["y1", "y2"]], storedLineage: "B", lineage: "A", path: "visits[1].memo",
+                                             counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
     }
 
     func testARecordingMadeWithoutIdsKeepsTheCountRuleInTheOpenForm() {
-        let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: [:], fromStorage: false)
-        guard case .put = LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], blobId: "clip") else { return XCTFail("expected put") }
-        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 3], entryKeys: [:], blobId: "clip"), .gone)
+        let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: [:], lineage: "")
+        guard case .put = LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], lineage: nil, blobId: "clip")
+        else { return XCTFail("expected put") }
+        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 3], entryKeys: [:], lineage: nil, blobId: "clip"), .gone)
     }
 }

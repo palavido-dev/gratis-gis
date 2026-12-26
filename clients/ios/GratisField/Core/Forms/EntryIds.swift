@@ -13,21 +13,39 @@ enum EntryIds {
     /// Where a draft row keeps them, beside the answers. Leading underscore: never an answer.
     static let key = "_entryIds"
 
+    /// Where a draft row keeps the lineage token of its ids (see `newLineage`).
+    static let lineageKey = "_entryIdsLineage"
+
     static func newId() -> String { String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12)) }
+
+    /// A token for one family of ids. A form that opens with no usable stored ids makes its own ids and a new token; ids
+    /// read from storage bring their token with them. A recording keeps the token it started under, so it can tell whether
+    /// the ids of the form it ends in are the ones it knew: only then can "its id is not there" mean the entry was removed.
+    static func newLineage() -> String { newId() }
 
     /// The ids of an answers object stamped by `stamp`; empty when there are none or they cannot be read.
     static func read(_ response: JSONObject) -> [String: [String]] { fromJSON(response[key]) }
 
+    /// The lineage token stamped beside the ids, or nil.
+    static func readLineage(_ response: JSONObject) -> String? { lineage(response[lineageKey]) }
+
+    static func lineage(_ value: JSONValue?) -> String? {
+        guard let text = value?.stringValue, !text.isEmpty else { return nil }
+        return text
+    }
+
     static func strip(_ response: JSONObject) -> JSONObject {
         var out = response
         out.removeValue(forKey: key)
+        out.removeValue(forKey: lineageKey)
         return out
     }
 
-    static func stamp(_ response: JSONObject, _ ids: [String: [String]]) -> JSONObject {
+    static func stamp(_ response: JSONObject, _ ids: [String: [String]], lineage: String = "") -> JSONObject {
         if ids.values.allSatisfy({ $0.isEmpty }) { return strip(response) }
-        var out = response
+        var out = strip(response)
         out[key] = toJSON(ids)
+        if !lineage.isEmpty { out[lineageKey] = .string(lineage) }
         return out
     }
 

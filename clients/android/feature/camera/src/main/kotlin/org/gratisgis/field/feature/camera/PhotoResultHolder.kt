@@ -289,6 +289,11 @@ data class PhotoTarget(
    * made (see `EntryIds`). A late clip finds its entry again by id, wherever the entry is by then.
    */
   val entryKeys: Map<String, String> = emptyMap(),
+  /**
+   * The lineage token of the entry ids [entryKeys] came from (see `EntryIds.newLineage`). A form or stored draft whose ids
+   * have the same token can say the entry was removed; one with another token, or none, can not.
+   */
+  val entryLineage: String? = null,
 ) {
   /** Names the record the photo is for, to tell its form from another record's that shares the question. */
   val recordKey: String get() = recordKey(collectionId, dataLayerId, layerKey, globalId)

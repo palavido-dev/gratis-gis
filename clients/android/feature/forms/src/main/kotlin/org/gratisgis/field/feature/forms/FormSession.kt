@@ -32,11 +32,10 @@ data class FormSnapshot(
    */
   val entryIds: Map<String, List<String>> = emptyMap(),
   /**
-   * True when [entryIds] were read from the phone's storage at open (a draft's or a kept edit's), so a recording that
-   * began in an earlier opening can find its entry by them. False when they were made at this opening: they are no
-   * proof about an entry that an earlier opening knew.
+   * The token of the family these [entryIds] belong to (see [EntryIds.newLineage]). A form that opens with no usable
+   * stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
    */
-  val idsFromStorage: Boolean = false,
+  val entryLineage: String = "",
   /** An entry was added or removed since this opening. */
   val entriesChanged: Boolean = false,
 )
@@ -158,8 +157,13 @@ class FormSession(
    * Start from [initial] (a restored draft, a record being edited, or empty). A file of an entry that a waiting write
    * names with a placeholder is the plain id of the file on the phone here, so it shows and can be removed.
    */
-  suspend fun open(initial: JsonObject, entryIds: Map<String, List<String>> = emptyMap()): FormSnapshot =
-    refresh(FormSnapshot(response = PendingFiles.toIds(initial), entryIds = entryIds, idsFromStorage = entryIds.isNotEmpty()))
+  suspend fun open(initial: JsonObject, entryIds: Map<String, List<String>> = emptyMap(), lineage: String? = null): FormSnapshot {
+    val response = PendingFiles.toIds(initial)
+    // Stored ids keep their token only if they are all still good: when opening has to replace a missing, empty or repeated
+    // id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
+    val kept = lineage?.takeIf { entryIds.isNotEmpty() && entryIdsFor(response, entryIds) == entryIds }
+    return refresh(FormSnapshot(response = response, entryIds = entryIds, entryLineage = kept ?: EntryIds.newLineage()))
+  }
 
   /**
    * The ids of the entries of every repeating group in [response], fitted to the entries there are: an id that is text and
