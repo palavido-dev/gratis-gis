@@ -108,6 +108,8 @@ class OfflineDownloader(
   private val db: FieldDatabase,
   private val engine: FieldEngine,
   private val packageDir: File,
+  /** Keeps the pictures the collection's forms show; null where the host has none. A failure here never fails a download. */
+  private val pictures: PictureKeeper? = null,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -409,6 +411,7 @@ class OfflineDownloader(
     var formCount = 0
     // The pick lists the forms need, from the layers' fields and from hand-built forms.
     val pickListIds = linkedSetOf<String>()
+    val pictureAddresses = linkedSetOf<String>()
     for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
     for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
       try {
@@ -423,6 +426,7 @@ class OfflineDownloader(
           ),
         )
         pickListIds += PickListRefs.fromQuestions(schema["questions"])
+        pictureAddresses += PictureRefs.fromQuestions(schema["questions"])
         formCount += 1
         report(progress.copy(forms = formCount))
       } catch (t: Throwable) {
@@ -450,6 +454,16 @@ class OfflineDownloader(
     }
     fetchRuleLists(layersAfter, shortfalls)
     report(progress.copy(shortfalls = shortfalls.toList()))
+    // The forms' pictures last: they are bounded in time and number, and a picture that does not arrive is a later fetch,
+    // not a shortfall.
+    val collectionId = layersAfter.firstOrNull()?.collectionId
+    if (pictures != null) {
+      try {
+        pictures.keep(collectionId, pictureAddresses.toList())
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+      }
+    }
   }
 
   /**

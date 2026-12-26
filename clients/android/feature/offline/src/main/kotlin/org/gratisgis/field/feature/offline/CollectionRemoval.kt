@@ -48,7 +48,12 @@ private class RowBeingSent : RuntimeException()
  * photos), so [preview] exists for the confirmation to say how much, and
  * [remove] refuses while a drain is sending one of its rows or photos.
  */
-class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobStore) {
+class CollectionRemoval(
+  private val db: FieldDatabase,
+  private val blobs: BlobStore,
+  /** The pictures the collection's forms showed; they go with it unless another downloaded collection lists them. */
+  private val pictures: org.gratisgis.field.feature.sync.PictureKeeper? = null,
+) {
 
   suspend fun preview(scope: AccountScope, collectionId: String): RemovalPreview = withContext(Dispatchers.IO) { snapshot(scope, collectionId) }
 
@@ -170,6 +175,11 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
       if (db.layers().holders(l.dataLayerId, l.layerKey) == 0) db.forms().deleteWithPrefix(org.gratisgis.field.feature.sync.RuleLists.prefix(l.dataLayerId, l.layerKey))
     }
     db.collections().delete(collectionId)
+    // Its pictures, after the rows: a failure leaves a picture behind, which the next sign-out or a later download clears.
+    try {
+      pictures?.forget(collectionId)
+    } catch (_: Exception) {
+    }
     // The person's own pick lists that only this collection named go with it. A sweep that cannot read what the person
     // still holds deletes nothing and leaves a list behind, which does no harm.
     org.gratisgis.field.feature.sync.PickListRefs.dropUnused(db, scope, pickLists)

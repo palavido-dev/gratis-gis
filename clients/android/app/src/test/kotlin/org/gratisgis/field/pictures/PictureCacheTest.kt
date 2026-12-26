@@ -159,4 +159,134 @@ class PictureCacheTest {
     assertArrayEquals(byteArrayOf(1), c.bytes("https://images.example/a.png"))
     assertFalse(File(tmp.root, "pics").exists())
   }
+
+  // ---- a downloaded collection's pictures ----
+
+  private val a = "https://images.example/a.png"
+  private val b = "https://images.example/b.png"
+  private val c2 = "https://images.example/c.png"
+  private fun kept(c: PictureCache, name: String) = File(File(c.accountDir("u1|portal"), "kept"), PictureCache.hash(name))
+  private fun lazy(c: PictureCache, name: String) = File(File(c.accountDir("u1|portal"), "lazy"), PictureCache.hash(name))
+  private fun indexFile(c: PictureCache) = File(c.accountDir("u1|portal"), "kept-index.json")
+
+  @Test
+  fun aPictureTwoCollectionsShareStaysUntilTheLastOneGoes() = runTest {
+    val c = cache()
+    c.keep("col1", listOf(a, b))
+    c.keep("col2", listOf(b, c2))
+    assertTrue(kept(c, a).isFile && kept(c, b).isFile && kept(c, c2).isFile)
+    c.forget("col1")
+    assertFalse("only col1 wanted it", kept(c, a).isFile)
+    assertTrue("col2 still lists it", kept(c, b).isFile)
+    assertTrue(kept(c, c2).isFile)
+    c.forget("col2")
+    assertFalse(kept(c, b).isFile || kept(c, c2).isFile)
+  }
+
+  @Test
+  fun twoDownloadsAtOnceBothKeepTheirEntries() = runTest {
+    val c = cache()
+    kotlinx.coroutines.coroutineScope {
+      val one = kotlinx.coroutines.async { c.keep("col1", listOf(a)) }
+      val two = kotlinx.coroutines.async { c.keep("col2", listOf(b)) }
+      one.await()
+      two.await()
+    }
+    val text = indexFile(c).readText()
+    assertTrue("both entries: $text", text.contains("col1") && text.contains("col2"))
+    assertTrue(kept(c, a).isFile && kept(c, b).isFile)
+  }
+
+  @Test
+  fun theEntryIsWrittenBeforeItsPicturesArrive() = runTest {
+    lateinit var c: PictureCache
+    var listedWhileFetching = false
+    c = PictureCache(
+      root = File(tmp.root, "pics"), account = { who }, apiBaseUrl = { api }, signedIn = { _, _ -> null },
+      plain = { _, _ ->
+        listedWhileFetching = File(c.accountDir("u1|portal"), "kept-index.json").readText().contains("col1")
+        byteArrayOf(1)
+      },
+      now = { clock++ },
+    )
+    c.keep("col1", listOf(a))
+    assertTrue(listedWhileFetching)
+  }
+
+  @Test
+  fun anIndexThatCannotBeReadNeverDeletesAnythingAndTheKeptFilesBecomeLazyOnes() = runTest {
+    val c = cache()
+    c.keep("col1", listOf(a))
+    indexFile(c).writeText("not json {")
+    c.forget("col1")
+    assertTrue("the file is still there, now as a lazy one", lazy(c, a).isFile)
+    assertFalse(kept(c, a).isFile)
+    plainCalls.clear()
+    assertArrayEquals(byteArrayOf(1, 2, 3), c.bytes(a))
+    assertTrue("served from the phone", plainCalls.isEmpty())
+    // A missing index with kept files is the same case.
+    c.keep("col2", listOf(b))
+    indexFile(c).delete()
+    c.keep("col3", listOf(c2))
+    assertTrue("col2's picture was kept, not deleted", lazy(c, b).isFile)
+  }
+
+  @Test
+  fun aFormThatChangedReplacesItsEntryAndThePicturesNoOneListsGo() = runTest {
+    val c = cache()
+    c.keep("col1", listOf(a, b))
+    c.keep("col1", listOf(a, c2))
+    assertTrue(kept(c, a).isFile && kept(c, c2).isFile)
+    assertFalse("b is no longer on the form", kept(c, b).isFile)
+  }
+
+  @Test
+  fun aCollectionRemovedWhileItsPicturesAreOnTheirWayGetsNothingWrittenBack() = runTest {
+    lateinit var c: PictureCache
+    c = PictureCache(
+      root = File(tmp.root, "pics"), account = { who }, apiBaseUrl = { api }, signedIn = { _, _ -> null },
+      plain = { _, _ ->
+        c.forget("col1")
+        byteArrayOf(1, 2)
+      },
+      now = { clock++ },
+    )
+    c.keep("col1", listOf(a, b))
+    assertFalse(kept(c, a).isFile || kept(c, b).isFile)
+  }
+
+  @Test
+  fun aKeptPictureThatDidNotArriveIsKeptWhenAFormFirstShowsIt() = runTest {
+    val c = cache()
+    plainAnswer = null
+    c.keep("col1", listOf(a))
+    assertFalse(kept(c, a).isFile)
+    plainAnswer = byteArrayOf(4, 5)
+    assertArrayEquals(byteArrayOf(4, 5), c.bytes(a))
+    assertTrue("it belongs to a collection, so it is kept", kept(c, a).isFile)
+    assertFalse(lazy(c, a).isFile)
+  }
+
+  @Test
+  fun aLazyCopyOfAPictureACollectionNeedsBecomesAKeptOne() = runTest {
+    val c = cache()
+    c.bytes(a)
+    assertTrue(lazy(c, a).isFile)
+    plainCalls.clear()
+    c.keep("col1", listOf(a))
+    assertTrue(kept(c, a).isFile && !lazy(c, a).isFile)
+    assertTrue("no second fetch", plainCalls.isEmpty())
+  }
+
+  @Test
+  fun keptPicturesAreNeverDroppedForLazyOnesAndStopAtTheirBudget() = runTest {
+    val c = cache(total = 20, one = 100)
+    plainAnswer = ByteArray(6) { 1 }
+    c.keep("col1", listOf(a, b, c2, "https://images.example/d.png"))
+    // keptCap is 80% of 20 = 16: two pictures of 6 fit, a third would not.
+    val keptFiles = File(c.accountDir("u1|portal"), "kept").listFiles()!!.filter { it.isFile }
+    assertEquals(2, keptFiles.size)
+    c.bytes("https://images.example/z.png")
+    assertEquals("the lazy picture does not push a kept one out", 2, File(c.accountDir("u1|portal"), "kept").listFiles()!!.size)
+  }
 }

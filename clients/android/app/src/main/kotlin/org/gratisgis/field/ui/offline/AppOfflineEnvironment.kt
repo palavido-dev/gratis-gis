@@ -36,7 +36,7 @@ class AppOfflineEnvironment(private val app: FieldApplication) : OfflineEnvironm
 
   override suspend fun downloader(): OfflineDownloader? {
     val client = app.portal ?: return null
-    return OfflineDownloader(client, app.db, app.engine.await(), app.packageDir)
+    return OfflineDownloader(client, app.db, app.engine.await(), app.packageDir, app.pictures.keeper)
   }
 
   override fun signedInName(): String? = app.auth.tokens.value?.let { it.username ?: it.subject }

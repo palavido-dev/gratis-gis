@@ -13,6 +13,9 @@ import kotlinx.coroutines.withContext
  * memory so scrolling a form does not decode them again; that copy is dropped on sign-out.
  */
 class FormPictures(private val cache: PictureCache) {
+  /** What a download and a removal call to keep a collection's pictures and let them go. */
+  val keeper: org.gratisgis.field.feature.sync.PictureKeeper get() = cache
+
   private val memory = object : LruCache<String, Bitmap>(MEMORY_KB) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
   }
