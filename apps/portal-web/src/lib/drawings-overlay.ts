@@ -111,10 +111,6 @@ export interface FlattenedDrawings {
   hiddenSetIds: string[];
 }
 
-/**
- * Flatten drawing sets into a FeatureCollection plus the list of
- * set ids that should be filtered out of the MapLibre layers.
- */
 /** WCAG relative luminance of a `#rrggbb` colour; null when it is not one. */
 function hexLuminance(hex: string): number | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -156,6 +152,10 @@ function toHex(r: number, g: number, b: number): string {
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/**
+ * Flatten drawing sets into a FeatureCollection plus the list of
+ * set ids that should be filtered out of the MapLibre layers.
+ */
 export function flattenDrawingSets(
   sets: DrawingSetForRender[],
 ): FlattenedDrawings {

@@ -6490,6 +6490,12 @@ function ChartPlot({
               overflowY: 'auto',
               paddingLeft: 4,
             }}
+            // Recharts colours each entry's text like its swatch, which
+            // is 3.1:1 for green and amber on a light tile. The swatch
+            // keeps the colour; the words take the app's text colour.
+            formatter={(value: string) => (
+              <span style={{ color: 'hsl(var(--app-ink))' }}>{value}</span>
+            )}
           />
         </Recharts.PieChart>
       </Recharts.ResponsiveContainer>

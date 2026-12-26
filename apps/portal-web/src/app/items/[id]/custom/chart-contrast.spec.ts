@@ -29,6 +29,15 @@ describe('dashboard text contrast (source)', () => {
     expect(block).not.toMatch(/return share >= 8 \? `/);
   });
 
+  it('draws the pie legend words in the app text colour, leaving the colour to the swatch', () => {
+    const start = runtime.indexOf('<Recharts.Legend');
+    const block = runtime.slice(start, runtime.indexOf('/>', start));
+    expect(block).toContain('formatter=');
+    expect(block).toContain('hsl(var(--app-ink))');
+    // Pie is the only chart that draws a legend.
+    expect(runtime.match(/<Recharts\.Legend/g)?.length).toBe(1);
+  });
+
   it('gives attribute-table controls a text colour to go with their background', () => {
     const controls = table
       .split('\n')
