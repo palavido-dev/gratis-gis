@@ -103,6 +103,15 @@ final class LateClipTests: XCTestCase {
         XCTAssertEqual(placed, .keep, "the record exists: the recording must not be thrown away")
     }
 
+    func testADraftThatIsNotAnObjectIsNotNowhereToPutItEither() async throws {
+        let db = try FieldDatabase()
+        try await db.saveDraft(draft("[]"))
+        let placed = try await place(db)
+        XCTAssertEqual(placed, .keep)
+        let stored = try await db.draft(id: "g1")
+        XCTAssertEqual(stored?.responseJson, "[]")
+    }
+
     func testAnEntryThatChangedIsNowhereToPutIt() async throws {
         let db = try FieldDatabase()
         try await db.saveDraft(draft(#"{"visits":[{"note":"a"}]}"#))

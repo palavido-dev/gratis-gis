@@ -150,6 +150,28 @@ class LateClipsTest {
   }
 
   @Test
+  fun aDraftThatIsNotAnObjectKeepsTheClipToo() = runBlocking(Dispatchers.IO) {
+    app.db.drafts().upsert(draft("rec-6", "[]"))
+    val t = target("rec-6")
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertNotNull(app.db.blobs().get(row.id))
+    assertEquals("[]", app.db.drafts().get("rec-6")?.responseJson)
+  }
+
+  @Test
+  fun aKeptEditQueuedBeforeAnUpdateIsWrittenBeforeItReadsEvenWhenTheWriteIsSlow() = runBlocking(Dispatchers.IO) {
+    val key = EditDrafts.key(me, FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-10"))
+    for (i in 1..20) {
+      EditDrafts.keep(app.db, key, EditDrafts.Draft("""{"answers":{"n":"$i"}}""", "obs", JsonObject(emptyMap())))
+    }
+    var seen = ""
+    val result = EditDrafts.update(app.db, key) { seen = it.edit; it }
+    assertEquals(EditDrafts.Update.Changed, result)
+    assertEquals("""{"answers":{"n":"20"}}""", seen)
+  }
+
+  @Test
   fun aKeptEditIsReadAndWrittenInOneStepOfItsQueue() = runBlocking(Dispatchers.IO) {
     val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-9")
     val key = EditDrafts.key(me, ref)
