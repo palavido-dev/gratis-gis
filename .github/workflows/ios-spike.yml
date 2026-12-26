@@ -87,8 +87,12 @@ jobs:
   test:
     name: Unit tests on a simulator
     needs: engine
-    runs-on: macos-latest
-    timeout-minutes: 40
+    # The Xcode 27 image (GitHub: generally available Oct 15 2026; free for public repositories like the standard runners).
+    # Apple requires the iOS 27 SDK for uploads from April 2027 (#1951). Only this job moved: it builds and passes on
+    # Xcode 27. The UI job below stays on macos-latest (Xcode 26, what TestFlight builds use today) because on the Xcode 27
+    # image its UI step ran 55 minutes without a single test starting (#2236). So does the TestFlight job.
+    runs-on: xcode-27
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -121,6 +125,65 @@ jobs:
         working-directory: clients/ios
         run: xcodegen generate
 
+      # The packages (GRDB, MapLibre) come from github.com. On the Xcode 27 image that fetch once stalled for the whole
+      # test step with no test run at all (#2236). So fetch them here, in a step of their own: kept from an earlier run
+      # when project.yml (which pins exact versions) has not changed, otherwise fetched with a limit per try, a stuck
+      # fetch killed and its partial download cleared, and up to 3 tries. The builds below use this folder and never go
+      # back to the network (-disableAutomaticPackageResolution).
+      - name: Work out the Xcode version for the package cache key
+        id: xcodekey
+        run: echo "version=$(xcodebuild -version | tr -c 'A-Za-z0-9.\n' '-' | tr '\n' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the Swift packages between runs
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: swiftpm-${{ runner.os }}-${{ steps.xcodekey.outputs.version }}-${{ hashFiles('clients/ios/project.yml') }}
+
+      - name: Fetch the Swift packages
+        timeout-minutes: 24
+        working-directory: clients/ios
+        run: |
+          # Runs a command in its own process group with a time limit. After the limit the whole group gets TERM, then KILL 10 s later.
+          # Returns the command's own status; a stopped command returns non-zero. Neither kill can end the watchdog early.
+          set -m
+          echo "Shell process $$ is in process group $(ps -o pgid= -p $$ | tr -d ' ')"
+          run_limited() {
+            limit="$1"; shift
+            "$@" &
+            pid=$!
+            echo "Started $1 as process $pid in process group $(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
+            (
+              sleep "$limit"
+              echo "Over $limit s; stopping the process group of $pid."
+              kill -TERM -- "-$pid" 2>/dev/null || true
+              sleep 10
+              kill -KILL -- "-$pid" 2>/dev/null || true
+            ) &
+            watchdog=$!
+            status=0
+            wait "$pid" || status=$?
+            kill -TERM -- "-$watchdog" 2>/dev/null || true
+            wait "$watchdog" 2>/dev/null || true
+            # Anything the command left behind in its group (a git helper still writing) goes too.
+            kill -KILL -- "-$pid" 2>/dev/null || true
+            return "$status"
+          }
+
+          packages="$RUNNER_TEMP/SourcePackages"
+          for attempt in 1 2 3; do
+            if run_limited 420 xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
+                 -clonedSourcePackagesDirPath "$packages"; then
+              echo "Packages ready on try $attempt"
+              exit 0
+            fi
+            echo "Try $attempt of 3 failed or stalled; clearing the partial download"
+            sleep 5
+            rm -rf "$packages" "$HOME/Library/Caches/org.swift.swiftpm"
+          done
+          echo "::error::The Swift packages could not be fetched in 3 tries."
+          exit 1
+
       - name: Pick a simulator
         id: sim
         run: |
@@ -140,6 +203,8 @@ jobs:
           xcodebuild test \
             -project GratisField.xcodeproj \
             -scheme GratisField \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,name=$SIM_NAME" \
             -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
@@ -156,6 +221,8 @@ jobs:
             -project GratisField.xcodeproj \
             -scheme GratisField \
             -configuration Release \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -disableAutomaticPackageResolution \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/release-build.log" | tail -n 100
@@ -165,6 +232,20 @@ jobs:
         if: failure()
         run: |
           grep -E "error: -\[|Test Case .* failed" "$RUNNER_TEMP/test.log" 2>/dev/null | head -n 40 || true
+
+      # The tail above hides most of a failed build. Put every distinct compiler error line into the job summary, so a
+      # failure can be read from the cloud (it cannot download the artifact) and not only from the full log.
+      - name: List the compiler errors in the job summary
+        if: failure()
+        run: |
+          for name in test.log release-build.log ui-test.log; do
+            file="$RUNNER_TEMP/$name"
+            [ -f "$file" ] || continue
+            found="$(grep -E 'error:|Failed to produce diagnostic|Stack dump|While (type-checking|evaluating|emitting|silgen)' "$file" | sed -E 's#/Users/runner/work/[^/]+/[^/]+/##' | sort -u | head -n 80 || true)"
+            if [ -n "$found" ]; then
+              { echo "### Errors in $name"; echo '```'; echo "$found"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       # GitHub's macOS runners cannot draw a MapLibre map, so the offline basemap test skips there. Say so
       # loudly, so a green run is not read as proof that offline maps draw. The Account screen has a
@@ -196,8 +277,11 @@ jobs:
     # and does not block a merge until it has proved steady (the app is a universal one and iPad was never run).
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
+    # macos-latest, not xcode-27: see the note on the unit job. Moving it is separate work, once a UI test can start there.
     runs-on: macos-latest
-    timeout-minutes: 50
+    # The UI step took 24 to 40 minutes on macos-latest. Worst case of the steps: set up and simulator about 7, package fetch
+    # up to 24, UI tests up to 50, summaries and uploads about 15, publish up to 5. The limit leaves room for all of them.
+    timeout-minutes: 100
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
@@ -239,6 +323,65 @@ jobs:
       - name: Generate the Xcode project
         working-directory: clients/ios
         run: xcodegen generate
+
+      # The packages (GRDB, MapLibre) come from github.com. On the Xcode 27 image that fetch once stalled for the whole
+      # test step with no test run at all (#2236). So fetch them here, in a step of their own: kept from an earlier run
+      # when project.yml (which pins exact versions) has not changed, otherwise fetched with a limit per try, a stuck
+      # fetch killed and its partial download cleared, and up to 3 tries. The builds below use this folder and never go
+      # back to the network (-disableAutomaticPackageResolution).
+      - name: Work out the Xcode version for the package cache key
+        id: xcodekey
+        run: echo "version=$(xcodebuild -version | tr -c 'A-Za-z0-9.\n' '-' | tr '\n' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the Swift packages between runs
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: swiftpm-${{ runner.os }}-${{ steps.xcodekey.outputs.version }}-${{ hashFiles('clients/ios/project.yml') }}
+
+      - name: Fetch the Swift packages
+        timeout-minutes: 24
+        working-directory: clients/ios
+        run: |
+          # Runs a command in its own process group with a time limit. After the limit the whole group gets TERM, then KILL 10 s later.
+          # Returns the command's own status; a stopped command returns non-zero. Neither kill can end the watchdog early.
+          set -m
+          echo "Shell process $$ is in process group $(ps -o pgid= -p $$ | tr -d ' ')"
+          run_limited() {
+            limit="$1"; shift
+            "$@" &
+            pid=$!
+            echo "Started $1 as process $pid in process group $(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
+            (
+              sleep "$limit"
+              echo "Over $limit s; stopping the process group of $pid."
+              kill -TERM -- "-$pid" 2>/dev/null || true
+              sleep 10
+              kill -KILL -- "-$pid" 2>/dev/null || true
+            ) &
+            watchdog=$!
+            status=0
+            wait "$pid" || status=$?
+            kill -TERM -- "-$watchdog" 2>/dev/null || true
+            wait "$watchdog" 2>/dev/null || true
+            # Anything the command left behind in its group (a git helper still writing) goes too.
+            kill -KILL -- "-$pid" 2>/dev/null || true
+            return "$status"
+          }
+
+          packages="$RUNNER_TEMP/SourcePackages"
+          for attempt in 1 2 3; do
+            if run_limited 420 xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
+                 -clonedSourcePackagesDirPath "$packages"; then
+              echo "Packages ready on try $attempt"
+              exit 0
+            fi
+            echo "Try $attempt of 3 failed or stalled; clearing the partial download"
+            sleep 5
+            rm -rf "$packages" "$HOME/Library/Caches/org.swift.swiftpm"
+          done
+          echo "::error::The Swift packages could not be fetched in 3 tries."
+          exit 1
 
       - name: Boot a simulator that trusts the fixture portal
         id: sim
@@ -313,7 +456,11 @@ jobs:
           echo "::error::The fixture portal did not start"
           exit 1
 
+      # The suite took 24 to 40 minutes on macos-latest. The step has a limit of its own, shorter than the job's, so that a
+      # run that goes over still reaches the steps below (times, screenshots, results). A single test that hangs is cut off
+      # by name: xcodebuild fails it after the allowance below instead of letting it use up the job.
       - name: UI tests
+        timeout-minutes: 50
         working-directory: clients/ios
         env:
           UDID: ${{ steps.sim.outputs.udid }}
@@ -323,11 +470,52 @@ jobs:
           xcodebuild test \
             -project GratisField.xcodeproj \
             -scheme GratisFieldUI \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 480 \
+            -maximum-test-execution-time-allowance 600 \
             -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/ui-test.log" | tail -n 200
+
+      # How long each UI test took, slowest first, and which test started and never finished, written into the job
+      # summary (the run's logs and artifacts cannot be read from the cloud). Runs after a failure or a step timeout too.
+      - name: Say how long each UI test took
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/ui-test.log"
+          [ -f "$log" ] || exit 0
+          {
+            echo "### UI test times (seconds, slowest first)"
+            echo '```'
+            grep -E "Test [Cc]ase '[^']*' (passed|failed)" "$log" \
+              | sed -E "s/.*Test [Cc]ase '([^']*)' (passed|failed)( on '[^']*')? \(([0-9.]+) seconds\).*/\4 \2 \1/" | sort -rn | head -n 40 || true
+            grep -E "Executed [0-9]+ tests" "$log" | tail -n 1 || true
+            echo '```'
+            started="$(grep -E "Test [Cc]ase '[^']*' started" "$log" | sed -E "s/.*Test [Cc]ase '([^']*)' started.*/\1/" | sort -u || true)"
+            finished="$(grep -E "Test [Cc]ase '[^']*' (passed|failed)" "$log" | sed -E "s/.*Test [Cc]ase '([^']*)' (passed|failed).*/\1/" | sort -u || true)"
+            echo "### Started and never finished"
+            echo '```'
+            comm -23 <(echo "$started") <(echo "$finished") || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The tail above hides most of a failed build. Put every distinct compiler error line into the job summary, so a
+      # failure can be read from the cloud (it cannot download the artifact) and not only from the full log.
+      - name: List the compiler errors in the job summary
+        if: failure()
+        run: |
+          for name in test.log release-build.log ui-test.log; do
+            file="$RUNNER_TEMP/$name"
+            [ -f "$file" ] || continue
+            found="$(grep -E 'error:|Failed to produce diagnostic|Stack dump|While (type-checking|evaluating|emitting|silgen)' "$file" | sed -E 's#/Users/runner/work/[^/]+/[^/]+/##' | sort -u | head -n 80 || true)"
+            if [ -n "$found" ]; then
+              { echo "### Errors in $name"; echo '```'; echo "$found"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Summarise the run
         if: always()
@@ -378,7 +566,11 @@ jobs:
 
       # A cloud thread cannot download Actions artifacts (the storage host is blocked for it), but it can read a
       # branch. Small JPEGs of every screenshot go to ci-screenshots/ios-ui/<pr-N or branch>/, replacing the last run's.
+      # Only a convenience for cloud threads: it must never decide whether the tests passed, and a slow push must not use
+      # up the job (#2236: it ran 8 minutes and failed).
       - name: Publish the screenshots to the ci-screenshots branch
+        continue-on-error: true
+        timeout-minutes: 5
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}

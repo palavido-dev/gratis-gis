@@ -302,8 +302,7 @@ enum FixtureHooks {
 
     /// A new session for every try, closed after it. Before, all tries (and every test) shared one session, and one dead
     /// kept-alive connection left over from an earlier test could swallow four tries in a row (#2231: nothing reached the
-    /// portal for 70 s, then the next test's call connected in 143 ms). A fresh session cannot reuse such a connection, and
-    /// the request asks the portal to close the connection after the answer.
+    /// portal for 70 s, then the next test's call connected in 143 ms). A fresh session cannot reuse such a connection.
     private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldUsePipelining = false
