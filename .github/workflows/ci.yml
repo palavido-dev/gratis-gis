@@ -559,6 +559,8 @@ jobs:
           (cd apps/portal-web && nohup pnpm dev > "$RUNNER_TEMP/next-dev.log" 2>&1 &)
           for _ in $(seq 1 90); do
             if curl -fsS -o /dev/null --max-time 60 http://localhost:3000/dev/ux-fixture; then
+              # Compile the landing page now, so the first test does not spend its 30 seconds on it.
+              curl -fsS -o /dev/null --max-time 120 http://localhost:3000/
               exit 0
             fi
             sleep 2
@@ -572,7 +574,10 @@ jobs:
       # The landing page renders here without the API. Its version badge comes from the API, so that one test is left
       # out; the What's new card and the keyboard skip link (a focused link must be visible) run.
       - name: Run the landing page checks
-        run: pnpm -C e2e exec playwright test tests/landing.spec.ts --grep-invert "version badge"
+        run: |
+          # Playwright exits 0 when every test is skipped, so insist on both passing.
+          pnpm -C e2e exec playwright test tests/landing.spec.ts --grep-invert "version badge" --reporter=list | tee "$RUNNER_TEMP/landing.txt"
+          grep -q "2 passed" "$RUNNER_TEMP/landing.txt"
 
       - name: Upload traces on failure
         if: failure()
