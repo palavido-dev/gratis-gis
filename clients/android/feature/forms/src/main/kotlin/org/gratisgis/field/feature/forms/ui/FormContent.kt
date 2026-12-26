@@ -250,6 +250,9 @@ private fun QuestionBody(
     QuestionKind.SELECT_MANY -> SelectManyQuestion(q, path, label, AnswerCodec.toChoices(value), enabled) {
       cb.onAnswer(path, AnswerCodec.fromChoices(it), null)
     }
+    QuestionKind.RANKING -> RankingQuestion(q, path, label, AnswerCodec.toChoices(value), enabled) {
+      cb.onAnswer(path, AnswerCodec.fromChoices(it), null)
+    }
     QuestionKind.DATE, QuestionKind.TIME, QuestionKind.DATETIME ->
       DateTimeQuestion(q, path, label, AnswerCodec.toText(value), enabled) { cb.onAnswer(path, it, null) }
     QuestionKind.PHOTO -> {
@@ -322,7 +325,7 @@ private fun QuestionBody(
       onText = { text -> cb.onAnswer(path, AnswerCodec.fromText(QuestionKind.TEXT, text), text) },
     )
     // A choice question with no choices is missing its pick list (not downloaded, and not fetched when the form opened).
-    else -> UnsupportedQuestion(path, label, required, listMissing = q.type == "select-one" || q.type == "select-many")
+    else -> UnsupportedQuestion(path, label, required, listMissing = q.type == "select-one" || q.type == "select-many" || q.type == "ranking")
   }
   // What the record already holds for a file question, from before this edit: listed, and removable.
   if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.FILE) {

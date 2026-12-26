@@ -15,6 +15,8 @@ enum QuestionKind: Hashable {
     case signature, geopoint, barcode, audio, file
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
+    /// Choices put in order, best first: the answer is the picked choices' values in that order.
+    case ranking
     /// A consent box with long text, a name in parts and an address in parts.
     case acknowledge, name, address
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
@@ -61,6 +63,8 @@ struct FormQuestion: Equatable {
     var maxBytes: Int64?
     /// The author's chosen pick list, resolved at runtime. Nil when the choices are inline.
     var pickListId: String?
+    /// A ranking's cap on how many choices can be ranked; nil means all of them.
+    var maxRanked: Int?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
@@ -196,6 +200,7 @@ enum FormModelParser {
         question.agreeLabel = str(q["agreeLabel"])
         if case .array(let parts)? = q["components"] { question.components = parts.compactMap { str($0) } }
         question.pickListId = str(q["pickListId"])
+        question.maxRanked = int(q["maxRanked"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
     }
@@ -229,6 +234,7 @@ enum FormModelParser {
         case "acknowledge": return .acknowledge
         case "name": return .name
         case "address": return .address
+        case "ranking": return hasInlineChoices ? .ranking : .unsupported
         case "slider": return .slider
         case "rating": return .rating
         case "likert": return .likert

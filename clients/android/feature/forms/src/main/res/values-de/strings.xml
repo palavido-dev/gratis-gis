@@ -107,4 +107,10 @@
     <string name="form_address_region">Bundesland / Region</string>
     <string name="form_address_postal">Postleitzahl</string>
     <string name="form_address_country">Land</string>
+    <string name="form_ranked">Rangfolge</string>
+    <string name="form_ranking_available">Verfügbar</string>
+    <string name="form_ranking_empty">Noch keine Einträge in der Rangfolge. Tippen Sie unten auf einen Eintrag.</string>
+    <string name="form_rank_up">In der Rangfolge nach oben</string>
+    <string name="form_rank_down">In der Rangfolge nach unten</string>
+    <string name="form_rank_remove">Aus der Rangfolge entfernen</string>
 </resources>

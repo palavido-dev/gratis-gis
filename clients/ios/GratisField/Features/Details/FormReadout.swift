@@ -125,7 +125,7 @@ enum FormReadout {
             shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
-        case .selectMany:
+        case .selectMany, .ranking:
             let joined = AnswerCodec.toChoices(answer).map { label(q, $0) }.joined(separator: ", ")
             shown = joined.isEmpty ? AnswerCodec.toText(answer) : joined
         default:

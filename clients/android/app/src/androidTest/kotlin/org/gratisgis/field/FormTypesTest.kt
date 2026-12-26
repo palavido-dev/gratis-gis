@@ -252,6 +252,36 @@ class FormTypesTest {
     flow.waitFor(what = "the answer to be kept") { draftHas("c3") }
   }
 
+  private val ranking = """{"id":"rank","type":"ranking","label":"Rank","choices":[
+    {"value":"a","label":"Alpha"},{"value":"b","label":"Beta"},{"value":"c","label":"Gamma"}]}"""
+
+  @Test
+  fun aRankingIsOrderedWithTheArrowsAndStoredBestFirst() {
+    openForm(schema(ranking))
+    flow.waitForTag("form.rank.empty.rank")
+    click("form.rank.add.rank.c")
+    click("form.rank.add.rank.a")
+    click("form.rank.add.rank.b")
+    // c, a, b: Beta moves up one place, Alpha is taken out and put back at the end.
+    click("form.rank.up.rank.b")
+    click("form.rank.remove.rank.a")
+    click("form.rank.add.rank.a")
+    flow.waitFor(what = "the order to be stored") { draftHas("\"c\",\"b\",\"a\"") }
+    submit()
+    assertEquals(listOf("c", "b", "a"), properties()["rank"]!!.jsonArray.map { it.jsonPrimitive.content })
+  }
+
+  @Test
+  fun aRankingStopsAddingAtItsMaximum() {
+    openForm(schema("""{"id":"rank","type":"ranking","label":"Rank","maxRanked":2,"choices":[
+      {"value":"a","label":"Alpha"},{"value":"b","label":"Beta"},{"value":"c","label":"Gamma"}]}"""))
+    click("form.rank.add.rank.a")
+    click("form.rank.add.rank.b")
+    flow.waitFor(what = "the last choice to be turned off") { !flow.isEnabledNow("form.rank.add.rank.c") }
+    click("form.rank.remove.rank.a")
+    flow.waitFor(what = "the last choice to be turned on again") { flow.isEnabledNow("form.rank.add.rank.c") }
+  }
+
   @Test
   fun aSmallIntegerRangeHasPlusAndMinusButtons() {
     openForm(schema("""{"id":"n","type":"integer","label":"Count","min":0,"max":5}"""))
