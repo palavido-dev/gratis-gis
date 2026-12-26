@@ -72,6 +72,12 @@ struct QuestionBody: View {
             RankingQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toChoices(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
+        case .imageChoice:
+            ImageChoiceView(question: q, path: path, label: label, stored: value, enabled: enabled) {
+                controller.answer(path, $0)
+            }
+        case .imageDisplay:
+            ImageDisplayView(question: q, path: path)
         case .date, .time, .dateTime:
             DateTimeView(kind: q.kind, path: path, label: label, stored: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, $0)

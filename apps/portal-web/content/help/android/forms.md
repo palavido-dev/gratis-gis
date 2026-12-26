@@ -82,8 +82,7 @@ Also supported:
 ![A repeating group with two entries](/help/android/form-repeat-two-entries.png)
 
 A few question types cannot be answered on the phone yet: grids
-(matrix questions), video, sketch, image choice, image and
-hotspot, and the path, area, area (buffer), route and feature-pick
+(matrix questions), video, sketch, image hotspot, and the path, area, area (buffer), route and feature-pick
 questions (the last five cannot be answered on the web either). They say **Fill this
 question on the web**. If one of them is required, the form cannot be
 sent from the phone yet, and a note at the top of the form names the

@@ -282,6 +282,42 @@ class FormTypesTest {
     flow.waitFor(what = "the last choice to be turned on again") { flow.isEnabledNow("form.rank.add.rank.c") }
   }
 
+  private val imageChoice = """{"id":"tree","type":"image-choice","label":"Tree","choices":[
+    {"value":"oak","label":"Same","imageUrl":"https://pictures.invalid/oak.jpg"},
+    {"value":"elm","label":"Same","imageUrl":"https://pictures.invalid/elm.jpg"}]}"""
+
+  @Test
+  fun anImageChoiceIsAnsweredByItsTileEvenWithNoPictureAndTheSameTileAgainClearsIt() {
+    openForm(schema(imageChoice))
+    // No connection to the picture host: each tile says so and can still be chosen.
+    // A tile is one selectable element, so the line inside it is only in the unmerged tree.
+    flow.waitFor(what = "the tile to say its picture is not available") {
+      compose.onAllNodesWithTag("form.image.picture.tree.oak.missing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    click("form.image.tile.tree.elm")
+    flow.waitFor(what = "the choice to be stored") { draftHas("\"elm\"") }
+    click("form.image.tile.tree.oak")
+    flow.waitFor(what = "the other tile to replace it") { draftHas("\"oak\"") && !draftHas("\"elm\"") }
+    click("form.image.tile.tree.oak")
+    flow.waitFor(what = "the answer to be cleared") { !draftHas("\"oak\"") }
+  }
+
+  @Test
+  fun aMultipleImageChoiceStoresValuesInOrderAndShowsOneTheAuthorRemoved() {
+    openForm(
+      schema(
+        """{"id":"trees","type":"image-choice","label":"Trees","multi":true,"choices":[
+          {"value":"oak","label":"Oak","imageUrl":"https://pictures.invalid/oak.jpg"},
+          {"value":"elm","label":"Elm","imageUrl":"https://pictures.invalid/elm.jpg"}]}""",
+      ),
+    )
+    click("form.image.tile.trees.elm")
+    click("form.image.tile.trees.oak")
+    flow.waitFor(what = "both values in the order they were picked") { draftHas("\"elm\",\"oak\"") }
+    submit()
+    assertEquals(listOf("elm", "oak"), properties()["trees"]!!.jsonArray.map { it.jsonPrimitive.content })
+  }
+
   @Test
   fun aSmallIntegerRangeHasPlusAndMinusButtons() {
     openForm(schema("""{"id":"n","type":"integer","label":"Count","min":0,"max":5}"""))

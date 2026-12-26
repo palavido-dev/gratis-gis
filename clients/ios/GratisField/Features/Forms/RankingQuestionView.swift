@@ -63,7 +63,12 @@ struct RankingQuestionView: View {
         let next = RankingOrder.move(ranked, from: from, to: to)
         guard next != ranked, let at = next.firstIndex(of: v) else { return }
         onChange(next)
-        UIAccessibility.post(notification: .announcement, argument: String(format: String(localized: "form_rank_moved"), name(v), at + 1, next.count))
+        // A moment later, so VoiceOver does not cut the announcement off when focus moves with the row.
+        let said = String(format: String(localized: "form_rank_moved"), name(v), at + 1, next.count)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            UIAccessibility.post(notification: .announcement, argument: said)
+        }
     }
 
     private func name(_ v: String) -> String { question.choices.first(where: { $0.value == v })?.label ?? v }

@@ -701,11 +701,16 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
 
     /// The bearer token goes only to the portal's own host. A presigned upload to the
     /// storage host must not carry it: it invalidates the signature.
-    func isApiUrl(_ url: URL) -> Bool {
+    func isApiUrl(_ url: URL) -> Bool { Self.isApiUrl(url, apiBase: apiBaseUrl) }
+
+    /// `isApiUrl` for a portal address given as text, so the picture rules can use it without a client.
+    static func isApiUrl(_ url: URL, apiBase apiBaseUrl: String) -> Bool {
         guard let base = URL(string: apiBaseUrl) else { return false }
-        guard url.scheme == base.scheme, url.host == base.host, url.port == base.port else { return false }
+        // Scheme and host are not case sensitive.
+        guard url.scheme?.lowercased() == base.scheme?.lowercased(), url.host?.lowercased() == base.host?.lowercased(),
+              url.port == base.port else { return false }
         // A dot segment can step out of the API path on the same host, so it is never the API.
-        guard !Self.hasDotSegment(url) else { return false }
+        guard !hasDotSegment(url) else { return false }
         let basePath = base.path.trimmingTrailingSlashes()
         return url.path == basePath || url.path.hasPrefix(basePath + "/")
     }

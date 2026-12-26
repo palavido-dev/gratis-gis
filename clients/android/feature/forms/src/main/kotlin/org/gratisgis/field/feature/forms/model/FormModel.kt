@@ -64,6 +64,12 @@ enum class QuestionKind {
   /** A postal address in parts (street, city, region, postal code, country). */
   ADDRESS,
 
+  /** Choices drawn as pictures with their labels; the answer is the chosen value, or a list of values when `multi`. */
+  IMAGE_CHOICE,
+
+  /** A picture with an optional caption. No answer. */
+  IMAGE_DISPLAY,
+
   /** A page break (form mode). Not drawn; it splits [FormModel.pages]. */
   PAGE,
 
@@ -71,11 +77,17 @@ enum class QuestionKind {
    *  "Fill this question on the web" row. */
   UNSUPPORTED,
 
-  /** Never drawn: hidden values, display-only images. */
+  /** Never drawn: hidden values. */
   SKIPPED,
 }
 
-data class FormChoice(val value: String, val label: String)
+data class FormChoice(
+  val value: String,
+  val label: String,
+  /** An image choice's picture address as the author wrote it, and its alternate text. */
+  val imageUrl: String? = null,
+  val alt: String? = null,
+)
 
 data class FormQuestion(
   val id: String,
@@ -110,6 +122,13 @@ data class FormQuestion(
   val pickListId: String? = null,
   /** A ranking's cap on how many choices can be ranked; null means all of them. */
   val maxRanked: Int? = null,
+  /** An image choice's multiple selection, and its bounds on how many may be picked. */
+  val multi: Boolean = false,
+  val minSelected: Int? = null,
+  val maxSelected: Int? = null,
+  /** An image display's picture address as the author wrote it, and its alternate text (its caption is [caption]). */
+  val imageUrl: String? = null,
+  val alt: String? = null,
   /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
   val formats: List<String> = emptyList(),
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
@@ -220,7 +239,7 @@ object FormModelParser {
     val choices = (q["choices"] as? JsonArray).orEmpty().mapNotNull { c ->
       val o = c as? JsonObject ?: return@mapNotNull null
       val v = o.str("value") ?: return@mapNotNull null
-      FormChoice(v, o.str("label") ?: v)
+      FormChoice(v, o.str("label") ?: v, imageUrl = o.str("imageUrl"), alt = o.str("alt"))
     }
     val repeat = q["repeat"].let { it != null && it !is kotlinx.serialization.json.JsonNull && !(it is JsonPrimitive && it.contentOrNull == "false") }
     // A pick list's entries are put into `choices` before the form is
@@ -252,6 +271,11 @@ object FormModelParser {
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
       maxRanked = (q["maxRanked"] as? JsonPrimitive)?.intOrNull,
+      multi = (q["multi"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
+      minSelected = (q["minSelected"] as? JsonPrimitive)?.intOrNull,
+      maxSelected = (q["maxSelected"] as? JsonPrimitive)?.intOrNull,
+      imageUrl = q.str("imageUrl"),
+      alt = q.str("alt"),
       calculated = calculated,
       step = (q["step"] as? JsonPrimitive)?.doubleOrNull,
       points = (q["points"] as? JsonPrimitive)?.intOrNull,
@@ -309,7 +333,9 @@ object FormModelParser {
       "nps" -> QuestionKind.NPS
       "group" -> if (repeat) QuestionKind.REPEAT else QuestionKind.GROUP
       "page" -> if (insideRepeat) QuestionKind.SKIPPED else QuestionKind.PAGE
-      "hidden", "image-display" -> QuestionKind.SKIPPED
+      "image-choice" -> QuestionKind.IMAGE_CHOICE
+      "image-display" -> QuestionKind.IMAGE_DISPLAY
+      "hidden" -> QuestionKind.SKIPPED
       // A calculated value on an otherwise unsupported type is still
       // just a value to show.
       else -> if (hasCalculate) QuestionKind.CALCULATED else QuestionKind.UNSUPPORTED
