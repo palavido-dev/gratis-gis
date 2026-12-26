@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// How big a sketch may be made on the phone, and in what form it is saved. The same rules as Android's SketchBudget:
+/// limits are checked once, when the drawing is finished; no picture behind means PNG; with a picture behind, PNG at
+/// full width if it fits, else JPEG at 1024, 768, 512 wide; a drawing that still does not fit is refused and stays open.
+/// A bigger sketch that came from the web is only ever read.
+enum SketchBudget {
+    /// One sketch, as the characters of its data URL.
+    static let oneMax = 300_000
+    /// All inline pictures in one record together, repeats included.
+    static let recordMax = 600_000
+    static let widths = [1024, 768, 512]
+
+    enum Outcome: Equatable {
+        case saved(dataUrl: String, width: Int, jpeg: Bool)
+        /// Even the smallest version is over one sketch's limit.
+        case tooDetailed
+        /// It would fit alone, but this record already holds too many pictures.
+        case recordFull
+    }
+
+    /// Characters of every inline picture ("data:image/...") in `answers`, at any depth.
+    static func inlinePictureChars(_ answers: JSONValue?) -> Int {
+        switch answers {
+        case .string(let s)?: return s.hasPrefix("data:image/") ? s.count : 0
+        case .object(let o)?: return o.values.reduce(0) { $0 + inlinePictureChars($1) }
+        case .array(let a)?: return a.reduce(0) { $0 + inlinePictureChars($1) }
+        default: return 0
+        }
+    }
+
+    /// Choose what to save. `otherChars` is what the rest of the record holds in inline pictures, not counting the sketch
+    /// being replaced. `encode` makes the data URL at a width as PNG or JPEG; it stops at the first that fits.
+    static func export(hasBackground: Bool, otherChars: Int, oneMax: Int = SketchBudget.oneMax, recordMax: Int = SketchBudget.recordMax,
+                       encode: (_ width: Int, _ jpeg: Bool) -> String) -> Outcome {
+        let room = min(oneMax, recordMax - otherChars)
+        var tries: [(Int, Bool)] = [(widths[0], false)]
+        if hasBackground { tries += widths.map { ($0, true) } } else { tries += widths.dropFirst().map { ($0, false) } }
+        var smallest = Int.max
+        for (width, jpeg) in tries {
+            let url = encode(width, jpeg)
+            if url.count <= room { return .saved(dataUrl: url, width: width, jpeg: jpeg) }
+            smallest = min(smallest, url.count)
+        }
+        return smallest > oneMax ? .tooDetailed : .recordFull
+    }
+}
