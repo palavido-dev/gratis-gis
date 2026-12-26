@@ -38,6 +38,8 @@ struct AttachmentQuestionView: View {
     @State private var filming: RecorderRun?
     @State private var playing: URL?
     @State private var confirmRetake = false
+    /// The clips the question holds now, kept up to date as clips are added (the recorder outlives the view's own copy of `ids`).
+    @State private var latest: [String] = []
     @State private var confirmDelete: String?
 
     var body: some View {
@@ -55,6 +57,8 @@ struct AttachmentQuestionView: View {
             if enabled { controls }
         }
         .task(id: ids) { facts = await photos.facts(ids) }
+        .onAppear { latest = ids }
+        .onChange(of: ids) { latest = $0 }
         // The importer's addresses stay usable after the callback while access is held, so the files are read off the main
         // thread, inside the access window (an iCloud file is brought down first and the screen does not freeze).
         .fileImporter(isPresented: $showPicker, allowedContentTypes: FileAcceptFilter.types(question.accept), allowsMultipleSelection: true) { result in
@@ -92,12 +96,12 @@ struct AttachmentQuestionView: View {
             let entryKeys = started.entryKeys
             let lineage = started.lineage
             let support = photos
-            VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, clip: { url, name in
+            VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, room: videoRoom, held: latest.count, clip: { url, name, original in
                 // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
                 let key = support.recordKey
                 OpenRecords.shared.clipStarted(key)
                 Task {
-                    await addClip(url, name, entryKeys: entryKeys, lineage: lineage)
+                    await addClip(url, name, original: original, entryKeys: entryKeys, lineage: lineage)
                     OpenRecords.shared.clipEnded(key)
                 }
             }, close: { filming = nil })
@@ -221,23 +225,32 @@ struct AttachmentQuestionView: View {
 
     /// A recorded video, moved into the store. A question that holds a limited number of clips drops the oldest only
     /// once the new one is saved (a retake never leaves the question empty).
-    private func addClip(_ url: URL, _ name: String, entryKeys: [String: String], lineage: String?) async {
+    private func addClip(_ url: URL, _ name: String, original: URL, entryKeys: [String: String], lineage: String?) async {
         message = nil
         do {
             let added = try await photos.addFile(questionKey: fileKey ?? question.id, movingFile: url, fileName: name, mimeType: "video/mp4", limit: question.maxBytes)
+            // The MP4 is kept: the recording it came from is no longer needed.
+            try? FileManager.default.removeItem(at: original)
             let formOpen = await photos.formIsOpen()
             if !formOpen {
                 _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage)
                 return
             }
-            var all = ids + [added.record.id]
+            // The clips the question holds now, not the ones it held when the recorder opened: a second clip recorded
+            // without closing the recorder must not drop the first.
+            var all = latest + [added.record.id]
             let room = videoRoom
             if room > 0, all.count > room {
                 let surplus = all.count - room
                 for old in all.prefix(surplus) { await photos.remove(old) }
                 all = Array(all.dropFirst(surplus))
             }
+            latest = all
             onChange(all, [added.record.id: added.facts])
+        } catch is FileTooLargeError {
+            // Over the cap: there is nothing to try again.
+            try? FileManager.default.removeItem(at: original)
+            message = FileTooLargeError(limitBytes: PhotoSupport.fileLimit(question.maxBytes)).localizedDescription
         } catch { message = error.localizedDescription }
     }
 

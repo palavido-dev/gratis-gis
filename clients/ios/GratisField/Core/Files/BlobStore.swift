@@ -81,6 +81,8 @@ final class BlobStore {
         for id in (try? await db.orphanedFormBlobIds(before: cutoff)) ?? [] { await delete(id) }
         for id in (try? await db.orphanedHeldAttachmentIds(before: cutoff)) ?? [] { await delete(id) }
         await sweepRowlessFiles(now: now)
+        // Video leftovers: recordings that never reached the store and the temporary copies a video makes.
+        VideoPending.sweep(now: now)
     }
 
     /// Files that no row names. An error is never an empty list: when the rows or the folder cannot be read, nothing is

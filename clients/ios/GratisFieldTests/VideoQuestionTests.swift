@@ -115,4 +115,30 @@ final class VideoQuestionTests: XCTestCase {
         let missing = await VideoFacts.durationSec(mimeType: "video/mp4", file: URL(fileURLWithPath: "/nope"))
         XCTAssertNil(missing)
     }
+
+    func testTheLaunchSweepRemovesOldRecordingsAndNeverOneThatMayStillWaitToBeRepackaged() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pending-" + UUID().uuidString, isDirectory: true)
+        let pending = root.appendingPathComponent("pending", isDirectory: true)
+        let temporary = root.appendingPathComponent("tmp", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func make(_ dir: URL, _ name: String, age: TimeInterval) throws {
+            let url = dir.appendingPathComponent(name)
+            try Data([1]).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: url.path)
+        }
+        try make(pending, "rec-old.mov", age: 3 * 24 * 3600)
+        try make(pending, "rec-waiting.mov", age: 3600)
+        try make(temporary, "clip-old.mp4", age: 7200)
+        try make(temporary, "clip-now.mp4", age: 10)
+        try make(temporary, "other-old.mp4", age: 7200)
+        VideoPending.sweep(pending: pending, temporary: temporary)
+        let exists = { (dir: URL, name: String) in FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) }
+        XCTAssertFalse(exists(pending, "rec-old.mov"))
+        XCTAssertTrue(exists(pending, "rec-waiting.mov"), "a recording that may still wait to be repackaged stays")
+        XCTAssertFalse(exists(temporary, "clip-old.mp4"))
+        XCTAssertTrue(exists(temporary, "clip-now.mp4"))
+        XCTAssertTrue(exists(temporary, "other-old.mp4"), "only a video's own leftovers go")
+    }
 }
