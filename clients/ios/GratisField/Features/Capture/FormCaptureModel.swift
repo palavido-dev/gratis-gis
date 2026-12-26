@@ -601,6 +601,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if leaveInFlight { return false }
         leaveInFlight = true
         defer { leaveInFlight = false }
+        // Every attempt starts clear, so a failure always sets the state anew and the alert comes back.
+        leaveFailed = false
         chooseParent(nil)
         await waitForClips()
         sub?.cancel()
