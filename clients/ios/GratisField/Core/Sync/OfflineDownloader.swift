@@ -230,6 +230,7 @@ final class OfflineDownloader {
         var formCount = 0
         var pickListIds: [String] = []
         var pictureAddresses: [String] = []
+        var formFailed = false
         func addPickLists(_ ids: [String]) { for id in ids where !pickListIds.contains(id) { pickListIds.append(id) } }
         for layer in layersAfter { addPickLists(PickListRefs.fromFields(layer.fieldsJson)) }
         var formIds: [String] = []
@@ -247,6 +248,7 @@ final class OfflineDownloader {
                 report { $0.forms = formCount }
             } catch {
                 try Task.checkCancellation()
+                formFailed = true
                 shortfall("form \(formId.prefix(8)): \(AppModel.describe(error))")
             }
         }
@@ -273,7 +275,8 @@ final class OfflineDownloader {
 
         // The forms' pictures: bounded in time and number, and a picture that does not arrive is a later fetch, not a shortfall.
         try Task.checkCancellation()
-        await pictures?.keep(collectionId: collection.id, addresses: pictureAddresses)
+        // Only when every form was read: a form that failed keeps its old stored copy, and the pictures of that copy stay listed.
+        if !formFailed { await pictures?.keep(collectionId: collection.id, addresses: pictureAddresses) }
 
         // Prepared basemap packages: every ready area.
         report { $0.phase = .packages }

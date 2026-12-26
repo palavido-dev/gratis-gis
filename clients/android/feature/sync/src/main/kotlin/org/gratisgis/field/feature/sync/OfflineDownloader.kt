@@ -413,6 +413,7 @@ class OfflineDownloader(
     // The pick lists the forms need, from the layers' fields and from hand-built forms.
     val pickListIds = linkedSetOf<String>()
     val pictureAddresses = linkedSetOf<String>()
+    var formFailed = false
     for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
     for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
       try {
@@ -432,6 +433,7 @@ class OfflineDownloader(
         report(progress.copy(forms = formCount))
       } catch (t: Throwable) {
         rethrowIfCancelled()
+        formFailed = true
         shortfalls += "form ${formId.take(8)}: ${t.message}"
         report(progress.copy(shortfalls = shortfalls.toList()))
       }
@@ -457,7 +459,8 @@ class OfflineDownloader(
     report(progress.copy(shortfalls = shortfalls.toList()))
     // The forms' pictures last: they are bounded in time and number, and a picture that does not arrive is a later fetch,
     // not a shortfall.
-    if (pictures != null) {
+    // Only when every form was read: a form that failed keeps its old stored copy, and the pictures of that copy stay listed.
+    if (pictures != null && !formFailed) {
       try {
         pictures.keep(collectionId, pictureAddresses.toList())
       } catch (t: Throwable) {

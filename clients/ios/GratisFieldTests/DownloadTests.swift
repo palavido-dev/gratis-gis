@@ -412,6 +412,32 @@ final class DownloadTests: XCTestCase {
         XCTAssertNil(row?.downloadedAt, "no layer arrived, so it is not downloaded")
     }
 
+    private final class RecordingKeeper: PictureKeeper, @unchecked Sendable {
+        var kept: [(String, [String])] = []
+        func keep(collectionId: String, addresses: [String]) async { kept.append((collectionId, addresses)) }
+        func forget(collectionId: String) async {}
+    }
+
+    func testAFormThatCouldNotBeReadLeavesTheCollectionsPictureEntryAlone() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let questions = #"{"requiredEngineVersion":3,"questions":[{"type":"image-display","imageUrl":"https://x/1.png"}]}"#
+        api.items["f1"] = item("f1", "form", questions)
+        let keeper = RecordingKeeper()
+        let engineDownloader = OfflineDownloader(api: api, db: db, supportDir: packageDir, schemaHash: { _ in "hash16" },
+                                             deltaNext: { try await (try! FieldEngine.load()).callJSON("sync.deltaNext", $0) },
+                                             pictures: keeper)
+        _ = try await engineDownloader.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(keeper.kept.count, 1)
+        XCTAssertEqual(keeper.kept.first?.1, ["https://x/1.png"])
+
+        // A re-download where the form cannot be read: the old entry is left as it was, not replaced by an empty one.
+        api.itemErrors["f1"] = PortalError.server(status: 503, message: "busy")
+        let final = try await engineDownloader.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(final.shortfalls.contains { $0.hasPrefix("form ") })
+        XCTAssertEqual(keeper.kept.count, 1, "no second keep")
+    }
+
     func testAnotherAccountsCopyIsDroppedFirst() async throws {
         let db = try FieldDatabase()
         try await db.upsert(CollectionRecord(id: "c1", title: "old", mapId: "m1", dataJson: "{}", downloadedAt: "2026-01-01T00:00:00Z",
