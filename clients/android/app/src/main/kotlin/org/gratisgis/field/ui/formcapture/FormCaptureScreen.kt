@@ -116,6 +116,14 @@ fun FormCaptureScreen(
     onNextPoint = onNextPoint,
   )
 
+  // Leaving could not write the draft: the form stays open and asks what to do.
+  if (s.leaveFailed) {
+    org.gratisgis.field.ui.DraftNotSavedDialogs(
+      onRetry = viewModel::retryLeave,
+      onStay = viewModel::stayAfterFailedSave,
+      onLeave = viewModel::leaveWithoutSaving,
+    )
+  }
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,

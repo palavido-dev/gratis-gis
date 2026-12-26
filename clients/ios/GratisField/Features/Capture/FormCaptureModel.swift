@@ -64,6 +64,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     @Published private(set) var saving = false
     /// True once the record is in the queue.
     @Published private(set) var submitted = false
+    /// Leaving was asked for and the draft could not be written: the screen stays and asks what to do.
+    @Published private(set) var leaveFailed = false
+    private var leaveInFlight = false
+    /// The draft write is taking a while: say so, without closing.
+    @Published private(set) var stillSaving = false
     /// Told when a new record has been queued, so the app can offer Undo for a few seconds.
     var onInserted: ((QueueRecord, [String]) -> Void)?
     /// The write that followed `onInserted` failed: the record is not queued.
@@ -563,14 +568,21 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     func persist() async {
         if setup.editing != nil { await persistEdit(); return }
-        guard !closed, controller.ready else { return }
+        _ = await writeDraft()
+    }
+
+    /// Write the draft of a new record. False when the phone could not (the error is shown as a note). An edit
+    /// is kept by `persistEdit`, which this does not touch.
+    @discardableResult
+    func writeDraft() async -> Bool {
+        guard setup.editing == nil else { return true }
+        guard !closed, controller.ready else { return true }
         let account = setup.scope
         let snap = controller.snapshot
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
         // the work. Only a draft with neither is not.
         if snap.response.isEmpty && setup.geometry == nil {
-            try? await db.deleteDraft(id: setup.featureId)
-            return
+            do { try await db.deleteDraft(id: setup.featureId); return true } catch { message = error.localizedDescription; return false }
         }
         let row = DraftRecord(
             id: setup.featureId, collectionId: setup.collection.id, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
@@ -578,8 +590,40 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash))).jsonString,
             updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
             geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
-        do { try await db.saveDraft(row) } catch { message = error.localizedDescription }
+        do { try await db.saveDraft(row); return true } catch { message = error.localizedDescription; return false }
     }
+
+    /// Back, Close and the like on a new record: write the draft first, and close only when it is written.
+    /// True when the screen may close. False leaves it open with `leaveFailed` set, so a failed write is never silent.
+    func saveBeforeLeaving() async -> Bool {
+        if setup.editing != nil || submitted || closed { return true }
+        // A second Back while the first still writes does nothing: the screen closes once.
+        if leaveInFlight { return false }
+        leaveInFlight = true
+        defer { leaveInFlight = false }
+        // Every attempt starts clear, so a failure always sets the state anew and the alert comes back.
+        leaveFailed = false
+        chooseParent(nil)
+        await waitForClips()
+        sub?.cancel()
+        await persistTask?.value
+        // A slow disk is not a failure: say so after a moment, and keep waiting.
+        let slow = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled { self?.stillSaving = true }
+        }
+        let saved = await writeDraft()
+        slow.cancel()
+        stillSaving = false
+        if saved { message = nil; return true }
+        leaveFailed = true
+        // Staying keeps the form: what is typed from here on is written as before.
+        watch()
+        return false
+    }
+
+    /// "Stay" or "Try again" after a failed leave.
+    func clearLeaveFailed() { leaveFailed = false }
 
     /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
     private func withParent(_ response: JSONObject) -> JSONObject {

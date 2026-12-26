@@ -264,4 +264,44 @@ final class LateClipTests: XCTestCase {
         let still = try await db.blob(id: id)
         XCTAssertNotNil(still, "the form never removes a file itself")
     }
+
+    // MARK: leaving when the draft cannot be written
+
+    private func failDraftWrites(_ db: FieldDatabase) async throws {
+        try await db.queue.write { d in
+            try d.execute(sql: "CREATE TRIGGER no_insert BEFORE INSERT ON draft BEGIN SELECT RAISE(ABORT, 'full'); END")
+            try d.execute(sql: "CREATE TRIGGER no_update BEFORE UPDATE ON draft BEGIN SELECT RAISE(ABORT, 'full'); END")
+        }
+    }
+
+    private func allowDraftWrites(_ db: FieldDatabase) async throws {
+        try await db.queue.write { d in
+            try d.execute(sql: "DROP TRIGGER IF EXISTS no_insert")
+            try d.execute(sql: "DROP TRIGGER IF EXISTS no_update")
+        }
+    }
+
+    func testALeaveWhoseDraftCannotBeWrittenFailsAndTypingAfterStayIsStillSaved() async throws {
+        let db = try FieldDatabase()
+        let (m, _) = try await open(db)
+        try await failDraftWrites(db)
+        m.controller.answer("name", .string("first"))
+        let left = await m.saveBeforeLeaving()
+        XCTAssertFalse(left, "the form must not close when the draft was not written")
+        XCTAssertTrue(m.leaveFailed)
+
+        // Stay: the disk works again, and what is typed from now on is written as before.
+        m.clearLeaveFailed()
+        try await allowDraftWrites(db)
+        m.controller.answer("name", .string("second"))
+        try await Task.sleep(nanoseconds: 900_000_000)
+        let stored = try await db.draft(id: "g1")
+        let json = JSONValue.parse(stored?.responseJson ?? "")?.objectValue ?? [:]
+        XCTAssertEqual(json["name"], .string("second"))
+
+        // And leaving now works.
+        let leftAgain = await m.saveBeforeLeaving()
+        XCTAssertTrue(leftAgain)
+        XCTAssertFalse(m.leaveFailed)
+    }
 }
