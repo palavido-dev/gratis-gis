@@ -1801,10 +1801,12 @@ function validateLevel(
       continue;
     }
     // Matrix questions with perRowRequired enforce row-level checks
-    // even when nothing is filled, so we let validateType run.
+    // even when nothing is filled, so we let validateType run. A grid
+    // with several choices per row does not: its per-row minimum applies
+    // to the rows that have a list, so a blank optional grid passes (a
+    // required one is already refused above).
     const skipIfEmpty =
       !(q.type === 'matrix-single' && q.perRowRequired) &&
-      !(q.type === 'matrix-multi' && q.perRowMinSelected) &&
       !(q.type === 'matrix-rating' && q.perRowRequired);
     if (empty && skipIfEmpty) continue;
 
