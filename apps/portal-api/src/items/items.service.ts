@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { withMapDefaultsForReader } from './map-defaults.js';
 import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
 import { isFormSubmissionsTable } from '../data-layer/form-submissions-table.js';
@@ -1896,9 +1897,11 @@ export class ItemsService {
     id: string,
     opts: { includeTrashed?: boolean } = {},
   ) {
-    return this.stripShareRoster(
-      user,
-      this.redactRow(user, await this.get(user, id, opts)),
+    return withMapDefaultsForReader(
+      this.stripShareRoster(
+        user,
+        this.redactRow(user, await this.get(user, id, opts)),
+      ),
     );
   }
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { withMapDefaultsForReader } from '../items/map-defaults.js';
 import { absoluteBase } from './ogc/url.js';
 import { openDataDistributions } from './open-data-distributions.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -323,7 +324,7 @@ export class PublicController {
     const [withKey] = this.basemapKeys
       ? await this.basemapKeys.resolveRows([safe], null)
       : [safe];
-    return withMetaUi(synthesizeThumbnailUrl(withKey ?? safe));
+    return withMetaUi(withMapDefaultsForReader(synthesizeThumbnailUrl(withKey ?? safe)));
   }
 
   /**
