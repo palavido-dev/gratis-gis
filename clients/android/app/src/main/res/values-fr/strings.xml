@@ -509,8 +509,6 @@
     <string name="draft_save_retry">Réessayer</string>
     <string name="draft_save_stay">Rester</string>
     <string name="draft_save_leave">Quitter sans enregistrer</string>
-    <string name="draft_save_leave_confirm_title">Quitter sans enregistrer ?</string>
-    <string name="draft_save_leave_confirm_body">Les réponses, photos et enregistrements ajoutés depuis le dernier enregistrement peuvent être perdus.</string>
     <string name="draft_still_saving">Enregistrement en cours…</string>
     <string name="draft_needs_download_title">Téléchargez cette collection pour continuer</string>
     <string name="draft_needs_download_body">Ce brouillon est conservé, avec ses réponses, mais la collection n\'est plus sur ce téléphone. Téléchargez-la de nouveau pour continuer le brouillon.</string>

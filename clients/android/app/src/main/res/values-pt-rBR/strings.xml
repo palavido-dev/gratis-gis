@@ -509,8 +509,6 @@
     <string name="draft_save_retry">Tentar novamente</string>
     <string name="draft_save_stay">Ficar</string>
     <string name="draft_save_leave">Sair sem salvar</string>
-    <string name="draft_save_leave_confirm_title">Sair sem salvar?</string>
-    <string name="draft_save_leave_confirm_body">Respostas, fotos e gravações adicionadas desde o último salvamento podem ser perdidas.</string>
     <string name="draft_still_saving">Ainda salvando…</string>
     <string name="draft_needs_download_title">Baixe esta coleção para continuar</string>
     <string name="draft_needs_download_body">Este rascunho foi mantido, com suas respostas, mas a coleção não está mais neste telefone. Baixe-a novamente para continuar o rascunho.</string>

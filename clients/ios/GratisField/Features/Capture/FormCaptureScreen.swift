@@ -108,20 +108,18 @@ struct FormCaptureScreen: View {
                              choice: ask.choice, currentLabel: nil,
                              onPick: { model.chooseParent($0) }, onKeepCurrent: { model.chooseParent(nil) }, onCancel: { model.chooseParent(nil) })
         }
-        // The draft could not be written when the person left: nothing is closed, and they choose. One alert, whose
-        // content switches to the confirmation, so a second alert is never asked for while the first goes away.
-        .alert(String(localized: model.leaveAsk == .confirm ? "draft_save_leave_confirm_title" : "draft_save_failed_title"),
-               isPresented: Binding(get: { model.leaveAsk != nil }, set: { _ in })) {
-            if model.leaveAsk == .confirm {
-                Button(String(localized: "draft_save_leave"), role: .destructive) { model.clearLeaveFailed(); finish() }
-                Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
-            } else {
-                Button(String(localized: "draft_save_retry")) { model.clearLeaveFailed(); leaveTapped() }
-                Button(String(localized: "draft_save_leave"), role: .destructive) { model.askToLeaveWithoutSaving() }
-                Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
+        // The draft could not be written when the person left: nothing is closed, and they choose. Every button clears the
+        // state first; it is set again only when a new save has failed.
+        .alert(String(localized: "draft_save_failed_title"), isPresented: Binding(get: { model.leaveFailed }, set: { _ in })) {
+            Button(String(localized: "draft_save_retry")) {
+                model.clearLeaveFailed()
+                // Let this alert finish closing before a new failure can ask again.
+                Task { try? await Task.sleep(nanoseconds: 500_000_000); leaveTapped() }
             }
+            Button(String(localized: "draft_save_leave"), role: .destructive) { model.clearLeaveFailed(); finish() }
+            Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
         } message: {
-            Text(String(localized: model.leaveAsk == .confirm ? "draft_save_leave_confirm_body" : "draft_save_failed_body"))
+            Text(String(localized: "draft_save_failed_body"))
         }
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }

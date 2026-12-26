@@ -6,10 +6,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -43,26 +39,11 @@ fun DiscardDraftDialog(photoCount: Int, onConfirm: () -> Unit, onCancel: () -> U
 }
 
 /**
- * The phone could not write the draft when the person left the form. Nothing is closed: they can try again, stay, or leave
- * and lose what they typed since the last save, which is asked once more before it happens.
+ * The phone could not write the draft when the person left the form. Nothing is closed: they can try again, stay, or
+ * leave and lose what was added since the last save.
  */
 @Composable
 fun DraftNotSavedDialogs(onRetry: () -> Unit, onStay: () -> Unit, onLeave: () -> Unit) {
-  var confirming by remember { mutableStateOf(false) }
-  if (confirming) {
-    AlertDialog(
-      onDismissRequest = { confirming = false },
-      title = { Text(stringResource(R.string.draft_save_leave_confirm_title)) },
-      text = { Text(stringResource(R.string.draft_save_leave_confirm_body)) },
-      confirmButton = {
-        TextButton(onClick = onLeave, modifier = Modifier.testTag("draft.leave.confirm")) { Text(stringResource(R.string.draft_save_leave)) }
-      },
-      dismissButton = {
-        TextButton(onClick = { confirming = false }, modifier = Modifier.testTag("draft.leave.back")) { Text(stringResource(R.string.draft_save_stay)) }
-      },
-    )
-    return
-  }
   AlertDialog(
     onDismissRequest = onStay,
     title = { Text(stringResource(R.string.draft_save_failed_title)) },
@@ -72,7 +53,7 @@ fun DraftNotSavedDialogs(onRetry: () -> Unit, onStay: () -> Unit, onLeave: () ->
     },
     dismissButton = {
       Row {
-        TextButton(onClick = { confirming = true }, modifier = Modifier.testTag("draft.leave")) { Text(stringResource(R.string.draft_save_leave)) }
+        TextButton(onClick = onLeave, modifier = Modifier.testTag("draft.leave")) { Text(stringResource(R.string.draft_save_leave)) }
         TextButton(onClick = onStay, modifier = Modifier.testTag("draft.stay")) { Text(stringResource(R.string.draft_save_stay)) }
       }
     },

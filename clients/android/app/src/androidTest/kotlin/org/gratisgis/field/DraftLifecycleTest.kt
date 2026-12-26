@@ -99,12 +99,10 @@ class DraftLifecycleTest {
       assertTrue(flow.hasTag("capture.form"))
       assertEquals(1, drafts().size)
 
-      // Leave without saving asks once more, then closes.
+      // Leave without saving closes at once; the dialog's message already carries the warning.
       flow.tap("form.back")
       flow.waitForTag("draft.failed.dialog")
       flow.tap("draft.leave")
-      flow.waitForTag("draft.leave.confirm")
-      flow.tap("draft.leave.confirm")
       flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
     } finally {
       db().execSQL("DROP TRIGGER IF EXISTS no_draft_writes")

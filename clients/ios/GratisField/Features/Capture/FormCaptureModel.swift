@@ -65,10 +65,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// True once the record is in the queue.
     @Published private(set) var submitted = false
     /// Leaving was asked for and the draft could not be written: the screen stays and asks what to do.
-    @Published private(set) var leaveAsk: LeaveAsk?
-    var leaveFailed: Bool { leaveAsk != nil }
-    /// What the leave alert asks: that the draft was not saved, or whether to leave without it.
-    enum LeaveAsk { case failed, confirm }
+    @Published private(set) var leaveFailed = false
     private var leaveInFlight = false
     /// The draft write is taking a while: say so, without closing.
     @Published private(set) var stillSaving = false
@@ -617,17 +614,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         slow.cancel()
         stillSaving = false
         if saved { message = nil; return true }
-        leaveAsk = .failed
+        leaveFailed = true
         // Staying keeps the form: what is typed from here on is written as before.
         watch()
         return false
     }
 
     /// "Stay" or "Try again" after a failed leave.
-    func clearLeaveFailed() { leaveAsk = nil }
-
-    /// "Leave without saving" was chosen: ask once more, in the same alert.
-    func askToLeaveWithoutSaving() { leaveAsk = .confirm }
+    func clearLeaveFailed() { leaveFailed = false }
 
     /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
     private func withParent(_ response: JSONObject) -> JSONObject {

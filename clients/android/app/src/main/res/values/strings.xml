@@ -506,8 +506,6 @@
     <string name="draft_save_retry">Try again</string>
     <string name="draft_save_stay">Stay</string>
     <string name="draft_save_leave">Leave without saving</string>
-    <string name="draft_save_leave_confirm_title">Leave without saving?</string>
-    <string name="draft_save_leave_confirm_body">Answers, photos and recordings added since the last save may be lost.</string>
     <string name="draft_still_saving">Still saving…</string>
     <string name="draft_needs_download_title">Download this collection to continue</string>
     <string name="draft_needs_download_body">This draft is kept, with its answers, but the collection is no longer on this phone. Download it again to continue the draft.</string>

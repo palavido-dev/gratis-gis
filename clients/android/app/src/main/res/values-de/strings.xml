@@ -505,8 +505,6 @@
     <string name="draft_save_retry">Erneut versuchen</string>
     <string name="draft_save_stay">Bleiben</string>
     <string name="draft_save_leave">Ohne Speichern verlassen</string>
-    <string name="draft_save_leave_confirm_title">Ohne Speichern verlassen?</string>
-    <string name="draft_save_leave_confirm_body">Antworten, Fotos und Aufnahmen, die seit dem letzten Speichern hinzugekommen sind, können verloren gehen.</string>
     <string name="draft_still_saving">Speichern dauert noch…</string>
     <string name="draft_needs_download_title">Laden Sie diese Sammlung herunter, um fortzufahren</string>
     <string name="draft_needs_download_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen.</string>

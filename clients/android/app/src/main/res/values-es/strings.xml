@@ -509,8 +509,6 @@
     <string name="draft_save_retry">Reintentar</string>
     <string name="draft_save_stay">Quedarme</string>
     <string name="draft_save_leave">Salir sin guardar</string>
-    <string name="draft_save_leave_confirm_title">¿Salir sin guardar?</string>
-    <string name="draft_save_leave_confirm_body">Las respuestas, fotos y grabaciones añadidas desde el último guardado pueden perderse.</string>
     <string name="draft_still_saving">Aún se está guardando…</string>
     <string name="draft_needs_download_title">Descargue esta colección para continuar</string>
     <string name="draft_needs_download_body">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Descárguela de nuevo para continuar el borrador.</string>
