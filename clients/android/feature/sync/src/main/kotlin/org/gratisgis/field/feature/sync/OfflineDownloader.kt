@@ -268,7 +268,7 @@ class OfflineDownloader(
     }
 
     // Bound forms and the pick lists they use.
-    fetchFormsAndPickLists(layersAfter, now, scope, shortfalls, progress, ::report)
+    fetchFormsAndPickLists(collection.id, layersAfter, now, scope, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -390,7 +390,7 @@ class OfflineDownloader(
     )
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
-    fetchFormsAndPickLists(layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
+    fetchFormsAndPickLists(collection.id, layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
   }
 
   /**
@@ -398,6 +398,7 @@ class OfflineDownloader(
    * questions name, into Room. A failure is a shortfall, not the end of the run.
    */
   private suspend fun fetchFormsAndPickLists(
+    collectionId: String,
     layersAfter: List<LayerEntity>,
     now: String,
     scope: AccountScope,
@@ -456,7 +457,6 @@ class OfflineDownloader(
     report(progress.copy(shortfalls = shortfalls.toList()))
     // The forms' pictures last: they are bounded in time and number, and a picture that does not arrive is a later fetch,
     // not a shortfall.
-    val collectionId = layersAfter.firstOrNull()?.collectionId
     if (pictures != null) {
       try {
         pictures.keep(collectionId, pictureAddresses.toList())
