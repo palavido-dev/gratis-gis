@@ -113,4 +113,5 @@
     <string name="form_rank_up">Monter dans le classement</string>
     <string name="form_rank_down">Descendre dans le classement</string>
     <string name="form_rank_remove">Retirer du classement</string>
+    <string name="form_rank_removed">N\'est plus une option</string>
 </resources>

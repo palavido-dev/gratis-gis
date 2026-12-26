@@ -113,4 +113,5 @@
     <string name="form_rank_up">Move up in the ranking</string>
     <string name="form_rank_down">Move down in the ranking</string>
     <string name="form_rank_remove">Remove from ranking</string>
+    <string name="form_rank_removed">No longer an option</string>
 </resources>

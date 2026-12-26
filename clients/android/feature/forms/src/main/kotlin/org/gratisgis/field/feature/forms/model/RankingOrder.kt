@@ -3,14 +3,17 @@ package org.gratisgis.field.feature.forms.model
 
 /**
  * The ranked values of a ranking question, as the web keeps them: only the choices the person ranked, in the order they
- * placed them. A value that is not a choice, or that appears twice, is dropped.
+ * placed them. A value that appears twice is dropped. A value that is no longer one of the choices (the author removed
+ * it) is kept: the engine refuses the whole answer for it, so the person has to see it to take it out. Likewise an
+ * answer longer than a maximum that was lowered later stays whole; nothing is cut, and the person removes the extra.
  */
 object RankingOrder {
-  /** [stored] limited to the choices of [q] and without repeats, in stored order. */
-  fun of(q: FormQuestion, stored: List<String>): List<String> {
-    val known = q.choices.mapTo(HashSet()) { it.value }
-    return stored.filter { it in known }.distinct()
-  }
+  /** [stored] without repeats, in stored order. */
+  @Suppress("UNUSED_PARAMETER")
+  fun of(q: FormQuestion, stored: List<String>): List<String> = stored.distinct()
+
+  /** True when [value] is one of the question's choices now. */
+  fun isChoice(q: FormQuestion, value: String): Boolean = q.choices.any { it.value == value }
 
   /** How many choices can be ranked: the author's cap, or all of them. */
   fun cap(q: FormQuestion): Int = (q.maxRanked ?: q.choices.size).coerceAtLeast(0)

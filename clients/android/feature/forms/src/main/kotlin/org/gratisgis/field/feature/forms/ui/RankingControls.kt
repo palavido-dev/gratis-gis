@@ -50,6 +50,9 @@ internal fun RankingQuestion(q: FormQuestion, path: String, label: String, store
       ) {
         Text("${i + 1}.", modifier = Modifier.padding(end = 4.dp).testTag("form.rank.number.$path.$v"))
         Text(nameOf(v), modifier = Modifier.weight(1f))
+        if (!RankingOrder.isChoice(q, v)) {
+          Text(stringResource(R.string.form_rank_removed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.rank.removed.$path.$v"))
+        }
         if (enabled) {
           TextButton(
             onClick = { onChange(RankingOrder.move(ranked, i, i - 1)) }, enabled = i > 0,

@@ -2,14 +2,18 @@
 import Foundation
 
 /// The ranked values of a ranking question, as the web keeps them: only the choices the person ranked, in the order they
-/// placed them. A value that is not a choice, or that appears twice, is dropped. Mirrors Android's `RankingOrder`.
+/// placed them. A value that appears twice is dropped. A value that is no longer one of the choices (the author removed
+/// it) is kept: the engine refuses the whole answer for it, so the person has to see it to take it out. Likewise an
+/// answer longer than a maximum that was lowered later stays whole; nothing is cut. Mirrors Android's `RankingOrder`.
 enum RankingOrder {
-    /// `stored` limited to the choices of `question` and without repeats, in stored order.
+    /// `stored` without repeats, in stored order.
     static func of(_ question: FormQuestion, _ stored: [String]) -> [String] {
-        let known = Set(question.choices.map { $0.value })
         var seen = Set<String>()
-        return stored.filter { known.contains($0) && seen.insert($0).inserted }
+        return stored.filter { seen.insert($0).inserted }
     }
+
+    /// True when `value` is one of the question's choices now.
+    static func isChoice(_ question: FormQuestion, _ value: String) -> Bool { question.choices.contains { $0.value == value } }
 
     /// How many choices can be ranked: the author's cap, or all of them.
     static func cap(_ question: FormQuestion) -> Int { max(0, question.maxRanked ?? question.choices.count) }

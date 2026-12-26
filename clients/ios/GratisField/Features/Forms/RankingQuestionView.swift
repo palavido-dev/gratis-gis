@@ -27,6 +27,10 @@ struct RankingQuestionView: View {
                 HStack {
                     Text(verbatim: "\(i + 1).").foregroundStyle(Contour.muted).accessibilityIdentifier("form.rank.number.\(path).\(v)")
                     Text(verbatim: name(v)).foregroundStyle(Contour.ink)
+                    if !RankingOrder.isChoice(question, v) {
+                        Text("form_rank_removed").font(FieldFont.caption).foregroundStyle(Contour.danger)
+                            .accessibilityIdentifier("form.rank.removed.\(path).\(v)")
+                    }
                     Spacer()
                     if enabled {
                         button("chevron.up", "form_rank_up", v, id: "up", off: i == 0) { onChange(RankingOrder.move(ranked, from: i, to: i - 1)) }

@@ -10,8 +10,18 @@ final class RankingOrderTests: XCTestCase {
         return q
     }
 
-    func testOnlyKnownChoicesWithoutRepeatsAreKeptInStoredOrder() {
-        XCTAssertEqual(RankingOrder.of(question(), ["c", "zzz", "a", "c"]), ["c", "a"])
+    func testARemovedChoiceStaysSoItCanBeTakenOutAndRepeatsGo() {
+        XCTAssertEqual(RankingOrder.of(question(), ["c", "zzz", "a", "c"]), ["c", "zzz", "a"])
+        XCTAssertFalse(RankingOrder.isChoice(question(), "zzz"))
+        XCTAssertTrue(RankingOrder.isChoice(question(), "a"))
+        XCTAssertEqual(RankingOrder.remove(RankingOrder.of(question(), ["c", "zzz", "a"]), "zzz"), ["c", "a"])
+    }
+
+    func testAnAnswerLongerThanALoweredMaximumStaysWholeAndNothingMoreCanBeAdded() {
+        let ranked = RankingOrder.of(question(max: 2), ["a", "b", "c"])
+        XCTAssertEqual(ranked, ["a", "b", "c"])
+        XCTAssertEqual(RankingOrder.add(question(max: 2), ranked, "a"), ranked)
+        XCTAssertEqual(RankingOrder.remove(ranked, "c"), ["a", "b"])
     }
 
     func testAddingGoesAtTheEndAndStopsAtTheCap() {

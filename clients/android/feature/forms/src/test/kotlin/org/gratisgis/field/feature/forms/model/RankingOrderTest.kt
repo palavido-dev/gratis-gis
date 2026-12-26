@@ -15,8 +15,19 @@ class RankingOrderTest {
   }
 
   @Test
-  fun onlyKnownChoicesWithoutRepeatsAreKeptInStoredOrder() {
-    assertEquals(listOf("c", "a"), RankingOrder.of(q(), listOf("c", "zzz", "a", "c")))
+  fun aRemovedChoiceStaysSoItCanBeTakenOutAndRepeatsGo() {
+    assertEquals(listOf("c", "zzz", "a"), RankingOrder.of(q(), listOf("c", "zzz", "a", "c")))
+    assertEquals(false, RankingOrder.isChoice(q(), "zzz"))
+    assertEquals(true, RankingOrder.isChoice(q(), "a"))
+    assertEquals(listOf("c", "a"), RankingOrder.remove(RankingOrder.of(q(), listOf("c", "zzz", "a")), "zzz"))
+  }
+
+  @Test
+  fun anAnswerLongerThanALoweredMaximumStaysWholeAndNothingMoreCanBeAdded() {
+    val ranked = RankingOrder.of(q(2), listOf("a", "b", "c"))
+    assertEquals(listOf("a", "b", "c"), ranked)
+    assertEquals(ranked, RankingOrder.add(q(2), ranked, "a"))
+    assertEquals(listOf("a", "b"), RankingOrder.remove(ranked, "c"))
   }
 
   @Test
