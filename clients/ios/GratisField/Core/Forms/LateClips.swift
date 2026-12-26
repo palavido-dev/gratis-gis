@@ -47,7 +47,7 @@ final class OpenRecords {
     private struct Entry { weak var model: FormCaptureModel? }
     private var open: [String: Entry] = [:]
 
-    static func key(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) -> String {
+    nonisolated static func key(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) -> String {
         "\(collectionId)/\(dataLayerId)/\(layerKey)/\(globalId)"
     }
 
