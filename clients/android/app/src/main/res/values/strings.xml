@@ -501,6 +501,14 @@
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">You can leave this screen. Keep GratisGIS open until the download finishes.</string>
     <string name="photo_saving">Saving the photo…</string>
+    <string name="draft_save_failed_title">Your answers were not saved</string>
+    <string name="draft_save_failed_body">This phone could not save the form. Try again, or stay and keep working. If you leave now, what you typed since the last save is lost.</string>
+    <string name="draft_save_retry">Try again</string>
+    <string name="draft_save_stay">Stay</string>
+    <string name="draft_save_leave">Leave without saving</string>
+    <string name="draft_save_leave_confirm_title">Leave without saving?</string>
+    <string name="draft_save_leave_confirm_body">What you typed since the last save is lost. This cannot be undone.</string>
+    <string name="draft_still_saving">Still saving…</string>
     <string name="draft_needs_download_title">Download this collection to continue</string>
     <string name="draft_needs_download_body">This draft is kept, with its answers, but the collection is no longer on this phone. Download it again to continue the draft.</string>
     <string name="draft_needs_download_offline">This draft is kept, with its answers, but the collection is no longer on this phone. Connect to the internet, then download it again to continue.</string>

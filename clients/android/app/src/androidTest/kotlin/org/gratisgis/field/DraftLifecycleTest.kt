@@ -75,6 +75,60 @@ class DraftLifecycleTest {
     flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
   }
 
+  private fun db() = app.db.openHelper.writableDatabase
+
+  @Test
+  fun aFailedDraftWriteKeepsTheFormOpenAndAsksInsteadOfClosingSilently() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitFor(what = "the draft with the placed place") { drafts().singleOrNull()?.geometryJson != null }
+    // The phone cannot write the draft now (a full or failing disk behaves the same way).
+    db().execSQL("CREATE TRIGGER no_draft_writes BEFORE UPDATE ON draft BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    try {
+      flow.tap("form.back")
+      flow.waitForTag("draft.failed.dialog")
+      assertTrue("the form stays open", flow.hasTag("capture.form"))
+
+      // Try again fails again and asks again.
+      flow.tap("draft.retry")
+      flow.waitForTag("draft.failed.dialog")
+
+      // Stay: the form is still there, nothing was thrown away.
+      flow.tap("draft.stay")
+      flow.waitFor(what = "the dialog to go") { !flow.hasTag("draft.failed.dialog") }
+      assertTrue(flow.hasTag("capture.form"))
+      assertEquals(1, drafts().size)
+
+      // Leave without saving asks once more, then closes.
+      flow.tap("form.back")
+      flow.waitForTag("draft.failed.dialog")
+      flow.tap("draft.leave")
+      flow.waitForTag("draft.leave.confirm")
+      flow.tap("draft.leave.confirm")
+      flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+    } finally {
+      db().execSQL("DROP TRIGGER IF EXISTS no_draft_writes")
+    }
+  }
+
+  @Test
+  fun aDraftWriteThatWorksAgainLetsTheFormCloseWithItsDraft() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitFor(what = "the draft with the placed place") { drafts().singleOrNull()?.geometryJson != null }
+    db().execSQL("CREATE TRIGGER no_draft_writes BEFORE UPDATE ON draft BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    try {
+      flow.tap("form.back")
+      flow.waitForTag("draft.failed.dialog")
+      db().execSQL("DROP TRIGGER IF EXISTS no_draft_writes")
+      flow.tap("draft.retry")
+      flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+      assertEquals(1, drafts().size)
+    } finally {
+      db().execSQL("DROP TRIGGER IF EXISTS no_draft_writes")
+    }
+  }
+
   @Test
   fun aPlacedFeatureIsADraftAsSoonAsItsFormOpensWithNoAnswerYet() {
     openMapWithPhotoForm()

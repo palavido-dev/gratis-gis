@@ -504,6 +504,14 @@
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Puedes salir de esta pantalla. Mantén GratisGIS abierto hasta que termine la descarga.</string>
     <string name="photo_saving">Guardando la foto…</string>
+    <string name="draft_save_failed_title">No se guardaron sus respuestas</string>
+    <string name="draft_save_failed_body">Este teléfono no pudo guardar el formulario. Inténtelo de nuevo, o quédese y siga trabajando. Si sale ahora, se pierde lo que escribió desde el último guardado.</string>
+    <string name="draft_save_retry">Reintentar</string>
+    <string name="draft_save_stay">Quedarme</string>
+    <string name="draft_save_leave">Salir sin guardar</string>
+    <string name="draft_save_leave_confirm_title">¿Salir sin guardar?</string>
+    <string name="draft_save_leave_confirm_body">Se pierde lo que escribió desde el último guardado. No se puede deshacer.</string>
+    <string name="draft_still_saving">Aún se está guardando…</string>
     <string name="draft_needs_download_title">Descargue esta colección para continuar</string>
     <string name="draft_needs_download_body">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Descárguela de nuevo para continuar el borrador.</string>
     <string name="draft_needs_download_offline">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Conéctese a Internet y descárguela de nuevo para continuar.</string>

@@ -95,6 +95,8 @@ data class FormCaptureState(
   val parentTitle: String? = null,
   /** A placed record whose parent its location does not decide: the sheet asks which one. */
   val parentChoice: ParentChoiceAsk? = null,
+  /** Leaving was asked for and the draft could not be written: the form stays open and the person is asked. */
+  val leaveFailed: Boolean = false,
 )
 
 /** One parent question for the person: the rule's choice and what the parent is called ("Parks"), empty when unknown. */
@@ -889,22 +891,81 @@ class FormCaptureViewModel(
     }
   }
 
+  /** What to do once the draft is written, kept for "Try again" after a failed leave. */
+  private var leaveDone: (() -> Unit)? = null
+
+  /** A leave is running (it waits for a clip, then writes the draft): a second Back beside it does nothing. */
+  @Volatile private var leaving = false
+
+  /**
+   * Leave with the draft written. When the write fails the form stays open and [FormCaptureState.leaveFailed] asks the
+   * person; closing now would lose what they typed since the last save without a word.
+   */
   fun leave(onDone: () -> Unit) {
     // A submit under way ends the screen itself; a leave beside it would write the draft while the record is sent.
-    if (submitting) return
+    if (submitting || leaving) return
+    leaving = true
+    leaveDone = onDone
     viewModelScope.launch {
-      waitForShots()
-      // Under answerLock, like submit(): an answer still in the engine call finishes first, so
-      // the draft written on the way out holds the last thing typed.
-      runCatching { answerLock.withLock { persist() } }
-      // Nothing more from this form: stop following the photo holder and
-      // leave it clean for the next one.
-      closed = true
-      photoWatch?.cancel()
-      blobWatch?.cancel()
-      clearHolder()
-      onDone()
+      try {
+        waitForShots()
+        val still = getApplication<Application>().getString(org.gratisgis.field.R.string.draft_still_saving)
+        // A slow disk is not a failure: say so after a moment, without closing or giving up.
+        val slow = launch {
+          kotlinx.coroutines.delay(STILL_SAVING_MS)
+          _state.update { if (it.message == null) it.copy(message = still) else it }
+        }
+        // Under answerLock, like submit(): an answer still in the engine call finishes first, so
+        // the draft written on the way out holds the last thing typed.
+        val saved = try {
+          answerLock.withLock { persist() }
+          true
+        } catch (c: kotlinx.coroutines.CancellationException) {
+          throw c
+        } catch (_: Throwable) {
+          false
+        }
+        slow.cancel()
+        _state.update { if (it.message == still) it.copy(message = null) else it }
+        if (!saved) {
+          _state.update { it.copy(leaveFailed = true) }
+          return@launch
+        }
+        finishLeave(onDone)
+      } finally {
+        leaving = false
+      }
     }
+  }
+
+  /** "Try again" after a failed leave. */
+  fun retryLeave() {
+    val done = leaveDone ?: return
+    _state.update { it.copy(leaveFailed = false) }
+    leave(done)
+  }
+
+  /** "Stay": the form stays as it is, and the draft is still written as the person types. */
+  fun stayAfterFailedSave() {
+    leaveDone = null
+    _state.update { it.copy(leaveFailed = false) }
+  }
+
+  /** "Leave without saving", after the person confirmed it: what was typed since the last save is lost. */
+  fun leaveWithoutSaving() {
+    val done = leaveDone ?: return
+    _state.update { it.copy(leaveFailed = false) }
+    finishLeave(done)
+  }
+
+  private fun finishLeave(onDone: () -> Unit) {
+    // Nothing more from this form: stop following the photo holder and
+    // leave it clean for the next one.
+    closed = true
+    photoWatch?.cancel()
+    blobWatch?.cancel()
+    clearHolder()
+    onDone()
   }
 
   /** Throw the feature away: its draft, its photos and the answers. The caller has confirmed. */
@@ -1174,3 +1235,6 @@ class FormCaptureViewModel(
 
 /** How long a form waits for a shot still being saved before it submits or closes anyway. */
 private const val PHOTO_WAIT_MS = 10_000L
+
+/** How long a leave writes the draft before it says it is still saving. */
+private const val STILL_SAVING_MS = 3_000L

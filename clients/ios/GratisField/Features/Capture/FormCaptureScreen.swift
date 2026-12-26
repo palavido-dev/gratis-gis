@@ -17,6 +17,12 @@ struct FormCaptureScreen: View {
     @EnvironmentObject private var app: AppModel
     /// The Location question being placed on the map, while the sheet is open.
     @State private var pickingKey: String?
+    @State private var confirmingLeave = false
+
+    /// Back on a new record writes the draft first, and closes only when it is written.
+    private func leaveTapped() {
+        Task { if await model.saveBeforeLeaving() { onDone() } }
+    }
 
     var body: some View {
         NavigationStack {
@@ -38,7 +44,9 @@ struct FormCaptureScreen: View {
                         .background(Contour.surface1)
                         .accessibilityIdentifier("form.related_banner")
                 }
-                if let message = model.message {
+                if model.stillSaving {
+                    Banner(verbatim: String(localized: "draft_still_saving"), tone: .warn, icon: FieldIcons.alertTriangle).padding(Spacing.s12)
+                } else if let message = model.message {
                     Banner(verbatim: message, tone: .danger, icon: FieldIcons.alertTriangle).padding(Spacing.s12)
                 }
                 FormScreen(
@@ -53,8 +61,7 @@ struct FormCaptureScreen: View {
                     // An edit says what it does ("Save changes"); a new record also offers a quiet "Save draft" under Submit.
                     submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
                     onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
-                    onClose: onDone,
-                    
+                    onClose: { leaveTapped() },
                     onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,
                     // An edit is kept when the screen is left; Back asks, and a confirmed discard throws it away.
                     onDiscardEdit: model.setup.editing == nil ? nil : { model.discardEdit() },
@@ -93,6 +100,20 @@ struct FormCaptureScreen: View {
             ParentChoiceView(parentName: ask.parentName.isEmpty ? String(localized: "parent_choice_default_name") : ask.parentName,
                              choice: ask.choice, currentLabel: nil,
                              onPick: { model.chooseParent($0) }, onKeepCurrent: { model.chooseParent(nil) }, onCancel: { model.chooseParent(nil) })
+        }
+        // The draft could not be written when the person left: nothing is closed, and they choose.
+        .alert(String(localized: "draft_save_failed_title"), isPresented: Binding(get: { model.leaveFailed && !confirmingLeave }, set: { _ in })) {
+            Button(String(localized: "draft_save_retry")) { model.clearLeaveFailed(); leaveTapped() }
+            Button(String(localized: "draft_save_leave"), role: .destructive) { confirmingLeave = true }
+            Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
+        } message: {
+            Text(String(localized: "draft_save_failed_body"))
+        }
+        .alert(String(localized: "draft_save_leave_confirm_title"), isPresented: $confirmingLeave) {
+            Button(String(localized: "draft_save_leave"), role: .destructive) { confirmingLeave = false; model.clearLeaveFailed(); onDone() }
+            Button(String(localized: "draft_save_stay"), role: .cancel) { confirmingLeave = false }
+        } message: {
+            Text(String(localized: "draft_save_leave_confirm_body"))
         }
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }
