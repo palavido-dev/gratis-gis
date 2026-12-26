@@ -131,6 +131,9 @@ class FormCaptureViewModel(
   classPreset: ClassPreset? = null,
 ) : AndroidViewModel(application) {
 
+  /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
+  val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
+
   private var classPreset: ClassPreset? = classPreset
 
   private var parent: RelatedParent? = parent

@@ -228,7 +228,8 @@ private struct SketchDrawingView: View {
             if let answer {
                 background = await Task.detached(priority: .userInitiated) { SketchRender.decode(answer, maxEdge: 1600) }.value
             } else if let url = question.backgroundImageUrl {
-                background = await FormPictures.shared.image(url, maxEdge: 1600)
+                // Never wait long on a slow or silent server: past this the drawing goes ahead without the picture.
+                background = await MapRepository.withTimeout(12) { await FormPictures.shared.image(url, maxEdge: 1600) } ?? nil
             }
             settled = true
         }

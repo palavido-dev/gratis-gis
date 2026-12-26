@@ -222,6 +222,7 @@ fun FeatureHost(
                 filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())
               },
               loadPicture = { address, edge -> app.pictures.bitmap(address, edge) },
+              sketchDrafts = vm.sketchDrafts,
             ),
             busy = st.busy,
             message = st.message,

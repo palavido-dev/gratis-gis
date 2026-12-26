@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -78,6 +79,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.SketchBudget
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Strokes as fractions (0 to 1) of the canvas, each stroke a flat list x0, y0, x1, y1, ... so a size change keeps them in place. */
@@ -91,11 +93,37 @@ private const val MAX_SAVED_FLOATS = 40_000
 /** A move closer than this many pixels to the last point is dropped: it adds nothing to the line and only grows the drawing. */
 private const val MIN_STEP_PX = 1.5f
 
+/**
+ * The strokes of drawings in progress, owned by the form screen's view model so a rotation never loses them, however long
+ * the drawing is. Saved instance state (capped, see [MAX_SAVED_FLOATS]) is only for when Android ends the whole app.
+ */
+class SketchDrafts {
+  private val held = HashMap<String, MutableState<Strokes>>()
+
+  internal fun has(path: String): Boolean = held.containsKey(path)
+
+  /** The live strokes for [path]; a new one starts from [initial]. */
+  internal fun stateFor(path: String, initial: Strokes): MutableState<Strokes> = held.getOrPut(path) { mutableStateOf(initial) }
+
+  /** Starts [path] with these strokes (fractions of the canvas, a flat x, y list per stroke); for tests of a long drawing. */
+  fun hold(path: String, strokes: List<List<Float>>) {
+    held[path] = mutableStateOf(strokes)
+  }
+
+  /** The drawing is saved or given up: nothing is kept for it. */
+  fun drop(path: String) {
+    held.remove(path)
+  }
+}
+
+/** How long a drawing waits for the author's picture before it can be drawn on without it. */
+internal const val PICTURE_WAIT_MS = 12_000L
+
 /** Strokes survive a rotation: one flat array, a NaN pair ending each stroke. */
 private val StrokesSaver = Saver<MutableState<Strokes>, FloatArray>(
   save = { state ->
-    // Android keeps the whole activity's saved state to about 1 MB; past this a drawing is dropped on rotation rather than
-    // risking a crash that would lose more.
+    // Android keeps the whole activity's saved state to about 1 MB; past this a drawing is not put there (a rotation still
+    // keeps it in [SketchDrafts]) rather than risking a crash that would lose more.
     if (state.value.sumOf { it.size + 2 } > MAX_SAVED_FLOATS) return@Saver FloatArray(0)
     val out = ArrayList<Float>()
     for (stroke in state.value) {
@@ -204,6 +232,7 @@ fun SketchQuestion(
   /** The inline pictures the whole record holds, in characters; this sketch's own are taken off before the limits apply. */
   recordChars: Int,
   load: PictureLoader,
+  drafts: SketchDrafts,
   onChange: (JsonElement?) -> Unit,
 ) {
   val answer = (stored as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
@@ -295,11 +324,13 @@ fun SketchQuestion(
       otherChars = (recordChars - (answer?.length ?: 0)).coerceAtLeast(0),
       oneMax = SketchBudget.oneMaxFor(q.maxBytes),
       load = load,
+      drafts = drafts,
       onSave = { url ->
+        drafts.drop(path)
         onChange(JsonPrimitive(url))
         open = false
       },
-      onClose = { open = false },
+      onClose = { drafts.drop(path); open = false },
     )
   }
 }
@@ -313,10 +344,19 @@ private fun SketchDrawing(
   otherChars: Int,
   oneMax: Int,
   load: PictureLoader,
+  drafts: SketchDrafts,
   onSave: (String) -> Unit,
   onClose: () -> Unit,
 ) {
-  val strokes = rememberSaveable(saver = StrokesSaver) { mutableStateOf<Strokes>(emptyList()) }
+  val saved = rememberSaveable(saver = StrokesSaver) { mutableStateOf<Strokes>(emptyList()) }
+  // Set while the strokes are too many to keep across the app being ended; if the app was ended, they are gone.
+  var tooManyToKeep by rememberSaveable { mutableStateOf(false) }
+  val lostAfterKill = remember { tooManyToKeep && !drafts.has(path) }
+  val strokes = drafts.stateFor(path, saved.value)
+  SideEffect {
+    saved.value = strokes.value
+    tooManyToKeep = strokes.value.sumOf { it.size + 2 } > MAX_SAVED_FLOATS
+  }
   var busy by remember { mutableStateOf(false) }
   var askDiscard by rememberSaveable { mutableStateOf(false) }
   var refusal by remember { mutableStateOf<SketchBudget.Outcome?>(null) }
@@ -328,7 +368,8 @@ private fun SketchDrawing(
     value = if (answer != null) {
       withContext(Dispatchers.Default) { SketchRender.decode(answer, 1600) }
     } else {
-      q.backgroundImageUrl?.let { load(it, 1600) }
+      // Never wait on a slow or silent server for long: past this the drawing goes ahead without the picture.
+      q.backgroundImageUrl?.let { withTimeoutOrNull(PICTURE_WAIT_MS) { load(it, 1600) } }
     }
     settled = true
   }
@@ -385,6 +426,14 @@ private fun SketchDrawing(
             stringResource(R.string.form_sketch_cannot_edit),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("form.sketch.cannot_edit_open.$path"),
+          )
+        }
+        if (lostAfterKill && strokes.value.isEmpty()) {
+          Text(
+            stringResource(R.string.form_sketch_lost),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("form.sketch.lost.$path"),
           )
         }
         if (answer == null && q.backgroundImageUrl != null && background == null && settled) {

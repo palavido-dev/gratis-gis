@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +25,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.core.design.GratisGISFieldTheme
 import org.gratisgis.field.feature.forms.model.FormModelParser
+import org.gratisgis.field.feature.forms.ui.SketchDrafts
 import org.gratisgis.field.feature.forms.ui.SketchQuestion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -43,12 +45,15 @@ class SketchControlTest {
 
   private var stored by mutableStateOf<JsonElement?>(null)
 
+  /** Stands for the form screen's view model, which outlives a rotation. */
+  private var drafts = SketchDrafts()
+
   private fun show(recordChars: Int = 0, direction: LayoutDirection = LayoutDirection.Ltr) {
     compose.setContent {
       CompositionLocalProvider(LocalLayoutDirection provides direction) {
         GratisGISFieldTheme {
           Box(Modifier.width(400.dp)) {
-            SketchQuestion(question, "s", "Sketch", stored, true, recordChars, { _, _ -> null }) { stored = it }
+            SketchQuestion(question, "s", "Sketch", stored, true, recordChars, { _, _ -> null }, drafts) { stored = it }
           }
         }
       }
@@ -185,5 +190,49 @@ class SketchControlTest {
     compose.onNodeWithTag("form.sketch.refused_keep.s").performClick()
     compose.fieldSettle()
     assertTrue(has("form.sketch.canvas.s"))
+  }
+
+  /** More numbers than saved instance state keeps (40,000): 3,000 strokes of 30 points. */
+  private fun longDrawing(): List<List<Float>> = List(3_000) { i -> List(60) { j -> ((i * 7 + j) % 100) / 100f } }
+
+  private fun showRestorable(): StateRestorationTester {
+    val tester = StateRestorationTester(compose)
+    tester.setContent {
+      GratisGISFieldTheme {
+        Box(Modifier.width(400.dp)) {
+          SketchQuestion(question, "s", "Sketch", stored, true, 0, { _, _ -> null }, drafts) { stored = it }
+        }
+      }
+    }
+    compose.fieldSettle()
+    return tester
+  }
+
+  @Test
+  fun aDrawingOverTheSavedStateCapSurvivesARotation() {
+    drafts.hold("s", longDrawing())
+    val tester = showRestorable()
+    compose.onNodeWithTag("form.sketch.open.s").performClick()
+    waitFor("form.sketch.canvas.s")
+    compose.onNodeWithTag("form.sketch.undo.s").assertIsEnabled()
+    tester.emulateSavedInstanceStateRestore()
+    compose.fieldSettle()
+    waitFor("form.sketch.canvas.s")
+    compose.onNodeWithTag("form.sketch.undo.s").assertIsEnabled()
+    assertTrue("nothing was lost, so no notice", !has("form.sketch.lost.s"))
+  }
+
+  @Test
+  fun aDrawingOverTheCapThatTheAppEndingDroppedSaysSo() {
+    drafts.hold("s", longDrawing())
+    val tester = showRestorable()
+    compose.onNodeWithTag("form.sketch.open.s").performClick()
+    waitFor("form.sketch.canvas.s")
+    // The whole app was ended: the view model is new too, so only saved instance state is left, and that was over the cap.
+    drafts = SketchDrafts()
+    tester.emulateSavedInstanceStateRestore()
+    compose.fieldSettle()
+    waitFor("form.sketch.canvas.s")
+    waitFor("form.sketch.lost.s")
   }
 }

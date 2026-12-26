@@ -19604,6 +19604,41 @@
         }
       }
     },
+    "form_sketch_lost": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your unfinished drawing could not be kept after the app was closed. Please draw it again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre dessin inachevé n'a pas pu être conservé après la fermeture de l'application. Veuillez le dessiner à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conservar su dibujo sin terminar después de cerrar la aplicación. Dibújelo de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre unfertige Zeichnung konnte nach dem Schließen der App nicht behalten werden. Bitte zeichnen Sie sie erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível manter seu desenho inacabado depois que o aplicativo foi fechado. Desenhe de novo."
+          }
+        }
+      }
+    },
     "form_sketch_record_full": {
       "extractionState": "manual",
       "localizations": {

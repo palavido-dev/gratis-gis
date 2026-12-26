@@ -150,6 +150,7 @@ fun FormCaptureScreen(
         currentLocation = viewModel::currentLocation,
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
+        sketchDrafts = viewModel.sketchDrafts,
       ),
       busy = s.busy,
       message = s.message,

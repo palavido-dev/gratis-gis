@@ -147,6 +147,7 @@
     <string name="form_sketch_canvas">Zone de dessin. Dessinez avec un doigt ou un stylet.</string>
     <string name="form_sketch_background_missing">L\'image derrière ce dessin n\'est pas disponible : vous dessinez sur une page blanche.</string>
     <string name="form_sketch_cannot_edit">Le dessin enregistré ne peut pas être modifié sur ce téléphone. Vous pouvez l\'effacer et dessiner à nouveau.</string>
+    <string name="form_sketch_lost">Votre dessin inachevé n\'a pas pu être conservé après la fermeture de l\'application. Veuillez le dessiner à nouveau.</string>
     <string name="form_sketch_clear_title">Effacer ce dessin ?</string>
     <string name="form_sketch_clear_body">Le dessin enregistré est retiré de cette réponse.</string>
     <string name="form_sketch_keep_it">Le garder</string>
