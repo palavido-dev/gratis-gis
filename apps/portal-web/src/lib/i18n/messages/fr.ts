@@ -6898,6 +6898,7 @@ export const fr: Partial<CatalogShape> = {
     available: "Disponibles",
     rankingEmpty: "Aucun élément classé. Touchez un élément ci-dessous pour l'ajouter.",
     removeFromRankingAria: "Retirer du classement",
+    rankingChoiceRemoved: "N'est plus une option",
     rankUpAria: "Monter dans le classement",
     rankDownAria: "Descendre dans le classement",
     placeholders: {

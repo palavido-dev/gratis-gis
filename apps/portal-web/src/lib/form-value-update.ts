@@ -60,6 +60,22 @@ export function updateGroupAnswer(
 }
 
 /**
+ * The values a ranking answer holds, in order, each once. A value that is no longer one of the question's choices is
+ * kept: the engine refuses the whole answer for it, so the person has to see it to take it out.
+ */
+export function rankedValues(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v !== 'string' || seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+  }
+  return out;
+}
+
+/**
  * Move one ranked item onto another's place. Dropping on an item means
  * taking its place, so dragging down by one or to the end works; the
  * old rule inserted before the target, which made both impossible.

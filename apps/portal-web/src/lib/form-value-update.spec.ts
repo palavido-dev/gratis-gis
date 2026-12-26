@@ -3,6 +3,7 @@ import {
   addRepeatInstance,
   applyValueUpdate,
   moveRankedItem,
+  rankedValues,
   removeRepeatInstance,
   updateGroupAnswer,
   updateRepeatInstance,
@@ -84,5 +85,16 @@ describe('moveRankedItem', () => {
 
   it('ignores a move out of range', () => {
     expect(moveRankedItem(['A', 'B'], 1, 2)).toEqual(['A', 'B']);
+  });
+});
+
+describe('rankedValues', () => {
+  it('keeps a value that is no longer a choice, in order and once', () => {
+    expect(rankedValues(['c', 'gone', 'a', 'c'])).toEqual(['c', 'gone', 'a']);
+  });
+  it('reads anything that is not a list of text as nothing ranked', () => {
+    expect(rankedValues(undefined)).toEqual([]);
+    expect(rankedValues('a')).toEqual([]);
+    expect(rankedValues([1, null, 'a'])).toEqual(['a']);
   });
 });

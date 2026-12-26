@@ -64,6 +64,7 @@ import {
   addRepeatInstance,
   applyValueUpdate,
   moveRankedItem,
+  rankedValues,
   removeRepeatInstance,
   updateGroupAnswer,
   updateRepeatInstance,
@@ -3368,12 +3369,9 @@ function RankingInput({
   onChange: (v: unknown) => void;
 }) {
   const t = useT();
-  const ranked: string[] = Array.isArray(value)
-    ? (value as string[]).filter(
-        (v): v is string =>
-          typeof v === 'string' && q.choices.some((c) => c.value === v),
-      )
-    : [];
+  // A value that is not one of the choices any more (the author removed it) stays in the list, so the person can see
+  // why the engine refuses the answer and take it out.
+  const ranked = rankedValues(value);
   const rankedSet = new Set(ranked);
   const unranked = q.choices.filter((c) => !rankedSet.has(c.value));
 
@@ -3407,6 +3405,9 @@ function RankingInput({
   function labelFor(v: string): string {
     return q.choices.find((c) => c.value === v)?.label ?? v;
   }
+  function isRemovedChoice(v: string): boolean {
+    return !q.choices.some((c) => c.value === v);
+  }
 
   return (
     <div className="space-y-2">
@@ -3439,6 +3440,11 @@ function RankingInput({
                 ) : null}
                 <span className="w-5 text-xs tabular-nums text-muted">{i + 1}.</span>
                 <span className="flex-1 truncate">{labelFor(v)}</span>
+                {isRemovedChoice(v) ? (
+                  <span className="shrink-0 text-2xs text-danger">
+                    {t('formRuntime.rankingChoiceRemoved')}
+                  </span>
+                ) : null}
                 {/* Drag and drop does not work on touch screens, so
                     these are the way to reorder on a phone. */}
                 {!readOnly ? (
