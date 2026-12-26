@@ -142,10 +142,12 @@ fun FeatureHost(
 
       FeatureMode.Edit -> {
         // The edit in progress, kept in saved state so a killed process does not lose it.
+        // A long edit goes to a private file and only its name is kept in saved state (see EditStash).
         var heldEdit by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
+        val stash = remember { EditStash(java.io.File(app.filesDir, "edit-stash")) }
         val vm: FeatureEditViewModel = viewModel(
           key = "feature-edit:${ref.openId}",
-          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, heldEdit) { heldEdit = it } } },
+          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, stash.read(heldEdit)) { heldEdit = stash.hold(ref.openId, it) } } },
         )
         val st by vm.state.collectAsStateWithLifecycle()
         var askDiscard by remember { mutableStateOf(false) }
