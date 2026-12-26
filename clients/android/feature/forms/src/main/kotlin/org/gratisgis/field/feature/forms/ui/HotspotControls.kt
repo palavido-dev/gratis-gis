@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -44,6 +46,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
@@ -70,7 +73,7 @@ private const val NUDGE = 0.05
  * saves, and an optional hotspot is simply left blank.
  */
 @Composable
-internal fun HotspotQuestion(
+fun HotspotQuestion(
   q: FormQuestion,
   path: String,
   label: String,
@@ -136,30 +139,34 @@ private fun HotspotPictureBox(
   val addCenter = stringResource(R.string.form_hotspot_add_center)
   // The author's alternate text, else the question, as the web does.
   val description = q.alt?.takeIf { it.isNotBlank() } ?: label
-  Box(
-    modifier = Modifier
-      .fillMaxWidth()
-      .aspectRatio(picture.aspect)
-      .onSizeChanged { size = it }
-      .testTag("form.hotspot.picture.$path")
-      .semantics {
-        contentDescription = description
-        if (enabled) customActions = listOf(CustomAccessibilityAction(addCenter) { placeNow(0.5, 0.5); true })
-      }
-      .pointerInput(enabled) {
-        if (enabled) detectTapGestures { at ->
-          if (size.width > 0 && size.height > 0) placeNow((at.x / size.width).toDouble(), (at.y / size.height).toDouble())
+  // A picture is not mirrored in a right-to-left layout, and a stored point is a fraction from the left edge,
+  // so the picture box, its markers and the touches inside it are always left to right.
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(picture.aspect)
+        .onSizeChanged { size = it }
+        .testTag("form.hotspot.picture.$path")
+        .semantics {
+          contentDescription = description
+          if (enabled) customActions = listOf(CustomAccessibilityAction(addCenter) { placeNow(0.5, 0.5); true })
         }
-      },
-  ) {
-    Image(
-      bitmap = picture.image,
-      contentDescription = null,
-      contentScale = ContentScale.FillBounds,
-      modifier = Modifier.matchParentSize(),
-    )
-    if (size.width > 0 && size.height > 0) {
-      points.forEachIndexed { i, p -> Marker(path, i, points, p, size, enabled, set) }
+        .pointerInput(enabled) {
+          if (enabled) detectTapGestures { at ->
+            if (size.width > 0 && size.height > 0) placeNow((at.x / size.width).toDouble(), (at.y / size.height).toDouble())
+          }
+        },
+    ) {
+      Image(
+        bitmap = picture.image,
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier.matchParentSize(),
+      )
+      if (size.width > 0 && size.height > 0) {
+        points.forEachIndexed { i, p -> Marker(path, i, points, p, size, enabled, set) }
+      }
     }
   }
 }

@@ -514,6 +514,39 @@ final class FieldFlowTests: FieldUITestCase {
         shot("slider-kept-in-draft")
     }
 
+    /// Dragging a hotspot marker inside a form that scrolls moves the point and leaves the form where it was: the marker takes
+    /// the touch, so the scroll view behind it does not scroll.
+    func testDraggingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm() {
+        FixtureHooks.call("set", query: "hotspot=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let picture = element("form.hotspot.picture.spot")
+        // Scroll in small steps until the whole picture is on the screen.
+        for _ in 0..<12 where !(picture.exists && picture.isHittable && app.frame.contains(picture.frame)) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.7))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.45)))
+        }
+        XCTAssertTrue(waitFor(picture, 10, "the form has no hotspot picture"))
+        XCTAssertTrue(app.frame.contains(picture.frame), "the picture is not wholly on the screen")
+        // A tap in the middle places the first point.
+        picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        let marker = element("form.hotspot.point.spot.1")
+        XCTAssertTrue(waitFor(marker, 10, "a tap on the picture placed no point"))
+        let before = marker.label
+        let top = picture.frame.minY
+        // Drag the marker up and to the left, well inside the picture.
+        marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: picture.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25))
+        )
+        let moved = NSPredicate(format: "label != %@", before)
+        wait(for: [XCTNSPredicateExpectation(predicate: moved, object: marker)], timeout: 10)
+        XCTAssertNotEqual(marker.label, before, "the point did not move: \(marker.label)")
+        XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the marker was dragged")
+        shot("hotspot-dragged")
+    }
+
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
     func testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos() {
         launchAndSignIn()
