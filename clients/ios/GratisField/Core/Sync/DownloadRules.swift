@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import GRDB
 
 /// `[west, south, east, north]` in degrees.
 typealias Box = [Double]
@@ -137,7 +138,50 @@ enum PickListRefs {
     static let keyPrefix = "picklist:"
 
     /// The `form` table key a pick list is kept under: apart for each portal and each signed-in person.
-    static func key(_ scope: AccountScope, _ pickListId: String) -> String { "plist/\(scope.portal)/\(scope.userId)/\(pickListId)" }
+    static func key(_ scope: AccountScope, _ pickListId: String) -> String { prefix(scope) + pickListId }
+
+    /// The start of every key one person on one portal keeps pick lists under. Android `PickListRefs.prefix`.
+    static func prefix(_ scope: AccountScope) -> String { "plist/\(scope.portal)/\(scope.userId)/" }
+
+    /// The pick lists a downloaded collection's layers or bound form name, for the caller to read before it removes the
+    /// collection. Empty when they cannot be read all the way through (so nothing is then dropped for it). Android
+    /// `PickListRefs.namedBy`.
+    static func namedBy(collectionId: String, db: FieldDatabase) async -> Set<String> {
+        Set((try? await db.strictPickListIds(collectionId: collectionId)) ?? [])
+    }
+
+    struct Unreadable: Error {}
+
+    /// A collection's pick lists, read inside a database write or read: a layer's fields or a bound form that is missing
+    /// or does not parse is an error and not an empty answer. Android `PickListRefs.strictIdsOf`.
+    static func strictIds(_ db: Database, collectionId: String) throws -> [String] {
+        var ids: [String] = []
+        for layer in try LayerRecord.filter(Column("collectionId") == collectionId).fetchAll(db) {
+            guard case .array? = JSONValue.parse(layer.fieldsJson) else { throw Unreadable() }
+            ids += fromFields(layer.fieldsJson)
+            guard let formId = layer.boundFormItemId else { continue }
+            guard let row = try FormRecord.fetchOne(db, key: formId), case .object(let schema)? = JSONValue.parse(row.schemaJson) else { throw Unreadable() }
+            ids += fromQuestions(schema["questions"])
+        }
+        return ids
+    }
+
+    /// Delete the pick lists `scope` keeps that nothing the person holds still names: no collection they own, no
+    /// collection that an unsent record or an open draft of theirs belongs to, and no form a draft of theirs is on (a draft
+    /// started on the live map has no layers to read). With `only`, just those among them (the ones a collection that was
+    /// just removed named). Another person's lists are never read or deleted. The reads and the deletes are one write, so
+    /// a download that saves a list lands either before it (and its collection is seen using it) or after it (and the list
+    /// is saved again); anything unreadable stops the sweep with nothing deleted. Returns false when it was stopped.
+    /// Android `PickListRefs.dropUnused`.
+    @discardableResult
+    static func dropUnused(db: FieldDatabase, scope: AccountScope, only: Set<String>? = nil) async -> Bool {
+        do {
+            try await db.dropPickLists(scope: scope, only: only)
+            return true
+        } catch {
+            return false
+        }
+    }
 
     /// The questions of forms already read (a form is parsed once, however many layers it is bound to).
     private struct FormQuestions {
@@ -184,7 +228,8 @@ enum PickListRefs {
                     copies.append(row)
                 }
             }
-            try await db.replaceForms(writing: copies, deleting: old.map(\.id))
+            // A list the person already has under their own key is newer than the shared copy: it is kept.
+            try await db.replaceForms(writing: copies, deleting: old.map(\.id), keepingExisting: true)
             return true
         } catch {
             return false
