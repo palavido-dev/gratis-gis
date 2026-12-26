@@ -171,11 +171,11 @@ final class PictureCacheTests: XCTestCase {
         await c.keep(collectionId: "col1", addresses: [a, b])
         await c.keep(collectionId: "col2", addresses: [b, c2])
         XCTAssertTrue(exists(kept(c, a)) && exists(kept(c, b)) && exists(kept(c, c2)))
-        await c.forget(collectionId: "col1")
+        await c.forget(collectionId: "col1", accountKey: "u1|portal")
         XCTAssertFalse(exists(kept(c, a)), "only col1 wanted it")
         XCTAssertTrue(exists(kept(c, b)), "col2 still lists it")
         XCTAssertTrue(exists(kept(c, c2)))
-        await c.forget(collectionId: "col2")
+        await c.forget(collectionId: "col2", accountKey: "u1|portal")
         XCTAssertFalse(exists(kept(c, b)) || exists(kept(c, c2)))
     }
 
@@ -208,7 +208,7 @@ final class PictureCacheTests: XCTestCase {
         let c = cache()
         await c.keep(collectionId: "col1", addresses: [a])
         try "not json {".write(to: indexFile(c), atomically: true, encoding: .utf8)
-        await c.forget(collectionId: "col1")
+        await c.forget(collectionId: "col1", accountKey: "u1|portal")
         XCTAssertTrue(exists(lazy(c, a)), "the file is still there, now as a lazy one")
         XCTAssertFalse(exists(kept(c, a)))
         box.plainCalls = []
@@ -236,7 +236,7 @@ final class PictureCacheTests: XCTestCase {
         let box = self.box
         let c = PictureCache(root: root, account: { box.who }, apiBaseUrl: { "https://portal.example/api" },
                              signedIn: { _, _ in nil },
-                             plain: { _, _ in await holder.cache?.forget(collectionId: "col1"); return Data([1, 2]) },
+                             plain: { _, _ in await holder.cache?.forget(collectionId: "col1", accountKey: "u1|portal"); return Data([1, 2]) },
                              now: { box.tick() })
         holder.cache = c
         await c.keep(collectionId: "col1", addresses: [a, b])
@@ -283,5 +283,33 @@ final class PictureCacheTests: XCTestCase {
          {"type":"text","imageUrl":"https://x/ignored.png"}]
         """)
         XCTAssertEqual(PictureRefs.fromQuestions(schema), ["https://x/1.png", "https://x/2.png"])
+    }
+
+    func testARemovalForAnotherAccountEditsThatAccountsIndexNotTheSignedInOne() async {
+        let c = cache()
+        await c.keep(collectionId: "col1", addresses: [a])
+        box.who = "u2|portal"
+        await c.keep(collectionId: "col1", addresses: [b])
+        await c.forget(collectionId: "col1", accountKey: "u1|portal")
+        XCTAssertFalse(exists(kept(c, a)), "u1's picture went")
+        let other = c.accountDir("u2|portal").appendingPathComponent("kept").appendingPathComponent(PictureCache.hash(b))
+        XCTAssertTrue(exists(other), "u2's entry is untouched")
+    }
+
+    func testForgetWithNoIndexFileAndNoKeptFilesChangesNothing() async {
+        let c = cache()
+        await c.forget(collectionId: "col1", accountKey: "u1|portal")
+        XCTAssertFalse(exists(indexFile(c)))
+    }
+
+    func testAFetcherThatNeverAnswersEndsWithTheBudgetAndKeepsNothing() async throws {
+        let box = self.box
+        let c = PictureCache(root: root, account: { box.who }, apiBaseUrl: { "https://portal.example/api" },
+                             signedIn: { _, _ in nil },
+                             plain: { _, _ in try? await Task.sleep(nanoseconds: 60_000_000_000); return Data([1]) },
+                             keepBudget: 0.2, now: { box.tick() })
+        await c.keep(collectionId: "col1", addresses: [a, b])
+        XCTAssertFalse(exists(kept(c, a)) || exists(kept(c, b)))
+        XCTAssertTrue(try String(contentsOf: indexFile(c)).contains("col1"), "the entry stays, so a later show can keep them")
     }
 }

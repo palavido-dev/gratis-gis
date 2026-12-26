@@ -98,7 +98,7 @@ struct CollectionRemoval {
         let pickLists = await PickListRefs.namedBy(collectionId: collectionId, db: db)
         try await db.deleteCollection(id: collectionId)
         // Its pictures, after the rows: a failure leaves a picture behind, which the next sign-out or a later download clears.
-        await pictures?.forget(collectionId: collectionId)
+        await pictures?.forget(collectionId: collectionId, accountKey: PictureAccount.key(userId: scope.userId, portal: scope.portal))
         // The person's own pick lists that only this collection named go with it. A failure leaves a list behind, which does no harm.
         await PickListRefs.dropUnused(db: db, scope: scope, only: pickLists)
         return .removed

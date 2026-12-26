@@ -8,7 +8,13 @@ protocol PictureKeeper: Sendable {
     /// Records that `collectionId` needs `addresses` (replacing what it listed before) and fetches the ones not here yet.
     func keep(collectionId: String, addresses: [String]) async
     /// The collection is gone: its pictures go too, except the ones another downloaded collection still lists.
-    func forget(collectionId: String) async
+    /// `accountKey` is the account the removal is for (see `PictureAccount`), which is not always the one signed in now.
+    func forget(collectionId: String, accountKey: String) async
+}
+
+/// The one spelling of an account's key, so the cache and the callers of `PictureKeeper.forget` agree.
+enum PictureAccount {
+    static func key(userId: String, portal: String) -> String { "\(userId)|\(portal)" }
 }
 
 /// The picture addresses a form's questions name: an image display's picture and each image choice's picture.

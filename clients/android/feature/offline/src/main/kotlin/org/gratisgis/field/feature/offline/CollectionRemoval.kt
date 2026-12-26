@@ -177,7 +177,7 @@ class CollectionRemoval(
     db.collections().delete(collectionId)
     // Its pictures, after the rows: a failure leaves a picture behind, which the next sign-out or a later download clears.
     try {
-      pictures?.forget(collectionId)
+      pictures?.forget(collectionId, org.gratisgis.field.feature.sync.PictureAccount.key(scope.userId, scope.portal))
     } catch (_: Exception) {
     }
     // The person's own pick lists that only this collection named go with it. A sweep that cannot read what the person

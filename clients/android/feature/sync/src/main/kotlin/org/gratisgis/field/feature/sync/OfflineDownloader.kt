@@ -268,7 +268,7 @@ class OfflineDownloader(
     }
 
     // Bound forms and the pick lists they use.
-    fetchFormsAndPickLists(collection.id, layersAfter, now, scope, shortfalls, progress, ::report)
+    fetchFormsAndPickLists(collection.id, keepPictures = true, layersAfter, now, scope, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -390,7 +390,7 @@ class OfflineDownloader(
     )
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
-    fetchFormsAndPickLists(collection.id, layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
+    fetchFormsAndPickLists(collection.id, keepPictures = false, layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
   }
 
   /**
@@ -399,6 +399,8 @@ class OfflineDownloader(
    */
   private suspend fun fetchFormsAndPickLists(
     collectionId: String,
+    /** False for live-capture provisioning: the collection is drawn from the portal, so it keeps no pictures and gets no entry. */
+    keepPictures: Boolean,
     layersAfter: List<LayerEntity>,
     now: String,
     scope: AccountScope,
@@ -460,7 +462,7 @@ class OfflineDownloader(
     // The forms' pictures last: they are bounded in time and number, and a picture that does not arrive is a later fetch,
     // not a shortfall.
     // Only when every form was read: a form that failed keeps its old stored copy, and the pictures of that copy stay listed.
-    if (pictures != null && !formFailed) {
+    if (pictures != null && keepPictures && !formFailed) {
       try {
         pictures.keep(collectionId, pictureAddresses.toList())
       } catch (t: Throwable) {

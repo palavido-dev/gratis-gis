@@ -16,8 +16,16 @@ interface PictureKeeper {
   /** Records that [collectionId] needs [addresses] (replacing what it listed before) and fetches the ones not here yet. */
   suspend fun keep(collectionId: String, addresses: List<String>)
 
-  /** The collection is gone: its pictures go too, except the ones another downloaded collection still lists. */
-  suspend fun forget(collectionId: String)
+  /**
+   * The collection is gone: its pictures go too, except the ones another downloaded collection still lists. [accountKey] is
+   * the account the removal is for (see [PictureAccount]), which is not always the one signed in now.
+   */
+  suspend fun forget(collectionId: String, accountKey: String)
+}
+
+/** The one spelling of an account's key, so the cache and the callers of [PictureKeeper.forget] agree. */
+object PictureAccount {
+  fun key(userId: String, portal: String): String = "$userId|$portal"
 }
 
 /** The picture addresses a form's questions name: an image display's picture and each image choice's picture. */

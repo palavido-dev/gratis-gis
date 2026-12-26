@@ -602,7 +602,7 @@ class FieldApplication : Application() {
     org.gratisgis.field.pictures.FormPictures(
       org.gratisgis.field.pictures.PictureCache(
         root = File(filesDir, "form-pictures"),
-        account = { accountScope()?.let { "${it.userId}|${it.portal}" } },
+        account = { accountScope()?.let { org.gratisgis.field.feature.sync.PictureAccount.key(it.userId, it.portal) } },
         apiBaseUrl = { portal?.apiBaseUrl },
         signedIn = { url, max ->
           try {

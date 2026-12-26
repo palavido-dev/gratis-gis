@@ -181,8 +181,8 @@ class PictureCache(
     }
   }
 
-  override suspend fun forget(collectionId: String) {
-    val acct = account() ?: return
+  override suspend fun forget(collectionId: String, accountKey: String) {
+    val acct = accountKey
     lock.withLock {
       runCatching {
         val index = readIndex(acct)

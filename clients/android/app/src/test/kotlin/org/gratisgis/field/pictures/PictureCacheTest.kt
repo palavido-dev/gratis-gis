@@ -175,11 +175,11 @@ class PictureCacheTest {
     c.keep("col1", listOf(a, b))
     c.keep("col2", listOf(b, c2))
     assertTrue(kept(c, a).isFile && kept(c, b).isFile && kept(c, c2).isFile)
-    c.forget("col1")
+    c.forget("col1", who!!)
     assertFalse("only col1 wanted it", kept(c, a).isFile)
     assertTrue("col2 still lists it", kept(c, b).isFile)
     assertTrue(kept(c, c2).isFile)
-    c.forget("col2")
+    c.forget("col2", who!!)
     assertFalse(kept(c, b).isFile || kept(c, c2).isFile)
   }
 
@@ -218,7 +218,7 @@ class PictureCacheTest {
     val c = cache()
     c.keep("col1", listOf(a))
     indexFile(c).writeText("not json {")
-    c.forget("col1")
+    c.forget("col1", who!!)
     assertTrue("the file is still there, now as a lazy one", lazy(c, a).isFile)
     assertFalse(kept(c, a).isFile)
     plainCalls.clear()
@@ -246,7 +246,7 @@ class PictureCacheTest {
     c = PictureCache(
       root = File(tmp.root, "pics"), account = { who }, apiBaseUrl = { api }, signedIn = { _, _ -> null },
       plain = { _, _ ->
-        c.forget("col1")
+        c.forget("col1", who!!)
         byteArrayOf(1, 2)
       },
       now = { clock++ },
@@ -288,5 +288,37 @@ class PictureCacheTest {
     assertEquals(2, keptFiles.size)
     c.bytes("https://images.example/z.png")
     assertEquals("the lazy picture does not push a kept one out", 2, File(c.accountDir("u1|portal"), "kept").listFiles()!!.size)
+  }
+
+  @Test
+  fun aRemovalForAnotherAccountEditsThatAccountsIndexNotTheSignedInOne() = runTest {
+    val c = cache()
+    c.keep("col1", listOf(a))
+    who = "u2|portal"
+    c.keep("col1", listOf(b))
+    // The signed-in account is u2 now, but the removal is for u1.
+    c.forget("col1", "u1|portal")
+    assertFalse("u1's picture went", kept(c, a).isFile)
+    assertTrue("u2's entry is untouched", File(File(c.accountDir("u2|portal"), "kept"), PictureCache.hash(b)).isFile)
+  }
+
+  @Test
+  fun forgetWithNoIndexFileAndNoKeptFilesChangesNothing() = runTest {
+    val c = cache()
+    c.forget("col1", "u1|portal")
+    assertFalse(indexFile(c).exists())
+    assertTrue(!kept(c, a).exists())
+  }
+
+  @Test
+  fun aFetcherThatNeverAnswersEndsWithTheBudgetAndKeepsNothing() = runTest {
+    val c = PictureCache(
+      root = File(tmp.root, "pics"), account = { who }, apiBaseUrl = { api }, signedIn = { _, _ -> null },
+      plain = { _, _ -> kotlinx.coroutines.delay(Long.MAX_VALUE / 4); byteArrayOf(1) },
+      keepBudgetMs = 200, now = { clock++ },
+    )
+    c.keep("col1", listOf(a, b))
+    assertFalse(kept(c, a).isFile || kept(c, b).isFile)
+    assertTrue("the entry stays, so a later show can keep them", indexFile(c).readText().contains("col1"))
   }
 }

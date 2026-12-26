@@ -152,19 +152,26 @@ actor PictureCache: PictureKeeper {
         }
         // Then what is not here yet, a few at a time and within the time the whole set gets.
         let missing = wanted.filter { !manager.fileExists(atPath: keptFile(acct, $0.hash).path) }
-        let deadline = Date().addingTimeInterval(keepBudget)
-        await withTaskGroup(of: Void.self) { group in
+        // The whole set gets `keepBudget`: at the deadline what is still on its way is cancelled.
+        let budget = UInt64(max(0, keepBudget) * 1_000_000_000)
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { try? await Task.sleep(nanoseconds: budget); return false }
             for w in missing {
-                group.addTask { await self.fetchAndPutAway(acct, collectionId, w.hash, w.source, began, deadline) }
+                group.addTask { await self.fetchAndPutAway(acct, collectionId, w.hash, w.source, began); return true }
             }
+            var remaining = missing.count
+            while remaining > 0, let finished = await group.next() {
+                if finished { remaining -= 1 } else { group.cancelAll() }
+            }
+            group.cancelAll()
         }
     }
 
     private func fetchAndPutAway(_ acct: String, _ collectionId: String, _ h: String, _ source: PictureSource,
-                                 _ began: Int, _ deadline: Date) async {
+                                 _ began: Int) async {
         await gate.enter()
         var got: Data?
-        if Date() < deadline {
+        if !Task.isCancelled {
             switch source {
             case .portal(let url): got = await signedIn(url, maxBytes)
             case .plain(let url): got = await plain(url, maxBytes)
@@ -172,7 +179,7 @@ actor PictureCache: PictureKeeper {
             }
         }
         await gate.leave()
-        guard let got, !got.isEmpty, got.count <= maxBytes else { return }
+        guard !Task.isCancelled, let got, !got.isEmpty, got.count <= maxBytes else { return }
         guard generation.value == began, await account() == acct, generation.value == began else { return }
         // A collection removed (or whose form changed) while this was on its way must not get its picture written back.
         guard let index = readIndex(acct), index[collectionId]?.contains(h) == true else { return }
@@ -181,8 +188,8 @@ actor PictureCache: PictureKeeper {
         if store(target, got), generation.value != began { try? FileManager.default.removeItem(at: target) }
     }
 
-    func forget(collectionId: String) async {
-        guard let acct = await account() else { return }
+    func forget(collectionId: String, accountKey: String) async {
+        let acct = accountKey
         // No suspension from here on.
         guard let index = readIndex(acct) else {
             // Cannot say what is shared, so nothing is deleted: the kept files become lazy ones.

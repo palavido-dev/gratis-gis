@@ -276,7 +276,8 @@ final class OfflineDownloader {
         // The forms' pictures: bounded in time and number, and a picture that does not arrive is a later fetch, not a shortfall.
         try Task.checkCancellation()
         // Only when every form was read: a form that failed keeps its old stored copy, and the pictures of that copy stay listed.
-        if !formFailed { await pictures?.keep(collectionId: collection.id, addresses: pictureAddresses) }
+        // A live-capture provisioning run (schemas only) keeps none: the collection is drawn from the portal and gets no entry.
+        if !formFailed && !schemasOnly { await pictures?.keep(collectionId: collection.id, addresses: pictureAddresses) }
 
         // Prepared basemap packages: every ready area.
         report { $0.phase = .packages }

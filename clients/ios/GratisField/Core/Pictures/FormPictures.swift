@@ -42,7 +42,7 @@ final class FormPictures: @unchecked Sendable {
     /// Points the pictures at the signed-in portal and account.
     func attach(client: PortalClient?, scope: @escaping @Sendable () async -> AccountScope?) {
         let next = FormPictures.makeCache(
-            account: { await scope().map { "\($0.userId)|\($0.portal)" } },
+            account: { await scope().map { PictureAccount.key(userId: $0.userId, portal: $0.portal) } },
             apiBase: { client?.apiBaseUrl },
             signedIn: { url, max in try? await client?.bytes(of: url, maxBytes: max) })
         lock.lock(); cache = next; lock.unlock()
