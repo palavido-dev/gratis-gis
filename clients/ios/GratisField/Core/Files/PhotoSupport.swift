@@ -147,6 +147,13 @@ final class PhotoSupport {
         }
     }
 
+    /// What a video recording for this form is made for, kept beside the file (see `VideoPending.Sidecar`).
+    func videoSidecar(questionKey: String, path: String, entryKeys: [String: String], lineage: String?, maxBytes: Int64?) -> VideoPending.Sidecar {
+        VideoPending.Sidecar(questionKey: questionKey, path: path, entryKeys: entryKeys, lineage: lineage, started: Date(), maxBytes: maxBytes,
+                             userId: scope.userId, portal: scope.portal, collectionId: collectionId, dataLayerId: dataLayerId,
+                             layerKey: layerKey, featureId: featureId)
+    }
+
     /// The key of this form's record in `OpenRecords`.
     var recordKey: String { OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId) }
 

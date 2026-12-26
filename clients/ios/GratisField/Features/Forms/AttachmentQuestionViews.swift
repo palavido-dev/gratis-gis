@@ -96,14 +96,16 @@ struct AttachmentQuestionView: View {
             let entryKeys = started.entryKeys
             let lineage = started.lineage
             let support = photos
-            VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, room: videoRoom, held: latest.count, clip: { url, name, original in
+            VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, room: videoRoom, held: latest.count, clip: { url, name, mime, original in
                 // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
                 let key = support.recordKey
                 OpenRecords.shared.clipStarted(key)
                 Task {
-                    await addClip(url, name, original: original, entryKeys: entryKeys, lineage: lineage)
+                    await addClip(url, name, mime: mime, original: original, entryKeys: entryKeys, lineage: lineage)
                     OpenRecords.shared.clipEnded(key)
                 }
+            }, sidecar: {
+                support.videoSidecar(questionKey: fileKey ?? question.id, path: path, entryKeys: entryKeys, lineage: lineage, maxBytes: question.maxBytes)
             }, close: { filming = nil })
         }
         .sheet(item: Binding(get: { playing.map { PlayedClip(url: $0) } }, set: { if $0 == nil { playing = nil } })) { clip in
@@ -225,12 +227,13 @@ struct AttachmentQuestionView: View {
 
     /// A recorded video, moved into the store. A question that holds a limited number of clips drops the oldest only
     /// once the new one is saved (a retake never leaves the question empty).
-    private func addClip(_ url: URL, _ name: String, original: URL, entryKeys: [String: String], lineage: String?) async {
+    private func addClip(_ url: URL, _ name: String, mime: String, original: URL, entryKeys: [String: String], lineage: String?) async {
         message = nil
         do {
-            let added = try await photos.addFile(questionKey: fileKey ?? question.id, movingFile: url, fileName: name, mimeType: "video/mp4", limit: question.maxBytes)
-            // The MP4 is kept: the recording it came from is no longer needed.
-            try? FileManager.default.removeItem(at: original)
+            let added = try await photos.addFile(questionKey: fileKey ?? question.id, movingFile: url, fileName: name, mimeType: mime, limit: question.maxBytes)
+            // The clip is kept: the recording it came from is no longer needed. Until here a failure left the original and
+            // its note in the pending folder, and the next launch delivers it.
+            VideoPending.discard(original)
             let formOpen = await photos.formIsOpen()
             if !formOpen {
                 _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage)
@@ -249,7 +252,7 @@ struct AttachmentQuestionView: View {
             onChange(all, [added.record.id: added.facts])
         } catch is FileTooLargeError {
             // Over the cap: there is nothing to try again.
-            try? FileManager.default.removeItem(at: original)
+            VideoPending.discard(original)
             message = FileTooLargeError(limitBytes: PhotoSupport.fileLimit(question.maxBytes)).localizedDescription
         } catch { message = error.localizedDescription }
     }

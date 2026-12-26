@@ -210,7 +210,14 @@ extension AppModel {
 
 extension AppModel {
     /// Once at launch: files that belong to nothing are removed.
-    func sweepBlobs() async { await blobStore?.sweep() }
+    func sweepBlobs() async {
+        await blobStore?.sweep()
+        // A video recording the app ended before it was kept: finished and delivered to its form now.
+        guard let store = blobStore else { return }
+        let environment = PhotoSupport.Environment(currentScope: { [weak self] in await self?.accountScope() },
+                                                   notify: { [weak self] text in self?.lateNotice = text })
+        await VideoPending.recover(store: store, db: database, environment: environment)
+    }
 
     /// How many records of this account are waiting to go (or refused), for the badge on the home's Outbox button.
     func outboxBadgeCount() async -> Int {

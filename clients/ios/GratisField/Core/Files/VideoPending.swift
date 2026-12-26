@@ -38,23 +38,106 @@ enum VideoPending {
         return out
     }
 
-    /// Launch clean-up: files in the pending folder older than `keepFor` (a day) go, and so do the leftovers in the temporary
-    /// folder that a video leaves (a clip's MP4, the copies made for playing and reading). A recording younger than that
-    /// may be one that still waits to be repackaged, and is never touched.
-    static func sweep(now: Date = Date(), keepFor: TimeInterval = 24 * 3600, pending: URL? = nil, temporary: URL = FileManager.default.temporaryDirectory) {
+    /// What a recording was made for, written beside it when it starts: enough to finish the clip and put it in its form
+    /// even if the app ended first.
+    struct Sidecar: Codable, Equatable {
+        var questionKey: String
+        var path: String
+        var entryKeys: [String: String]
+        var lineage: String?
+        var started: Date
+        var maxBytes: Int64?
+        var userId: String
+        var portal: String
+        var collectionId: String
+        var dataLayerId: String
+        var layerKey: String
+        var featureId: String
+    }
+
+    static func sidecarURL(for original: URL) -> URL { original.deletingPathExtension().appendingPathExtension("json") }
+
+    static func write(_ note: Sidecar, for original: URL) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(note) { try? data.write(to: sidecarURL(for: original), options: .atomic) }
+    }
+
+    static func readSidecar(for original: URL) -> Sidecar? {
+        guard let data = try? Data(contentsOf: sidecarURL(for: original)) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Sidecar.self, from: data)
+    }
+
+    /// The recording is no longer needed (its clip is kept): it and its note go.
+    static func discard(_ original: URL) {
+        try? FileManager.default.removeItem(at: original)
+        try? FileManager.default.removeItem(at: sidecarURL(for: original))
+    }
+
+    /// A second name for the recording in the temporary folder (a hard link, a copy when that is not possible), so the
+    /// original survives the clip being moved into the store. Used when the recording cannot be repackaged and is kept as
+    /// the QuickTime movie it is.
+    static func link(_ original: URL) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        if (try? FileManager.default.linkItem(at: original, to: url)) != nil { return url }
+        if (try? FileManager.default.copyItem(at: original, to: url)) != nil { return url }
+        return nil
+    }
+
+    /// At launch: the leftovers in the temporary folder that a video makes (a clip's file, the copies made for playing and
+    /// reading) go when an hour old. A recording in the pending folder is never touched here, whatever its age.
+    static func sweepTemporary(now: Date = Date(), temporary: URL = FileManager.default.temporaryDirectory) {
         let fm = FileManager.default
-        if let dir = pending ?? (try? folder()) {
-            for url in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
-                if now.timeIntervalSince(modified) >= keepFor { try? fm.removeItem(at: url) }
-            }
-        }
         for url in (try? fm.contentsOfDirectory(at: temporary, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
             let name = url.lastPathComponent
-            guard name.hasSuffix(".mp4"), name.hasPrefix("clip-") || name.hasPrefix("play-") || name.hasPrefix("facts-") else { continue }
+            guard name.hasSuffix(".mp4") || name.hasSuffix(".mov"), name.hasPrefix("clip-") || name.hasPrefix("play-") || name.hasPrefix("facts-") else { continue }
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
             // An hour: a clip being kept or played right now is younger.
             if now.timeIntervalSince(modified) >= 3600 { try? fm.removeItem(at: url) }
+        }
+    }
+
+    /// At launch: each recording left in the pending folder is finished and delivered the way a late audio clip is. Only a
+    /// recording that cannot be played (cut off while it was written) is deleted, and a note whose recording is gone. A
+    /// playable clip is never deleted for its age: it stays until it is delivered. A clip of an account that is not the
+    /// one signed in stays for a later launch.
+    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment) async {
+        let fm = FileManager.default
+        guard let dir = try? folder(), let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for original in files where original.pathExtension == "mov" {
+            let playable = (try? await AVURLAsset(url: original).load(.isPlayable)) ?? false
+            guard playable else { discard(original); continue }
+            guard let note = readSidecar(for: original) else { continue }
+            let scope = AccountScope(userId: note.userId, portal: note.portal)
+            guard await environment.currentScope() == scope else { continue }
+            let support = PhotoSupport(store: store, db: db, scope: scope, collectionId: note.collectionId, dataLayerId: note.dataLayerId,
+                                       layerKey: note.layerKey, featureId: note.featureId)
+            support.environment = environment
+            let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+            var file = original, name = "", mime = ""
+            if let mp4 = try? await repackage(original) {
+                file = mp4
+                name = VideoLimits.fileName(at: note.started, suffix: suffix)
+                mime = "video/mp4"
+            } else if let link = link(original) {
+                file = link
+                name = VideoLimits.fileName(at: note.started, suffix: suffix, ext: "mov")
+                mime = "video/quicktime"
+            } else { continue }
+            do {
+                let added = try await support.addFile(questionKey: note.questionKey, movingFile: file, fileName: name, mimeType: mime, limit: note.maxBytes)
+                _ = await support.addLateClip(added.record.id, facts: added.facts, path: note.path, entryKeys: note.entryKeys, lineage: note.lineage)
+                discard(original)
+            } catch is FileTooLargeError {
+                discard(original)
+            } catch {
+                continue
+            }
+        }
+        for json in files where json.pathExtension == "json" {
+            if !fm.fileExists(atPath: json.deletingPathExtension().appendingPathExtension("mov").path) { try? fm.removeItem(at: json) }
         }
     }
 }

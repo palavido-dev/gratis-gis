@@ -30,7 +30,9 @@ enum VideoLimits {
         min(limit, Int64(videoBitRate + 160_000) / 8 * Int64(seconds) * 12 / 10 + 2 * 1024 * 1024)
     }
 
-    static func hasRoom(free: Int64, seconds: Int, limit: Int64 = sizeLimit) -> Bool { free >= mostBytes(seconds, limit: limit) + spareBytes }
+    /// Room for the recording AND the second copy that repackaging writes before the original is removed (Android needs one
+    /// copy, so its number is smaller on purpose).
+    static func hasRoom(free: Int64, seconds: Int, limit: Int64 = sizeLimit) -> Bool { free >= 2 * mostBytes(seconds, limit: limit) + spareBytes }
 
     /// The video angle (degrees) for the way the phone is held, read from the sensor, so the clip is turned correctly with
     /// the rotation lock on. Nil when the phone lies flat or the sensor has no answer.
@@ -53,12 +55,12 @@ enum VideoLimits {
     }
 
     /// The name of a clip, as on Android: `video-<UTC time>-<4 characters>.mp4`.
-    static func fileName(at date: Date, suffix: String) -> String {
+    static func fileName(at date: Date, suffix: String, ext: String = "mp4") -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyyMMdd-HHmmss"
-        return "video-\(f.string(from: date))-\(suffix).mp4"
+        return "video-\(f.string(from: date))-\(suffix).\(ext)"
     }
 }
 
@@ -144,7 +146,7 @@ final class VideoCapture: NSObject, ObservableObject, AVCaptureFileOutputRecordi
     }
 
     /// False when there is not room for a whole clip.
-    func start(seconds: Int, limit: Int64) -> Bool {
+    func start(seconds: Int, limit: Int64, sidecar: VideoPending.Sidecar) -> Bool {
         guard !recording, configured, !failed else { return false }
         let free = (try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
             .volumeAvailableCapacityForImportantUsage ?? 0
@@ -163,6 +165,11 @@ final class VideoCapture: NSObject, ObservableObject, AVCaptureFileOutputRecordi
             if !settings.isEmpty { output.setOutputSettings(settings, for: connection) }
         }
         startedAt = Date()
+        // What the form was when the recording began, beside the file: after a kill the clip is finished and delivered at the
+        // next launch. Without it the recording still runs (it would then wait in the folder, unclaimed).
+        var note = sidecar
+        note.started = startedAt
+        VideoPending.write(note, for: url)
         recording = true
         Self.running.insert(self)
         output.startRecording(to: url, recordingDelegate: self)
@@ -180,8 +187,9 @@ final class VideoCapture: NSObject, ObservableObject, AVCaptureFileOutputRecordi
             if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
             return
         }
-        // Before iOS 17: the sensor says how the phone is held (the rotation lock does not hide it); the screen's own
-        // orientation is the fallback.
+        // Before iOS 17: the device orientation (with Portrait Orientation Lock on it stays portrait, so a landscape clip
+        // taken then is stored upright-portrait; a known limit on iOS 16, noted in the PR); the screen's orientation is
+        // the fallback.
         let interface = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.interfaceOrientation }.first ?? .portrait
         let fallback: CGFloat
         switch interface {
@@ -224,9 +232,12 @@ struct VideoRecorderSheet: View {
     /// How many clips the question takes and how many it holds now: a full question asks before it records again.
     var room = 1
     var held = 0
-    /// A finished clip: its MP4 in the temporary folder, the name it is kept under, and the original recording, which the
-    /// receiver removes once the MP4 is safely kept. Called once for each clip, also when the sheet is already closing.
-    let clip: (URL, String, URL) -> Void
+    /// A finished clip: its file in the temporary folder (the MP4, or the QuickTime recording itself when it could not be
+    /// repackaged), the name and type it is kept under, and the original recording, which the receiver removes once the
+    /// clip is safely kept. Called once for each clip, also when the sheet is already closing.
+    let clip: (URL, String, String, URL) -> Void
+    /// What the form is, written beside each recording so a clip that is not delivered can be finished at the next launch.
+    let sidecar: () -> VideoPending.Sidecar
     let close: () -> Void
 
     @StateObject private var capture = VideoCapture()
@@ -236,9 +247,8 @@ struct VideoRecorderSheet: View {
     @State private var micAsked = false
     /// Done was tapped while a recording ran: the sheet closes when the clip has been written.
     @State private var closeWhenSaved = false
-    /// Clips being repackaged, a clip that could not be (its original is kept for another try), and the retake question.
+    /// Clips being repackaged, and the retake question.
     @State private var processing = 0
-    @State private var failed: (original: URL, started: Date)?
     @State private var confirmRetake = false
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var limit: Int { VideoLimits.seconds(maxSeconds) }
@@ -268,10 +278,6 @@ struct VideoRecorderSheet: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(processing > 0)
                     .accessibilityIdentifier("video.toggle")
-                    if let failed {
-                        Button(String(localized: "network_retry")) { Task { await keep(failed.original, failed.started) } }
-                            .buttonStyle(.bordered).accessibilityIdentifier("video.retry")
-                    }
                 }
                 if let problem { Text(verbatim: problem).font(FieldFont.caption).foregroundStyle(Contour.danger).accessibilityIdentifier("video.problem") }
                 Spacer()
@@ -282,7 +288,8 @@ struct VideoRecorderSheet: View {
                     Button(String(localized: "camera_done")) { leave() }.disabled(processing > 0).accessibilityIdentifier("video.done")
                 }
             }
-            .interactiveDismissDisabled(capture.recording)
+            // Not while recording, and not while a clip is being repackaged: the clip is handed over first.
+            .interactiveDismissDisabled(capture.recording || processing > 0)
         }
         .task { await prepare() }
         .onAppear {
@@ -323,27 +330,30 @@ struct VideoRecorderSheet: View {
     }
 
     /// The recording becomes an MP4 and goes to the form. The original stays where it is until the receiver has kept the
-    /// MP4: if this fails the clip can be tried again, and a failure never loses it.
+    /// clip. When repackaging fails the QuickTime recording itself is kept (type video/quicktime, a .mov name): a clip that
+    /// is not an MP4 is better than a lost one.
     private func keep(_ original: URL, _ started: Date) async {
         processing += 1
         defer { processing -= 1 }
-        do {
-            let mp4 = try await VideoPending.repackage(original)
-            failed = nil
+        let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+        if let mp4 = try? await VideoPending.repackage(original) {
             problem = nil
-            clip(mp4, VideoLimits.fileName(at: started, suffix: String(UUID().uuidString.prefix(4)).lowercased()), original)
-            if closeWhenSaved { close() }
-        } catch {
-            failed = (original, started)
+            clip(mp4, VideoLimits.fileName(at: started, suffix: suffix), "video/mp4", original)
+        } else if let link = VideoPending.link(original) {
+            problem = nil
+            clip(link, VideoLimits.fileName(at: started, suffix: suffix, ext: "mov"), "video/quicktime", original)
+        } else {
             problem = String(localized: "video_save_failed")
+            return
         }
+        if closeWhenSaved { close() }
     }
 
     private func toggle() {
         if capture.recording { capture.stop(); return }
         problem = nil
         seconds = 0
-        if !capture.start(seconds: limit, limit: VideoLimits.limit(maxBytes)) { problem = String(localized: capture.failed ? "video_unavailable" : "video_no_space") }
+        if !capture.start(seconds: limit, limit: VideoLimits.limit(maxBytes), sidecar: sidecar()) { problem = String(localized: capture.failed ? "video_unavailable" : "video_no_space") }
     }
 
     /// Done: a recording in progress is stopped first, and its clip is kept before the sheet closes.

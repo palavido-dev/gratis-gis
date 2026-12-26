@@ -24,8 +24,8 @@ final class VideoQuestionTests: XCTestCase {
         XCTAssertEqual(VideoLimits.mostBytes(60), VideoLimits.sizeLimit)
     }
 
-    func testAPhoneWithoutRoomForAWholeClipPlusSpareIsRefused() {
-        let need = VideoLimits.mostBytes(60) + VideoLimits.spareBytes
+    func testAPhoneWithoutRoomForTheClipTwiceOverPlusSpareIsRefused() {
+        let need = 2 * VideoLimits.mostBytes(60) + VideoLimits.spareBytes
         XCTAssertTrue(VideoLimits.hasRoom(free: need, seconds: 60))
         XCTAssertFalse(VideoLimits.hasRoom(free: need - 1, seconds: 60))
         XCTAssertFalse(VideoLimits.hasRoom(free: 5 * mb, seconds: 60))
@@ -116,29 +116,46 @@ final class VideoQuestionTests: XCTestCase {
         XCTAssertNil(missing)
     }
 
-    func testTheLaunchSweepRemovesOldRecordingsAndNeverOneThatMayStillWaitToBeRepackaged() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pending-" + UUID().uuidString, isDirectory: true)
-        let pending = root.appendingPathComponent("pending", isDirectory: true)
-        let temporary = root.appendingPathComponent("tmp", isDirectory: true)
-        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+    func testTheTemporarySweepRemovesOnlyAVideosOwnOldLeftovers() throws {
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("tmp-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        func make(_ dir: URL, _ name: String, age: TimeInterval) throws {
-            let url = dir.appendingPathComponent(name)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        func make(_ name: String, age: TimeInterval) throws {
+            let url = temporary.appendingPathComponent(name)
             try Data([1]).write(to: url)
             try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: url.path)
         }
-        try make(pending, "rec-old.mov", age: 3 * 24 * 3600)
-        try make(pending, "rec-waiting.mov", age: 3600)
-        try make(temporary, "clip-old.mp4", age: 7200)
-        try make(temporary, "clip-now.mp4", age: 10)
-        try make(temporary, "other-old.mp4", age: 7200)
-        VideoPending.sweep(pending: pending, temporary: temporary)
-        let exists = { (dir: URL, name: String) in FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) }
-        XCTAssertFalse(exists(pending, "rec-old.mov"))
-        XCTAssertTrue(exists(pending, "rec-waiting.mov"), "a recording that may still wait to be repackaged stays")
-        XCTAssertFalse(exists(temporary, "clip-old.mp4"))
-        XCTAssertTrue(exists(temporary, "clip-now.mp4"))
-        XCTAssertTrue(exists(temporary, "other-old.mp4"), "only a video's own leftovers go")
+        try make("clip-old.mp4", age: 7200)
+        try make("clip-old.mov", age: 7200)
+        try make("clip-now.mp4", age: 10)
+        try make("other-old.mp4", age: 7200)
+        VideoPending.sweepTemporary(temporary: temporary)
+        let exists = { (name: String) in FileManager.default.fileExists(atPath: temporary.appendingPathComponent(name).path) }
+        XCTAssertFalse(exists("clip-old.mp4"))
+        XCTAssertFalse(exists("clip-old.mov"))
+        XCTAssertTrue(exists("clip-now.mp4"))
+        XCTAssertTrue(exists("other-old.mp4"), "only a video's own leftovers go")
+    }
+
+    func testARecordingKeepsItsNoteBesideItAndDiscardRemovesBoth() throws {
+        let original = FileManager.default.temporaryDirectory.appendingPathComponent("rec-" + UUID().uuidString + ".mov")
+        try Data([1, 2, 3]).write(to: original)
+        defer { VideoPending.discard(original) }
+        let note = VideoPending.Sidecar(questionKey: "clip", path: "rows.0.clip", entryKeys: ["rows.0": "e1"], lineage: "L", started: Date(timeIntervalSince1970: 1_700_000_000),
+                                        maxBytes: 5_000_000, userId: "u", portal: "https://p", collectionId: "c", dataLayerId: "d", layerKey: "k", featureId: "f")
+        VideoPending.write(note, for: original)
+        XCTAssertEqual(VideoPending.readSidecar(for: original), note)
+        // A recording that cannot be repackaged is kept as the QuickTime file it is, under a second name.
+        let link = try XCTUnwrap(VideoPending.link(original))
+        XCTAssertEqual(try Data(contentsOf: link), Data([1, 2, 3]))
+        try FileManager.default.removeItem(at: link)
+        VideoPending.discard(original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertNil(VideoPending.readSidecar(for: original))
+    }
+
+    func testAQuickTimeClipHasAMovNameAndTheMp4NameIsUnchanged() {
+        XCTAssertTrue(VideoLimits.fileName(at: Date(timeIntervalSince1970: 0), suffix: "ab12", ext: "mov").hasSuffix("-ab12.mov"))
+        XCTAssertTrue(VideoLimits.fileName(at: Date(timeIntervalSince1970: 0), suffix: "ab12").hasSuffix("-ab12.mp4"))
     }
 }
