@@ -98,9 +98,10 @@ These work on the web and in the Android and iPhone apps.
 - **Acknowledge**. Shows a block of text you write (the **Body**)
  and a box to tick, worded by the **Agree label** (the default is
  "I have read and agree."). When someone ticks it, the form
- stores that it was ticked and when. The phone apps also keep the
- exact words that were on screen at that moment. Make the question
- required if the form cannot go on without it.
+ stores that it was ticked, when, and the exact words that were on
+ screen. Changing the text later does not change what an earlier
+ person agreed to. Make the question required if the form cannot go
+ on without it.
 
 It works on the web and in the Android and iPhone apps. The phone
 shows the whole text, never a cut-off version.
@@ -160,7 +161,8 @@ yet (see the table at the end of this page).
 ## Which question types work where
 
 Every question type is meant to work on the web and in both phone
-apps. Today a few do not:
+apps. Today a few do not, and a form that has one tells the person
+instead of leaving a gap:
 
 | Question type | Web | Android and iPhone |
 |---|---|---|
@@ -168,13 +170,30 @@ apps. Today a few do not:
 | Matrix (all four kinds), ranking | yes | not yet |
 | Image choice, image, image hotspot, sketch | yes | not yet |
 | Video | yes | not yet |
-| Photo, signature, audio or file question inside a repeating group | yes | not yet |
 | Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
 
 On a phone, a question it cannot answer says **Fill this question on
-the web**. If that question is required, the form cannot be sent from
-the phone. When you design a form that people will fill in on phones,
-keep required questions to the types that work there.
+the web**. If that question is required, the form cannot be sent
+from the phone and says which question is the problem as soon as it
+opens. If it is optional, the confirmation after **Submit** names it
+as left blank. When you design a form that people will fill in on
+phones, keep required questions to the types that work there.
+
+## Where the answers go when you export
+
+A consent box, a name, an address and a grid are not single values,
+so they do not have a column on the layer. They still come out when
+you download the layer as CSV and in every format of the
+organization export (GeoJSON, shapefile, geodatabase, GeoPackage and
+CSV), as columns worked out from the form:
+
+- **Consent**: one column that says whether it was ticked, one with
+ when (UTC), and one with the exact words the person saw.
+- **Name**: one column, last name first, like "Smith, Jane A.".
+- **Address**: one column on one line.
+- **Grid**: one column for each row, named "Question / Row".
+
+Older records export the same way, with nothing to redo.
 
 ## See also
 

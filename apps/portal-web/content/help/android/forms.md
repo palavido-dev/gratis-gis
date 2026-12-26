@@ -75,7 +75,10 @@ Also supported:
 - **Signatures.** Draw, then **Save signature**. Clearing one asks first.
 - **Repeating groups.** **Add an entry** adds a block of questions, and
   **Remove entry** deletes one (it asks first, since it deletes the
-  photos inside).
+  photos and files inside). Photos, signatures, audio and files can be
+  answered inside an entry, on a new record and when you edit an
+  existing one. Each entry keeps its own files, so removing the middle
+  entry does not mix up the others.
 - **Location questions.** **Use my location** fills the latitude and
   longitude from your GPS position, or type them.
 

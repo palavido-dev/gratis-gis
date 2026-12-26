@@ -81,6 +81,9 @@ observation in the engine's log. This means:
 - **Audit trail**. Every observation records who changed what
   and when.
 
+To put records back after a mistaken edit or delete, the layer's owner
+or an admin can use [Restore to a time](/help/items/restore-to-a-time).
+
 The bitemporal engine is mostly invisible day-to-day. Where you
 see it: the **As of** time slider in the map editor and the
 **History** column when you right-click a feature in the

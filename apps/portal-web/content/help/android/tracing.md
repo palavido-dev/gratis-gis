@@ -88,6 +88,13 @@ checks for a newer one when it can, and says "Saved on this phone, so it works
 with no connection." With no connection and no saved copy, it says it could not
 get the network and offers **Try again**.
 
+Saved networks are listed on the **Account** screen under **Saved utility
+networks**, each with its size and a **Remove** button. Removing one frees
+its space, and it downloads again the next time you open it while you are
+online. Removing a collection from the phone also offers to remove its saved
+network, and says when the network stays because another downloaded collection
+uses it.
+
 ## Limits
 
 - A network bigger than the phone can trace is not loaded. The panel says so, and
