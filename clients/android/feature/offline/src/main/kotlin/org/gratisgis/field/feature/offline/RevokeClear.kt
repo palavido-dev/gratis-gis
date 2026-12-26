@@ -90,8 +90,12 @@ data class ClearingMarker(
  * Only that account's copies on that portal are touched. Anything that exists nowhere else, meaning unsent edits,
  * drafts and photos, is not cleared here: it is held, unless the organization also asked for that.
  */
-class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
-  private val removal = CollectionRemoval(db, blobs)
+class RevokeClear(
+  private val db: FieldDatabase,
+  private val blobs: BlobStore,
+  pictures: org.gratisgis.field.feature.sync.PictureKeeper? = null,
+) {
+  private val removal = CollectionRemoval(db, blobs, pictures)
 
   /**
    * Clear this account's downloaded layers, features, offline maps and cached collections. A collection with unsent

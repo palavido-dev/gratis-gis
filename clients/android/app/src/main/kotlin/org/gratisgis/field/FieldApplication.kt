@@ -359,7 +359,7 @@ class FieldApplication : Application() {
   /** The held account whose rescue file is being saved, so the Outbox can find its work with nobody signed in. */
   @Volatile var heldRescueScope: AccountScope? = null
 
-  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore) }
+  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore, pictures.keeper) }
   private val clearMutex = kotlinx.coroutines.sync.Mutex()
 
   /**
@@ -602,7 +602,7 @@ class FieldApplication : Application() {
     org.gratisgis.field.pictures.FormPictures(
       org.gratisgis.field.pictures.PictureCache(
         root = File(filesDir, "form-pictures"),
-        account = { accountScope()?.let { "${it.userId}|${it.portal}" } },
+        account = { accountScope()?.let { org.gratisgis.field.feature.sync.PictureAccount.key(it.userId, it.portal) } },
         apiBaseUrl = { portal?.apiBaseUrl },
         signedIn = { url, max ->
           try {

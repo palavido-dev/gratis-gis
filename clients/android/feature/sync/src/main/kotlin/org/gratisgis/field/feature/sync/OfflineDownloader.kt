@@ -108,6 +108,8 @@ class OfflineDownloader(
   private val db: FieldDatabase,
   private val engine: FieldEngine,
   private val packageDir: File,
+  /** Keeps the pictures the collection's forms show; null where the host has none. A failure here never fails a download. */
+  private val pictures: PictureKeeper? = null,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -266,7 +268,7 @@ class OfflineDownloader(
     }
 
     // Bound forms and the pick lists they use.
-    fetchFormsAndPickLists(layersAfter, now, scope, shortfalls, progress, ::report)
+    fetchFormsAndPickLists(collection.id, keepPictures = true, layersAfter, now, scope, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -388,7 +390,7 @@ class OfflineDownloader(
     )
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
-    fetchFormsAndPickLists(layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
+    fetchFormsAndPickLists(collection.id, keepPictures = false, layers, Instant.now().toString(), scope, shortfalls, start, onProgress)
   }
 
   /**
@@ -396,6 +398,9 @@ class OfflineDownloader(
    * questions name, into Room. A failure is a shortfall, not the end of the run.
    */
   private suspend fun fetchFormsAndPickLists(
+    collectionId: String,
+    /** False for live-capture provisioning: the collection is drawn from the portal, so it keeps no pictures and gets no entry. */
+    keepPictures: Boolean,
     layersAfter: List<LayerEntity>,
     now: String,
     scope: AccountScope,
@@ -409,6 +414,8 @@ class OfflineDownloader(
     var formCount = 0
     // The pick lists the forms need, from the layers' fields and from hand-built forms.
     val pickListIds = linkedSetOf<String>()
+    val pictureAddresses = linkedSetOf<String>()
+    var formFailed = false
     for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
     for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
       try {
@@ -423,10 +430,12 @@ class OfflineDownloader(
           ),
         )
         pickListIds += PickListRefs.fromQuestions(schema["questions"])
+        pictureAddresses += PictureRefs.fromQuestions(schema["questions"])
         formCount += 1
         report(progress.copy(forms = formCount))
       } catch (t: Throwable) {
         rethrowIfCancelled()
+        formFailed = true
         shortfalls += "form ${formId.take(8)}: ${t.message}"
         report(progress.copy(shortfalls = shortfalls.toList()))
       }
@@ -450,6 +459,16 @@ class OfflineDownloader(
     }
     fetchRuleLists(layersAfter, shortfalls)
     report(progress.copy(shortfalls = shortfalls.toList()))
+    // The forms' pictures last: they are bounded in time and number, and a picture that does not arrive is a later fetch,
+    // not a shortfall.
+    // Only when every form was read: a form that failed keeps its old stored copy, and the pictures of that copy stay listed.
+    if (pictures != null && keepPictures && !formFailed) {
+      try {
+        pictures.keep(collectionId, pictureAddresses.toList())
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+      }
+    }
   }
 
   /**

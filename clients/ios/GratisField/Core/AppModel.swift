@@ -419,7 +419,8 @@ final class AppModel: ObservableObject {
         let downloader = OfflineDownloader(
             api: client, db: self.database, supportDir: supportDir,
             schemaHash: { try await engine.schemaHash(fields: $0) },
-            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
         // The lock and the background task cover the records only. The wait for the portal to build the map can take
         // minutes and must not hold up a refresh of the collection (Android does not lock the wait either).
         onPhase(.records)
@@ -467,7 +468,8 @@ final class AppModel: ObservableObject {
             let downloader = OfflineDownloader(
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
-                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
             return try await downloader.download(item, scope: scope, onProgress: onProgress)
         }
     }
@@ -505,7 +507,8 @@ final class AppModel: ObservableObject {
                 let downloader = OfflineDownloader(
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
-                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
                 MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
@@ -1363,7 +1366,8 @@ final class AppModel: ObservableObject {
             let downloader = OfflineDownloader(
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
-                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
             return try await downloader.downloadPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
         }
     }
@@ -1400,7 +1404,7 @@ final class AppModel: ObservableObject {
     /// What taking a collection off this phone would lose, for the confirmation.
     func removalPreview(collectionId: String) async -> RemovalPreview? {
         guard let scope = await accountScope(), let supportDir = try? FieldDatabase.supportDirectory() else { return nil }
-        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
+        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir, pictures: FormPictures.shared.keeper).preview(scope: scope, collectionId: collectionId)
     }
 
     /// The collection's saved utility network, when there is one and no other collection downloaded on this phone links to
@@ -1437,7 +1441,7 @@ final class AppModel: ObservableObject {
     func removeCollection(collectionId: String, alsoNetwork: String? = nil, confirmed: RemovalPreview? = nil) async throws -> CollectionRemoval.Result {
         guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         let supportDir = try FieldDatabase.supportDirectory()
-        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
+        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir, pictures: FormPictures.shared.keeper)
         // Under the collection's lock, so a download of it is not mid-way through writing. The wait can be long, so the
         // removal counts unsent work again once it holds the lock.
         let result = try await collectionLocks.withLock(collectionId) {

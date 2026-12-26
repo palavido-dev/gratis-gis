@@ -227,7 +227,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
   fun askRemove() {
     val scope = app.accountScope() ?: return fail("Signed out")
     viewModelScope.launch {
-      val preview = CollectionRemoval(app.db, app.blobStore).preview(scope, _state.value.collection.id)
+      val preview = CollectionRemoval(app.db, app.blobStore, app.pictures.keeper).preview(scope, _state.value.collection.id)
       val offer = networkOffer(scope)
       _state.update { it.copy(removeAsk = RemoveAsk(preview, network = offer.first, networkKept = offer.second), error = null) }
     }
@@ -272,7 +272,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     _state.update { it.copy(removeAsk = null, busy = true) }
     viewModelScope.launch {
       try {
-        val removal = CollectionRemoval(app.db, app.blobStore)
+        val removal = CollectionRemoval(app.db, app.blobStore, app.pictures.keeper)
         val id = _state.value.collection.id
         // A kept edit queued a moment ago lands first, so the removal deletes it; it cannot write its row back afterwards.
         org.gratisgis.field.ui.details.EditDrafts.settle()
