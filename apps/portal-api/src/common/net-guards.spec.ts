@@ -15,6 +15,7 @@ import {
   _setSafeFetchTransportForTests,
   answerPinnedLookup,
   assertSafeOutboundUrl,
+  createSafeFetchSession,
   connectHost,
   isPrivateOrLoopbackHost,
   safeFetch,
@@ -456,5 +457,33 @@ describe('isPrivateOrLoopbackHost tunnel prefixes', () => {
 
   it.each(['2002:0808:0808::1', '2001:db8::1', '2606:4700:4700::1111'])('allows %s', (host) => {
     expect(isPrivateOrLoopbackHost(host)).toBe(false);
+  });
+});
+
+describe('safeFetch session', () => {
+  afterEach(() => _setSafeFetchTransportForTests(null));
+
+  it('looks a host up once for many fetches, and still refuses a private answer', async () => {
+    _setSafeFetchTransportForTests(async () => new Response('x'));
+    const session = createSafeFetchSession();
+    try {
+      lookupMock.mockClear();
+      for (let i = 0; i < 5; i++) {
+        await safeFetch(`https://tiles.example.org/${i}`, undefined, { session });
+      }
+      expect(lookupMock).toHaveBeenCalledTimes(1);
+
+      // A private answer is refused on first sight and never cached.
+      lookupMock.mockResolvedValueOnce({ address: '10.0.0.5', family: 4 });
+      await expect(
+        safeFetch('https://evil.example.org/a', undefined, { session }),
+      ).rejects.toThrow(UnsafeOutboundUrlError);
+      lookupMock.mockResolvedValueOnce({ address: '10.0.0.5', family: 4 });
+      await expect(
+        safeFetch('https://evil.example.org/b', undefined, { session }),
+      ).rejects.toThrow(UnsafeOutboundUrlError);
+    } finally {
+      session.close();
+    }
   });
 });
