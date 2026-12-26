@@ -44,6 +44,12 @@ enum class QuestionKind {
   /** Choices put in order, best first; the answer is the picked choices' values in that order. */
   RANKING,
 
+  /** A grid with one choice per row: the answer is an object of row id to the chosen column's value. */
+  MATRIX_SINGLE,
+
+  /** A grid with one rating per row (stars, hearts or thumbs): the answer is an object of row id to a whole number. */
+  MATRIX_RATING,
+
   /** A range slider: a number between the author's min and max, in steps. */
   SLIDER,
 
@@ -96,6 +102,12 @@ data class FormChoice(
   val alt: String? = null,
 )
 
+/** A row of a grid question; the id is the key in the answer, so the label can change. */
+data class MatrixRow(val id: String, val label: String)
+
+/** A column of a single-choice grid; the value is what the answer holds. */
+data class MatrixColumn(val value: String, val label: String)
+
 data class FormQuestion(
   val id: String,
   val type: String,
@@ -129,6 +141,10 @@ data class FormQuestion(
   val pickListId: String? = null,
   /** A ranking's cap on how many choices can be ranked; null means all of them. */
   val maxRanked: Int? = null,
+  /** A grid's rows and (single-choice grids) columns, and whether every row must be answered. */
+  val rows: List<MatrixRow> = emptyList(),
+  val columns: List<MatrixColumn> = emptyList(),
+  val perRowRequired: Boolean = false,
   /** An image choice's multiple selection, and its bounds on how many may be picked. */
   val multi: Boolean = false,
   val minSelected: Int? = null,
@@ -259,7 +275,19 @@ object FormModelParser {
     // parsed (see PickListResolver). Choices still empty here means the
     // list is not on this device, and the question stays a web row.
     val calculated = q["calculate"].let { it != null && it !is kotlinx.serialization.json.JsonNull }
-    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat)
+    // A grid's rows and columns are inline in the form. The web reads no pick list for its rows (rowsPickListId is in the schema
+    // but the web runtime never uses it), so the phone does not either.
+    val rows = (q["rows"] as? JsonArray).orEmpty().mapNotNull { r ->
+      val o = r as? JsonObject ?: return@mapNotNull null
+      val rid = o.str("id") ?: return@mapNotNull null
+      MatrixRow(rid, o.str("label") ?: rid)
+    }
+    val columns = (q["columns"] as? JsonArray).orEmpty().mapNotNull { c ->
+      val o = c as? JsonObject ?: return@mapNotNull null
+      val v = o.str("value") ?: return@mapNotNull null
+      MatrixColumn(v, o.str("label") ?: v)
+    }
+    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat, hasGrid = rows.isNotEmpty() && (type != "matrix-single" || columns.isNotEmpty()))
     val repeatObj = q["repeat"] as? JsonObject
     return FormQuestion(
       id = id,
@@ -284,6 +312,9 @@ object FormModelParser {
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
       maxRanked = (q["maxRanked"] as? JsonPrimitive)?.intOrNull,
+      rows = rows,
+      columns = columns,
+      perRowRequired = (q["perRowRequired"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       multi = (q["multi"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       minSelected = (q["minSelected"] as? JsonPrimitive)?.intOrNull,
       maxSelected = (q["maxSelected"] as? JsonPrimitive)?.intOrNull,
@@ -313,6 +344,7 @@ object FormModelParser {
     hasInlineChoices: Boolean,
     hasCalculate: Boolean,
     insideRepeat: Boolean = false,
+    hasGrid: Boolean = false,
   ): QuestionKind =
     when (type) {
       "text", "regex" -> QuestionKind.TEXT
@@ -344,6 +376,8 @@ object FormModelParser {
       "name" -> QuestionKind.NAME
       "address" -> QuestionKind.ADDRESS
       "ranking" -> if (hasInlineChoices) QuestionKind.RANKING else QuestionKind.UNSUPPORTED
+      "matrix-single" -> if (hasGrid) QuestionKind.MATRIX_SINGLE else QuestionKind.UNSUPPORTED
+      "matrix-rating" -> if (hasGrid) QuestionKind.MATRIX_RATING else QuestionKind.UNSUPPORTED
       "slider" -> QuestionKind.SLIDER
       "rating" -> QuestionKind.RATING
       "likert" -> QuestionKind.LIKERT

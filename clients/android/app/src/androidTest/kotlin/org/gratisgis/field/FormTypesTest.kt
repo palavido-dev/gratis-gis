@@ -319,6 +319,34 @@ class FormTypesTest {
     assertEquals(listOf("elm", "oak"), properties()["trees"]!!.jsonArray.map { it.jsonPrimitive.content })
   }
 
+  private val grid = """{"id":"grid","type":"matrix-single","label":"Grid","rows":[{"id":"pump","label":"Pump"},{"id":"valve","label":"Valve"}],
+    "columns":[{"value":"ok","label":"Working"},{"value":"bad","label":"Broken"}]}"""
+
+  @Test
+  fun aSingleChoiceGridStoresOneValuePerRowAndClearTakesARowOut() {
+    openForm(schema(grid))
+    click("form.matrix.cell.grid.pump.ok")
+    click("form.matrix.cell.grid.valve.bad")
+    click("form.matrix.cell.grid.pump.bad")
+    flow.waitFor(what = "both rows to be stored") { draftHas("\"pump\":\"bad\"") && draftHas("\"valve\":\"bad\"") }
+    click("form.matrix.clear.grid.valve")
+    flow.waitFor(what = "the valve row to be taken out") { draftHas("\"pump\":\"bad\"") && !draftHas("\"valve\"") }
+    submit()
+    assertEquals("bad", properties()["grid"]!!.jsonObject["pump"]!!.jsonPrimitive.content)
+    assertEquals(setOf("pump"), properties()["grid"]!!.jsonObject.keys)
+  }
+
+  @Test
+  fun aRatingGridStoresAWholeNumberPerRow() {
+    openForm(schema("""{"id":"rate","type":"matrix-rating","label":"Rate","max":4,"rows":[{"id":"staff","label":"Staff"},{"id":"site","label":"Site"}]}"""))
+    click("form.matrix.star.rate.staff.3")
+    click("form.matrix.star.rate.site.1")
+    click("form.matrix.star.rate.staff.4")
+    flow.waitFor(what = "the ratings to be stored") { draftHas("\"staff\":4") && draftHas("\"site\":1") }
+    submit()
+    assertEquals(4, properties()["rate"]!!.jsonObject["staff"]!!.jsonPrimitive.content.toDouble().toInt())
+  }
+
   @Test
   fun aHotspotWithNoPictureSaysItNeedsOneAndTheFormStillSavesItsOtherAnswers() {
     openForm(

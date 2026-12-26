@@ -132,7 +132,7 @@ function classify(types, rowList, unsupportedWord, skippedWord) {
   for (const { names, rhs } of rowList) {
     for (const t of names) {
       named.add(t);
-      const onlyUnsupported = rhs.includes(unsupportedWord) && !/hasInlineChoices|insideRepeat|isRepeat|repeat\)/.test(rhs);
+      const onlyUnsupported = rhs.includes(unsupportedWord) && !/hasInlineChoices|hasGrid|insideRepeat|isRepeat|repeat\)/.test(rhs);
       const onlySkipped = rhs.includes(skippedWord) && !/insideRepeat/.test(rhs);
       if (/insideRepeat/.test(rhs) && rhs.includes(unsupportedWord) && t !== 'page') gaps.add(`${t}@repeat`);
       if (/hasInlineChoices/.test(rhs) && rhs.includes(unsupportedWord)) gaps.add(`${t}@picklist-offline`);

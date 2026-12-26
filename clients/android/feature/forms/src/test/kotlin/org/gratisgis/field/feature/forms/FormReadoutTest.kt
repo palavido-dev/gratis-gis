@@ -117,6 +117,19 @@ class FormReadoutTest {
   }
 
   @Test
+  fun aGridReadsAsRowAndChoiceLinesAndKeepsARemovedRowByItsId() {
+    val form = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"A","questions":[
+          {"id":"g","type":"matrix-single","label":"Grid","rows":[{"id":"r1","label":"Pump"},{"id":"r2","label":"Valve"}],
+           "columns":[{"value":"ok","label":"Working"},{"value":"bad","label":"Broken"}]}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement("""{"g":{"r2":"bad","r1":"ok","old":"ok"}}""").jsonObject
+    assertEquals("Pump: Working\nValve: Broken\nold: ok", FormReadout.rows(form.questions, response, emptyMap(), words).single().value)
+  }
+
+  @Test
   fun aStoredFileWithNoNameUsesTheTranslatedFallback() {
     val answer = Json.parseToJsonElement("""[{"url":"/u/x"}]""")
     assertEquals(listOf("Fichier"), FormReadout.fileNames(answer, emptyMap(), "Fichier"))
