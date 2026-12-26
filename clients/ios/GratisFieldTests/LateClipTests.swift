@@ -246,8 +246,8 @@ final class LateClipTests: XCTestCase {
         let db = try FieldDatabase()
         let (m, support) = try await open(db)
         let (id, facts) = try await clip(support)
-        // The entry count differs: this is another entry now.
-        let result = await m.takeLateClipWhenReady(path: "memo", blobId: id, facts: facts)
+        // The question's path leads nowhere in this form (no such entry or group), so the clip cannot be put anywhere.
+        let result = await m.takeLateClipWhenReady(path: "nothere.memo", blobId: id, facts: facts)
         XCTAssertEqual(result, .refused, "a ready form that does not take it says so")
         let still = try await db.blob(id: id)
         XCTAssertNotNil(still, "the form never removes a file itself")
