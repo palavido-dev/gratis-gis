@@ -160,10 +160,11 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
       val out = LinkedHashMap<String, String>()
       var prefix = ""
       for (step in steps) {
-        if (step.index != null) {
+        val index = step.index
+        if (index != null) {
           val group = prefix + step.id
-          EntryIds.idAt(ids, group, step.index)?.let { out[group] = it }
-          prefix = "$group[${step.index}]."
+          EntryIds.idAt(ids, group, index)?.let { out[group] = it }
+          prefix = "$group[$index]."
         } else {
           prefix += step.id
         }
