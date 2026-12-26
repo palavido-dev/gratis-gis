@@ -67,4 +67,21 @@ class SketchBudgetTest {
   fun aPictureTooBigEvenAtTheSmallestSizeIsTooDetailedNotRecordFull() {
     assertEquals(Outcome.TooDetailed, SketchBudget.export(true, 0) { _, _ -> url(SketchBudget.ONE_MAX + 1) })
   }
+
+  @Test
+  fun theCanvasShapeIsTheAuthorsKeptToASaneRangeAndSixteenToNineWhenUnusable() {
+    assertEquals(16.0 / 9.0, SketchBudget.aspect(null), 1e-9)
+    assertEquals(16.0 / 9.0, SketchBudget.aspect(0.0), 1e-9)
+    assertEquals(16.0 / 9.0, SketchBudget.aspect(-2.0), 1e-9)
+    assertEquals(16.0 / 9.0, SketchBudget.aspect(Double.NaN), 1e-9)
+    assertEquals(1.5, SketchBudget.aspect(1.5), 1e-9)
+    assertEquals(4.0, SketchBudget.aspect(40.0), 1e-9)
+    assertEquals(0.5, SketchBudget.aspect(0.01), 1e-9)
+  }
+
+  @Test
+  fun thePenIsFourWideOnA1024CanvasAndScalesWithIt() {
+    assertEquals(4f, SketchBudget.penWidth(1024f), 1e-6f)
+    assertEquals(2f, SketchBudget.penWidth(512f), 1e-6f)
+  }
 }

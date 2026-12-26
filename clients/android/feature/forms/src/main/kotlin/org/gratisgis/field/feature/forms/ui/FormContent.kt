@@ -34,6 +34,7 @@ import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.QuestionKind
+import org.gratisgis.field.feature.forms.model.SketchBudget
 import org.gratisgis.field.feature.forms.model.ResponsePath
 
 /**
@@ -258,6 +259,7 @@ private fun QuestionBody(
     QuestionKind.IMAGE_CHOICE -> ImageChoiceQuestion(q, path, label, value, enabled, cb.loadPicture) { cb.onAnswer(path, it, null) }
     QuestionKind.IMAGE_DISPLAY -> ImageDisplayQuestion(q, path, cb.loadPicture)
     QuestionKind.IMAGE_HOTSPOT -> HotspotQuestion(q, path, label, value, enabled, cb.loadPicture) { cb.onAnswer(path, it, null) }
+    QuestionKind.SKETCH -> SketchQuestion(q, path, label, value, enabled, SketchBudget.inlinePictureChars(snap.response), cb.loadPicture) { cb.onAnswer(path, it, null) }
     QuestionKind.DATE, QuestionKind.TIME, QuestionKind.DATETIME ->
       DateTimeQuestion(q, path, label, AnswerCodec.toText(value), enabled) { cb.onAnswer(path, it, null) }
     QuestionKind.PHOTO -> {

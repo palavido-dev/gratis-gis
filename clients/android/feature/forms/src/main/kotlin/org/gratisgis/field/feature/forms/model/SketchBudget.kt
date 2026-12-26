@@ -26,6 +26,12 @@ object SketchBudget {
 
   val WIDTHS = listOf(1024, 768, 512)
 
+  /** Width over height of a sketch canvas: the author's value, 16 to 9 when missing or not a usable number, kept to 1 to 2 up to 4 to 1. */
+  fun aspect(raw: Double?): Double = raw?.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.5, 4.0) ?: (16.0 / 9.0)
+
+  /** The pen's width on a canvas [width] pixels wide: 4 on a canvas 1024 wide, scaled with it. */
+  fun penWidth(width: Float): Float = 4f * width / 1024f
+
   sealed interface Outcome {
     /** [dataUrl] is saved; [width] and [jpeg] say how it was made. */
     data class Saved(val dataUrl: String, val width: Int, val jpeg: Boolean) : Outcome

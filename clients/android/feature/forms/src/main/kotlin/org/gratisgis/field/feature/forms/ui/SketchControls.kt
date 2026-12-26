@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.forms.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.Path as AndroidPath
+import android.graphics.Rect
+import android.util.Base64
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import org.gratisgis.field.feature.forms.R
+import org.gratisgis.field.feature.forms.model.FormQuestion
+import org.gratisgis.field.feature.forms.model.SketchBudget
+import kotlin.math.roundToInt
+
+/** Strokes as fractions (0 to 1) of the canvas, each stroke a flat list x0, y0, x1, y1, ... so a size change keeps them in place. */
+internal typealias Strokes = List<List<Float>>
+
+private val INK = Color(0xFF111827)
+
+/** Strokes survive a rotation: one flat array, a NaN pair ending each stroke. */
+private val StrokesSaver = Saver<MutableState<Strokes>, FloatArray>(
+  save = { state ->
+    val out = ArrayList<Float>()
+    for (stroke in state.value) {
+      out.addAll(stroke)
+      out.add(Float.NaN)
+      out.add(Float.NaN)
+    }
+    out.toFloatArray()
+  },
+  restore = { flat ->
+    val strokes = ArrayList<List<Float>>()
+    var cur = ArrayList<Float>()
+    var i = 0
+    while (i + 1 < flat.size) {
+      if (flat[i].isNaN()) {
+        strokes.add(cur)
+        cur = ArrayList()
+      } else {
+        cur.add(flat[i])
+        cur.add(flat[i + 1])
+      }
+      i += 2
+    }
+    mutableStateOf<Strokes>(strokes)
+  },
+)
+
+/** Turns strokes (over an optional picture) into the data URL that is saved, and a saved data URL back into a picture. */
+internal object SketchRender {
+  fun render(width: Int, aspect: Double, background: Bitmap?, strokes: Strokes, jpeg: Boolean): String {
+    val height = (width / aspect).roundToInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    try {
+      val canvas = AndroidCanvas(bitmap)
+      // A JPEG has no see-through, so a drawing saved that way is on white; a PNG keeps what is not drawn clear.
+      if (jpeg) canvas.drawColor(android.graphics.Color.WHITE)
+      background?.let { canvas.drawBitmap(it, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG)) }
+      val pen = SketchBudget.penWidth(width.toFloat())
+      val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = INK.toArgb()
+        style = Paint.Style.STROKE
+        strokeWidth = pen
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+      }
+      val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK.toArgb(); style = Paint.Style.FILL }
+      for (stroke in strokes) {
+        if (stroke.size < 2) continue
+        if (stroke.size == 2) {
+          canvas.drawCircle(stroke[0] * width, stroke[1] * height, pen / 2f, dot)
+        } else {
+          val path = AndroidPath()
+          path.moveTo(stroke[0] * width, stroke[1] * height)
+          var i = 2
+          while (i + 1 < stroke.size) {
+            path.lineTo(stroke[i] * width, stroke[i + 1] * height)
+            i += 2
+          }
+          canvas.drawPath(path, line)
+        }
+      }
+      val out = ByteArrayOutputStream()
+      bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 85, out)
+      return "data:image/${if (jpeg) "jpeg" else "png"};base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  /** The picture inside a saved data URL, read size first and refused past 40 million pixels; null when it is not a picture. */
+  fun decode(dataUrl: String, maxWidth: Int): Bitmap? {
+    val comma = dataUrl.indexOf(',')
+    if (!dataUrl.startsWith("data:image/") || comma < 0) return null
+    val bytes = try {
+      Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+    } catch (e: IllegalArgumentException) {
+      return null
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 40_000_000L) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+  }
+}
+
+/**
+ * A sketch, as on the web: the answer is one picture as a data URL (see [SketchBudget] for what is saved and the limits).
+ * The question shows the saved drawing (or says there is none) with Draw / Edit and Clear. Drawing happens on a full
+ * screen of its own with Undo, Clear and Done; Back asks before dropping strokes that were not saved. Nothing is encoded
+ * until Done, and opening the screen and leaving without drawing saves nothing, so the stored picture is kept as it was.
+ */
+@Composable
+fun SketchQuestion(
+  q: FormQuestion,
+  path: String,
+  label: String,
+  stored: JsonElement?,
+  enabled: Boolean,
+  /** The inline pictures the whole record holds, in characters; this sketch's own are taken off before the limits apply. */
+  recordChars: Int,
+  load: PictureLoader,
+  onChange: (JsonElement?) -> Unit,
+) {
+  val answer = (stored as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+  val aspect = SketchBudget.aspect(q.aspectRatio)
+  val picture by produceState<Bitmap?>(null, answer) {
+    value = answer?.let { withContext(Dispatchers.Default) { SketchRender.decode(it, DISPLAY_EDGE) } }
+  }
+  var open by rememberSaveable { mutableStateOf(false) }
+  Column(modifier = Modifier.fillMaxWidth().testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(label, style = questionLabelStyle())
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(aspect.toFloat())
+        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant))
+        .testTag("form.sketch.preview.$path"),
+    ) {
+      val shown = picture
+      val description = stringResource(R.string.form_sketch_desc)
+      when {
+        shown != null -> Image(
+          bitmap = shown.asImageBitmap(),
+          contentDescription = description,
+          contentScale = ContentScale.FillBounds,
+          modifier = Modifier.fillMaxSize().testTag("form.sketch.picture.$path"),
+        )
+        answer != null -> Text(description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.sketch.picture.$path"))
+        else -> Text(
+          stringResource(R.string.form_sketch_empty),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.testTag("form.sketch.empty.$path"),
+        )
+      }
+    }
+    if (enabled) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = { open = true }, modifier = Modifier.testTag("form.sketch.open.$path")) {
+          Text(stringResource(if (answer == null) R.string.form_sketch_draw else R.string.form_sketch_edit))
+        }
+        if (answer != null) {
+          TextButton(onClick = { onChange(null) }, modifier = Modifier.testTag("form.sketch.clear.$path")) {
+            Text(stringResource(R.string.form_sketch_clear))
+          }
+        }
+      }
+    }
+  }
+  if (open && enabled) {
+    SketchDrawing(
+      q = q,
+      path = path,
+      aspect = aspect,
+      answer = answer,
+      otherChars = (recordChars - (answer?.length ?: 0)).coerceAtLeast(0),
+      load = load,
+      onSave = { url ->
+        onChange(JsonPrimitive(url))
+        open = false
+      },
+      onClose = { open = false },
+    )
+  }
+}
+
+@Composable
+private fun SketchDrawing(
+  q: FormQuestion,
+  path: String,
+  aspect: Double,
+  answer: String?,
+  otherChars: Int,
+  load: PictureLoader,
+  onSave: (String) -> Unit,
+  onClose: () -> Unit,
+) {
+  val strokes = rememberSaveable(saver = StrokesSaver) { mutableStateOf<Strokes>(emptyList()) }
+  var busy by remember { mutableStateOf(false) }
+  var askDiscard by rememberSaveable { mutableStateOf(false) }
+  var refusal by remember { mutableStateOf<SketchBudget.Outcome?>(null) }
+  val scope = rememberCoroutineScope()
+  // What the new strokes go on: the saved drawing when this is a second go, else the author's picture, else nothing.
+  var settled by remember(answer, q.backgroundImageUrl) { mutableStateOf(false) }
+  val background by produceState<Bitmap?>(null, answer, q.backgroundImageUrl) {
+    value = if (answer != null) {
+      withContext(Dispatchers.Default) { SketchRender.decode(answer, 1600) }
+    } else {
+      q.backgroundImageUrl?.let { load(it, 1600) }
+    }
+    settled = true
+  }
+  fun requestClose() {
+    if (strokes.value.isNotEmpty()) askDiscard = true else onClose()
+  }
+  fun done() {
+    val drawn = strokes.value
+    if (drawn.isEmpty()) {
+      onClose()
+      return
+    }
+    busy = true
+    scope.launch {
+      val bg = background
+      val out = withContext(Dispatchers.Default) {
+        SketchBudget.export(bg != null, otherChars) { width, jpeg -> SketchRender.render(width, aspect, bg, drawn, jpeg) }
+      }
+      busy = false
+      if (out is SketchBudget.Outcome.Saved) onSave(out.dataUrl) else refusal = out
+    }
+  }
+  Dialog(
+    onDismissRequest = { requestClose() },
+    properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
+  ) {
+    Surface(modifier = Modifier.fillMaxSize()) {
+      Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          TextButton(onClick = { requestClose() }, modifier = Modifier.testTag("form.sketch.back.$path")) { Text(stringResource(R.string.form_sketch_discard)) }
+          Spacer(Modifier.weight(1f))
+          TextButton(
+            onClick = { strokes.value = strokes.value.dropLast(1) },
+            enabled = strokes.value.isNotEmpty() && !busy,
+            modifier = Modifier.testTag("form.sketch.undo.$path"),
+          ) { Text(stringResource(R.string.form_sketch_undo)) }
+          TextButton(
+            onClick = { strokes.value = emptyList() },
+            enabled = strokes.value.isNotEmpty() && !busy,
+            modifier = Modifier.testTag("form.sketch.clear_strokes.$path"),
+          ) { Text(stringResource(R.string.form_sketch_clear)) }
+          Button(onClick = { done() }, enabled = !busy, modifier = Modifier.testTag("form.sketch.done.$path")) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.form_sketch_done))
+          }
+        }
+        if (answer == null && q.backgroundImageUrl != null && background == null && settled) {
+          // The picture is still coming, or never will; either way drawing is possible, so say it once, quietly.
+          Text(
+            stringResource(R.string.form_sketch_background_missing),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("form.sketch.background_missing.$path"),
+          )
+        }
+        // Strokes are fractions of the canvas from its left edge, so the canvas is never mirrored.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+          DrawingCanvas(path, aspect, background, strokes)
+        }
+      }
+    }
+  }
+  if (askDiscard) {
+    AlertDialog(
+      onDismissRequest = { askDiscard = false },
+      title = { Text(stringResource(R.string.form_sketch_discard_title)) },
+      text = { Text(stringResource(R.string.form_sketch_discard_body)) },
+      confirmButton = {
+        TextButton(onClick = { askDiscard = false; onClose() }, modifier = Modifier.testTag("form.sketch.discard.$path")) {
+          Text(stringResource(R.string.form_sketch_discard))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { askDiscard = false }, modifier = Modifier.testTag("form.sketch.keep.$path")) {
+          Text(stringResource(R.string.form_sketch_keep))
+        }
+      },
+    )
+  }
+  refusal?.let { why ->
+    AlertDialog(
+      onDismissRequest = { refusal = null },
+      text = {
+        Text(
+          stringResource(if (why == SketchBudget.Outcome.RecordFull) R.string.form_sketch_record_full else R.string.form_sketch_too_detailed),
+          modifier = Modifier.testTag("form.sketch.refused.$path"),
+        )
+      },
+      // The strokes stay as they were; Keep drawing only closes this message.
+      confirmButton = { OutlinedButton(onClick = { refusal = null }, modifier = Modifier.testTag("form.sketch.refused_keep.$path")) { Text(stringResource(R.string.form_sketch_keep)) } },
+      dismissButton = { TextButton(onClick = { refusal = null; onClose() }) { Text(stringResource(R.string.form_sketch_discard)) } },
+    )
+  }
+}
+
+@Composable
+private fun DrawingCanvas(path: String, aspect: Double, background: Bitmap?, strokes: MutableState<Strokes>) {
+  var size by remember { mutableStateOf(IntSize.Zero) }
+  val description = stringResource(R.string.form_sketch_canvas)
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .aspectRatio(aspect.toFloat())
+      .background(Color.White)
+      .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline))
+      .onSizeChanged { size = it }
+      .semantics { contentDescription = description }
+      .testTag("form.sketch.canvas.$path")
+      .pointerInputStrokes(strokes),
+  ) {
+    Canvas(Modifier.fillMaxSize()) {
+      background?.let { drawImage(it.asImageBitmap(), dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())) }
+      val pen = SketchBudget.penWidth(this.size.width)
+      for (stroke in strokes.value) {
+        if (stroke.size < 2) continue
+        if (stroke.size == 2) {
+          drawCircle(INK, radius = pen / 2f, center = Offset(stroke[0] * this.size.width, stroke[1] * this.size.height))
+        } else {
+          val p = Path()
+          p.moveTo(stroke[0] * this.size.width, stroke[1] * this.size.height)
+          var i = 2
+          while (i + 1 < stroke.size) {
+            p.lineTo(stroke[i] * this.size.width, stroke[i + 1] * this.size.height)
+            i += 2
+          }
+          drawPath(p, INK, style = Stroke(width = pen, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+      }
+    }
+  }
+}
+
+/** One finger down starts a stroke, each move adds a point (the touch is consumed, so the form behind never scrolls), lifting ends it. */
+private fun Modifier.pointerInputStrokes(strokes: MutableState<Strokes>): Modifier = this.then(
+  Modifier.pointerInput(Unit) {
+    awaitEachGesture {
+      val down = awaitFirstDown(requireUnconsumed = false)
+      fun fx(o: Offset) = (o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+      fun fy(o: Offset) = (o.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+      strokes.value = strokes.value + listOf(listOf(fx(down.position), fy(down.position)))
+      down.consume()
+      while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+        if (!change.pressed) break
+        if (change.positionChanged()) {
+          val now = strokes.value
+          strokes.value = now.dropLast(1) + listOf(now.last() + listOf(fx(change.position), fy(change.position)))
+          change.consume()
+        }
+      }
+    }
+  },
+)

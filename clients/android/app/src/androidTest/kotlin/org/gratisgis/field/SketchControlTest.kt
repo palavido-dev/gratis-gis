@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import org.gratisgis.field.core.design.GratisGISFieldTheme
+import org.gratisgis.field.feature.forms.model.FormModelParser
+import org.gratisgis.field.feature.forms.ui.SketchQuestion
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** The sketch control on its own: draw, Done saves a picture; a refusal leaves the drawing open with its strokes; Back asks first. */
+class SketchControlTest {
+  @get:Rule val compose = fieldComposeRule()
+
+  private val question = FormModelParser.parse(
+    Json.parseToJsonElement("""{"title":"T","questions":[{"id":"s","type":"sketch","label":"Sketch"}]}""").jsonObject,
+  ).questions.single()
+
+  private var stored by mutableStateOf<JsonElement?>(null)
+
+  private fun show(recordChars: Int = 0, direction: LayoutDirection = LayoutDirection.Ltr) {
+    compose.setContent {
+      CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        GratisGISFieldTheme {
+          Box(Modifier.width(400.dp)) {
+            SketchQuestion(question, "s", "Sketch", stored, true, recordChars, { _, _ -> null }) { stored = it }
+          }
+        }
+      }
+    }
+    compose.fieldSettle()
+  }
+
+  private fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+  private fun waitFor(tag: String) = compose.waitUntil(10_000) { has(tag) }
+
+  private fun openAndDraw() {
+    compose.onNodeWithTag("form.sketch.open.s").performClick()
+    waitFor("form.sketch.canvas.s")
+    compose.onNodeWithTag("form.sketch.canvas.s").performTouchInput {
+      down(Offset(width * 0.1f, height * 0.1f))
+      moveTo(Offset(width * 0.5f, height * 0.5f))
+      moveTo(Offset(width * 0.9f, height * 0.2f))
+      up()
+    }
+    compose.fieldSettle()
+  }
+
+  @Test
+  fun aDrawingIsSavedAsAPictureOnDoneAndShownAfterwards() {
+    show()
+    assertTrue(has("form.sketch.empty.s"))
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    compose.waitUntil(15_000) { stored != null }
+    val url = (stored as JsonPrimitive).contentOrNull.orEmpty()
+    assertTrue("a plain page is saved as a PNG", url.startsWith("data:image/png;base64,"))
+    compose.waitUntil(10_000) { has("form.sketch.picture.s") }
+    assertTrue(!has("form.sketch.canvas.s"))
+  }
+
+  @Test
+  fun aRecordThatIsFullRefusesAtDoneAndTheDrawingStaysOpenWithItsStrokes() {
+    show(recordChars = 590_000)
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    waitFor("form.sketch.refused.s")
+    assertNull(stored)
+    compose.onNodeWithTag("form.sketch.refused_keep.s").performClick()
+    compose.fieldSettle()
+    // Still drawing, and the strokes are still there: Undo is enabled, which it is only with strokes.
+    assertTrue(has("form.sketch.canvas.s"))
+    compose.onNodeWithTag("form.sketch.undo.s").assertIsEnabled()
+  }
+
+  @Test
+  fun backWithStrokesAsksBeforeDroppingThemAndWithNoneJustCloses() {
+    show()
+    compose.onNodeWithTag("form.sketch.open.s").performClick()
+    waitFor("form.sketch.canvas.s")
+    compose.onNodeWithTag("form.sketch.back.s").performClick()
+    compose.waitUntil(10_000) { !has("form.sketch.canvas.s") }
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.back.s").performClick()
+    waitFor("form.sketch.keep.s")
+    compose.onNodeWithTag("form.sketch.keep.s").performClick()
+    compose.fieldSettle()
+    assertTrue(has("form.sketch.canvas.s"))
+    compose.onNodeWithTag("form.sketch.back.s").performClick()
+    waitFor("form.sketch.discard.s")
+    compose.onNodeWithTag("form.sketch.discard.s").performClick()
+    compose.waitUntil(10_000) { !has("form.sketch.canvas.s") }
+    assertNull(stored)
+  }
+
+  @Test
+  fun openingAndLeavingASavedDrawingWithoutChangeKeepsItExactly() {
+    show()
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    compose.waitUntil(15_000) { stored != null }
+    val saved = stored
+    compose.waitUntil(10_000) { has("form.sketch.open.s") }
+    compose.onNodeWithTag("form.sketch.open.s").performClick()
+    waitFor("form.sketch.canvas.s")
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    compose.waitUntil(10_000) { !has("form.sketch.canvas.s") }
+    assertEquals("Done with no new strokes must not re-save the picture", saved, stored)
+  }
+
+  @Test
+  fun theDrawingScreenWorksInARightToLeftLayoutToo() {
+    show(direction = LayoutDirection.Rtl)
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    compose.waitUntil(15_000) { stored != null }
+  }
+}

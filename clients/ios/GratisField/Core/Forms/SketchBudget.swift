@@ -12,6 +12,15 @@ enum SketchBudget {
     static let recordMax = 600_000
     static let widths = [1024, 768, 512]
 
+    /// Width over height of a sketch canvas: the author's value, 16 to 9 when missing or not a usable number, kept to 1 to 2 up to 4 to 1.
+    static func aspect(_ raw: Double?) -> Double {
+        guard let raw, raw.isFinite, raw > 0 else { return 16.0 / 9.0 }
+        return min(4.0, max(0.5, raw))
+    }
+
+    /// The pen's width on a canvas `width` points wide: 4 on a canvas 1024 wide, scaled with it.
+    static func penWidth(_ width: CGFloat) -> CGFloat { 4 * width / 1024 }
+
     enum Outcome: Equatable {
         case saved(dataUrl: String, width: Int, jpeg: Bool)
         /// Even the smallest version is over one sketch's limit.

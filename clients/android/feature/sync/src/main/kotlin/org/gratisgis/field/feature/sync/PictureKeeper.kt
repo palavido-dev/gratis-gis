@@ -37,6 +37,7 @@ object PictureRefs {
         val q = el as? JsonObject ?: continue
         when (str(q["type"])) {
           "image-display", "image-hotspot" -> str(q["imageUrl"])?.let { if (it.isNotBlank()) out += it }
+          "sketch" -> str(q["backgroundImageUrl"])?.let { if (it.isNotBlank()) out += it }
           "image-choice" -> for (c in (q["choices"] as? JsonArray).orEmpty()) {
             (c as? JsonObject)?.let { o -> str(o["imageUrl"])?.let { if (it.isNotBlank()) out += it } }
           }
