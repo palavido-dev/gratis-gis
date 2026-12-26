@@ -51,6 +51,10 @@ interface OfflineEnvironment {
   /** The app's own recent log lines, newest last, for the diagnostics file. */
   suspend fun recentLog(maxLines: Int): List<String>
 
+  /** The folders of captured photos and of offline map files, for the leftover-files count. Null: not counted. */
+  val photoFolder: File? get() = null
+  val packageFolder: File? get() = null
+
   /** Where the diagnostics file is written (app cache, no permission needed). */
   val diagnosticsDir: File
 
