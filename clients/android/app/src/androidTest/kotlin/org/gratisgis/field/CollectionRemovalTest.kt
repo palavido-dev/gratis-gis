@@ -50,8 +50,13 @@ class CollectionRemovalTest {
     flow.download()
   }
 
+  /** Holds a kept edit's write in the test that needs it; opened first in tearDown so a failed test never leaves the queue stuck. */
+  private val editGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+
   @After
   fun tearDown() {
+    editGate.complete(Unit)
+    org.gratisgis.field.ui.details.EditDrafts.beforeWrite = {}
     scenario?.close()
     flow.goOnline()
   }
@@ -80,24 +85,21 @@ class CollectionRemovalTest {
     assertFalse(flow.hasTag("collection.remove"))
   }
 
-  @After
-  fun releaseTheEditQueue() {
-    org.gratisgis.field.ui.details.EditDrafts.beforeWrite = {}
-  }
-
   @Test
   fun aKeptEditStillQueuedWhenRemovalStartsIsNotLostOrBroughtBackAfterTheCopyIsGone() {
     val edits = org.gratisgis.field.ui.details.EditDrafts
     val key = org.gratisgis.field.core.database.EditDraftKeys.record(scope, collectionId, "dl", "pts", "g1")
     val prefix = org.gratisgis.field.core.database.EditDraftKeys.prefix(scope, collectionId)
     // The edit's write is asked for and held, so it is still queued when Remove is confirmed.
-    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-    edits.beforeWrite = { gate.await() }
+    edits.beforeWrite = { editGate.await() }
     edits.keep(app.db, key, org.gratisgis.field.ui.details.EditDrafts.Draft(edit = "e1", base = null, properties = kotlinx.serialization.json.JsonObject(emptyMap())))
     tapRemove()
     // Nothing unsent is counted yet, so one confirmation starts the removal, which now waits for the held write.
     flow.tap("collection.remove.confirm")
-    gate.complete(Unit)
+    // The removal runs in the background and waits for the held write: give it time to go wrong, and say so if it did.
+    runCatching { flow.waitFor(timeoutMs = 5_000, what = "the copy to go") { !flow.isDownloaded() } }
+    assertTrue("the removal waits for the queued edit", flow.isDownloaded())
+    editGate.complete(Unit)
     // The write lands, the removal sees work it was not told about and asks again instead of deleting it.
     flow.waitForTag("collection.remove.dialog")
     assertTrue("the copy is still on the device", flow.isDownloaded())
