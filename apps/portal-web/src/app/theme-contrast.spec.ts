@@ -6,7 +6,7 @@
  * pairing that fails here fails there. Reads the CSS, so a changed token
  * is measured the next time the tests run.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ENTITY_BADGE_PALETTE } from '@gratis-gis/ui';
@@ -133,5 +133,30 @@ describe('entity badge initials (#1550)', () => {
   it('every palette pair reads at 4.5:1', () => {
     const low = ENTITY_BADGE_PALETTE.filter(([bg, fg]) => ratio(hex(fg), hex(bg)) < 4.5);
     expect(low).toEqual([]);
+  });
+});
+
+describe('solid accent buttons (#1550)', () => {
+  // Accent is a light teal in the dark themes, so white text on it is about 1.7:1. A solid accent surface takes
+  // the accent's own ink (`text-accent-foreground`), which is white in the light themes and dark in the dark ones.
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return e.name === 'node_modules' ? [] : sources(path);
+      return /\.tsx$/.test(e.name) && !/\.spec\./.test(e.name) ? [path] : [];
+    });
+  }
+  it('no element is bg-accent with text-white', () => {
+    const solidAccent = /(?<![:\w-])bg-accent(?![/\w-])/;
+    const white = /(?<![:\w-])text-white(?![/\w-])/;
+    const offenders: string[] = [];
+    for (const file of sources(join(__dirname, '..'))) {
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (solidAccent.test(line) && white.test(line)) offenders.push(`${file.slice(file.indexOf('src/'))}:${i + 1}`);
+        });
+    }
+    expect(offenders).toEqual([]);
   });
 });
