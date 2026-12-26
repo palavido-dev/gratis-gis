@@ -49,6 +49,13 @@ test('keyboard users can skip to the main content', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(skipLink).toBeFocused();
   await expect(skipLink).toBeInViewport();
+  // toBeInViewport also passes for a link that is still a 1 px box inside the viewport (a screen-reader-only
+  // style that never switched off on focus). A person pressing Tab must be able to see the link, so require a box
+  // of a readable size.
+  const box = await skipLink.boundingBox();
+  expect(box, 'the focused skip link has a box on screen').not.toBeNull();
+  expect(box!.width, 'the focused skip link is wide enough to read').toBeGreaterThan(20);
+  expect(box!.height, 'the focused skip link is tall enough to read').toBeGreaterThan(10);
   await page.keyboard.press('Enter');
   await expect(main).toBeFocused();
 });
