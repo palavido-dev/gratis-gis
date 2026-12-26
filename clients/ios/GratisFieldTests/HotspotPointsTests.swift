@@ -7,8 +7,9 @@ final class HotspotPointsTests: XCTestCase {
         let cap = max.map { ",\"maxPoints\":\($0)" } ?? ""
         let schema = JSONValue.parse("""
         {"title":"T","questions":[{"id":"h","type":"image-hotspot","label":"Spot","imageUrl":"https://x/p.png"\(cap)}]}
-        """)!
-        return FormModelParser.parse(schema).find("h")!
+        """)
+        guard case .object(let object)? = schema else { fatalError("not an object") }
+        return FormModelParser.parse(object).find("h")!
     }
 
     private typealias P = HotspotPoints.Point
