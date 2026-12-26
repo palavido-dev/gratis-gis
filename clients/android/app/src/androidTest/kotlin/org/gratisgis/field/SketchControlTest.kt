@@ -35,9 +35,11 @@ import org.junit.Test
 class SketchControlTest {
   @get:Rule val compose = fieldComposeRule()
 
-  private val question = FormModelParser.parse(
-    Json.parseToJsonElement("""{"title":"T","questions":[{"id":"s","type":"sketch","label":"Sketch"}]}""").jsonObject,
+  private fun questionOf(extra: String = "") = FormModelParser.parse(
+    Json.parseToJsonElement("""{"title":"T","questions":[{"id":"s","type":"sketch","label":"Sketch"$extra}]}""").jsonObject,
   ).questions.single()
+
+  private var question = questionOf()
 
   private var stored by mutableStateOf<JsonElement?>(null)
 
@@ -138,5 +140,50 @@ class SketchControlTest {
     openAndDraw()
     compose.onNodeWithTag("form.sketch.done.s").performClick()
     compose.waitUntil(15_000) { stored != null }
+  }
+
+  @Test
+  fun aSavedDrawingThePhoneCannotReadIsNeverDrawnOverAndCanOnlyBeClearedAfterAsking() {
+    stored = JsonPrimitive("data:image/png;base64,AAAA")
+    show()
+    waitFor("form.sketch.cannot_edit.s")
+    assertTrue("no way to draw over a drawing that could not be read", !has("form.sketch.open.s"))
+    compose.onNodeWithTag("form.sketch.clear.s").performClick()
+    waitFor("form.sketch.clear_confirm.s")
+    compose.onNodeWithTag("form.sketch.clear_cancel.s").performClick()
+    compose.fieldSettle()
+    assertTrue(stored != null)
+    compose.onNodeWithTag("form.sketch.clear.s").performClick()
+    waitFor("form.sketch.clear_confirm.s")
+    compose.onNodeWithTag("form.sketch.clear_confirm.s").performClick()
+    compose.waitUntil(10_000) { stored == null }
+  }
+
+  @Test
+  fun clearingASavedDrawingAsksFirst() {
+    show()
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    compose.waitUntil(15_000) { stored != null }
+    compose.waitUntil(10_000) { has("form.sketch.clear.s") }
+    compose.onNodeWithTag("form.sketch.clear.s").performClick()
+    waitFor("form.sketch.clear_cancel.s")
+    compose.onNodeWithTag("form.sketch.clear_cancel.s").performClick()
+    compose.fieldSettle()
+    assertTrue("a mis-tap on Clear must not lose the drawing", stored != null)
+  }
+
+  @Test
+  fun anAuthorsByteCapIsKeptWhileTheDrawingIsStillOpen() {
+    // 3000 bytes allows about 4000 characters: too little for any picture the phone can make.
+    question = questionOf(""","maxBytes":3000""")
+    show()
+    openAndDraw()
+    compose.onNodeWithTag("form.sketch.done.s").performClick()
+    waitFor("form.sketch.refused.s")
+    assertNull(stored)
+    compose.onNodeWithTag("form.sketch.refused_keep.s").performClick()
+    compose.fieldSettle()
+    assertTrue(has("form.sketch.canvas.s"))
   }
 }

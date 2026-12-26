@@ -33,4 +33,13 @@ describe('a sketch answer', () => {
       expect(validate(form({ maxBytes: 5000 }), { sk: big(type) }).ok).toBe(true);
     }
   });
+
+  // The phones keep one sketch to floor(maxBytes / 0.75) characters, which is the longest the server accepts.
+  it('accepts the longest answer the phones will make at an author cap and refuses one character more', () => {
+    const maxBytes = 3000;
+    const limit = Math.floor(maxBytes / 0.75);
+    const make = (n: number) => `data:image/jpeg;base64,${'A'.repeat(n - 23)}`;
+    expect(validate(form({ maxBytes }), { sk: make(limit) }).ok).toBe(true);
+    expect(validate(form({ maxBytes }), { sk: make(limit + 1) }).ok).toBe(false);
+  });
 });

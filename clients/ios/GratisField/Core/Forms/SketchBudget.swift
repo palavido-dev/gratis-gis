@@ -4,7 +4,8 @@ import Foundation
 /// How big a sketch may be made on the phone, and in what form it is saved. The same rules as Android's SketchBudget:
 /// limits are checked once, when the drawing is finished; no picture behind means PNG; with a picture behind, PNG at
 /// full width if it fits, else JPEG at 1024, 768, 512 wide; a drawing that still does not fit is refused and stays open.
-/// A bigger sketch that came from the web is only ever read.
+/// A bigger sketch that came from the web is only ever read until someone presses Edit and draws: it is then saved again
+/// from the picture the phone decoded, at 1024 wide at most.
 enum SketchBudget {
     /// One sketch, as the characters of its data URL.
     static let oneMax = 300_000
@@ -16,6 +17,21 @@ enum SketchBudget {
     static func aspect(_ raw: Double?) -> Double {
         guard let raw, raw.isFinite, raw > 0 else { return 16.0 / 9.0 }
         return min(4.0, max(0.5, raw))
+    }
+
+    /// One sketch's limit when the author set `maxBytes`. The server refuses an answer whose data URL is longer than
+    /// maxBytes / 0.75, so the phone keeps to the same line while the drawing is still open, and never exceeds its own limit.
+    static func oneMaxFor(_ maxBytes: Int64?) -> Int {
+        guard let maxBytes, maxBytes > 0 else { return oneMax }
+        return Int(min(Int64(oneMax), Int64((Double(maxBytes) / 0.75).rounded(.down))))
+    }
+
+    /// The largest rectangle of a `bw` by `bh` picture that fits inside `w` by `h`, centred.
+    static func fit(_ bw: CGFloat, _ bh: CGFloat, in w: CGFloat, _ h: CGFloat) -> CGRect {
+        guard bw > 0, bh > 0, w > 0, h > 0 else { return CGRect(x: 0, y: 0, width: w, height: h) }
+        let scale = min(w / bw, h / bh)
+        let fw = max(1, (bw * scale).rounded(.down)), fh = max(1, (bh * scale).rounded(.down))
+        return CGRect(x: ((w - fw) / 2).rounded(.down), y: ((h - fh) / 2).rounded(.down), width: fw, height: fh)
     }
 
     /// The pen's width on a canvas `width` points wide: 4 on a canvas 1024 wide, scaled with it.

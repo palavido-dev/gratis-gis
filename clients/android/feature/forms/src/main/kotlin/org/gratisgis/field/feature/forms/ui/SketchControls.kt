@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -84,9 +85,18 @@ internal typealias Strokes = List<List<Float>>
 
 private val INK = Color(0xFF111827)
 
+/** The most numbers (two per point) kept in saved instance state: about 160 KB. */
+private const val MAX_SAVED_FLOATS = 40_000
+
+/** A move closer than this many pixels to the last point is dropped: it adds nothing to the line and only grows the drawing. */
+private const val MIN_STEP_PX = 1.5f
+
 /** Strokes survive a rotation: one flat array, a NaN pair ending each stroke. */
 private val StrokesSaver = Saver<MutableState<Strokes>, FloatArray>(
   save = { state ->
+    // Android keeps the whole activity's saved state to about 1 MB; past this a drawing is dropped on rotation rather than
+    // risking a crash that would lose more.
+    if (state.value.sumOf { it.size + 2 } > MAX_SAVED_FLOATS) return@Saver FloatArray(0)
     val out = ArrayList<Float>()
     for (stroke in state.value) {
       out.addAll(stroke)
@@ -115,14 +125,18 @@ private val StrokesSaver = Saver<MutableState<Strokes>, FloatArray>(
 
 /** Turns strokes (over an optional picture) into the data URL that is saved, and a saved data URL back into a picture. */
 internal object SketchRender {
-  fun render(width: Int, aspect: Double, background: Bitmap?, strokes: Strokes, jpeg: Boolean): String {
+  fun render(width: Int, aspect: Double, background: Bitmap?, fitBackground: Boolean, strokes: Strokes, jpeg: Boolean): String {
     val height = (width / aspect).roundToInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {
       val canvas = AndroidCanvas(bitmap)
       // A JPEG has no see-through, so a drawing saved that way is on white; a PNG keeps what is not drawn clear.
       if (jpeg) canvas.drawColor(android.graphics.Color.WHITE)
-      background?.let { canvas.drawBitmap(it, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG)) }
+      // The author's picture is stretched under the strokes, as the web does; a saved drawing keeps its own shape.
+      background?.let {
+        val r = if (fitBackground) SketchBudget.fit(it.width, it.height, width, height) else intArrayOf(0, 0, width, height)
+        canvas.drawBitmap(it, null, Rect(r[0], r[1], r[0] + r[2], r[1] + r[3]), Paint(Paint.FILTER_BITMAP_FLAG))
+      }
       val pen = SketchBudget.penWidth(width.toFloat())
       val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = INK.toArgb()
@@ -178,6 +192,7 @@ internal object SketchRender {
  * The question shows the saved drawing (or says there is none) with Draw / Edit and Clear. Drawing happens on a full
  * screen of its own with Undo, Clear and Done; Back asks before dropping strokes that were not saved. Nothing is encoded
  * until Done, and opening the screen and leaving without drawing saves nothing, so the stored picture is kept as it was.
+ * A saved drawing the phone cannot read is never drawn over: it can only be left as it is or cleared.
  */
 @Composable
 fun SketchQuestion(
@@ -193,10 +208,15 @@ fun SketchQuestion(
 ) {
   val answer = (stored as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
   val aspect = SketchBudget.aspect(q.aspectRatio)
+  var settled by remember(answer) { mutableStateOf(false) }
   val picture by produceState<Bitmap?>(null, answer) {
     value = answer?.let { withContext(Dispatchers.Default) { SketchRender.decode(it, DISPLAY_EDGE) } }
+    settled = true
   }
+  // A saved drawing that could not be read cannot be edited, because the new strokes would replace it with nothing.
+  val unreadable = answer != null && settled && picture == null
   var open by rememberSaveable { mutableStateOf(false) }
+  var askClear by remember { mutableStateOf(false) }
   Column(modifier = Modifier.fillMaxWidth().testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(label, style = questionLabelStyle())
     Box(
@@ -210,10 +230,11 @@ fun SketchQuestion(
       val shown = picture
       val description = stringResource(R.string.form_sketch_desc)
       when {
+        // Fitted, not stretched: the author may have changed the shape since this was drawn.
         shown != null -> Image(
           bitmap = shown.asImageBitmap(),
           contentDescription = description,
-          contentScale = ContentScale.FillBounds,
+          contentScale = ContentScale.Fit,
           modifier = Modifier.fillMaxSize().testTag("form.sketch.picture.$path"),
         )
         answer != null -> Text(description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.sketch.picture.$path"))
@@ -225,26 +246,54 @@ fun SketchQuestion(
         )
       }
     }
+    if (unreadable) {
+      Text(
+        stringResource(R.string.form_sketch_cannot_edit),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("form.sketch.cannot_edit.$path"),
+      )
+    }
     if (enabled) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = { open = true }, modifier = Modifier.testTag("form.sketch.open.$path")) {
-          Text(stringResource(if (answer == null) R.string.form_sketch_draw else R.string.form_sketch_edit))
+        if (!unreadable && (answer == null || settled)) {
+          Button(onClick = { open = true }, modifier = Modifier.testTag("form.sketch.open.$path")) {
+            Text(stringResource(if (answer == null) R.string.form_sketch_draw else R.string.form_sketch_edit))
+          }
         }
         if (answer != null) {
-          TextButton(onClick = { onChange(null) }, modifier = Modifier.testTag("form.sketch.clear.$path")) {
+          TextButton(onClick = { askClear = true }, modifier = Modifier.testTag("form.sketch.clear.$path")) {
             Text(stringResource(R.string.form_sketch_clear))
           }
         }
       }
     }
   }
-  if (open && enabled) {
+  if (askClear) {
+    AlertDialog(
+      onDismissRequest = { askClear = false },
+      title = { Text(stringResource(R.string.form_sketch_clear_title)) },
+      text = { Text(stringResource(R.string.form_sketch_clear_body)) },
+      confirmButton = {
+        TextButton(onClick = { askClear = false; onChange(null) }, modifier = Modifier.testTag("form.sketch.clear_confirm.$path")) {
+          Text(stringResource(R.string.form_sketch_clear))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { askClear = false }, modifier = Modifier.testTag("form.sketch.clear_cancel.$path")) {
+          Text(stringResource(R.string.form_sketch_keep_it))
+        }
+      },
+    )
+  }
+  if (open && enabled && !unreadable) {
     SketchDrawing(
       q = q,
       path = path,
       aspect = aspect,
       answer = answer,
       otherChars = (recordChars - (answer?.length ?: 0)).coerceAtLeast(0),
+      oneMax = SketchBudget.oneMaxFor(q.maxBytes),
       load = load,
       onSave = { url ->
         onChange(JsonPrimitive(url))
@@ -262,6 +311,7 @@ private fun SketchDrawing(
   aspect: Double,
   answer: String?,
   otherChars: Int,
+  oneMax: Int,
   load: PictureLoader,
   onSave: (String) -> Unit,
   onClose: () -> Unit,
@@ -272,6 +322,7 @@ private fun SketchDrawing(
   var refusal by remember { mutableStateOf<SketchBudget.Outcome?>(null) }
   val scope = rememberCoroutineScope()
   // What the new strokes go on: the saved drawing when this is a second go, else the author's picture, else nothing.
+  // Nothing can be drawn or saved until this has settled, or Done could save the new strokes alone over the old drawing.
   var settled by remember(answer, q.backgroundImageUrl) { mutableStateOf(false) }
   val background by produceState<Bitmap?>(null, answer, q.backgroundImageUrl) {
     value = if (answer != null) {
@@ -281,6 +332,11 @@ private fun SketchDrawing(
     }
     settled = true
   }
+  // A saved drawing that cannot be read is never drawn over (the question does not offer it; this guards a race).
+  val unreadable = answer != null && settled && background == null
+  val ready = settled && !unreadable
+  // A JPEG, or a picture behind it, is what lets a drawing be saved as a JPEG; a plain line sketch stays a PNG.
+  val photoBehind = q.backgroundImageUrl != null || answer?.startsWith("data:image/jpeg") == true
   fun requestClose() {
     if (strokes.value.isNotEmpty()) askDiscard = true else onClose()
   }
@@ -293,8 +349,9 @@ private fun SketchDrawing(
     busy = true
     scope.launch {
       val bg = background
+      val fit = answer != null
       val out = withContext(Dispatchers.Default) {
-        SketchBudget.export(bg != null, otherChars) { width, jpeg -> SketchRender.render(width, aspect, bg, drawn, jpeg) }
+        SketchBudget.export(photoBehind, otherChars, oneMax = oneMax) { width, jpeg -> SketchRender.render(width, aspect, bg, fit, drawn, jpeg) }
       }
       busy = false
       if (out is SketchBudget.Outcome.Saved) onSave(out.dataUrl) else refusal = out
@@ -319,12 +376,18 @@ private fun SketchDrawing(
             enabled = strokes.value.isNotEmpty() && !busy,
             modifier = Modifier.testTag("form.sketch.clear_strokes.$path"),
           ) { Text(stringResource(R.string.form_sketch_clear)) }
-          Button(onClick = { done() }, enabled = !busy, modifier = Modifier.testTag("form.sketch.done.$path")) {
+          Button(onClick = { done() }, enabled = ready && !busy, modifier = Modifier.testTag("form.sketch.done.$path")) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.form_sketch_done))
           }
         }
+        if (unreadable) {
+          Text(
+            stringResource(R.string.form_sketch_cannot_edit),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("form.sketch.cannot_edit_open.$path"),
+          )
+        }
         if (answer == null && q.backgroundImageUrl != null && background == null && settled) {
-          // The picture is still coming, or never will; either way drawing is possible, so say it once, quietly.
           Text(
             stringResource(R.string.form_sketch_background_missing),
             style = MaterialTheme.typography.bodySmall,
@@ -334,7 +397,7 @@ private fun SketchDrawing(
         }
         // Strokes are fractions of the canvas from its left edge, so the canvas is never mirrored.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-          DrawingCanvas(path, aspect, background, strokes)
+          DrawingCanvas(path, aspect, background, answer != null, ready, strokes)
         }
       }
     }
@@ -373,7 +436,7 @@ private fun SketchDrawing(
 }
 
 @Composable
-private fun DrawingCanvas(path: String, aspect: Double, background: Bitmap?, strokes: MutableState<Strokes>) {
+private fun DrawingCanvas(path: String, aspect: Double, background: Bitmap?, fitBackground: Boolean, ready: Boolean, strokes: MutableState<Strokes>) {
   var size by remember { mutableStateOf(IntSize.Zero) }
   val description = stringResource(R.string.form_sketch_canvas)
   Box(
@@ -385,10 +448,14 @@ private fun DrawingCanvas(path: String, aspect: Double, background: Bitmap?, str
       .onSizeChanged { size = it }
       .semantics { contentDescription = description }
       .testTag("form.sketch.canvas.$path")
-      .pointerInputStrokes(strokes),
+      .pointerInputStrokes(strokes, ready),
   ) {
     Canvas(Modifier.fillMaxSize()) {
-      background?.let { drawImage(it.asImageBitmap(), dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())) }
+      background?.let {
+        val r = if (fitBackground) SketchBudget.fit(it.width, it.height, this.size.width.roundToInt(), this.size.height.roundToInt())
+        else intArrayOf(0, 0, this.size.width.roundToInt(), this.size.height.roundToInt())
+        drawImage(it.asImageBitmap(), dstOffset = IntOffset(r[0], r[1]), dstSize = IntSize(r[2], r[3]))
+      }
       val pen = SketchBudget.penWidth(this.size.width)
       for (stroke in strokes.value) {
         if (stroke.size < 2) continue
@@ -409,22 +476,30 @@ private fun DrawingCanvas(path: String, aspect: Double, background: Bitmap?, str
   }
 }
 
-/** One finger down starts a stroke, each move adds a point (the touch is consumed, so the form behind never scrolls), lifting ends it. */
-private fun Modifier.pointerInputStrokes(strokes: MutableState<Strokes>): Modifier = this.then(
-  Modifier.pointerInput(Unit) {
+/**
+ * One finger down starts a stroke, each move adds a point (the touch is consumed, so the form behind never scrolls), lifting
+ * ends it. A move less than [MIN_STEP_PX] from the last point is dropped. Nothing is drawn until [ready].
+ */
+private fun Modifier.pointerInputStrokes(strokes: MutableState<Strokes>, ready: Boolean): Modifier = this.then(
+  Modifier.pointerInput(ready) {
+    if (!ready) return@pointerInput
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false)
       fun fx(o: Offset) = (o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
       fun fy(o: Offset) = (o.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
       strokes.value = strokes.value + listOf(listOf(fx(down.position), fy(down.position)))
       down.consume()
+      var last = down.position
       while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull { it.id == down.id } ?: break
         if (!change.pressed) break
         if (change.positionChanged()) {
-          val now = strokes.value
-          strokes.value = now.dropLast(1) + listOf(now.last() + listOf(fx(change.position), fy(change.position)))
+          if ((change.position - last).getDistance() >= MIN_STEP_PX) {
+            val now = strokes.value
+            strokes.value = now.dropLast(1) + listOf(now.last() + listOf(fx(change.position), fy(change.position)))
+            last = change.position
+          }
           change.consume()
         }
       }

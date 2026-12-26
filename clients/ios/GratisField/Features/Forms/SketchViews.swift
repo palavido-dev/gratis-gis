@@ -11,7 +11,7 @@ enum SketchRender {
     /// A string past any limit, returned when a picture could not be encoded, so the caller refuses it and never saves nothing.
     static let failed = String(repeating: "x", count: SketchBudget.oneMax + 1)
 
-    static func render(width: Int, aspect: Double, background: UIImage?, strokes: [[CGPoint]], jpeg: Bool) -> String {
+    static func render(width: Int, aspect: Double, background: UIImage?, fitBackground: Bool, strokes: [[CGPoint]], jpeg: Bool) -> String {
         let w = CGFloat(width)
         let h = max(1, (w / CGFloat(aspect)).rounded())
         let rect = CGRect(x: 0, y: 0, width: w, height: h)
@@ -25,7 +25,10 @@ enum SketchRender {
                 UIColor.white.setFill()
                 c.fill(rect)
             }
-            background?.draw(in: rect)
+            // The author's picture is stretched under the strokes, as the web does; a saved drawing keeps its own shape.
+            if let background {
+                background.draw(in: fitBackground ? SketchBudget.fit(background.size.width, background.size.height, in: w, h) : rect)
+            }
             let pen = SketchBudget.penWidth(w)
             c.setLineWidth(pen)
             c.setLineCap(.round)
@@ -70,6 +73,7 @@ enum SketchRender {
 /// limits). The question shows the saved drawing (or says there is none) with Draw / Edit and Clear. Drawing happens on a
 /// full screen of its own with Undo, Clear and Done; Back asks before dropping strokes that were not saved. Nothing is
 /// encoded until Done, and opening the screen and leaving without drawing saves nothing, so the stored picture is kept.
+/// A saved drawing the phone cannot read is never drawn over: it can only be left as it is or cleared.
 struct SketchQuestionView: View {
     let question: FormQuestion
     let path: String
@@ -81,7 +85,9 @@ struct SketchQuestionView: View {
     let onChange: (JSONValue?) -> Void
 
     @State private var picture: UIImage?
+    @State private var settled = false
     @State private var drawing = false
+    @State private var askClear = false
 
     private var answer: String? {
         if case .string(let s)? = stored, !s.isEmpty { return s }
@@ -90,11 +96,14 @@ struct SketchQuestionView: View {
 
     var body: some View {
         let aspect = SketchBudget.aspect(question.aspectRatio)
+        // A saved drawing that could not be read cannot be edited, because the new strokes would replace it with nothing.
+        let unreadable = answer != nil && settled && picture == nil
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
             ZStack {
                 if let picture {
-                    Image(uiImage: picture).resizable()
+                    // Fitted, not stretched: the author may have changed the shape since this was drawn.
+                    Image(uiImage: picture).resizable().scaledToFit()
                         .accessibilityLabel(Text("form_sketch_desc"))
                         .accessibilityIdentifier("form.sketch.picture.\(path)")
                 } else if answer != nil {
@@ -109,13 +118,19 @@ struct SketchQuestionView: View {
             .aspectRatio(CGFloat(aspect), contentMode: .fit)
             .overlay(Rectangle().stroke(Contour.border, lineWidth: 1))
             .accessibilityIdentifier("form.sketch.preview.\(path)")
+            if unreadable {
+                Text("form_sketch_cannot_edit").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    .accessibilityIdentifier("form.sketch.cannot_edit.\(path)")
+            }
             if enabled {
                 HStack(spacing: Spacing.s8) {
-                    Button { drawing = true } label: { Text(answer == nil ? "form_sketch_draw" : "form_sketch_edit") }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("form.sketch.open.\(path)")
+                    if !unreadable && (answer == nil || settled) {
+                        Button { drawing = true } label: { Text(answer == nil ? "form_sketch_draw" : "form_sketch_edit") }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("form.sketch.open.\(path)")
+                    }
                     if answer != nil {
-                        Button("form_sketch_clear") { onChange(nil) }
+                        Button("form_sketch_clear") { askClear = true }
                             .accessibilityIdentifier("form.sketch.clear.\(path)")
                     }
                 }
@@ -123,12 +138,25 @@ struct SketchQuestionView: View {
         }
         .accessibilityIdentifier("form.input.\(path)")
         .task(id: answer ?? "") {
-            guard let answer else { picture = nil; return }
-            picture = await Task.detached(priority: .userInitiated) { SketchRender.decode(answer, maxEdge: FormPictures.displayEdge) }.value
+            settled = false
+            if let answer {
+                picture = await Task.detached(priority: .userInitiated) { SketchRender.decode(answer, maxEdge: FormPictures.displayEdge) }.value
+            } else {
+                picture = nil
+            }
+            settled = true
+        }
+        .alert("form_sketch_clear_title", isPresented: $askClear) {
+            Button("form_sketch_clear", role: .destructive) { askClear = false; onChange(nil) }
+                .accessibilityIdentifier("form.sketch.clear_confirm.\(path)")
+            Button("form_sketch_keep_it", role: .cancel) { askClear = false }
+        } message: {
+            Text("form_sketch_clear_body")
         }
         .fullScreenCover(isPresented: $drawing) {
             SketchDrawingView(question: question, path: path, aspect: aspect, answer: answer,
                               otherChars: max(0, recordChars - (answer?.count ?? 0)),
+                              oneMax: SketchBudget.oneMaxFor(question.maxBytes),
                               onSave: { url in onChange(.string(url)); drawing = false },
                               onClose: { drawing = false })
         }
@@ -136,18 +164,22 @@ struct SketchQuestionView: View {
 }
 
 /// The drawing screen. The strokes live in this view's state, so turning the phone keeps them; an unfinished drawing is
-/// not written anywhere, so closing the app drops it (the last saved drawing stays).
+/// not written anywhere, so closing the app drops it (the last saved drawing stays). Nothing can be drawn or saved until
+/// the picture behind it has loaded, or Done could save the new strokes alone over the old drawing.
 private struct SketchDrawingView: View {
     let question: FormQuestion
     let path: String
     let aspect: Double
     let answer: String?
     let otherChars: Int
+    let oneMax: Int
     let onSave: (String) -> Void
     let onClose: () -> Void
 
     private enum Prompt { case discard, tooDetailed, recordFull }
     private static let ink = Color(red: 0x11 / 255.0, green: 0x18 / 255.0, blue: 0x27 / 255.0)
+    /// A move closer than this many points to the last point is dropped: it adds nothing to the line.
+    private static let minStep: CGFloat = 1.5
 
     @State private var strokes: [[CGPoint]] = []
     @State private var inStroke = false
@@ -155,6 +187,9 @@ private struct SketchDrawingView: View {
     @State private var settled = false
     @State private var busy = false
     @State private var prompt: Prompt?
+
+    private var unreadable: Bool { answer != nil && settled && background == nil }
+    private var ready: Bool { settled && !unreadable }
 
     var body: some View {
         VStack(spacing: Spacing.s12) {
@@ -171,8 +206,12 @@ private struct SketchDrawingView: View {
                 Button { done() } label: {
                     if busy { ProgressView() } else { Text("form_sketch_done") }
                 }
-                .buttonStyle(.borderedProminent).disabled(busy)
+                .buttonStyle(.borderedProminent).disabled(!ready || busy)
                 .accessibilityIdentifier("form.sketch.done.\(path)")
+            }
+            if unreadable {
+                Text("form_sketch_cannot_edit").font(FieldFont.body).foregroundStyle(Contour.ink)
+                    .accessibilityIdentifier("form.sketch.cannot_edit_open.\(path)")
             }
             if answer == nil, question.backgroundImageUrl != nil, background == nil, settled {
                 Text("form_sketch_background_missing").font(FieldFont.caption).foregroundStyle(Contour.muted)
@@ -185,6 +224,7 @@ private struct SketchDrawingView: View {
         .padding(Spacing.s12)
         .background(Contour.surface0.ignoresSafeArea())
         .task(id: "\(answer ?? "")|\(question.backgroundImageUrl ?? "")") {
+            settled = false
             if let answer {
                 background = await Task.detached(priority: .userInitiated) { SketchRender.decode(answer, maxEdge: 1600) }.value
             } else if let url = question.backgroundImageUrl {
@@ -203,7 +243,13 @@ private struct SketchDrawingView: View {
     private var canvas: some View {
         GeometryReader { geo in
             Canvas { ctx, size in
-                if let background { ctx.draw(Image(uiImage: background), in: CGRect(origin: .zero, size: size)) }
+                if let background {
+                    // A saved drawing keeps its own shape; the author's picture is stretched, as on the web.
+                    let rect = answer != nil
+                        ? SketchBudget.fit(background.size.width, background.size.height, in: size.width, size.height)
+                        : CGRect(origin: .zero, size: size)
+                    ctx.draw(Image(uiImage: background), in: rect)
+                }
                 let pen = SketchBudget.penWidth(size.width)
                 for stroke in strokes {
                     guard let first = stroke.first else { continue }
@@ -220,12 +266,19 @@ private struct SketchDrawingView: View {
             }
             .background(Color.white)
             .contentShape(Rectangle())
+            .allowsHitTesting(ready)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        guard geo.size.width > 0, geo.size.height > 0 else { return }
+                        guard ready, geo.size.width > 0, geo.size.height > 0 else { return }
                         let p = CGPoint(x: min(1, max(0, g.location.x / geo.size.width)), y: min(1, max(0, g.location.y / geo.size.height)))
-                        if inStroke, !strokes.isEmpty { strokes[strokes.count - 1].append(p) } else { strokes.append([p]); inStroke = true }
+                        if inStroke, let last = strokes.last?.last {
+                            let dx = (p.x - last.x) * geo.size.width, dy = (p.y - last.y) * geo.size.height
+                            if (dx * dx + dy * dy).squareRoot() >= Self.minStep { strokes[strokes.count - 1].append(p) }
+                        } else {
+                            strokes.append([p])
+                            inStroke = true
+                        }
                     }
                     .onEnded { _ in inStroke = false }
             )
@@ -251,13 +304,15 @@ private struct SketchDrawingView: View {
     }
 
     private func done() {
-        guard !strokes.isEmpty else { onClose(); return }
-        let drawn = strokes, bg = background, ratio = aspect, other = otherChars
+        guard ready, !strokes.isEmpty else { if strokes.isEmpty { onClose() }; return }
+        // A JPEG, or a picture behind it, is what lets a drawing be saved as a JPEG; a plain line sketch stays a PNG.
+        let photoBehind = question.backgroundImageUrl != nil || answer?.hasPrefix("data:image/jpeg") == true
+        let drawn = strokes, bg = background, ratio = aspect, other = otherChars, cap = oneMax, fit = answer != nil
         busy = true
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
-                SketchBudget.export(hasBackground: bg != nil, otherChars: other) { width, jpeg in
-                    SketchRender.render(width: width, aspect: ratio, background: bg, strokes: drawn, jpeg: jpeg)
+                SketchBudget.export(hasBackground: photoBehind, otherChars: other, oneMax: cap) { width, jpeg in
+                    SketchRender.render(width: width, aspect: ratio, background: bg, fitBackground: fit, strokes: drawn, jpeg: jpeg)
                 }
             }.value
             busy = false

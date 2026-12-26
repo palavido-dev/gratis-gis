@@ -72,7 +72,7 @@ final class SketchBudgetTests: XCTestCase {
     /// and a saved picture reads back at its size.
     func testADrawingIsEncodedAndReadBackAndAPhotoBehindItBecomesAJpeg() {
         let strokes: [[CGPoint]] = [[CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.9, y: 0.9)], [CGPoint(x: 0.5, y: 0.5)]]
-        let png = SketchRender.render(width: 512, aspect: 16.0 / 9.0, background: nil, strokes: strokes, jpeg: false)
+        let png = SketchRender.render(width: 512, aspect: 16.0 / 9.0, background: nil, fitBackground: false, strokes: strokes, jpeg: false)
         XCTAssertTrue(png.hasPrefix("data:image/png;base64,"))
         XCTAssertLessThan(png.count, SketchBudget.oneMax)
         let back = SketchRender.decode(png, maxEdge: 1600)
@@ -80,10 +80,37 @@ final class SketchBudgetTests: XCTestCase {
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { ctx in
             UIColor.green.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
         }
-        let jpeg = SketchRender.render(width: 512, aspect: 16.0 / 9.0, background: photo, strokes: strokes, jpeg: true)
+        let jpeg = SketchRender.render(width: 512, aspect: 16.0 / 9.0, background: photo, fitBackground: false, strokes: strokes, jpeg: true)
         XCTAssertTrue(jpeg.hasPrefix("data:image/jpeg;base64,"))
         XCTAssertNotNil(SketchRender.decode(jpeg, maxEdge: 1600))
         XCTAssertNil(SketchRender.decode("data:image/png;base64,not a picture", maxEdge: 1600))
         XCTAssertNil(SketchRender.decode("hello", maxEdge: 1600))
+    }
+
+    func testAnAuthorsByteCapBecomesTheSameLimitTheServerEnforces() {
+        XCTAssertEqual(SketchBudget.oneMaxFor(nil), SketchBudget.oneMax)
+        XCTAssertEqual(SketchBudget.oneMaxFor(0), SketchBudget.oneMax)
+        XCTAssertEqual(SketchBudget.oneMaxFor(1_000_000), SketchBudget.oneMax)
+        XCTAssertEqual(SketchBudget.oneMaxFor(3_000), 4_000)
+        XCTAssertLessThanOrEqual(Double(4_000) * 0.75, 3_000)
+        XCTAssertGreaterThan(Double(4_001) * 0.75, 3_000)
+    }
+
+    func testACapSmallerThanTheDrawingShrinksItDownTheLadderOrRefuses() {
+        var calls: [Int] = []
+        let out = SketchBudget.export(hasBackground: false, otherChars: 0, oneMax: SketchBudget.oneMaxFor(3_000)) { w, _ in
+            calls.append(w)
+            return self.url(w == 512 ? 3_900 : 9_000)
+        }
+        XCTAssertEqual(calls, [1024, 768, 512])
+        guard case .saved(_, let width, _) = out else { return XCTFail("not saved") }
+        XCTAssertEqual(width, 512)
+        XCTAssertEqual(SketchBudget.export(hasBackground: false, otherChars: 0, oneMax: 4_000) { _, _ in self.url(9_000) }, .tooDetailed)
+    }
+
+    func testASavedPictureIsFittedInsideANewShapeWithoutStretching() {
+        XCTAssertEqual(SketchBudget.fit(200, 100, in: 200, 100), CGRect(x: 0, y: 0, width: 200, height: 100))
+        XCTAssertEqual(SketchBudget.fit(200, 100, in: 100, 100), CGRect(x: 0, y: 25, width: 100, height: 50))
+        XCTAssertEqual(SketchBudget.fit(50, 200, in: 100, 100), CGRect(x: 37, y: 0, width: 25, height: 100))
     }
 }

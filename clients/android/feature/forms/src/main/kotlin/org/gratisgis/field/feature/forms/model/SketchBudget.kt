@@ -15,7 +15,8 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * What is saved: with no picture behind it, a PNG (as the web saves it; JPEG has no see-through). With a picture behind
  * it, a PNG at full width if that fits, else a JPEG (a photo as PNG is several times larger), at 1024, 768, then 512
- * wide; if even that is too big the drawing is refused and stays open.
+ * wide; if even that is too big the drawing is refused and stays open. A sketch from the web is only ever read until
+ * someone presses Edit and draws: the drawing is then saved again from the picture the phone decoded, at 1024 wide at most.
  */
 object SketchBudget {
   /** One sketch, as the characters of its data URL. */
@@ -28,6 +29,23 @@ object SketchBudget {
 
   /** Width over height of a sketch canvas: the author's value, 16 to 9 when missing or not a usable number, kept to 1 to 2 up to 4 to 1. */
   fun aspect(raw: Double?): Double = raw?.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.5, 4.0) ?: (16.0 / 9.0)
+
+  /**
+   * One sketch's limit when the author set `maxBytes`. The server refuses an answer whose data URL is longer than
+   * maxBytes / 0.75 (a data URL is about 4/3 the size of the bytes it holds), so the phone keeps to the same line while the
+   * drawing is still open, and never exceeds its own limit.
+   */
+  fun oneMaxFor(maxBytes: Long?): Int =
+    if (maxBytes == null || maxBytes <= 0L) ONE_MAX else minOf(ONE_MAX.toLong(), (maxBytes / 0.75).toLong()).toInt()
+
+  /** The largest rectangle of a [bw] by [bh] picture that fits inside [w] by [h], centred: [left, top, width, height]. */
+  fun fit(bw: Int, bh: Int, w: Int, h: Int): IntArray {
+    if (bw <= 0 || bh <= 0 || w <= 0 || h <= 0) return intArrayOf(0, 0, w, h)
+    val scale = minOf(w.toDouble() / bw, h.toDouble() / bh)
+    val fw = (bw * scale).toInt().coerceAtLeast(1)
+    val fh = (bh * scale).toInt().coerceAtLeast(1)
+    return intArrayOf((w - fw) / 2, (h - fh) / 2, fw, fh)
+  }
 
   /** The pen's width on a canvas [width] pixels wide: 4 on a canvas 1024 wide, scaled with it. */
   fun penWidth(width: Float): Float = 4f * width / 1024f
