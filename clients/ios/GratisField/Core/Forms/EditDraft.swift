@@ -14,6 +14,9 @@ struct EditDraft: Equatable {
     var base: String?
     /// The form's version when the edit began, so a form that changed since can be said.
     var schemaHash: String? = nil
+    /// The stable id of each entry of each repeating group in `answers` (see `EntryIds`), kept beside the answers. Empty
+    /// for an edit kept before ids were stored.
+    var entryIds: [String: [String]] = [:]
 
     /// What reading a record's kept edit came to.
     enum Read: Equatable {
@@ -33,12 +36,14 @@ struct EditDraft: Equatable {
             "original": .object(original),
             "base": base.map { JSONValue.string($0) } ?? JSONValue.null,
             "schemaHash": schemaHash.map { JSONValue.string($0) } ?? JSONValue.null,
+            "entryIds": EntryIds.toJSON(entryIds),
         ]).jsonString
     }
 
     static func decode(_ text: String?) -> EditDraft? {
         guard let text, let v = JSONValue.parse(text), let answers = v["answers"]?.objectValue, let original = v["original"]?.objectValue else { return nil }
-        return EditDraft(answers: answers, original: original, base: v["base"]?.stringValue, schemaHash: v["schemaHash"]?.stringValue)
+        return EditDraft(answers: answers, original: original, base: v["base"]?.stringValue, schemaHash: v["schemaHash"]?.stringValue,
+                         entryIds: EntryIds.fromJSON(v["entryIds"]))
     }
 
     /// The kept edit under [key]: none, one that can be used, or a row that is there but cannot be read. A database that

@@ -121,12 +121,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// The same, for a form that is still loading: it is waited for (a few seconds at most).
-    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) async -> LateTake {
+    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:]) async -> LateTake {
         var waited = 0
         while isOpen, !controller.ready, waited < 200 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
         if isOpen, !controller.ready { return .notReady }
-        if takeLateClip(path: path, blobId: blobId, facts: facts, counts: counts) { return .taken }
-        return isOpen ? .refused : .closed
+        switch offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys) {
+        case .taken: return .taken
+        // The entry cannot be told apart from another one: nothing is decided, the file stays.
+        case .unproven: return isOpen ? .notReady : .closed
+        case .refused: return isOpen ? .refused : .closed
+        }
     }
 
     /// What became of a clip offered to a reopened form.
@@ -134,21 +138,36 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         case taken
         /// The form is open and ready, and the clip does not belong in it (the entry is another one now).
         case refused
-        /// The form never finished loading in the time given: nothing is known about it, so nothing is decided.
+        /// The form never finished loading in the time given, or the entry cannot be proven: nothing is decided.
         case notReady
         /// The form closed (or began to) while the clip waited: look again.
         case closed
     }
 
+    private enum Offer { case taken, refused, unproven }
+
     /// A recording of this record that finished while the form was reopened: it goes into the open form, never the stored
     /// draft behind it, where this form's next save would overwrite it. False when the form is closed or the entry the
     /// clip was recorded for is no longer the same one.
-    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int]) -> Bool {
-        guard isOpen, controller.ready,
-              LateClips.withClip(controller.snapshot.response, path: path, counts: counts, blobId: blobId) != nil else { return false }
-        let ids = AnswerCodec.toBlobIds(ResponsePath.get(controller.snapshot.response, path))
-        controller.setBlobs(path, ids: ids.contains(blobId) ? ids : ids + [blobId], facts: facts.map { [blobId: $0] } ?? [:])
-        return true
+    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:]) -> Bool {
+        offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys) == .taken
+    }
+
+    private func offerLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String]) -> Offer {
+        guard isOpen, controller.ready else { return .refused }
+        let snap = controller.snapshot
+        // The open form knows its entries' ids, so the entry is found wherever it is now.
+        switch LateClips.place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
+        case .gone: return .refused
+        case .unproven: return .unproven
+        case .put(let placed):
+            // The question's path where the entry is NOW: the same as `path` unless an entry before it was removed.
+            var target = path
+            if case .at(let now) = LateClips.resolve(snap.response, storedIds: snap.entryIds, path: path, entryKeys: entryKeys) { target = now }
+            let ids = AnswerCodec.toBlobIds(ResponsePath.get(placed, target))
+            controller.setBlobs(target, ids: ids.contains(blobId) ? ids : ids + [blobId], facts: facts.map { [blobId: $0] } ?? [:])
+            return .taken
+        }
     }
     /// Set when the form's location question places the record (see `FormPlacement`); its answer is the geometry.
     private(set) var locationQuestionId: String?
@@ -232,6 +251,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         var preset = setup.classPreset
         if own != nil, let kept = ClassPreset.from(saved[ClassPreset.key]) { preset = kept }
         saved.removeValue(forKey: ClassPreset.key)
+        // The ids of the entries the draft held ride beside its answers, never in them.
+        let savedEntryIds = own != nil ? EntryIds.read(saved) : [:]
+        saved.removeValue(forKey: EntryIds.key)
         setup.classPreset = setup.editing == nil ? preset : nil
         // It starts the styling field as an ordinary answer, editable when the question is. A question hidden now may
         // show later, so it is seeded wherever the form has it; a field the form lacks is filled when the record is saved.
@@ -330,7 +352,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
-        await controller.open(openAnswers ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
+        await controller.open(openAnswers ?? SchemaDrift.strip(saved), entryIds: resumed?.entryIds ?? savedEntryIds,
+                              requiredEngineVersion: requiredVersion)
         if setup.editing == nil {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
             model.watch()
@@ -552,7 +575,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private func persistEdit() async {
         guard !closed, !saving, !draftUnreadable, controller.ready, let editing = setup.editing, controller.touched else { return }
         let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId,
-                              schemaHash: draftHash ?? setup.layer.schemaHash)
+                              schemaHash: draftHash ?? setup.layer.schemaHash, entryIds: controller.snapshot.entryIds)
         try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
     }
 
@@ -587,7 +610,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let row = DraftRecord(
             id: setup.featureId, collectionId: setup.collection.id, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
             layerKey: setup.layer.layerKey, dataLayerId: setup.layer.dataLayerId,
-            responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash))).jsonString,
+            responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash), entryIds: snap.entryIds)).jsonString,
             updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
             geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
         do { try await db.saveDraft(row); return true } catch { message = error.localizedDescription; return false }
@@ -626,11 +649,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     func clearLeaveFailed() { leaveFailed = false }
 
     /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
-    private func withParent(_ response: JSONObject) -> JSONObject {
+    private func withParent(_ response: JSONObject, entryIds: [String: [String]]) -> JSONObject {
         var out = response
         if let parent = setup.relatedTo { out[RelatedParent.key] = parent.json }
         if let preset = setup.classPreset { out[ClassPreset.key] = preset.json }
-        return out
+        return EntryIds.stamp(out, entryIds)
     }
 
     /// The wording of a question's kind that `ClassPreset.typed` reads a value by.

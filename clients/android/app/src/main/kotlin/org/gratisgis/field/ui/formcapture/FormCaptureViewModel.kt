@@ -56,6 +56,7 @@ import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -386,7 +387,10 @@ class FormCaptureViewModel(
       val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
       // A new related record starts with its key filled in, so a form that still asks for the key column
       // shows the parent's and does not hold the record up as unanswered.
-      val start = ClassPreset.strip(RelatedParent.strip(SchemaDrift.strip(saved))).let { answers ->
+      // The ids of the entries ride beside the answers too (EntryIds); a draft from before they were kept has none, and
+      // gets them as it opens, in the order its entries are in.
+      val savedEntryIds = EntryIds.read(saved)
+      val start = EntryIds.strip(ClassPreset.strip(RelatedParent.strip(SchemaDrift.strip(saved)))).let { answers ->
         val p = parent
         val link = if (draft == null && p != null) {
           RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
@@ -403,7 +407,7 @@ class FormCaptureViewModel(
         val q = c?.let { s.model.find(it.field) }
         if (draft == null && c != null && q != null && answers[c.field] == null) JsonObject(answers + (c.field to c.typed(presetKind(q)))) else answers
       }
-      val snap = s.open(start)
+      val snap = s.open(start, savedEntryIds)
       _state.update {
         it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
       }
@@ -606,6 +610,7 @@ class FormCaptureViewModel(
     questionKey = questionKey,
     maxPhotos = _state.value.model?.photoCap(questionKey),
     entryCounts = if (questionKey.contains('[')) LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
+    entryKeys = if (questionKey.contains('[')) LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
   )
 
   /** Where a recording goes if it finishes after this form has closed (see [LateClips]). */
@@ -870,7 +875,7 @@ class FormCaptureViewModel(
           formId = formId ?: layer.layerKey,
           layerKey = layer.layerKey,
           dataLayerId = layer.dataLayerId,
-          responseJson = ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(response, capturedHash), parent), classPreset).toString(),
+          responseJson = EntryIds.stamp(ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(response, capturedHash), parent), classPreset), snap.entryIds).toString(),
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,

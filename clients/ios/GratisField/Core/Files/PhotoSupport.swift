@@ -134,11 +134,11 @@ final class PhotoSupport {
     /// removed, and the person is told. A clip is removed ONLY when its record is known to have nowhere to put it: after an
     /// error, or after a sign-out, the file stays (with its account) and the person is told. Returns whether it was added.
     @MainActor
-    func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, counts: [String: Int]) async -> Bool {
+    func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, counts: [String: Int], entryKeys: [String: String] = [:]) async -> Bool {
         var waits = 0
         while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed {
             if model.isOpen {
-                switch await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts) {
+                switch await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys) {
                 case .taken: return true
                 case .closed: continue
                 case .refused:
@@ -165,7 +165,7 @@ final class PhotoSupport {
         let current = await environment.currentScope()
         if current == scope {
             switch try? await db.addClipToStored(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
-                                                 globalId: featureId, path: path, counts: counts, blobId: blobId) {
+                                                 globalId: featureId, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
             case .added?: return true
             case .nowhere?: await removeFiles([blobId])
             case .keep?, nil: break

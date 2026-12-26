@@ -25,6 +25,81 @@ enum LateClips {
         return out
     }
 
+    /// The id of the entry on each group of `path` in `ids`, by group path: what a recording remembers of where it began.
+    static func entryKeys(_ ids: [String: [String]], path: String) -> [String: String] {
+        guard let steps = ResponsePath.parse(path) else { return [:] }
+        var out: [String: String] = [:]
+        var prefix = ""
+        for step in steps {
+            if let index = step.index {
+                let group = prefix + step.id
+                if let id = EntryIds.idAt(ids, group, index) { out[group] = id }
+                prefix = "\(group)[\(index)]."
+            } else {
+                prefix += step.id
+            }
+        }
+        return out
+    }
+
+    /// Where a clip can go in answers. `gone`: its entry is no longer there. `unproven`: the entry cannot be told apart.
+    enum ClipResult: Equatable {
+        case put(JSONObject)
+        case gone
+        case unproven
+    }
+
+    /// Put `blobId` into `answers` for the question at `path`. A question inside an entry is found by the entry's id in
+    /// `storedIds` (the ids kept beside the answers), wherever the entry is now. When the stored answers have no ids the
+    /// entry cannot be told from another one, so nothing is guessed: `unproven`, and the file stays. When the ids are there
+    /// and the entry's is not, the entry was removed: `gone`. A recording made without ids (a test, or an older build) falls
+    /// back to the count rule of `withClip`.
+    static func place(_ answers: JSONObject, storedIds: [String: [String]], path: String, counts: [String: Int],
+                      entryKeys: [String: String], blobId: String) -> ClipResult {
+        if !path.contains("[") || entryKeys.isEmpty {
+            return withClip(answers, path: path, counts: counts, blobId: blobId).map { .put($0) } ?? .gone
+        }
+        switch resolve(answers, storedIds: storedIds, path: path, entryKeys: entryKeys) {
+        case .gone: return .gone
+        case .unproven: return .unproven
+        case .at(let now):
+            let have = AnswerCodec.toBlobIds(ResponsePath.get(answers, now))
+            if have.contains(blobId) { return .put(answers) }
+            let next = ResponsePath.set(answers, now, AnswerCodec.fromBlobIds(have + [blobId]))
+            return AnswerCodec.toBlobIds(ResponsePath.get(next, now)).contains(blobId) ? .put(next) : .gone
+        }
+    }
+
+    /// Where a question's path points now.
+    enum Resolved: Equatable {
+        case at(String)
+        case gone
+        case unproven
+    }
+
+    /// The path of the question at `path` as it is now in `answers`, finding each entry on it by its id in `storedIds`
+    /// (see `place`). A path with no entry on it, or a recording made without ids, stays as it is.
+    static func resolve(_ answers: JSONObject, storedIds: [String: [String]], path: String, entryKeys: [String: String]) -> Resolved {
+        if !path.contains("[") || entryKeys.isEmpty { return .at(path) }
+        if storedIds.isEmpty { return .unproven }
+        guard let steps = ResponsePath.parse(path) else { return .gone }
+        var then = ""   // the path as it was when the recording began
+        var now = ""    // the same path in the answers now
+        for step in steps {
+            guard let index = step.index else { now += step.id; continue }
+            let group = then + step.id
+            guard let id = entryKeys[group] else { return .unproven }
+            let here = now + step.id
+            guard let list = storedIds[here] else { return .gone }
+            // Ids that do not match the entries there are cannot be trusted to name one.
+            if list.count != ResponsePath.entryCount(answers, here) { return .unproven }
+            guard let at = list.firstIndex(of: id) else { return .gone }
+            then = "\(group)[\(index)]."
+            now = "\(here)[\(at)]."
+        }
+        return .at(now)
+    }
+
     /// `answers` with `blobId` added to the question's answer, or nil when it must not go in: a question inside an entry
     /// of a repeating group only when every group on its path still has the number of entries it had when the recording
     /// started (an index alone can point at another entry once one was removed).

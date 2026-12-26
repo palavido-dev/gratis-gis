@@ -120,7 +120,8 @@ struct QuestionBody: View {
             if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
                                        fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,
-                                       response: { controller.snapshot.response }) { ids, facts in
+                                       response: { controller.snapshot.response },
+                                       entryIds: { controller.snapshot.entryIds }) { ids, facts in
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             } else {

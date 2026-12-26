@@ -16,6 +16,7 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.feature.camera.AudioLateSink
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.ResponsePath
 import org.gratisgis.field.ui.details.EditDrafts
 import org.gratisgis.field.ui.details.FeatureRef
@@ -73,7 +74,12 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
       return@withTransaction EditDrafts.Update.Missing
     }
     val answers = Json.parseToJsonElement(draft.responseJson) as? JsonObject ?: return@withTransaction EditDrafts.Update.Unreadable
-    val next = withClip(answers, target, blobId) ?: return@withTransaction EditDrafts.Update.Refused
+    // The stored ids of the entries ride beside the answers; a draft kept before they were stored has none.
+    val next = when (val r = place(answers, EntryIds.read(answers), target, blobId)) {
+      is ClipResult.Put -> r.answers
+      ClipResult.Gone -> return@withTransaction EditDrafts.Update.Refused
+      ClipResult.Unproven -> return@withTransaction EditDrafts.Update.Unreadable
+    }
     app.db.drafts().upsert(draft.copy(responseJson = next.toString(), updatedAt = Instant.now().toString()))
     EditDrafts.Update.Changed
   }
@@ -86,7 +92,12 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
       val answers = edit["answers"] as? JsonObject ?: JsonObject(emptyMap())
       val next: JsonObject = if (target.questionKey.contains('[')) {
         // An entry's files are named by the entry's own answer.
-        val changed = withClip(answers, target, blobId) ?: return@update null
+        val changed = when (val r = place(answers, EntryIds.fromJson(edit["entryIds"]), target, blobId)) {
+          is ClipResult.Put -> r.answers
+          ClipResult.Gone -> return@update null
+          // The entry cannot be proven: the file stays and the person is told (the caller keeps it on an error).
+          ClipResult.Unproven -> throw IllegalStateException("The entry of this recording cannot be found in the kept edit.")
+        }
         JsonObject(edit + ("answers" to changed))
       } else {
         val photos = edit["photos"] as? JsonObject ?: JsonObject(emptyMap())
@@ -98,9 +109,67 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
     }
   }
 
+  /** Where a clip can go in stored answers. [Gone]: its entry is no longer there. [Unproven]: the entry cannot be told apart. */
+  internal sealed interface ClipResult {
+    data class Put(val answers: JsonObject) : ClipResult
+    data object Gone : ClipResult
+    data object Unproven : ClipResult
+  }
+
   companion object {
     /** Late clips are added one at a time. */
     private val lock = Mutex()
+
+    /**
+     * Put [blobId] into stored [answers] for [target]. A question inside an entry is found by the entry's id in
+     * [storedIds] (the ids stored beside the answers), wherever the entry is now. When the stored answers have no ids
+     * the entry cannot be told from another one, so nothing is guessed: [ClipResult.Unproven], and the file stays. When
+     * the ids are there and the entry's is not, the entry was removed: [ClipResult.Gone]. A target made without ids
+     * (only a test or an older build makes one) falls back to the count rule of [withClip].
+     */
+    internal fun place(answers: JsonObject, storedIds: Map<String, List<String>>, target: PhotoTarget, blobId: String): ClipResult {
+      if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) {
+        return withClip(answers, target, blobId)?.let { ClipResult.Put(it) } ?: ClipResult.Gone
+      }
+      if (storedIds.isEmpty()) return ClipResult.Unproven
+      val steps = ResponsePath.parse(target.questionKey) ?: return ClipResult.Gone
+      var then = ""   // the path as it was when the recording began
+      var now = ""    // the same path in the stored answers
+      for (step in steps) {
+        val index = step.index
+        if (index == null) { now += step.id; continue }
+        val group = "$then${step.id}"
+        val id = target.entryKeys[group] ?: return ClipResult.Unproven
+        val here = "$now${step.id}"
+        val list = storedIds[here] ?: return ClipResult.Gone
+        // Ids that do not match the entries there are cannot be trusted to name one.
+        if (list.size != ResponsePath.entryCount(answers, here)) return ClipResult.Unproven
+        val at = list.indexOf(id).takeIf { it >= 0 } ?: return ClipResult.Gone
+        then = "$group[$index]."
+        now = "$here[$at]."
+      }
+      val have = AnswerCodec.toBlobIds(ResponsePath.get(answers, now))
+      if (blobId in have) return ClipResult.Put(answers)
+      val next = ResponsePath.set(answers, now, AnswerCodec.fromBlobIds(have + blobId))
+      return if (blobId in AnswerCodec.toBlobIds(ResponsePath.get(next, now))) ClipResult.Put(next) else ClipResult.Gone
+    }
+
+    /** The id of the entry on each group of [path] in [ids], by group path: what a target remembers. */
+    fun entryKeysOn(ids: Map<String, List<String>>, path: String): Map<String, String> {
+      val steps = ResponsePath.parse(path) ?: return emptyMap()
+      val out = LinkedHashMap<String, String>()
+      var prefix = ""
+      for (step in steps) {
+        if (step.index != null) {
+          val group = prefix + step.id
+          EntryIds.idAt(ids, group, step.index)?.let { out[group] = it }
+          prefix = "$group[${step.index}]."
+        } else {
+          prefix += step.id
+        }
+      }
+      return out
+    }
 
     /**
      * [answers] with [blobId] added to the question's answer, or null when it must not go in: a question inside an

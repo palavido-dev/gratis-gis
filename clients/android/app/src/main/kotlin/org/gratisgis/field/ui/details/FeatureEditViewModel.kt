@@ -36,6 +36,7 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -239,7 +240,9 @@ class FeatureEditViewModel(
         existingPhotos = existingPhotos.mapValues { (q, old) -> (answers[q] as? JsonArray)?.filter { it is JsonObject } ?: old }
       }
       publishStored()
-      val snap = if (answers != null) s.open(answers) else first
+      // The ids of the entries the kept edit had, so a recording that ends later still finds its entry; an edit kept before
+      // they were stored gets them as it opens.
+      val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back?.get("entryIds"))) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
@@ -436,6 +439,7 @@ class FeatureEditViewModel(
     val photos = app.photoResults.photos.value
     return buildJsonObject {
       put("answers", _state.value.snapshot.response)
+      put("entryIds", EntryIds.toJson(_state.value.snapshot.entryIds))
       put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
       put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
     }.toString()
@@ -557,6 +561,7 @@ class FeatureEditViewModel(
     questionKey = questionKey,
     maxPhotos = photoRoom(questionKey),
     entryCounts = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
+    entryKeys = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
   )
 
   /** Where a recording goes if it finishes after this form has closed (see [org.gratisgis.field.ui.formcapture.LateClips]). */

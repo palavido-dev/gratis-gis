@@ -227,6 +227,11 @@ data class PhotoTarget(
    * because an index alone can point at the wrong entry once another has been removed.
    */
   val entryCounts: Map<String, Int> = emptyMap(),
+  /**
+   * For the same question: the id of the entry on each group of its path, by group path as it was when this target was
+   * made (see `EntryIds`). A late clip finds its entry again by id, wherever the entry is by then.
+   */
+  val entryKeys: Map<String, String> = emptyMap(),
 ) {
   /** Names the record the photo is for, to tell its form from another record's that shares the question. */
   val recordKey: String get() = recordKey(collectionId, dataLayerId, layerKey, globalId)
