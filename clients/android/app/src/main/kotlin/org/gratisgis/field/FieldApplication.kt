@@ -81,6 +81,13 @@ class FieldApplication : Application() {
   /** Downloads started from the offline areas screen; they carry on when the screen closes. */
   val offlineJobs: OfflineJobs = OfflineJobs(appScope)
 
+  /**
+   * The move of pick lists from their old shared keys to each person's own: every read of a pick list waits for it. True
+   * when it succeeded; after a failure a read falls back to the shared copy for a collection its person owns.
+   */
+  @Volatile
+  var pickListsMigrated: kotlinx.coroutines.Deferred<Boolean> = kotlinx.coroutines.CompletableDeferred(true)
+
   /** What the offline areas and account screens need from the app. */
   val offlineEnvironment: OfflineEnvironment by lazy { AppOfflineEnvironment(this) }
 
@@ -207,6 +214,8 @@ class FieldApplication : Application() {
       onRevoked = ::onAccountRevoked,
     )
     db = FieldDatabase.open(this)
+    // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+    pickListsMigrated = appScope.async { org.gratisgis.field.feature.sync.PickListRefs.migrate(db) }
     startTrackLog()
     applyFieldPolicy()
     watchFieldPolicy()
@@ -379,19 +388,30 @@ class FieldApplication : Application() {
 
   /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
   private suspend fun resumeClearing() { clearMutex.withLock {
-    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass.
+    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass. Each is tried
+    // once per start: one whose clear keeps failing must not hold up the accounts behind it.
+    val tried = mutableListOf<org.gratisgis.field.feature.offline.ClearingMarker>()
     while (true) {
-      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull() ?: break
-      val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
-      clearSessionCaches()
-      org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
-      org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
-      org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
-      var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
-      if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
-      saveHeld(list)
-      // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
-      changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull { it !in tried } ?: break
+      tried += marker
+      try {
+        val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
+        clearSessionCaches()
+        org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+        org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+        org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+        var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
+        if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
+        saveHeld(list)
+        // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+        changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // appScope has no exception handler, so a database error here would end the app at every start. The marker stays,
+        // the app opens, and the clear is tried again at the next start.
+        android.util.Log.w("FieldApplication", "clearing a removed account failed; it is tried again at the next start", e)
+      }
     }
   } }
 

@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
+import os
 
 /// The bytes of captured files, kept in `Application Support/GratisGIS/blobs/<id>` with the row in the `blob` table.
 /// The row never holds a path: the app's folder moves when the app is updated.
@@ -50,19 +51,42 @@ final class BlobStore {
     }
 
     /// At launch: a held form file whose draft and queued record are both gone belongs to nothing, and a file with no
-    /// row is left over from a crash between the two writes. Both are removed. Only held files, and only a week old
+    /// row (a day old or more) is left over from a crash between the two writes. Both are removed. Only held files, and only a week old
     /// (Android `staleHeld`): a file that is pending, uploading or failed is waiting for the drain, which sends the
     /// record first and deletes its queue row while the photos are still on the phone.
-    func sweep() async {
+    func sweep(now: Date = Date()) async {
         // Photos held for an edit that the system killed are cleaned up only when the same record is edited again,
         // unless the launch takes them: a week old, so a restored edit keeps its own.
-        let cutoff = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-7 * 24 * 3600))
+        let cutoff = ISO8601DateFormatter().string(from: now.addingTimeInterval(-7 * 24 * 3600))
         for id in (try? await db.orphanedFormBlobIds(before: cutoff)) ?? [] { await delete(id) }
         for id in (try? await db.orphanedHeldAttachmentIds(before: cutoff)) ?? [] { await delete(id) }
-        let known = Set((try? await db.allBlobIds()) ?? [])
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        for name in names where !known.contains(name) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+        await sweepRowlessFiles(now: now)
     }
+
+    /// Files that no row names. An error is never an empty list: when the rows or the folder cannot be read, nothing is
+    /// removed. Nothing is removed either when there are no rows at all but the folder holds files (a database that was
+    /// reset or restored looks exactly like that, and a photo is the one thing that cannot be made again). A file under a
+    /// day old is left, because a capture writes the file first and its row second. A file a kept edit, a draft or a
+    /// queued record still names is left too.
+    private func sweepRowlessFiles(now: Date) async {
+        let log = Logger(subsystem: "org.gratisgis.field", category: "sweep")
+        guard let ids = try? await db.allBlobIds() else { log.notice("sweep skipped: the photo rows could not be read"); return }
+        guard let texts = try? await db.keptTexts() else { log.notice("sweep skipped: the kept edits, drafts and queue could not be read"); return }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { log.notice("sweep skipped: the photo folder could not be read"); return }
+        let known = Set(ids)
+        if known.isEmpty && !names.isEmpty { log.notice("sweep skipped: no photo rows but \(names.count) files in the folder"); return }
+        for name in names where !known.contains(name) {
+            let url = dir.appendingPathComponent(name)
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
+                  values.isRegularFile == true, let modified = values.contentModificationDate,
+                  now.timeIntervalSince(modified) > Self.rowlessFileMinAge else { continue }
+            if texts.contains(where: { $0.contains(name) }) { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// How old a file with no row must be before the launch sweep takes it.
+    static let rowlessFileMinAge: TimeInterval = 24 * 3600
 
     /// The person's delete of a picture still on the phone: the row and the file go unless a drain is sending it.
     /// False means it stays (being sent, or already sent): the caller shows it again.

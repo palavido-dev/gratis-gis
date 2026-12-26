@@ -152,7 +152,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
         let (rawSchema, requiredVersion) = try await schema(for: setup.layer, db: db, engine: engine)
-        var schema = try await resolvePickLists(rawSchema, db: db, fetch: fetchPickList)
+        var schema = try await resolvePickLists(rawSchema, db: db, scope: setup.scope, fetch: fetchPickList)
         // A record on a point layer opened from the start screen has no map to be placed on: the form's own location
         // question places it (one is added when the form has none), and its answer becomes the geometry.
         // A related record is for its parent and takes no place of its own (a resumed one says so in its draft).
@@ -350,20 +350,23 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// A select question's choices come from its pick list: put them in before the engine or the screen sees the form.
-    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase, fetch: ((String) async -> PickListRefs.Fetched?)? = nil) async throws -> JSONObject {
+    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase, scope: AccountScope?, fetch: ((String) async -> PickListRefs.Fetched?)? = nil) async throws -> JSONObject {
         let ids = PickListResolver.referencedIds(schema)
-        if ids.isEmpty { return schema }
+        // With no signed-in account no list is anyone's to read.
+        guard let scope, !ids.isEmpty else { return schema }
+        // Waited for once for the whole form, however many lists it has.
+        let moved = await PickListRefs.moveDone(db)
         // A list the phone does not hold (its fetch failed in the download, or the form changed since) is asked for now.
         if let fetch {
-            await PickListRefs.healMissing(ids: Set(ids), have: { (try? await db.form(id: PickListRefs.key($0))) != nil }, fetch: fetch,
+            await PickListRefs.healMissing(ids: Set(ids), have: { (await PickListRefs.read(db: db, scope: scope, id: $0, migrated: moved)) != nil }, fetch: fetch,
                                            store: { id, data in
-                try? await db.upsert(FormRecord(id: PickListRefs.key(id), schemaJson: data.jsonString, requiredEngineVersion: nil,
+                try? await db.upsert(FormRecord(id: PickListRefs.key(scope, id), schemaJson: data.jsonString, requiredEngineVersion: nil,
                                                 cachedAt: ISO8601DateFormatter().string(from: Date())))
             })
         }
         var lists: [String: [FormChoice]] = [:]
         for id in ids {
-            guard let row = try await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+            guard let row = await PickListRefs.read(db: db, scope: scope, id: id, migrated: moved), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
             lists[id] = PickListResolver.choicesOf(data)
         }
         return PickListResolver.resolve(schema, lists: lists)
@@ -378,20 +381,23 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let ids = WebOnlyQuestions.listsWaitedFor(WebOnlyQuestions.of(controller.model, controller.snapshot))
         if ids.isEmpty { return }
         let db = self.db
+        let moved = await PickListRefs.moveDone(db)
         if let fetch = fetchPickList {
-            await PickListRefs.healMissing(ids: ids, have: { (try? await db.form(id: PickListRefs.key($0))) != nil },
+            await PickListRefs.healMissing(ids: ids, have: { (await PickListRefs.read(db: db, scope: setup.scope, id: $0, migrated: moved)) != nil },
                                            fetch: fetch, store: { id, data in
-                try? await db.upsert(FormRecord(id: PickListRefs.key(id), schemaJson: data.jsonString, requiredEngineVersion: nil,
+                try? await db.upsert(FormRecord(id: PickListRefs.key(setup.scope, id), schemaJson: data.jsonString, requiredEngineVersion: nil,
                                                 cachedAt: ISO8601DateFormatter().string(from: Date())))
             })
         }
         await persist()
         var arrived = true
-        for id in ids where (try? await db.form(id: PickListRefs.key(id))) == nil { arrived = false }
+        for id in ids {
+            if await PickListRefs.read(db: db, scope: setup.scope, id: id, migrated: moved) == nil { arrived = false }
+        }
         if arrived {
             var lists: [String: [FormChoice]] = [:]
             for id in controller.session.pendingPickListIds {
-                guard let row = try? await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+                guard let row = await PickListRefs.read(db: db, scope: setup.scope, id: id, migrated: moved), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
                 lists[id] = PickListResolver.choicesOf(data)
             }
             controller.session.fillPickLists(lists)
@@ -614,6 +620,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Validate and, when the form is valid, stamp the record and queue the insert, dropping the draft in the same
     /// step. Returns true when queued; an invalid form keeps its messages on the screen and returns false.
     func submit() async -> Bool {
+        // A second submit while one runs (voice "done" said twice) sends nothing more: one record, once.
+        if saving { return false }
         saving = true
         message = nil
         defer { saving = false }

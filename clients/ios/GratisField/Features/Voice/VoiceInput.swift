@@ -19,6 +19,7 @@ final class VoiceInput: ObservableObject {
     private var submit: (() async -> Bool)?
     private var close: (() -> Void)?
     private var onNextPoint: (() -> Void)?
+    private var saveRunning = false
     @Published private(set) var supported = false
 
     init() {
@@ -132,10 +133,13 @@ final class VoiceInput: ObservableObject {
     }
 
     private func save(next: Bool, carry: String?) {
-        guard let form, let submit, !form.submitting else { return }
+        // A second "done" while the first is still saving is ignored, with no spoken answer.
+        guard let form, let submit, !form.submitting, !saveRunning else { return }
+        saveRunning = true
         // What followed "point" is for the next record's form.
         if next { mic.carry = carry }
         Task { @MainActor in
+            defer { saveRunning = false }
             if await submit() {
                 if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved") }
                 if next { onNextPoint?() }

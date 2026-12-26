@@ -133,7 +133,7 @@ class FeatureEditTest {
   private fun holdPickList() = runBlocking(Dispatchers.IO) {
     app.db.forms().upsert(
       org.gratisgis.field.core.database.FormEntity(
-        org.gratisgis.field.feature.sync.PickListRefs.key("pl1"),
+        org.gratisgis.field.feature.sync.PickListRefs.key(scope, "pl1"),
         """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
         null,
         java.time.Instant.now().toString(),
@@ -789,6 +789,55 @@ class FeatureEditTest {
     assertTrue("a restored edit counts as touched", vm.isDirty())
     assertEquals(listOf(held), vm.state.value.attachments)
     assertTrue("the photo taken in the edit is kept", runBlocking(Dispatchers.IO) { app.db.blobs().get(held) } != null)
+  }
+
+  @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNothingMore() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val vm = openEditModel(null)
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    // Voice "done" said twice calls submit twice, with no button between them.
+    val done = java.util.concurrent.atomic.AtomicInteger(0)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit { done.incrementAndGet() }
+      vm.submit { done.incrementAndGet() }
+    }
+    flow.waitFor(what = "the update queued") { queue().any { it.op == "update" } }
+    Thread.sleep(1_500)
+    assertEquals("the second submit is turned away, so done runs once", 1, done.get())
+    assertEquals("one update, not two", 1, queue().count { it.op == "update" })
+  }
+
+  @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNoSecondCopyOfANewRecord() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
+    val point = kotlinx.serialization.json.buildJsonObject {
+      put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+      put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+    }
+    lateinit var vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, null, point) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
+    }
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    val done = java.util.concurrent.atomic.AtomicInteger(0)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit({ done.incrementAndGet() })
+      vm.submit({ done.incrementAndGet() })
+    }
+    flow.waitFor(what = "the insert queued") { queue().any { it.op == "insert" } }
+    Thread.sleep(1_500)
+    assertEquals("the second submit is turned away, so done runs once", 1, done.get())
+    assertEquals("one new record, not two", 1, queue().count { it.op == "insert" })
   }
 
   @Test

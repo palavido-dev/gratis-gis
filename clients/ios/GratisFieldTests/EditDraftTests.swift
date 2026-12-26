@@ -343,4 +343,32 @@ final class EditDraftTests: XCTestCase {
         let all = try await db.allDrafts()
         XCTAssertTrue(AppModel.draftCounts(all, scope: scope).isEmpty, "not in the Drafts tile or the card chip")
     }
+
+    /// Voice "done" said twice calls submit twice. The second one sends nothing: one edit is queued, once.
+    func testASecondSubmitWhileTheFirstRunsQueuesNothingMoreForAnEdit() async throws {
+        let (db, setup, store) = try await world()
+        let model = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        model.controller.answer("name", .string("Said twice"))
+        async let first = model.submit()
+        async let second = model.submit()
+        let results = await [first, second]
+        XCTAssertEqual(results.filter { $0 }.count, 1, "only one of the two submits sends")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.count, 1)
+    }
+
+    /// A new record is where a second copy would hurt most: one insert, once.
+    func testASecondSubmitWhileTheFirstRunsQueuesNothingMoreForANewRecord() async throws {
+        let (db, edit, store) = try await world()
+        let setup = FormCaptureSetup(collection: edit.collection, layer: edit.layer, scope: scope, featureId: "new1",
+                                     geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
+        let model = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        model.controller.answer("name", .string("Said twice"))
+        async let first = model.submit()
+        async let second = model.submit()
+        let results = await [first, second]
+        XCTAssertEqual(results.filter { $0 }.count, 1, "only one of the two submits sends")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.filter { $0.op == "insert" }.count, 1)
+    }
 }

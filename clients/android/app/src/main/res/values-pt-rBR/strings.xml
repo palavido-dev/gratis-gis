@@ -142,7 +142,7 @@
     <string name="edit_no_changes">Nada foi alterado.</string>
     <string name="edit_resumed">Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar.</string>
     <string name="edit_resumed_changed_form">Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar.</string>
-    <string name="edit_draft_unreadable">Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las.</string>
+    <string name="edit_draft_unreadable">Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las. Suas novas alterações não são mantidas neste telefone até você salvá-las.</string>
     <string name="edit_deleted_with_draft">Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
@@ -503,4 +503,11 @@
     <string name="collection_description_less">Mostrar menos</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Você pode sair desta tela. Mantenha o GratisGIS aberto até o download terminar.</string>
+    <string name="photo_saving">Salvando a foto…</string>
+    <string name="draft_needs_download_title">Baixe esta coleção para continuar</string>
+    <string name="draft_needs_download_body">Este rascunho foi mantido, com suas respostas, mas a coleção não está mais neste telefone. Baixe-a novamente para continuar o rascunho.</string>
+    <string name="draft_needs_download_offline">Este rascunho foi mantido, com suas respostas, mas a coleção não está mais neste telefone. Conecte-se à internet e baixe-a novamente para continuar.</string>
+    <string name="draft_needs_download_action">Baixar</string>
+    <string name="draft_layer_gone_title">Este rascunho não pode ser aberto</string>
+    <string name="draft_layer_gone_body">Este rascunho foi mantido, com suas respostas, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o quando não precisar mais dele.</string>
 </resources>

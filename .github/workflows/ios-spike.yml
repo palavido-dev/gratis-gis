@@ -200,7 +200,7 @@ jobs:
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false

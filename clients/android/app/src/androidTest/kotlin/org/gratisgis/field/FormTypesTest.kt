@@ -115,7 +115,7 @@ class FormTypesTest {
       runBlocking(Dispatchers.IO) {
         app.db.forms().upsert(
           FormEntity(
-            PickListRefs.key("pl1"),
+            PickListRefs.key(app.accountScope()!!, "pl1"),
             """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
             null,
             java.time.Instant.now().toString(),

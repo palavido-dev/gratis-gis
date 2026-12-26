@@ -14,7 +14,6 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.feature.forms.model.PickListResolver
 import org.gratisgis.field.feature.map.LayerRenderer
 import org.gratisgis.field.feature.map.MapLayerSpec
-import org.gratisgis.field.feature.sync.PickListRefs
 
 /**
  * The form's own words for a class value ("Downed tree" for the stored `downed_tree`), so a classified layer's rows
@@ -59,11 +58,7 @@ object ChoiceLabels {
         val layer = app.db.layers().get(collectionId, spec.dataLayerId, spec.layerKey) ?: continue
         val formId = layer.boundFormItemId ?: continue
         val schema = runCatching { json.parseToJsonElement(app.db.forms().get(formId)?.schemaJson ?: return@runCatching null).jsonObject }.getOrNull() ?: continue
-        val lists = PickListResolver.referencedIds(schema).mapNotNull { pid ->
-          val row = app.db.forms().get(PickListRefs.key(pid)) ?: return@mapNotNull null
-          val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
-          pid to PickListResolver.choicesOf(data)
-        }.toMap()
+        val lists = org.gratisgis.field.ui.formcapture.PickListSchemas.choicesOf(app, PickListResolver.referencedIds(schema))
         val labels = labelsOf(PickListResolver.resolve(schema, lists), field)
         if (labels.isNotEmpty()) out[id] = labels
       }

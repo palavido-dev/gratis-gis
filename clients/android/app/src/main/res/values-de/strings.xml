@@ -142,7 +142,7 @@
     <string name="edit_no_changes">Es wurde nichts geändert.</string>
     <string name="edit_resumed">Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen.</string>
     <string name="edit_resumed_changed_form">Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern.</string>
-    <string name="edit_draft_unreadable">Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen.</string>
+    <string name="edit_draft_unreadable">Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen. Ihre neuen Änderungen werden auf diesem Telefon erst gespeichert, wenn Sie sie speichern.</string>
     <string name="edit_deleted_with_draft">Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d Foto</item>
@@ -499,4 +499,11 @@
     <string name="collection_description_less">Weniger anzeigen</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Sie können diesen Bildschirm verlassen. Lassen Sie GratisGIS geöffnet, bis der Download abgeschlossen ist.</string>
+    <string name="photo_saving">Foto wird gespeichert…</string>
+    <string name="draft_needs_download_title">Laden Sie diese Sammlung herunter, um fortzufahren</string>
+    <string name="draft_needs_download_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen.</string>
+    <string name="draft_needs_download_offline">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Verbinden Sie sich mit dem Internet und laden Sie sie erneut herunter, um fortzufahren.</string>
+    <string name="draft_needs_download_action">Herunterladen</string>
+    <string name="draft_layer_gone_title">Dieser Entwurf kann nicht geöffnet werden</string>
+    <string name="draft_layer_gone_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn, wenn Sie ihn nicht mehr brauchen.</string>
 </resources>

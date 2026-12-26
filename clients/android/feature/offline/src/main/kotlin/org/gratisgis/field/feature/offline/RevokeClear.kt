@@ -122,6 +122,8 @@ class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
         for (pkg in db.offlinePackages().forCollection(c.id)) OfflineAreaStore.delete(db, c.id, pkg.areaId)
       }
     }
+    // The account's pick lists that no collection it still holds names go too (a held collection keeps its own).
+    org.gratisgis.field.feature.sync.PickListRefs.dropUnused(db, scope)
     val held = HeldWork(scope.userId, scope.portal, portalHost, now, edits, drafts, photos, clearUnsent)
     return held.takeIf { it.any }
   }
@@ -137,6 +139,7 @@ class RevokeClear(private val db: FieldDatabase, private val blobs: BlobStore) {
       if (!held.scope.ownsCollection(c)) continue
       if (!removal.remove(held.scope, c.id)) all = false
     }
+    if (all) org.gratisgis.field.feature.sync.PickListRefs.dropUnused(db, held.scope)
     return all
   }
 }

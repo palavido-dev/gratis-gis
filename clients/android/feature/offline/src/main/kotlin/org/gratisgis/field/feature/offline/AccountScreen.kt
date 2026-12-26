@@ -379,7 +379,12 @@ private sealed interface DiagnosticsState {
   data class Failed(val message: String) : DiagnosticsState
 }
 
-private suspend fun buildDiagnostics(environment: OfflineEnvironment, storage: StorageReport): String {
+private suspend fun buildDiagnostics(environment: OfflineEnvironment, shown: StorageReport): String {
+  // The leftover-files count looks at every file, so it runs only here, when the diagnostics are made, not on each refresh.
+  val leftover = withContext(Dispatchers.IO) {
+    environment.photoFolder?.let { photos -> environment.packageFolder?.let { packages -> LeftoverFiles.scan(environment.db, photos, packages) } }
+  }
+  val storage = shown.copy(leftover = leftover)
   val info = environment.diagnosticsInfo()
   val log = environment.recentLog(300)
   val account = environment.accountScope()

@@ -11,6 +11,8 @@ struct RemovalPreview: Equatable {
     var photos = 0
     /// Offline basemap packages and captured files, in bytes. The cached features are not counted.
     var bytes: Int64 = 0
+    /// Which items would be lost (see `FieldDatabase.unsentIds`); the recount under the lock compares these, not the totals.
+    var ids: Set<String> = []
 
     /// True when removing would lose work that exists nowhere else.
     var losesWork: Bool { unsentEdits > 0 || drafts > 0 || photos > 0 }
@@ -45,46 +47,57 @@ struct CollectionRemoval {
             packageBytes += size ?? 0
         }
         out.bytes = packageBytes + files.reduce(0) { $0 + $1.sizeBytes }
+        out.ids = (try? await db.unsentIds(scope: scope, collectionId: collectionId, editDraftPrefix: EditDraft.prefix(scope: scope, collectionId: collectionId))) ?? []
         return out
+    }
+
+    /// What a removal did.
+    enum Result: Equatable {
+        /// The copy and what was on it is gone (or was never this account's).
+        case removed
+        /// A send is using one of the collection's rows or photos right now: nothing was touched.
+        case sending
+        /// More unsent work exists than the person confirmed losing: nothing was touched, so they can be asked again.
+        case moreToLose
     }
 
     /// Returns false, and changes nothing, when a send is using one of the collection's rows or photos right now.
     func remove(scope: AccountScope, collectionId: String) async throws -> Bool {
-        if let stored = try await db.collection(id: collectionId), !scope.ownsCollection(stored) { return true }
+        try await removeConfirmed(scope: scope, collectionId: collectionId, confirmed: nil) == .removed
+    }
+
+    /// The caller holds the collection's lock (see `CollectionLocks`), so a download that was writing has finished. That wait
+    /// can be long, so when `confirmed` is the preview the person agreed to, unsent work is counted again here: more than
+    /// they agreed to lose deletes nothing and returns `.moreToLose`. Kept edits are part of the `drafts` count.
+    func removeConfirmed(scope: AccountScope, collectionId: String, confirmed: RemovalPreview?) async throws -> Result {
+        if let stored = try await db.collection(id: collectionId), !scope.ownsCollection(stored) { return .removed }
         let queued = try await db.queuedRows(collectionId: collectionId)
-        if queued.contains(where: { $0.syncStatus == "syncing" && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
+        if queued.contains(where: { $0.syncStatus == "syncing" && Self.owns($0.ownerUserId, $0.portal, scope) }) { return .sending }
         let files = try await db.blobs(collectionId: collectionId)
-        if files.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
+        if files.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return .sending }
         let deletes = try await db.attachmentDeletes(collectionId: collectionId)
-        if deletes.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return false }
+        if deletes.contains(where: { $0.state == BlobStates.uploading && Self.owns($0.ownerUserId, $0.portal, scope) }) { return .sending }
 
         await afterChecks()
-        // The queued rows go first, all together or not at all. A pass that claimed one of them since the check above makes this
-        // return false with nothing touched; deleting the photos first would let that record go out without them.
-        let mine = queued.filter { Self.owns($0.ownerUserId, $0.portal, scope) }
-        if !(try await db.discardUnsentRows(collectionId: collectionId, ids: mine.map(\.id))) { return false }
-        // Then the files: if this stops half way the collection still shows as on the device, and a retry finishes.
-        // A photo that a send claimed since the check stays, file and row: it is going to the portal. The removal then reports
-        // that it did not finish, and a retry takes the rest once the send is over.
-        var kept = false
-        for file in files where Self.owns(file.ownerUserId, file.portal, scope) {
-            let gone: Bool
-            if let blobs { gone = await blobs.deleteUnlessSending(file.id) } else { gone = try await db.deleteBlobRowUnlessSending(id: file.id) }
-            if !gone, try await db.blobs(collectionId: collectionId).contains(where: { $0.id == file.id }) { kept = true }
+        // The recount and the delete of the person's own work are one write, so a save lands before it (and is counted) or after
+        // it (and is kept). The photo files go only once their rows are gone for good.
+        let discard = try await db.discardUnsentWork(scope: scope, collectionId: collectionId, confirmedIds: confirmed?.ids,
+                                                     editDraftPrefix: EditDraft.prefix(scope: scope, collectionId: collectionId))
+        switch discard {
+        case .moreToLose: return .moreToLose
+        case .sending: return .sending
+        case .discarded(let blobIds):
+            if let blobs { for id in blobIds { try? FileManager.default.removeItem(at: blobs.url(id)) } }
         }
-        if kept { return false }
         for pkg in try await db.packages(collectionId: collectionId) {
             try await db.deletePackage(collectionId: collectionId, areaId: pkg.areaId)
             try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)
         }
-        // What never left the phone must not be listed as sent if the collection comes back today.
-        try await db.deleteSubmissions(ids: mine.map { SubmissionRecord.idOf($0.collectionId, $0.dataLayerId, $0.layerKey, $0.globalId) })
-        for d in try await db.drafts(collectionId: collectionId) where scope.ownsDraft(d) { try await db.deleteDraft(id: d.id) }
-        // The unfinished edits of its records go with it, after the same confirmation (their held files went with the files above).
-        try await db.deleteEditDrafts(prefix: EditDraft.prefix(scope: scope, collectionId: collectionId))
-        for d in deletes where Self.owns(d.ownerUserId, d.portal, scope) { try await db.removeAttachmentDelete(id: d.id) }
+        let pickLists = await PickListRefs.namedBy(collectionId: collectionId, db: db)
         try await db.deleteCollection(id: collectionId)
-        return true
+        // The person's own pick lists that only this collection named go with it. A failure leaves a list behind, which does no harm.
+        await PickListRefs.dropUnused(db: db, scope: scope, only: pickLists)
+        return .removed
     }
 
     private static func owns(_ owner: String?, _ portal: String?, _ scope: AccountScope) -> Bool {

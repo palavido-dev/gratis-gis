@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.camera
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
 /**
@@ -35,6 +36,35 @@ interface PhotoResultHolder {
 
   /** Forget a question once the form has been saved or abandoned. */
   fun clear(questionKey: String)
+
+  /** The form of this record is open: photos asked for by it, and only it, go into the list. */
+  fun openRecord(recordKey: String)
+
+  /** That form closed. Nothing changes when another record's form is the open one by now. */
+  fun closeRecord(recordKey: String)
+
+  /**
+   * Append a photo to a question, but only while the form of [recordKey] is the one open: every record shares its
+   * question keys, so a photo that finishes saving after its form closed must never reach another record's form.
+   * Also refused for a shot [awaitShots] gave up on, because the form has gone on without it. False when it was
+   * not added.
+   */
+  fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean
+
+  /** A shot for this record's form has started (the shutter was pressed). Every start is paired with an end of the same shot. */
+  fun shotStarted(recordKey: String): Long
+
+  /** That shot is over: its photo reached the list, or it failed. */
+  fun shotEnded(recordKey: String, shot: Long)
+
+  /** How many shots of this record are still being captured or saved. */
+  fun pendingShots(recordKey: String): Int
+
+  /**
+   * Wait until no shot of this record is pending, for at most [timeoutMs]. True when none is pending. The form calls
+   * this before it submits or closes, so a photo just taken arrives in an open form.
+   */
+  suspend fun awaitShots(recordKey: String, timeoutMs: Long): Boolean
 }
 
 /** The holder `:app` keeps for the process. */
@@ -67,6 +97,50 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
   override fun clear(questionKey: String) {
     state.update { it - questionKey }
   }
+
+  @Volatile private var open: String? = null
+
+  override fun openRecord(recordKey: String) {
+    open = recordKey
+  }
+
+  override fun closeRecord(recordKey: String) {
+    if (open == recordKey) open = null
+  }
+
+  override fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean {
+    if (open != recordKey || shot in abandoned) return false
+    add(questionKey, blobId)
+    return true
+  }
+
+  private val pending = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
+  private val abandoned = java.util.Collections.synchronizedSet(HashSet<Long>())
+  private val nextShot = java.util.concurrent.atomic.AtomicLong(1)
+
+  override fun shotStarted(recordKey: String): Long {
+    val shot = nextShot.getAndIncrement()
+    pending.update { it + (recordKey to (it[recordKey].orEmpty() + shot)) }
+    return shot
+  }
+
+  override fun shotEnded(recordKey: String, shot: Long) {
+    abandoned.remove(shot)
+    pending.update { all ->
+      val left = all[recordKey].orEmpty() - shot
+      if (left.isEmpty()) all - recordKey else all + (recordKey to left)
+    }
+  }
+
+  override fun pendingShots(recordKey: String): Int = pending.value[recordKey]?.size ?: 0
+
+  override suspend fun awaitShots(recordKey: String, timeoutMs: Long): Boolean {
+    val done = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.first { it[recordKey].isNullOrEmpty() } } != null
+    // The form goes on without the shots still running: they are sealed, so none of them is added once the record
+    // has been sent, and each is removed and the person told instead.
+    if (!done) abandoned.addAll(pending.value[recordKey].orEmpty())
+    return done
+  }
 }
 
 /**
@@ -92,7 +166,20 @@ data class PhotoTarget(
   val stamp: Boolean = false,
   /** The most photos this question may hold, or null for no cap. */
   val maxPhotos: Int? = null,
-)
+) {
+  /** Names the record the photo is for, to tell its form from another record's that shares the question. */
+  val recordKey: String get() = recordKey(collectionId, dataLayerId, layerKey, globalId)
+
+  companion object {
+    fun recordKey(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) =
+      "$collectionId/$dataLayerId/$layerKey/$globalId"
+  }
+}
+
+/** Test seam: a hook run at the start of each camera save, to hold a save open. Null in the app. */
+object CameraTestHooks {
+  @Volatile var beforeSave: (suspend () -> Unit)? = null
+}
 
 /**
  * Opens the camera for a question. `:app` implements it by pushing the

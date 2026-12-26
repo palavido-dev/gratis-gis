@@ -128,13 +128,32 @@ struct ClearingMarker: Codable, Equatable {
     var scope: AccountScope { AccountScope(userId: userId, portal: portal) }
 
     static let key = "app.clearing"
-    static func load(_ defaults: UserDefaults) -> ClearingMarker? {
-        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ClearingMarker.self, from: $0) }
+
+    /// Every account still to clear. Stored as a list, and a marker saved by an older version (one object) is read as a
+    /// list of one, so a clear cut short by an update is still finished.
+    static func loadAll(_ defaults: UserDefaults) -> [ClearingMarker] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        if let list = try? JSONDecoder().decode([ClearingMarker].self, from: data) { return list }
+        return (try? JSONDecoder().decode(ClearingMarker.self, from: data)).map { [$0] } ?? []
     }
-    static func save(_ marker: ClearingMarker?, _ defaults: UserDefaults) {
-        if let marker, let data = try? JSONEncoder().encode(marker) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+
+    static func saveAll(_ list: [ClearingMarker], _ defaults: UserDefaults) {
+        if !list.isEmpty, let data = try? JSONEncoder().encode(list) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
         defaults.synchronize()
     }
+
+    /// One marker per account: a second revocation of the same account replaces the first, a different account is added.
+    static func adding(_ list: [ClearingMarker], _ marker: ClearingMarker) -> [ClearingMarker] {
+        list.filter { $0.userId != marker.userId || $0.portal != marker.portal } + [marker]
+    }
+
+    /// Only the marker that a clear finished: one added while it ran stays.
+    static func removing(_ list: [ClearingMarker], _ marker: ClearingMarker) -> [ClearingMarker] {
+        list.filter { $0 != marker }
+    }
+
+    static func load(_ defaults: UserDefaults) -> ClearingMarker? { loadAll(defaults).first }
+    static func save(_ marker: ClearingMarker?, _ defaults: UserDefaults) { saveAll(marker.map { [$0] } ?? [], defaults) }
 }
 
 /// What the phone does once the portal has confirmed that an account was removed. Only that account's copies on that
@@ -144,28 +163,38 @@ struct RevokeClear {
     let db: FieldDatabase
     let blobs: BlobStore?
     let supportDir: URL
+    /// The app's per-collection locks, so a download still running cannot write an account's data back after the clear.
+    let locks: CollectionLocks
 
     private var removal: CollectionRemoval { CollectionRemoval(db: db, blobs: blobs, supportDir: supportDir) }
 
     /// Clear this account's downloaded layers, features, offline maps and cached collections. A collection with unsent
     /// work keeps only its description (so the work can still be read and later sent); its features and maps go too.
-    func clearSynced(scope: AccountScope, portalHost: String, clearUnsent: Bool, now: Date) async -> HeldWork? {
+    /// Throws when the database cannot be read or a delete fails: the clear is then incomplete, and the caller keeps the
+    /// marker and tries again at the next start. Doing it again is safe, because work that was held is counted again.
+    func clearSynced(scope: AccountScope, portalHost: String, clearUnsent: Bool, now: Date) async throws -> HeldWork? {
         var edits = 0, drafts = 0, photos = 0
-        for c in (try? await db.allCollections()) ?? [] where scope.ownsCollection(c) {
-            let preview = await removal.preview(scope: scope, collectionId: c.id)
-            if !preview.losesWork {
-                _ = try? await removal.remove(scope: scope, collectionId: c.id)
-                continue
+        for c in try await db.allCollections() where scope.ownsCollection(c) {
+            // Under the collection's lock; the count is taken inside it, and work that appeared during the wait is held.
+            let counted: RemovalPreview? = try await locks.withLock(c.id) { () async throws -> RemovalPreview? in
+                let preview = await removal.preview(scope: scope, collectionId: c.id)
+                if !preview.losesWork,
+                   (try await removal.removeConfirmed(scope: scope, collectionId: c.id, confirmed: preview)) != .moreToLose { return nil }
+                let recount = await removal.preview(scope: scope, collectionId: c.id)
+                try await db.deleteFeatures(collectionId: c.id)
+                for pkg in try await db.packages(collectionId: c.id) {
+                    try await db.deletePackage(collectionId: c.id, areaId: pkg.areaId)
+                    try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)
+                }
+                return recount
             }
-            edits += preview.unsentEdits
-            drafts += preview.drafts
-            photos += preview.photos
-            try? await db.deleteFeatures(collectionId: c.id)
-            for pkg in (try? await db.packages(collectionId: c.id)) ?? [] {
-                try? await db.deletePackage(collectionId: c.id, areaId: pkg.areaId)
-                try? await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)
-            }
+            guard let counted else { continue }
+            edits += counted.unsentEdits
+            drafts += counted.drafts
+            photos += counted.photos
         }
+        // The account's pick lists that no collection it still holds names go too (a held collection keeps its own).
+        await PickListRefs.dropUnused(db: db, scope: scope)
         let held = HeldWork(userId: scope.userId, portal: scope.portal, portalHost: portalHost, since: now,
                             edits: edits, drafts: drafts, photos: photos, clearUnsent: clearUnsent)
         return held.any ? held : nil
@@ -177,8 +206,10 @@ struct RevokeClear {
     func clearHeld(_ held: HeldWork) async -> Bool {
         var all = true
         for c in (try? await db.allCollections()) ?? [] where held.scope.ownsCollection(c) {
-            if (try? await removal.remove(scope: held.scope, collectionId: c.id)) != true { all = false }
+            let done = try? await locks.withLock(c.id) { try await removal.remove(scope: held.scope, collectionId: c.id) }
+            if done != true { all = false }
         }
+        if all { await PickListRefs.dropUnused(db: db, scope: held.scope) }
         return all
     }
 }

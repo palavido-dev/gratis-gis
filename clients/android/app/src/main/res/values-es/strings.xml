@@ -142,7 +142,7 @@
     <string name="edit_no_changes">No se cambió nada.</string>
     <string name="edit_resumed">Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo.</string>
     <string name="edit_resumed_changed_form">Tus cambios anteriores sin guardar han vuelto. El formulario se actualizó desde entonces, así que revisa cada respuesta antes de guardar.</string>
-    <string name="edit_draft_unreadable">No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos.</string>
+    <string name="edit_draft_unreadable">No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos. Tus nuevos cambios no se guardan en este teléfono hasta que los guardes.</string>
     <string name="edit_deleted_with_draft">Este registro ya no está en el portal, o ya no puedes verlo. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d foto</item>
@@ -503,4 +503,11 @@
     <string name="collection_description_less">Mostrar menos</string>
     <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
     <string name="collection_download_continues_ios">Puedes salir de esta pantalla. Mantén GratisGIS abierto hasta que termine la descarga.</string>
+    <string name="photo_saving">Guardando la foto…</string>
+    <string name="draft_needs_download_title">Descargue esta colección para continuar</string>
+    <string name="draft_needs_download_body">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Descárguela de nuevo para continuar el borrador.</string>
+    <string name="draft_needs_download_offline">Este borrador se conserva, con sus respuestas, pero la colección ya no está en este teléfono. Conéctese a Internet y descárguela de nuevo para continuar.</string>
+    <string name="draft_needs_download_action">Descargar</string>
+    <string name="draft_layer_gone_title">No se puede abrir este borrador</string>
+    <string name="draft_layer_gone_body">Este borrador se conserva, con sus respuestas, pero su capa se quitó de la colección. Ya no se puede continuar aquí; descártelo cuando ya no lo necesite.</string>
 </resources>
