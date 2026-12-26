@@ -87,6 +87,10 @@ export async function tableParentClipFor(
  * Returns null geoLimit when the caller has no area restriction
  * (owner, admin, org, public, or a share without a polygon).
  */
+/** What a collector is told when they try to change a record in a form's own table. */
+export const FORM_TABLE_ADD_ONLY =
+  "This table takes new records only. Existing records can't be edited or deleted here.";
+
 export async function resolveV3LayerAccess(
   deps: { items: ItemsService; sharing: SharingService; features?: TableParentReader },
   user: AuthUser,
@@ -171,9 +175,12 @@ export async function resolveV3LayerAccess(
   } catch (err) {
     // An add (with its grant), or a read of the caller's own rows in that table.
     const canView = mode === 'read' || (opts.addOnly === true && opts.viaCollection !== undefined);
-    if (!(err instanceof NotFoundException) || !canView) throw err;
+    if (!(err instanceof NotFoundException)) throw err;
     const view = await deps.items.getFormTableForCollector?.(user, itemId);
     if (!view) throw err;
+    // An edit or delete on a form's own table is refused in words, not
+    // with the not-found that would read as "gone" to a field app.
+    if (!canView) throw new ForbiddenException(FORM_TABLE_ADD_ONLY);
     item = view as unknown as typeof item;
     viaCollectorView = true;
   }
