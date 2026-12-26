@@ -44,6 +44,7 @@
     <string name="video_no_space">Il n’y a pas assez d’espace libre sur ce téléphone pour enregistrer une vidéo. Libérez de l’espace et réessayez.</string>
     <string name="video_unavailable">La caméra n’est pas disponible pour la vidéo sur cet appareil.</string>
     <string name="video_save_failed">La vidéo n’a pas pu être enregistrée. Réessayez.</string>
+    <string name="video_not_added">La vidéo n’a pas pu être ajoutée. Filmez-la de nouveau.</string>
     <string name="video_not_added">La vidéo n’a pas pu être ajoutée. Veuillez la réenregistrer.</string>
     <string name="video_too_big">La vidéo dépasse la taille autorisée (%1$s) et n’a pas été conservée.</string>
     <string name="video_retake">Filmer à nouveau</string>
