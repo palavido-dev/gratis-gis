@@ -91,7 +91,7 @@ jobs:
     # Apple requires the iOS 27 SDK for uploads from April 2027 (#1951). The release job below stays on macos-latest
     # until these jobs have run clean on this image, then moves too.
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -124,6 +124,40 @@ jobs:
         working-directory: clients/ios
         run: xcodegen generate
 
+      # The packages (GRDB, MapLibre) come from github.com. On the Xcode 27 image that fetch once stalled for the whole
+      # test step with no test run at all (#2236). So fetch them here, in a step of their own: kept from an earlier run
+      # when project.yml (which pins exact versions) has not changed, otherwise fetched with a limit per try, a stuck
+      # fetch killed and its partial download cleared, and up to 3 tries. The builds below use this folder and never go
+      # back to the network (-disableAutomaticPackageResolution).
+      - name: Keep the Swift packages between runs
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/ios/project.yml') }}
+
+      - name: Fetch the Swift packages
+        timeout-minutes: 22
+        working-directory: clients/ios
+        run: |
+          packages="$RUNNER_TEMP/SourcePackages"
+          for attempt in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
+              -clonedSourcePackagesDirPath "$packages" &
+            fetch=$!
+            ( sleep 420; echo "The fetch took over 7 minutes; stopping it."; pkill -TERM -P "$fetch" 2>/dev/null; kill -TERM "$fetch" 2>/dev/null ) &
+            watchdog=$!
+            if wait "$fetch"; then
+              kill "$watchdog" 2>/dev/null || true
+              echo "Packages ready on try $attempt"
+              exit 0
+            fi
+            kill "$watchdog" 2>/dev/null || true
+            echo "Try $attempt of 3 failed or stalled; clearing the partial download"
+            rm -rf "$packages" "$HOME/Library/Caches/org.swift.swiftpm"
+          done
+          echo "::error::The Swift packages could not be fetched in 3 tries."
+          exit 1
+
       - name: Pick a simulator
         id: sim
         run: |
@@ -143,6 +177,8 @@ jobs:
           xcodebuild test \
             -project GratisField.xcodeproj \
             -scheme GratisField \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,name=$SIM_NAME" \
             -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
@@ -159,6 +195,8 @@ jobs:
             -project GratisField.xcodeproj \
             -scheme GratisField \
             -configuration Release \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -disableAutomaticPackageResolution \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/release-build.log" | tail -n 100
@@ -214,7 +252,9 @@ jobs:
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
     runs-on: xcode-27
-    timeout-minutes: 75
+    # Worst case of the steps: set up and simulator about 7, package fetch up to 22, UI tests up to 55, summaries and uploads
+    # about 15, publish up to 5. The limit leaves room for all of them, so the summary is always saved.
+    timeout-minutes: 110
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
@@ -256,6 +296,40 @@ jobs:
       - name: Generate the Xcode project
         working-directory: clients/ios
         run: xcodegen generate
+
+      # The packages (GRDB, MapLibre) come from github.com. On the Xcode 27 image that fetch once stalled for the whole
+      # test step with no test run at all (#2236). So fetch them here, in a step of their own: kept from an earlier run
+      # when project.yml (which pins exact versions) has not changed, otherwise fetched with a limit per try, a stuck
+      # fetch killed and its partial download cleared, and up to 3 tries. The builds below use this folder and never go
+      # back to the network (-disableAutomaticPackageResolution).
+      - name: Keep the Swift packages between runs
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/ios/project.yml') }}
+
+      - name: Fetch the Swift packages
+        timeout-minutes: 22
+        working-directory: clients/ios
+        run: |
+          packages="$RUNNER_TEMP/SourcePackages"
+          for attempt in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
+              -clonedSourcePackagesDirPath "$packages" &
+            fetch=$!
+            ( sleep 420; echo "The fetch took over 7 minutes; stopping it."; pkill -TERM -P "$fetch" 2>/dev/null; kill -TERM "$fetch" 2>/dev/null ) &
+            watchdog=$!
+            if wait "$fetch"; then
+              kill "$watchdog" 2>/dev/null || true
+              echo "Packages ready on try $attempt"
+              exit 0
+            fi
+            kill "$watchdog" 2>/dev/null || true
+            echo "Try $attempt of 3 failed or stalled; clearing the partial download"
+            rm -rf "$packages" "$HOME/Library/Caches/org.swift.swiftpm"
+          done
+          echo "::error::The Swift packages could not be fetched in 3 tries."
+          exit 1
 
       - name: Boot a simulator that trusts the fixture portal
         id: sim
@@ -344,6 +418,8 @@ jobs:
           xcodebuild test \
             -project GratisField.xcodeproj \
             -scheme GratisFieldUI \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
@@ -438,7 +514,11 @@ jobs:
 
       # A cloud thread cannot download Actions artifacts (the storage host is blocked for it), but it can read a
       # branch. Small JPEGs of every screenshot go to ci-screenshots/ios-ui/<pr-N or branch>/, replacing the last run's.
+      # Only a convenience for cloud threads: it must never decide whether the tests passed, and a slow push must not use
+      # up the job (#2236: it ran 8 minutes and failed).
       - name: Publish the screenshots to the ci-screenshots branch
+        continue-on-error: true
+        timeout-minutes: 5
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
