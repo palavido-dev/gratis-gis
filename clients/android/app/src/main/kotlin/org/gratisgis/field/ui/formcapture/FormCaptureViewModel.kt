@@ -959,6 +959,8 @@ class FormCaptureViewModel(
   }
 
   private fun finishLeave(onDone: () -> Unit) {
+    // Once: a discard or a submit that ended during a slow leave has closed the form already.
+    if (closed) return
     // Nothing more from this form: stop following the photo holder and
     // leave it clean for the next one.
     closed = true

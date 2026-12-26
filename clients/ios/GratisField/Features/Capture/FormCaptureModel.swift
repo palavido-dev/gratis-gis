@@ -65,7 +65,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// True once the record is in the queue.
     @Published private(set) var submitted = false
     /// Leaving was asked for and the draft could not be written: the screen stays and asks what to do.
-    @Published private(set) var leaveFailed = false
+    @Published private(set) var leaveAsk: LeaveAsk?
+    var leaveFailed: Bool { leaveAsk != nil }
+    /// What the leave alert asks: that the draft was not saved, or whether to leave without it.
+    enum LeaveAsk { case failed, confirm }
+    private var leaveInFlight = false
     /// The draft write is taking a while: say so, without closing.
     @Published private(set) var stillSaving = false
     /// Told when a new record has been queued, so the app can offer Undo for a few seconds.
@@ -596,6 +600,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// True when the screen may close. False leaves it open with `leaveFailed` set, so a failed write is never silent.
     func saveBeforeLeaving() async -> Bool {
         if setup.editing != nil || submitted || closed { return true }
+        // A second Back while the first still writes does nothing: the screen closes once.
+        if leaveInFlight { return false }
+        leaveInFlight = true
+        defer { leaveInFlight = false }
         chooseParent(nil)
         await waitForClips()
         sub?.cancel()
@@ -609,12 +617,17 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         slow.cancel()
         stillSaving = false
         if saved { message = nil; return true }
-        leaveFailed = true
+        leaveAsk = .failed
+        // Staying keeps the form: what is typed from here on is written as before.
+        watch()
         return false
     }
 
     /// "Stay" or "Try again" after a failed leave.
-    func clearLeaveFailed() { leaveFailed = false }
+    func clearLeaveFailed() { leaveAsk = nil }
+
+    /// "Leave without saving" was chosen: ask once more, in the same alert.
+    func askToLeaveWithoutSaving() { leaveAsk = .confirm }
 
     /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
     private func withParent(_ response: JSONObject) -> JSONObject {

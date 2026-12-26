@@ -17,11 +17,18 @@ struct FormCaptureScreen: View {
     @EnvironmentObject private var app: AppModel
     /// The Location question being placed on the map, while the sheet is open.
     @State private var pickingKey: String?
-    @State private var confirmingLeave = false
+    /// The screen closes once, however many paths (a second Back, a discard during a slow save) ask for it.
+    @State private var finished = false
 
     /// Back on a new record writes the draft first, and closes only when it is written.
     private func leaveTapped() {
-        Task { if await model.saveBeforeLeaving() { onDone() } }
+        Task { if await model.saveBeforeLeaving() { finish() } }
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        onDone()
     }
 
     var body: some View {
@@ -62,7 +69,7 @@ struct FormCaptureScreen: View {
                     submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
                     onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
                     onClose: { leaveTapped() },
-                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil,
+                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); finish() } } : nil,
                     // An edit is kept when the screen is left; Back asks, and a confirmed discard throws it away.
                     onDiscardEdit: model.setup.editing == nil ? nil : { model.discardEdit() },
                     voiceSession: voiceSession, onNextPoint: onNextPoint,
@@ -101,19 +108,20 @@ struct FormCaptureScreen: View {
                              choice: ask.choice, currentLabel: nil,
                              onPick: { model.chooseParent($0) }, onKeepCurrent: { model.chooseParent(nil) }, onCancel: { model.chooseParent(nil) })
         }
-        // The draft could not be written when the person left: nothing is closed, and they choose.
-        .alert(String(localized: "draft_save_failed_title"), isPresented: Binding(get: { model.leaveFailed && !confirmingLeave }, set: { _ in })) {
-            Button(String(localized: "draft_save_retry")) { model.clearLeaveFailed(); leaveTapped() }
-            Button(String(localized: "draft_save_leave"), role: .destructive) { confirmingLeave = true }
-            Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
+        // The draft could not be written when the person left: nothing is closed, and they choose. One alert, whose
+        // content switches to the confirmation, so a second alert is never asked for while the first goes away.
+        .alert(String(localized: model.leaveAsk == .confirm ? "draft_save_leave_confirm_title" : "draft_save_failed_title"),
+               isPresented: Binding(get: { model.leaveAsk != nil }, set: { _ in })) {
+            if model.leaveAsk == .confirm {
+                Button(String(localized: "draft_save_leave"), role: .destructive) { model.clearLeaveFailed(); finish() }
+                Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
+            } else {
+                Button(String(localized: "draft_save_retry")) { model.clearLeaveFailed(); leaveTapped() }
+                Button(String(localized: "draft_save_leave"), role: .destructive) { model.askToLeaveWithoutSaving() }
+                Button(String(localized: "draft_save_stay"), role: .cancel) { model.clearLeaveFailed() }
+            }
         } message: {
-            Text(String(localized: "draft_save_failed_body"))
-        }
-        .alert(String(localized: "draft_save_leave_confirm_title"), isPresented: $confirmingLeave) {
-            Button(String(localized: "draft_save_leave"), role: .destructive) { confirmingLeave = false; model.clearLeaveFailed(); onDone() }
-            Button(String(localized: "draft_save_stay"), role: .cancel) { confirmingLeave = false }
-        } message: {
-            Text(String(localized: "draft_save_leave_confirm_body"))
+            Text(String(localized: model.leaveAsk == .confirm ? "draft_save_leave_confirm_body" : "draft_save_failed_body"))
         }
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }

@@ -13975,31 +13975,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This phone could not save the form. Try again, or stay and keep working. If you leave now, what you typed since the last save is lost."
+            "value": "This phone could not save the form. Try again, or stay and keep working. If you leave now, answers, photos and recordings added since the last save may be lost."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce téléphone n’a pas pu enregistrer le formulaire. Réessayez, ou restez et continuez à travailler. Si vous quittez maintenant, ce que vous avez saisi depuis le dernier enregistrement est perdu."
+            "value": "Ce téléphone n’a pas pu enregistrer le formulaire. Réessayez, ou restez et continuez à travailler. Si vous quittez maintenant, les réponses, photos et enregistrements ajoutés depuis le dernier enregistrement peuvent être perdus."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este teléfono no pudo guardar el formulario. Inténtelo de nuevo, o quédese y siga trabajando. Si sale ahora, se pierde lo que escribió desde el último guardado."
+            "value": "Este teléfono no pudo guardar el formulario. Inténtelo de nuevo, o quédese y siga trabajando. Si sale ahora, las respuestas, fotos y grabaciones añadidas desde el último guardado pueden perderse."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Telefon konnte das Formular nicht speichern. Versuchen Sie es erneut, oder bleiben Sie und arbeiten Sie weiter. Wenn Sie jetzt gehen, geht verloren, was Sie seit dem letzten Speichern eingegeben haben."
+            "value": "Dieses Telefon konnte das Formular nicht speichern. Versuchen Sie es erneut, oder bleiben Sie und arbeiten Sie weiter. Wenn Sie jetzt gehen, können Antworten, Fotos und Aufnahmen verloren gehen, die seit dem letzten Speichern hinzugekommen sind."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este telefone não conseguiu salvar o formulário. Tente novamente, ou fique e continue trabalhando. Se sair agora, o que você digitou desde o último salvamento será perdido."
+            "value": "Este telefone não conseguiu salvar o formulário. Tente novamente, ou fique e continue trabalhando. Se sair agora, respostas, fotos e gravações adicionadas desde o último salvamento podem ser perdidas."
           }
         }
       }
@@ -14080,31 +14080,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What you typed since the last save is lost. This cannot be undone."
+            "value": "Answers, photos and recordings added since the last save may be lost."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce que vous avez saisi depuis le dernier enregistrement est perdu. Cette action est irréversible."
+            "value": "Les réponses, photos et enregistrements ajoutés depuis le dernier enregistrement peuvent être perdus."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se pierde lo que escribió desde el último guardado. No se puede deshacer."
+            "value": "Las respuestas, fotos y grabaciones añadidas desde el último guardado pueden perderse."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was Sie seit dem letzten Speichern eingegeben haben, geht verloren. Das lässt sich nicht rückgängig machen."
+            "value": "Antworten, Fotos und Aufnahmen, die seit dem letzten Speichern hinzugekommen sind, können verloren gehen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que você digitou desde o último salvamento será perdido. Isso não pode ser desfeito."
+            "value": "Respostas, fotos e gravações adicionadas desde o último salvamento podem ser perdidas."
           }
         }
       }
