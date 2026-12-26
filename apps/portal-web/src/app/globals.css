@@ -146,15 +146,16 @@
     --surface-2-ink: 216 28% 12%;
     --muted: 215 10% 32%;           /* #49505a, ~7.5:1 on surface-0 */
     --muted-ink: 216 28% 12%;
-    --accent: 177 82% 24%;          /* brand teal #0b6e69; white ink 6.1:1 */
+    --accent: 177 82% 22%;          /* brand teal; white ink 6:1 or better */
     --accent-ink: 0 0% 100%;
-    --success: 158 52% 26%;
-    --warn: 32 78% 32%;
+    --success: 158 52% 24%;
+    --warn: 30 78% 28%;
     --danger: 355 64% 38%;
     --danger-ink: 0 0% 100%;
     --info: 201 68% 30%;
     --focus-ring: 177 82% 24%;
     --border: 214 12% 82%;
+    --field-border: 214 12% 55%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
     --radius: 0.5rem;
     --brand-chart: 177 82% 24%;     /* brand teal, #0b6e69 */
     --brand-contour: 28 42% 38%;    /* topographic umber */
@@ -177,11 +178,12 @@
     --accent-ink: 216 20% 10%;
     --success: 156 38% 62%;
     --warn: 36 74% 64%;
-    --danger: 356 62% 72%;
+    --danger: 356 62% 75%;
     --danger-ink: 216 20% 10%;     /* dark ink on solid red buttons */
     --info: 201 64% 68%;
     --focus-ring: 175 49% 66%;
     --border: 216 8% 22%;
+    --field-border: 216 8% 44%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
     --brand-chart: 175 49% 66%;     /* brand teal on dark, #7fd3cc */
     --brand-contour: 32 40% 70%;
     --brand-index: 214 18% 80%;
@@ -222,10 +224,11 @@
     --surface-2-ink: 0 0% 0%;
     --muted: 240 3% 40%;            /* 5.7:1 on white, 4.7:1 on surface-2 */
     --muted-ink: 0 0% 0%;
-    --accent: 175 84% 24%;          /* 4.6:1 on surface-2 */
+    --accent: 175 84% 21%;          /* 4.6:1 on surface-2 */
     --accent-ink: 0 0% 100%;
     --focus-ring: 175 84% 24%;
     --border: 240 3% 78%;           /* #c6c6c8 */
+    --field-border: 240 3% 52%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
   }
 
   .dark.field-theme {
@@ -237,10 +240,11 @@
     --surface-2-ink: 0 0% 100%;
     --muted: 240 4% 60%;            /* #8e8e93-ish, 5.8:1 on #1c1c1e */
     --muted-ink: 0 0% 100%;
-    --accent: 173 80% 40%;          /* #14b8a6 */
+    --accent: 173 80% 43%;          /* #14b8a6 */
     --accent-ink: 0 0% 0%;
     --focus-ring: 173 80% 40%;
     --border: 240 2% 23%;           /* #38383a */
+    --field-border: 240 2% 48%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
   }
 
   .field-theme body {
@@ -763,4 +767,16 @@
 }
 .recharts-cartesian-grid line {
   stroke: hsl(var(--border));
+}
+
+/* Text fields, selects and text areas draw their edge with the page's soft divider colour (border-border),
+   which is only about 1.5:1 against the surface. The edge is what tells a person where the field is, so
+   while it is not focused it takes the darker field edge (3:1). Focus keeps its own accent edge, and a
+   disabled field is exempt. Unlayered on purpose: it must win over the utility classes. (#1550) */
+:is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+    select,
+    textarea
+  ).border-border:not(:focus, :focus-visible, :disabled) {
+  border-color: hsl(var(--field-border));
 }

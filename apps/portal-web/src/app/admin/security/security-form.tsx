@@ -250,7 +250,7 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
             <button
               type="button"
               disabled={offlineSaving}
-              className="rounded-md bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-60"
+              className="rounded-md bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-60"
               onClick={() => void saveOffline()}
             >
               {offlineSaving ? t('adminSecurity.offlineSaving') : t('adminSecurity.offlineSave')}

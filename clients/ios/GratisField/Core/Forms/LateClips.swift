@@ -8,23 +8,6 @@ import Foundation
 /// reopened meanwhile, the open form takes the clip itself (`OpenRecords`), never the stored draft behind it, where the
 /// open form's next save would overwrite it.
 enum LateClips {
-    /// How many entries each repeating group on `path` held in `response` right now. Empty for a question outside any entry.
-    static func entryCounts(_ response: JSONObject, path: String) -> [String: Int] {
-        guard let steps = ResponsePath.parse(path) else { return [:] }
-        var out: [String: Int] = [:]
-        var prefix = ""
-        for step in steps {
-            if let index = step.index {
-                let group = prefix + step.id
-                out[group] = ResponsePath.entryCount(response, group)
-                prefix = "\(group)[\(index)]."
-            } else {
-                prefix += step.id
-            }
-        }
-        return out
-    }
-
     /// The id of the entry on each group of `path` in `ids`, by group path: what a recording remembers of where it began.
     static func entryKeys(_ ids: [String: [String]], path: String) -> [String: String] {
         guard let steps = ResponsePath.parse(path) else { return [:] }
@@ -54,10 +37,10 @@ enum LateClips {
     /// entry cannot be told from another one, so nothing is guessed: `unproven`, and the file stays. When the ids are there
     /// and the entry's is not, the entry was removed: `gone`. A question inside an entry whose recording has no ids is `unproven`
     /// too: no recording lacks ids, and a position proves nothing.
-    static func place(_ answers: JSONObject, storedIds: [String: [String]], path: String, counts: [String: Int],
+    static func place(_ answers: JSONObject, storedIds: [String: [String]], path: String,
                       entryKeys: [String: String], blobId: String) -> ClipResult {
         if !path.contains("[") {
-            return withClip(answers, path: path, counts: counts, blobId: blobId).map { .put($0) } ?? .gone
+            return withClip(answers, path: path, blobId: blobId).map { .put($0) } ?? .gone
         }
         if entryKeys.isEmpty { return .unproven }
         switch resolve(answers, storedIds: storedIds, path: path, entryKeys: entryKeys) {
@@ -75,13 +58,13 @@ enum LateClips {
     /// lineage token) can say its entry was removed. No ids, or ids of another family (an older draft, or one stored by
     /// another opening), prove nothing: `unproven`, and the file stays.
     static func placeStored(_ answers: JSONObject, storedIds: [String: [String]], storedLineage: String?, lineage: String?, path: String,
-                            counts: [String: Int], entryKeys: [String: String], blobId: String) -> ClipResult {
+                            entryKeys: [String: String], blobId: String) -> ClipResult {
         if !path.contains("[") {
-            return place(answers, storedIds: storedIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
+            return place(answers, storedIds: storedIds, path: path, entryKeys: entryKeys, blobId: blobId)
         }
         if entryKeys.isEmpty { return .unproven }
         guard let lineage, lineage == storedLineage else { return .unproven }
-        return place(answers, storedIds: storedIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
+        return place(answers, storedIds: storedIds, path: path, entryKeys: entryKeys, blobId: blobId)
     }
 
     /// Where a clip goes in the form that is open now. When this form's ids are of the recording's own family (the same
@@ -90,10 +73,10 @@ enum LateClips {
     /// neither does its position (a middle opening may have swapped an entry and sent the record, leaving no trace): the
     /// clip is not placed, the file stays and the person is told (`unproven`). So is a question inside an entry whose recording
     /// has no ids.
-    static func placeInOpen(_ snap: FormSnapshot, path: String, counts: [String: Int], entryKeys: [String: String], lineage: String?,
+    static func placeInOpen(_ snap: FormSnapshot, path: String, entryKeys: [String: String], lineage: String?,
                             blobId: String) -> ClipResult {
         if !path.contains("[") || (!entryKeys.isEmpty && lineage != nil && lineage == snap.entryLineage) {
-            return place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
+            return place(snap.response, storedIds: snap.entryIds, path: path, entryKeys: entryKeys, blobId: blobId)
         }
         return .unproven
     }
@@ -128,11 +111,9 @@ enum LateClips {
         return .at(now)
     }
 
-    /// `answers` with `blobId` added to the question's answer, or nil when it must not go in: a question inside an entry
-    /// of a repeating group only when every group on its path still has the number of entries it had when the recording
-    /// started (an index alone can point at another entry once one was removed).
-    static func withClip(_ answers: JSONObject, path: String, counts: [String: Int], blobId: String) -> JSONObject? {
-        for (group, count) in counts where ResponsePath.entryCount(answers, group) != count { return nil }
+    /// `answers` with `blobId` added to the question's answer, or nil when the path leads nowhere. Only for a question
+    /// outside any entry: inside one, the entry is found by its id.
+    static func withClip(_ answers: JSONObject, path: String, blobId: String) -> JSONObject? {
         let have = AnswerCodec.toBlobIds(ResponsePath.get(answers, path))
         if have.contains(blobId) { return answers }
         let next = ResponsePath.set(answers, path, AnswerCodec.fromBlobIds(have + [blobId]))

@@ -222,34 +222,15 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
     }
 
     /**
-     * [answers] with [blobId] added to the question's answer, or null when it must not go in: a question inside an
-     * entry of a repeating group only when every group on its path still has the number of entries it had when the
-     * recording started (an index alone can point at another entry once one was removed).
+     * [answers] with [blobId] added to the question's answer, or null when the path leads nowhere. Only for a question
+     * outside any entry: inside one, the entry is found by its id.
      */
     internal fun withClip(answers: JsonObject, target: PhotoTarget, blobId: String): JsonObject? {
-      for ((group, count) in target.entryCounts) if (ResponsePath.entryCount(answers, group) != count) return null
       val have = AnswerCodec.toBlobIds(ResponsePath.get(answers, target.questionKey))
       if (blobId in have) return answers
       val next = ResponsePath.set(answers, target.questionKey, AnswerCodec.fromBlobIds(have + blobId))
       // A path that leads nowhere changes nothing: then the clip has not been put anywhere.
       return next.takeIf { blobId in AnswerCodec.toBlobIds(ResponsePath.get(it, target.questionKey)) }
-    }
-
-    /** How many entries each repeating group on [path] holds in [response] right now. Empty for a question outside any entry. */
-    fun entryCountsOn(response: JsonObject, path: String): Map<String, Int> {
-      val steps = ResponsePath.parse(path) ?: return emptyMap()
-      val out = LinkedHashMap<String, Int>()
-      var prefix = ""
-      for (step in steps) {
-        if (step.index != null) {
-          val group = prefix + step.id
-          out[group] = ResponsePath.entryCount(response, group)
-          prefix = "$group[${step.index}]."
-        } else {
-          prefix += step.id
-        }
-      }
-      return out
     }
   }
 }

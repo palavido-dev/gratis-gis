@@ -121,12 +121,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// The same, for a form that is still loading: it is waited for (a few seconds at most).
-    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:],
+    func takeLateClipWhenReady(path: String, blobId: String, facts: BlobFacts?, entryKeys: [String: String] = [:],
                                lineage: String? = nil) async -> LateTake {
         var waited = 0
         while isOpen, !controller.ready, waited < 200 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
         if isOpen, !controller.ready { return .notReady }
-        switch offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys, lineage: lineage) {
+        switch offerLateClip(path: path, blobId: blobId, facts: facts, entryKeys: entryKeys, lineage: lineage) {
         case .taken: return .taken
         // The entry cannot be told apart from another one: nothing is decided, the file stays.
         case .unproven: return isOpen ? .notReady : .closed
@@ -150,17 +150,17 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// A recording of this record that finished while the form was reopened: it goes into the open form, never the stored
     /// draft behind it, where this form's next save would overwrite it. False when the form is closed or the entry the
     /// clip was recorded for is no longer the same one.
-    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String] = [:],
+    func takeLateClip(path: String, blobId: String, facts: BlobFacts?, entryKeys: [String: String] = [:],
                       lineage: String? = nil) -> Bool {
-        offerLateClip(path: path, blobId: blobId, facts: facts, counts: counts, entryKeys: entryKeys, lineage: lineage) == .taken
+        offerLateClip(path: path, blobId: blobId, facts: facts, entryKeys: entryKeys, lineage: lineage) == .taken
     }
 
-    private func offerLateClip(path: String, blobId: String, facts: BlobFacts?, counts: [String: Int], entryKeys: [String: String],
+    private func offerLateClip(path: String, blobId: String, facts: BlobFacts?, entryKeys: [String: String],
                                lineage: String?) -> Offer {
         guard isOpen, controller.ready else { return .refused }
         let snap = controller.snapshot
         // The open form knows its entries' ids, so the entry is found wherever it is now.
-        switch LateClips.placeInOpen(snap, path: path, counts: counts, entryKeys: entryKeys, lineage: lineage, blobId: blobId) {
+        switch LateClips.placeInOpen(snap, path: path, entryKeys: entryKeys, lineage: lineage, blobId: blobId) {
         case .gone: return .refused
         case .unproven: return .unproven
         case .put(let placed):

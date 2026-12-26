@@ -1154,7 +1154,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 type="button"
                 onClick={() => void create()}
                 disabled={busy || !plan}
-                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 {t('mapBook.createBook')}
@@ -1174,7 +1174,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     }
                   })();
                 }}
-                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {t('mapBook.next')}
@@ -1516,7 +1516,7 @@ function JobPanel(props: {
           <button
             type="button"
             onClick={props.onDownload}
-            className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white"
+            className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-accent-foreground"
           >
             <Download className="h-4 w-4" />
             {t('mapBook.download')}

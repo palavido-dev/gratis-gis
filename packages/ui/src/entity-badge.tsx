@@ -31,20 +31,21 @@ interface Props {
   className?: string;
 }
 
-// Curated palette. Each entry is [background, foreground]. Backgrounds
-// sit around 500-level tailwind saturation so white text reads cleanly
-// regardless of which one is picked.
-const PALETTE: Array<[string, string]> = [
-  ['#0ea5e9', '#ffffff'], // sky
-  ['#6366f1', '#ffffff'], // indigo
-  ['#a855f7', '#ffffff'], // purple
-  ['#ec4899', '#ffffff'], // pink
-  ['#ef4444', '#ffffff'], // red
-  ['#f97316', '#ffffff'], // orange
+// Curated palette. Each entry is [background, foreground]. Every pair keeps
+// at least 4.5:1 contrast for the small initials (WCAG AA, #1550): the 500
+// level backgrounds measured 2.5 to 3.9 against white, so those are the
+// same hues one step deeper.
+export const ENTITY_BADGE_PALETTE: Array<[string, string]> = [
+  ['#0b7eb2', '#ffffff'], // sky
+  ['#6164f1', '#ffffff'], // indigo
+  ['#9f44f6', '#ffffff'], // purple
+  ['#e2177b', '#ffffff'], // pink
+  ['#eb1515', '#ffffff'], // red
+  ['#c55405', '#ffffff'], // orange
   ['#f59e0b', '#111827'], // amber (dark text for contrast)
-  ['#10b981', '#ffffff'], // emerald
-  ['#14b8a6', '#ffffff'], // teal
-  ['#0891b2', '#ffffff'], // cyan
+  ['#0c855d', '#ffffff'], // emerald
+  ['#0f8578', '#ffffff'], // teal
+  ['#07819e', '#ffffff'], // cyan
   ['#64748b', '#ffffff'], // slate
 ];
 
@@ -102,7 +103,7 @@ export function EntityBadge({
     );
   }
 
-  const [bg, fg] = PALETTE[hashIndex(seed, PALETTE.length)]!;
+  const [bg, fg] = ENTITY_BADGE_PALETTE[hashIndex(seed, ENTITY_BADGE_PALETTE.length)]!;
   const style: CSSProperties = { backgroundColor: bg, color: fg };
 
   return (

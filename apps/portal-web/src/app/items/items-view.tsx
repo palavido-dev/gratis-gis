@@ -1368,7 +1368,7 @@ function BulkActionBar({
     <div className="sticky top-0 z-10 mb-3 flex items-center justify-between gap-3 rounded-md border border-accent/30 bg-accent/5 px-3 py-2 shadow-xs">
       <div className="flex items-center gap-3 text-sm">
         <span className="inline-flex items-center gap-1.5 font-medium text-accent">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-accent text-2xs font-semibold text-white">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-accent text-2xs font-semibold text-accent-foreground">
             {count}
           </span>
           {t('items.selected')}
@@ -1388,7 +1388,7 @@ function BulkActionBar({
             type="button"
             onClick={onAddToTargetFolder}
             disabled={!!targetFolderSaving}
-            className="inline-flex items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <FolderPlus className="h-3.5 w-3.5" />
             {targetFolderSaving
@@ -1426,7 +1426,7 @@ function BulkActionBar({
             <button
               type="button"
               onClick={onReassign}
-              className="inline-flex items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-accent/90"
+              className="inline-flex items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground hover:bg-accent/90"
             >
               <UserRound className="h-3.5 w-3.5" />
               {t('items.reassignOwner')}
@@ -1598,7 +1598,7 @@ function BulkShareDialog({
                 onClick={() => setMode(opt.key)}
                 className={`rounded px-2 py-1 text-xs ${
                   mode === opt.key
-                    ? 'bg-accent text-white'
+                    ? 'bg-accent text-accent-foreground'
                     : 'text-muted hover:bg-surface-2 hover:text-ink-1'
                 }`}
               >
@@ -1774,7 +1774,7 @@ function BulkShareDialog({
               }
             }}
             disabled={saving || (mode === 'principal' && !picked)}
-            className="h-9 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-9 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? (
               <span className="inline-flex items-center gap-1.5">

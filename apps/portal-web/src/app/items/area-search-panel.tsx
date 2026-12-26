@@ -258,7 +258,7 @@ export function AreaSearchPanel({
             type="button"
             onClick={handleApply}
             disabled={busy}
-            className="inline-flex h-7 items-center rounded-md border border-accent bg-accent px-2.5 text-xs font-medium text-white hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-7 items-center rounded-md border border-accent bg-accent px-2.5 text-xs font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {busy ? t('areaSearch.searching') : t('areaSearch.refreshNow')}
           </button>

@@ -327,7 +327,7 @@ export function ScriptPanel({
                       ? 'Add some code first'
                       : 'Run this script now'
                 }
-                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground disabled:opacity-50"
               >
                 {starting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

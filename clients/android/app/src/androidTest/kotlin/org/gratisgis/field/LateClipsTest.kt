@@ -51,9 +51,9 @@ class LateClipsTest {
   }
 
   private fun target(
-    globalId: String, question: String = "voice", counts: Map<String, Int> = emptyMap(), keys: Map<String, String> = emptyMap(),
+    globalId: String, question: String = "voice", keys: Map<String, String> = emptyMap(),
     lineage: String? = if (keys.isEmpty()) null else "L",
-  ) = PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryCounts = counts, entryKeys = keys, entryLineage = lineage)
+  ) = PhotoTarget(ids.COLLECTION, ids.DATA_LAYER, "points", globalId, question, entryKeys = keys, entryLineage = lineage)
 
   private fun clip(target: PhotoTarget, owner: AccountScope = me): BlobEntity = runBlocking(Dispatchers.IO) {
     MediaSaver(app.blobStore).saveBytes(target, owner, byteArrayOf(1, 2, 3), "m4a", "audio/mp4", "clip.m4a")
@@ -126,13 +126,11 @@ class LateClipsTest {
   fun aClipInAnEntryWithoutIdsIsNeverPlacedByPositionAndTheDraftIsUnchanged() = runBlocking(Dispatchers.IO) {
     val response = """{"visits":[{"note":"a"},{"note":"b"}]}"""
     app.db.drafts().upsert(draft("rec-4", response))
-    // A recording made without ids cannot say which entry it began in, whatever the count: the file is kept.
-    for (count in listOf(3, 2)) {
-      val t = target("rec-4", "visits[1].voice", counts = mapOf("visits" to count))
-      val row = clip(t)
-      assertFalse(late.add(t, row.id))
-      assertNotNull("the file is kept", app.db.blobs().get(row.id))
-    }
+    // A recording made without ids cannot say which entry it began in: the file is kept.
+    val t = target("rec-4", "visits[1].voice")
+    val row = clip(t)
+    assertFalse(late.add(t, row.id))
+    assertNotNull("the file is kept", app.db.blobs().get(row.id))
     assertEquals("the draft is unchanged", response, app.db.drafts().get("rec-4")?.responseJson)
   }
 
@@ -191,7 +189,7 @@ class LateClipsTest {
   fun aClipForAnEntryGoesIntoItsStoredDraftByIdWhereverTheEntryIsNow() = runBlocking(Dispatchers.IO) {
     // Entry "b" is the first one now: the entry before it was removed and another added since the recording began.
     app.db.drafts().upsert(draft("rec-5", """{"visits":[{"note":"two"},{"note":"new"}],"_entryIds":{"visits":["b","n"]},"_entryIdsLineage":"L"}"""))
-    val t = target("rec-5", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val t = target("rec-5", "visits[1].voice", keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertTrue(late.add(t, row.id))
     val saved = Json.parseToJsonElement(checkNotNull(app.db.drafts().get("rec-5")).responseJson).jsonObject
@@ -204,7 +202,7 @@ class LateClipsTest {
   @Test
   fun aClipForAnEntryRemovedFromItsStoredDraftIsRemoved() = runBlocking(Dispatchers.IO) {
     app.db.drafts().upsert(draft("rec-6", """{"visits":[{"note":"a"},{"note":"new"}],"_entryIds":{"visits":["a","n"]},"_entryIdsLineage":"L"}"""))
-    val t = target("rec-6", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val t = target("rec-6", "visits[1].voice", keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertFalse(late.add(t, row.id))
     assertNull("its entry is gone, so the file is too", app.db.blobs().get(row.id))
@@ -214,7 +212,7 @@ class LateClipsTest {
   fun aClipForAnEntryOfADraftSavedWithoutIdsKeepsTheFileAndTheDraft() = runBlocking(Dispatchers.IO) {
     val text = """{"visits":[{"note":"a"},{"note":"b"}]}"""
     app.db.drafts().upsert(draft("rec-7", text))
-    val t = target("rec-7", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val t = target("rec-7", "visits[1].voice", keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertFalse(late.add(t, row.id))
     assertNotNull("the entry cannot be proven, so the file stays", app.db.blobs().get(row.id))
@@ -228,7 +226,7 @@ class LateClipsTest {
     EditDrafts.keep(app.db, key, EditDrafts.Draft(
       """{"answers":{"visits":[{"note":"two"},{"note":"new"}]},"entryIds":{"visits":["b","n"]},"entryIdsLineage":"L","photos":{},"attachments":[]}""", "base", JsonObject(emptyMap())))
     EditDrafts.settle()
-    val t = target("feat-10", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val t = target("feat-10", "visits[1].voice", keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertTrue(late.add(t, row.id))
     val kept = (EditDrafts.find(app.db, key) as EditDrafts.Found.Readable).draft
@@ -240,7 +238,7 @@ class LateClipsTest {
     val olderText = """{"answers":{"visits":[{"note":"a"},{"note":"b"}]},"photos":{},"attachments":[]}"""
     EditDrafts.keep(app.db, olderKey, EditDrafts.Draft(olderText, "base", JsonObject(emptyMap())))
     EditDrafts.settle()
-    val t2 = target("feat-11", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val t2 = target("feat-11", "visits[1].voice", keys = mapOf("visits" to "b"))
     val row2 = clip(t2)
     assertFalse(late.add(t2, row2.id))
     assertNotNull(app.db.blobs().get(row2.id))
@@ -252,7 +250,7 @@ class LateClipsTest {
     // The recording began under family "L"; the draft holds the ids another opening made ("OTHER"), and "b" is not among them.
     val text = """{"visits":[{"note":"a"},{"note":"b"}],"_entryIds":{"visits":["y1","y2"]},"_entryIdsLineage":"OTHER"}"""
     app.db.drafts().upsert(draft("rec-8", text))
-    val t = target("rec-8", "visits[1].voice", counts = mapOf("visits" to 2), keys = mapOf("visits" to "b"))
+    val t = target("rec-8", "visits[1].voice", keys = mapOf("visits" to "b"))
     val row = clip(t)
     assertFalse(late.add(t, row.id))
     assertNotNull("its entry may well be there: the file is kept", app.db.blobs().get(row.id))
