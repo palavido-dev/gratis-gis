@@ -320,9 +320,9 @@ export class DataLayerFeaturesService {
    */
   mapRulesFor(itemId: string, layerId: string): Promise<MapRules> {
     return cachedMapRules(itemId, layerId, async () => {
-      const limit = 20;
+      const limit = 200;
       const rows = await this.prisma.$queryRaw<Array<{ data: unknown }>>(
-        Prisma.sql`SELECT data_json AS data FROM item WHERE type = 'form' AND deleted_at IS NULL AND data_json @> ${JSON.stringify({ linkedLayerId: itemId })}::jsonb LIMIT ${limit + 1}`,
+        Prisma.sql`SELECT data_json AS data FROM item WHERE type = 'form' AND deleted_at IS NULL AND data_json @> ${JSON.stringify({ linkedLayerId: itemId })}::jsonb ORDER BY id LIMIT ${limit + 1}`,
       );
       if (rows.length > limit) {
         this.log.warn(`More than ${limit} forms are linked to data_layer:${itemId}; map answers of the rest are not cleaned.`);
