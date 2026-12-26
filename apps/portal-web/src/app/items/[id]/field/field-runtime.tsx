@@ -56,6 +56,7 @@ import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rule
 import { deviceRulesOf, liveFill, pickListNamesFor, ruleListKey, runDeviceRules } from '@/lib/device-rules';
 import type { RuleSource } from '@gratis-gis/shared-types';
 import { cachedRuleTimeZone, loadRuleSources, ruleTimeZoneFor } from '@/lib/device-rule-sources';
+import { resolveQuestionPickList } from '@/lib/pick-list-choices';
 import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
 import { ParentChoiceDialog } from './parent-choice-dialog';
 import {
@@ -3696,26 +3697,7 @@ function resolvePickListChoices(
     if (q.type === 'group') {
       return { ...q, children: q.children.map(resolveQuestion) };
     }
-    if (
-      q.type === 'select-one' ||
-      q.type === 'select-many' ||
-      q.type === 'ranking'
-    ) {
-      const pickListId = (q as { pickListId?: string }).pickListId;
-      if (!pickListId) return q;
-      // Don't clobber inline choices when they're already populated.
-      // The designer may have authored choices and ALSO referenced a
-      // pick list; the more-specific inline list wins.
-      if (q.choices && q.choices.length > 0) return q;
-      const list = pickLists[pickListId];
-      if (!list) return q;
-      const choices = list.entries.map((e) => ({
-        value: e.code,
-        label: e.label,
-      }));
-      return { ...q, choices };
-    }
-    return q;
+    return resolveQuestionPickList(q, pickLists);
   }
   return {
     ...form,
