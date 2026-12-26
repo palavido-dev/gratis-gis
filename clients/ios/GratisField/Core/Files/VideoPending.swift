@@ -103,9 +103,9 @@ enum VideoPending {
     /// recording that cannot be played (cut off while it was written) is deleted, and a note whose recording is gone. A
     /// playable clip is never deleted for its age: it stays until it is delivered. A clip of an account that is not the
     /// one signed in stays for a later launch.
-    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment) async {
+    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment, in pending: URL? = nil) async {
         let fm = FileManager.default
-        guard let dir = try? folder(), let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        guard let dir = pending ?? (try? folder()), let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
         for original in files where original.pathExtension == "mov" {
             let playable = (try? await AVURLAsset(url: original).load(.isPlayable)) ?? false
             guard playable else { discard(original); continue }

@@ -158,4 +158,101 @@ final class VideoQuestionTests: XCTestCase {
         XCTAssertTrue(VideoLimits.fileName(at: Date(timeIntervalSince1970: 0), suffix: "ab12", ext: "mov").hasSuffix("-ab12.mov"))
         XCTAssertTrue(VideoLimits.fileName(at: Date(timeIntervalSince1970: 0), suffix: "ab12").hasSuffix("-ab12.mp4"))
     }
+
+    // MARK: launch recovery
+
+    /// A small real movie (a second of a plain colour, H.264), made without a camera.
+    private func makeMovie(at url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for frame in 0..<15 {
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32ARGB, nil, &buffer)
+            let pixels = try XCTUnwrap(buffer)
+            CVPixelBufferLockBaseAddress(pixels, [])
+            if let base = CVPixelBufferGetBaseAddress(pixels) { memset(base, Int32(frame * 10), CVPixelBufferGetDataSize(pixels)) }
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 5_000_000) }
+            XCTAssertTrue(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame), timescale: 15)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+    }
+
+    @MainActor
+    func testALeftOverRecordingIsDeliveredOnceAndAnUnplayableOneIsRemoved() async throws {
+        let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+        let db = try FieldDatabase()
+        try await db.saveDraft(DraftRecord(id: "g1", collectionId: "c", formId: "f", layerKey: "pts", dataLayerId: "dl", responseJson: #"{"name":"a"}"#,
+                                           updatedAt: "2026-12-25T10:00:00Z", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("recover-" + UUID().uuidString, isDirectory: true)
+        let pending = root.appendingPathComponent("pending", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = BlobStore(supportDir: root, db: db)
+        func note(_ key: String) -> VideoPending.Sidecar {
+            VideoPending.Sidecar(questionKey: key, path: "clip", entryKeys: [:], lineage: nil, started: Date(timeIntervalSince1970: 1_700_000_000), maxBytes: nil,
+                                 userId: scope.userId, portal: scope.portal, collectionId: "c", dataLayerId: "dl", layerKey: "pts", featureId: "g1")
+        }
+        let good = pending.appendingPathComponent("rec-good.mov")
+        try await makeMovie(at: good)
+        VideoPending.write(note("clip"), for: good)
+        // A recording cut off while it was written cannot be played.
+        let cut = pending.appendingPathComponent("rec-cut.mov")
+        try Data(repeating: 7, count: 2000).write(to: cut)
+        VideoPending.write(note("clip"), for: cut)
+        // A note whose recording is gone.
+        let stray = pending.appendingPathComponent("rec-gone.mov")
+        VideoPending.write(note("clip"), for: stray)
+        var notices: [String] = []
+        var environment = PhotoSupport.Environment()
+        environment.currentScope = { scope }
+        environment.notify = { notices.append($0) }
+
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
+
+        let stored = try await db.draft(id: "g1")
+        let json = JSONValue.parse(stored?.responseJson ?? "")?.objectValue ?? [:]
+        let ids = AnswerCodec.toBlobIds(json["clip"])
+        XCTAssertEqual(ids.count, 1, "the clip is in its record once")
+        XCTAssertEqual(json["name"], .string("a"))
+        let row = try await db.blob(id: try XCTUnwrap(ids.first))
+        XCTAssertTrue(["video/mp4", "video/quicktime"].contains(row?.mimeType ?? ""))
+        XCTAssertEqual(row?.fieldKey, "clip")
+        XCTAssertGreaterThan(row?.sizeBytes ?? 0, 0)
+        XCTAssertTrue(notices.isEmpty)
+        let left = (try? FileManager.default.contentsOfDirectory(atPath: pending.path)) ?? []
+        XCTAssertEqual(left, [], "the delivered clip, the cut-off one and the stray note are all gone")
+
+        // A second launch finds nothing to do and adds nothing.
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
+        let again = JSONValue.parse(try await db.draft(id: "g1")?.responseJson ?? "")?.objectValue ?? [:]
+        XCTAssertEqual(AnswerCodec.toBlobIds(again["clip"]), ids)
+    }
+
+    @MainActor
+    func testARecordingOfAnotherAccountWaitsForALaterLaunch() async throws {
+        let db = try FieldDatabase()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("recover-" + UUID().uuidString, isDirectory: true)
+        let pending = root.appendingPathComponent("pending", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = BlobStore(supportDir: root, db: db)
+        let good = pending.appendingPathComponent("rec-other.mov")
+        try await makeMovie(at: good)
+        VideoPending.write(VideoPending.Sidecar(questionKey: "clip", path: "clip", entryKeys: [:], lineage: nil, started: Date(), maxBytes: nil,
+                                                userId: "someone-else", portal: "https://portal.test/api", collectionId: "c", dataLayerId: "dl",
+                                                layerKey: "pts", featureId: "g1"), for: good)
+        var environment = PhotoSupport.Environment()
+        environment.currentScope = { AccountScope(userId: "u1", portal: "https://portal.test/api") }
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: good.path), "a playable clip of another account is never deleted")
+        XCTAssertNotNil(VideoPending.readSidecar(for: good))
+    }
 }
