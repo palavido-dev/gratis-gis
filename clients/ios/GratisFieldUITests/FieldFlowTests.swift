@@ -542,6 +542,60 @@ final class FieldFlowTests: FieldUITestCase {
         shot("hotspot-dragged")
     }
 
+    /// Draw, Done, reopen for Edit, add a stroke: the first drawing is still there afterwards (Edit draws on top of it, it does
+    /// not start from a blank page).
+    func testEditingASketchKeepsTheEarlierDrawing() {
+        FixtureHooks.call("set", query: "sketch=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let open = element("form.sketch.open.plan")
+        for _ in 0..<8 where !open.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(open, 10, "the form has no sketch question"))
+        open.tap()
+        let canvas = element("form.sketch.canvas.plan")
+        XCTAssertTrue(waitFor(canvas, 15, "the drawing screen did not open"))
+        func stroke(from a: CGVector, to b: CGVector) {
+            canvas.coordinate(withNormalizedOffset: a).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: b))
+        }
+        stroke(from: CGVector(dx: 0.1, dy: 0.2), to: CGVector(dx: 0.9, dy: 0.2))
+        element("form.sketch.done.plan").tap()
+        let preview = element("form.sketch.picture.plan")
+        XCTAssertTrue(waitFor(preview, 20, "Done did not save a picture"))
+        sleep(1)
+        let first = darkPixels(preview.screenshot().image)
+        XCTAssertGreaterThan(first, 50, "the first drawing shows no ink")
+        let edit = element("form.sketch.open.plan")
+        for _ in 0..<4 where !edit.isHittable { app.swipeUp() }
+        edit.tap()
+        XCTAssertTrue(waitFor(canvas, 15, "the drawing screen did not open again"))
+        // Wait for the saved drawing to load: Done stays off until it has.
+        let done = element("form.sketch.done.plan")
+        stroke(from: CGVector(dx: 0.1, dy: 0.8), to: CGVector(dx: 0.9, dy: 0.8))
+        XCTAssertTrue(waitFor(done, 10, "no Done on the second go"))
+        done.tap()
+        XCTAssertTrue(waitFor(preview, 20, "the second Done did not save"))
+        sleep(1)
+        let second = darkPixels(preview.screenshot().image)
+        XCTAssertGreaterThan(second, first, "the second drawing has no more ink than the first")
+        XCTAssertGreaterThan(Double(second), Double(first) * 1.5, "the earlier drawing is missing: the second picture has only about one stroke of ink (\(first) then \(second))")
+        shot("sketch-edited")
+    }
+
+    /// Pixels that are dark ink (the pen colour), so two screenshots of the same preview can be compared by how much was drawn.
+    private func darkPixels(_ image: UIImage) -> Int {
+        guard let cg = image.cgImage else { return 0 }
+        let w = cg.width, h = cg.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var n = 0
+        var i = 0
+        while i < data.count { if data[i] < 90 && data[i + 1] < 90 && data[i + 2] < 100 { n += 1 }; i += 4 }
+        return n
+    }
+
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
     func testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos() {
         launchAndSignIn()
