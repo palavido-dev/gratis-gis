@@ -46,25 +46,26 @@ object OversizedInline {
     }
   }
 
-  private fun replace(e: JsonElement, from: Int): JsonElement = when (e) {
-    is JsonObject -> JsonObject(e.mapValues { replace(it.value, from) })
-    is JsonArray -> JsonArray(e.map { replace(it, from) })
-    is JsonPrimitive -> if (isInline(e) && e.content.length >= from) JsonPrimitive(MARKER) else e
-    else -> e
+  /** Which pictures, by their place in the record (the order [sizes] finds them), are replaced: see [strip]. */
+  internal fun chosen(lengths: List<Int>, oneMax: Int, recordMax: Int): Set<Int> {
+    val out = HashSet<Int>()
+    lengths.forEachIndexed { i, n -> if (n > oneMax) out.add(i) }
+    var total = lengths.indices.filter { it !in out }.sumOf { lengths[it] }
+    // The biggest of the rest, one at a time, until the record fits; equal ones are taken in the order they come.
+    val rest = lengths.indices.filter { it !in out }.sortedWith(compareByDescending<Int> { lengths[it] }.thenBy { it })
+    for (i in rest) {
+      if (total <= recordMax) break
+      out.add(i)
+      total -= lengths[i]
+    }
+    return out
   }
 
-  /** The smallest length that is replaced for [lengths]: over [oneMax] always, then the biggest until the rest fit [recordMax]. */
-  internal fun cutoff(lengths: List<Int>, oneMax: Int, recordMax: Int): Int {
-    var from = oneMax + 1
-    val kept = lengths.filter { it <= oneMax }.sortedDescending()
-    var total = kept.sum()
-    var i = 0
-    while (total > recordMax && i < kept.size) {
-      total -= kept[i]
-      from = minOf(from, kept[i])
-      i++
-    }
-    return from
+  private fun replace(e: JsonElement, chosen: Set<Int>, next: IntArray): JsonElement = when (e) {
+    is JsonObject -> JsonObject(e.mapValues { replace(it.value, chosen, next) })
+    is JsonArray -> JsonArray(e.map { replace(it, chosen, next) })
+    is JsonPrimitive -> if (isInline(e)) (if (next[0]++ in chosen) JsonPrimitive(MARKER) else e) else e
+    else -> e
   }
 
   /** [properties] with the pictures this phone cannot hold replaced; the same object when there is nothing to replace. */
@@ -72,9 +73,9 @@ object OversizedInline {
     val lengths = ArrayList<Int>()
     sizes(properties, lengths)
     if (lengths.isEmpty()) return properties
-    val from = cutoff(lengths, oneMax, recordMax)
-    if (lengths.none { it >= from }) return properties
-    return replace(properties, from) as JsonObject
+    val chosen = chosen(lengths, oneMax, recordMax)
+    if (chosen.isEmpty()) return properties
+    return replace(properties, chosen, intArrayOf(0)) as JsonObject
   }
 
   /** A whole GeoJSON feature with its `properties` stripped; anything that is not an object with properties is returned as it is. */

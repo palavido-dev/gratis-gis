@@ -60,8 +60,9 @@ class OversizedInlineTest {
     }
     val out = OversizedInline.strip(props)
     val rows = (out["rows"] as JsonArray).map { (it as JsonObject)["s"] }
-    assertEquals(2, rows.count { OversizedInline.isMarker(it) })
-    assertEquals(1, rows.count { !OversizedInline.isMarker(it) })
+    // 750,000 against 600,000: one picture goes (the rest, 500,000, fit), the identical others stay.
+    assertEquals(1, rows.count { OversizedInline.isMarker(it) })
+    assertEquals(2, rows.count { !OversizedInline.isMarker(it) })
   }
 
   @Test
