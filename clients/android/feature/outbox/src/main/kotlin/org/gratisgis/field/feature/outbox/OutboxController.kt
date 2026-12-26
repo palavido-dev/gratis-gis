@@ -193,11 +193,12 @@ class OutboxController(private val env: OutboxEnvironment) {
       // Old copies of this folder hold other people's records: never keep more than the one being made.
       dir.listFiles()?.forEach { runCatching { it.delete() } }
       val ids = (rows.map { it.collectionId } + blobs.map { it.collectionId }).distinct()
+      val usedNames = mutableSetOf<String>()
       val made = withContext(Dispatchers.IO) {
         ids.map { id ->
-          val title = env.db.collections().get(id)?.title ?: id
+          val title = RescueFile.titleFor(env.db.collections().get(id)?.title)
           val input = RescueInput(id, title, scope.userId, now, rows.filter { it.collectionId == id }, blobs.filter { it.collectionId == id })
-          val file = java.io.File(dir, RescueFile.fileName(title, scope.userId, now).let { name -> if (ids.size > 1) name.removeSuffix(".zip") + "-" + id.take(6) + ".zip" else name })
+          val file = java.io.File(dir, RescueFile.uniqueName(RescueFile.fileName(title, scope.userId, now).let { name -> if (ids.size > 1) name.removeSuffix(".zip") + "-" + id.take(6) + ".zip" else name }, usedNames))
           file.outputStream().use { RescueFile.write(input, it) }
           file
         }

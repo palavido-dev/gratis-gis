@@ -99,6 +99,24 @@ class RescueFileTest {
   }
 
   @Test
+  fun aCollectionThatIsGoneIsNamedInWordsAndNotByItsId() {
+    assertEquals("Removed collection", RescueFile.titleFor(null))
+    assertEquals("Removed collection", RescueFile.titleFor("  "))
+    assertEquals("Maple Street", RescueFile.titleFor("Maple Street"))
+    assertEquals("pending-removed-collection-ada-2026-12-19.zip",
+      RescueFile.fileName(RescueFile.titleFor(null), "ada", Instant.parse("2026-12-19T15:00:00Z")))
+  }
+
+  @Test
+  fun aNameThatIsTakenGetsANumberSoNoFileReplacesAnother() {
+    val used = mutableSetOf<String>()
+    assertEquals("pending-a-ada-2026-12-19.zip", RescueFile.uniqueName("pending-a-ada-2026-12-19.zip", used))
+    assertEquals("pending-a-ada-2026-12-19-2.zip", RescueFile.uniqueName("pending-a-ada-2026-12-19.zip", used))
+    assertEquals("pending-a-ada-2026-12-19-3.zip", RescueFile.uniqueName("pending-a-ada-2026-12-19.zip", used))
+    assertEquals("pending-b-ada-2026-12-19.zip", RescueFile.uniqueName("pending-b-ada-2026-12-19.zip", used))
+  }
+
+  @Test
   fun fileNameIsReadableAndSafe() {
     assertEquals("pending-maple-street-ada-2026-12-19.zip", RescueFile.fileName("Maple Street", "ada", Instant.parse("2026-12-19T15:00:00Z")))
     assertEquals("file", RescueFile.safeName("..", "file"))
