@@ -10,11 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -92,7 +92,9 @@ class SketchControlTest {
 
   @Test
   fun aRecordThatIsFullRefusesAtDoneAndTheDrawingStaysOpenWithItsStrokes() {
-    show(recordChars = 590_000)
+    // Room for 50 characters: less than any picture, whatever the drawing. (590,000 left room for 10,000, which a plain
+    // line's PNG fits in, so it was rightly saved.)
+    show(recordChars = org.gratisgis.field.feature.forms.model.SketchBudget.RECORD_MAX - 50)
     openAndDraw()
     compose.onNodeWithTag("form.sketch.done.s").performClick()
     waitFor("form.sketch.refused.s")
