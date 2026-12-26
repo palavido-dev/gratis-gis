@@ -81,6 +81,23 @@ class CollectionRemovalTest {
   }
 
   @Test
+  fun aKeptEditAskedForJustBeforeTheRemovalDoesNotComeBackAfterIt() {
+    val key = org.gratisgis.field.core.database.EditDraftKeys.record(scope, collectionId, "dl", "pts", "g1")
+    val prefix = org.gratisgis.field.core.database.EditDraftKeys.prefix(scope, collectionId)
+    // Asked for and not yet written when Remove is confirmed.
+    org.gratisgis.field.ui.details.EditDrafts.keep(
+      app.db, key,
+      org.gratisgis.field.ui.details.EditDrafts.Draft(edit = "e1", base = null, properties = kotlinx.serialization.json.JsonObject(emptyMap())),
+    )
+    tapRemove()
+    flow.tap("collection.remove.confirm")
+    flow.waitFor(what = "the copy to go") { !flow.isDownloaded() }
+    runBlocking { org.gratisgis.field.ui.details.EditDrafts.settle() }
+    val left = runBlocking(Dispatchers.IO) { app.db.forms().countWithPrefix(prefix) }
+    assertEquals("no kept edit of the removed collection is left", 0, left)
+  }
+
+  @Test
   fun keepingLeavesTheCopyAlone() {
     tapRemove()
     flow.tap("collection.remove.keep")
