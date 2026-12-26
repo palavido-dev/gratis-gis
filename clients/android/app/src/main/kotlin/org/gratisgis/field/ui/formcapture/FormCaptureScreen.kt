@@ -233,6 +233,7 @@ fun FormCaptureScreen(
                 results = viewModel.photoResults,
                 onDone = { overlay = null },
                 maxSeconds = open.maxSeconds,
+                maxBytes = viewModel.question(open.questionKey)?.maxBytes,
                 late = viewModel.lateClips,
               )
             }

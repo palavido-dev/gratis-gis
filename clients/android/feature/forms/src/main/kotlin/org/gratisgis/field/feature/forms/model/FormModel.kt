@@ -209,7 +209,8 @@ data class FormModel(
    */
   fun photoCap(path: String): Int? {
     val q = find(path.substringAfterLast('.').substringBefore('[')) ?: return null
-    return if (q.kind == QuestionKind.PHOTO) (q.maxCount ?: 1).coerceAtLeast(1) else null
+    // A video holds its author's maxCount too (one when unset, as the web form does), so a retake replaces the clip.
+    return if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.VIDEO) (q.maxCount ?: 1).coerceAtLeast(1) else null
   }
 
   private fun search(list: List<FormQuestion>, id: String): FormQuestion? {

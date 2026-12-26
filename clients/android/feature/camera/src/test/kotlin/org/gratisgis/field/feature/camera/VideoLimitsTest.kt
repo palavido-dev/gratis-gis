@@ -58,4 +58,40 @@ class VideoLimitsTest {
     assertFalse(VideoLimits.keep(VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED, 1_000))
     assertFalse(VideoLimits.keep(VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR, 1_000))
   }
+
+  @Test
+  fun theQuestionsOwnCapIsUsedWhenSmallerAndNeverAboveThePortals() {
+    assertEquals(MediaSaver.MAX_ATTACHMENT_BYTES, VideoLimits.capFor(null))
+    assertEquals(10 * mb, VideoLimits.capFor(10 * mb))
+    assertEquals(MediaSaver.MAX_ATTACHMENT_BYTES, VideoLimits.capFor(500 * mb))
+    assertEquals(MediaSaver.MAX_ATTACHMENT_BYTES, VideoLimits.capFor(0))
+    // The recorder stops a little under the cap, so a finished file is never over what the form allows.
+    assertEquals(9 * mb, VideoLimits.limitFor(10 * mb))
+    assertEquals(VideoLimits.SIZE_LIMIT, VideoLimits.limitFor(null))
+    assertTrue(VideoLimits.limitFor(1 * mb) <= 1 * mb)
+    assertTrue(VideoLimits.limitFor(1 * mb) > 0)
+  }
+
+  @Test
+  fun aSmallerCapNeedsLessRoom() {
+    val small = VideoLimits.limitFor(5 * mb)
+    assertTrue(VideoLimits.mostBytes(60, small) <= small)
+    assertTrue(VideoLimits.hasRoom(30 * mb, 60, small))
+    assertFalse(VideoLimits.hasRoom(30 * mb, 60))
+  }
+
+  @Test
+  fun theClipIsTurnedTheWayThePhoneIsHeld() {
+    assertEquals(android.view.Surface.ROTATION_0, VideoLimits.rotationFor(0))
+    assertEquals(android.view.Surface.ROTATION_0, VideoLimits.rotationFor(350))
+    assertEquals(android.view.Surface.ROTATION_270, VideoLimits.rotationFor(90))
+    assertEquals(android.view.Surface.ROTATION_180, VideoLimits.rotationFor(180))
+    assertEquals(android.view.Surface.ROTATION_90, VideoLimits.rotationFor(270))
+  }
+
+  @Test
+  fun theRefusalNamesTheSizeInMegabytes() {
+    assertEquals("10 MB", VideoLimits.megabytes(10 * mb))
+    assertEquals("1 MB", VideoLimits.megabytes(100))
+  }
 }

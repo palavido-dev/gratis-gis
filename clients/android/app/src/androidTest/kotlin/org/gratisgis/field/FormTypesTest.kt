@@ -573,6 +573,11 @@ class FormTypesTest {
     // The clip a recording leaves, as it is stored: an MP4 named .mp4.
     val clipId = addBlob("film", "mp4", "video/mp4", "video-20261226-120000-ab12.mp4")
     flow.waitFor(what = "the clip to be listed") { flow.hasTag("video.clip.0") }
+    // Delete asks first: keeping it leaves the clip, confirming removes it from the question.
+    flow.tap("video.delete.0")
+    flow.waitForTag("video.delete.yes")
+    flow.tap("video.delete.no")
+    flow.waitFor(what = "the clip to stay") { flow.hasTag("video.clip.0") }
     flow.tap("video.done")
     flow.waitForTag("form.blob.film.$clipId")
     flow.waitFor(what = "the answer to name the clip") { draftHas(clipId) }

@@ -238,6 +238,19 @@ class FormModelParserTest {
   }
 
   @Test
+  fun aVideoQuestionHoldsItsMaxCountOrOne() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"v1","type":"video","label":"V1"},
+        {"id":"v2","type":"video","label":"V2","maxCount":2,"maxBytes":10485760}
+      ]}""",
+    )
+    assertEquals(1, m.photoCap("v1"))
+    assertEquals(2, m.photoCap("v2"))
+    assertEquals(10_485_760L, m.find("v2")?.maxBytes)
+  }
+
+  @Test
   fun theLocationQuestionIsLeftOutBecauseTheMapSuppliesIt() {
     val schema = Json.parseToJsonElement(
       """{"title":"T","geometryQuestionId":"loc","questions":[

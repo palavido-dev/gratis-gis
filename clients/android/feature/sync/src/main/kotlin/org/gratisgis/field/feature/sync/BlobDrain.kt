@@ -255,6 +255,7 @@ internal class BlobDrain(
         put("sizeBytes", JsonPrimitive(photo.sizeBytes))
         put("url", JsonPrimitive(url))
         put("key", JsonPrimitive(key))
+        VideoAnswer.durationSec(photo)?.let { put("durationSec", JsonPrimitive(it)) }
       }
       // A file of an entry is named by a placeholder in the answer; the others by their question.
       if (isEntryFile(photo)) ofEntries[photo.id] = descriptor else byQuestion.getOrPut(photo.fieldKey!!) { mutableListOf() } += descriptor
@@ -350,6 +351,7 @@ internal class BlobDrain(
     put("sizeBytes", JsonPrimitive(b.sizeBytes))
     put("url", JsonPrimitive(b.storageUrl))
     put("key", JsonPrimitive(b.storageKey))
+    VideoAnswer.durationSec(b)?.let { put("durationSec", JsonPrimitive(it)) }
   }
 
   /**

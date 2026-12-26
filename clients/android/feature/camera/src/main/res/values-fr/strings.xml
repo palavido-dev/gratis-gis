@@ -46,4 +46,12 @@
     <string name="video_save_failed">La vidéo n’a pas pu être enregistrée. Réessayez.</string>
     <string name="video_not_added">La vidéo n’a pas pu être ajoutée. Veuillez la réenregistrer.</string>
     <string name="video_too_big">La vidéo dépasse la taille autorisée (%1$s) et n’a pas été conservée.</string>
+    <string name="video_retake">Filmer à nouveau</string>
+    <string name="video_retake_title">Remplacer la vidéo précédente ?</string>
+    <string name="video_retake_body">La vidéo précédente est supprimée une fois la nouvelle enregistrée.</string>
+    <string name="video_delete_title">Supprimer cette vidéo ?</string>
+    <string name="video_delete_body">Elle est retirée de cet enregistrement.</string>
+    <string name="video_keep">Garder</string>
+    <string name="video_length">%1$d s</string>
+    <string name="video_full_stored">Une vidéo enregistrée se trouve déjà sur cet enregistrement. Retirez-la d\'abord pour en filmer une autre.</string>
 </resources>

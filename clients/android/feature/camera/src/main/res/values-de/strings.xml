@@ -46,4 +46,12 @@
     <string name="video_save_failed">Das Video konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
     <string name="video_not_added">Das Video konnte nicht hinzugefügt werden. Bitte nehmen Sie es erneut auf.</string>
     <string name="video_too_big">Das Video ist größer als erlaubt (%1$s) und wurde nicht behalten.</string>
+    <string name="video_retake">Erneut aufnehmen</string>
+    <string name="video_retake_title">Das frühere Video ersetzen?</string>
+    <string name="video_retake_body">Das frühere Video wird gelöscht, sobald das neue gespeichert ist.</string>
+    <string name="video_delete_title">Dieses Video löschen?</string>
+    <string name="video_delete_body">Es wird aus diesem Datensatz entfernt.</string>
+    <string name="video_keep">Behalten</string>
+    <string name="video_length">%1$d s</string>
+    <string name="video_full_stored">In diesem Datensatz ist bereits ein Video gespeichert. Entfernen Sie es zuerst, um ein weiteres aufzunehmen.</string>
 </resources>

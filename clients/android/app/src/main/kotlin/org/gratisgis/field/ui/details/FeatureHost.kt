@@ -270,6 +270,7 @@ fun FeatureHost(
                 results = vm.photoResults,
                 onDone = { videoFor = null },
                 maxSeconds = vm.question(filming)?.maxDurationSec,
+                maxBytes = vm.question(filming)?.maxBytes,
                 late = vm.lateClips,
               )
             }

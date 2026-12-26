@@ -46,4 +46,12 @@
     <string name="video_save_failed">Não foi possível salvar o vídeo. Tente de novo.</string>
     <string name="video_not_added">Não foi possível adicionar o vídeo. Grave-o de novo.</string>
     <string name="video_too_big">O vídeo é maior que o permitido (%1$s) e não foi mantido.</string>
+    <string name="video_retake">Gravar novamente</string>
+    <string name="video_retake_title">Substituir o vídeo anterior?</string>
+    <string name="video_retake_body">O vídeo anterior é excluído depois que o novo for salvo.</string>
+    <string name="video_delete_title">Excluir este vídeo?</string>
+    <string name="video_delete_body">Ele é removido deste registro.</string>
+    <string name="video_keep">Manter</string>
+    <string name="video_length">%1$d s</string>
+    <string name="video_full_stored">Já há um vídeo salvo neste registro. Remova-o primeiro para gravar outro.</string>
 </resources>
