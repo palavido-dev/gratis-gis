@@ -302,13 +302,12 @@ enum FixtureHooks {
 
     /// A new session for every try, closed after it. Before, all tries (and every test) shared one session, and one dead
     /// kept-alive connection left over from an earlier test could swallow four tries in a row (#2231: nothing reached the
-    /// portal for 70 s, then the next test's call connected in 143 ms). A fresh session cannot reuse such a connection, and
-    /// the request asks the portal to close the connection after the answer.
-    private static func makeSession() -> URLSession {
+    /// portal for 70 s, then the next test's call connected in 143 ms). A fresh session cannot reuse such a connection.
+    private static func makeSession(requestTimeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldUsePipelining = false
         configuration.httpMaximumConnectionsPerHost = 1
-        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForRequest = requestTimeout
         return URLSession(configuration: configuration, delegate: TrustLocalhost(), delegateQueue: nil)
     }
 
@@ -338,14 +337,14 @@ enum FixtureHooks {
 
     /// One try at a hook: the body, the HTTP status, and the error when there was none, with how long it took.
     /// `callID` is the same on every try of one call: the fixture portal applies a call it has seen only once.
-    private static func attempt(_ hook: String, query: String, post: Bool, callID: String) -> (data: Data?, status: Int?, error: String?, seconds: Double) {
+    private static func attempt(_ hook: String, query: String, post: Bool, callID: String, requestTimeout: TimeInterval = FixtureHooks.tryTimeout) -> (data: Data?, status: Int?, error: String?, seconds: Double) {
         let full = (query.isEmpty ? "" : query + "&") + "callid=\(callID)"
         guard let url = URL(string: "\(FieldUITestCase.portal)/__fixture/\(hook)?\(full)") else {
             return (nil, nil, "the hook address is not valid", 0)
         }
-        var request = URLRequest(url: url, timeoutInterval: 15)
+        var request = URLRequest(url: url, timeoutInterval: requestTimeout)
         request.httpMethod = post ? "POST" : "GET"
-        let session = makeSession()
+        let session = makeSession(requestTimeout: requestTimeout)
         defer { session.invalidateAndCancel() }
         let started = Date()
         let done = DispatchSemaphore(value: 0)
@@ -359,9 +358,9 @@ enum FixtureHooks {
             done.signal()
         }
         task.resume()
-        if done.wait(timeout: .now() + 18) == .timedOut {
+        if done.wait(timeout: .now() + requestTimeout + 3) == .timedOut {
             // Give up on this try for good, so it cannot arrive after the next one has been sent.
-            if outcome.abandon("no answer in 18 s") { task.cancel() }
+            if outcome.abandon("no answer in time") { task.cancel() }
         }
         return (outcome.data, outcome.status, outcome.error, Date().timeIntervalSince(started))
     }
@@ -414,25 +413,42 @@ enum FixtureHooks {
     /// reused connection). If every try fails the test fails right here with the real reason. Before, a failed
     /// setup call was ignored and the test failed minutes later with a message about the screen, such as "signing in
     /// did not reach the collections list" (#1419, #1628, #1799).
+    /// One try waits this long for the portal (a connection that has stalled is dropped and the next try opens a new one).
+    static let tryTimeout: TimeInterval = 8
+    /// A call keeps trying for this long before the test fails. A stall of the simulator's connection to the portal lasted a
+    /// minute or so and then cleared (#2231, #2238: four 17 s tries over the same stall failed the test before it began).
+    /// Well under the 480 s a test may use.
+    static let callPatience: TimeInterval = 150
+
     @discardableResult
     static func call(_ hook: String, query: String = "", post: Bool = true, file: StaticString = #filePath, line: UInt = #line) -> Data? {
         var last = "no try was made"
         let callID = UUID().uuidString
-        for tryNumber in 1...4 {
+        let started = Date()
+        var tryNumber = 0
+        repeat {
+            tryNumber += 1
             let result = attempt(hook, query: query, post: post, callID: callID)
             if let status = result.status, (200..<300).contains(status) {
                 if tryNumber > 1 || result.seconds > 3 {
-                    let note = "fixture hook \(hook): answered on try \(tryNumber) after \(String(format: "%.1f", result.seconds)) s"
+                    let note = "fixture hook \(hook): answered on try \(tryNumber) after \(Int(Date().timeIntervalSince(started))) s"
                     NSLog("GratisFieldUITests: %@", note)
                     logLine(note)
                 }
                 return result.data
             }
+            // A 4xx (a mistyped hook name, a bad query) is the test's own mistake: trying again would only repeat it.
+            if let status = result.status, (400..<500).contains(status) {
+                logLine("fixture hook \(hook): refused with HTTP \(status), not tried again")
+                XCTFail("the fixture portal refused \(hook) with HTTP \(status)", file: file, line: line)
+                return nil
+            }
             last = result.error ?? "HTTP \(result.status ?? 0)"
             logLine("fixture hook \(hook): try \(tryNumber) failed after \(String(format: "%.1f", result.seconds)) s: \(last)")
-            if tryNumber < 4 { Thread.sleep(forTimeInterval: Double(tryNumber)) }
-        }
-        XCTFail("the fixture portal did not answer \(hook) after 4 tries: \(last)", file: file, line: line)
+            // A fast refusal (the connection was reset at once) is not hammered: the pause grows to 5 s.
+            Thread.sleep(forTimeInterval: min(Double(tryNumber), 5))
+        } while Date().timeIntervalSince(started) < callPatience
+        XCTFail("the fixture portal did not answer \(hook) in \(Int(callPatience)) s (\(tryNumber) tries, each on a new connection): \(last)", file: file, line: line)
         return nil
     }
 
@@ -455,7 +471,9 @@ enum FixtureHooks {
     /// nothing".
     static func requests(file: StaticString = #filePath, line: UInt = #line) -> [Request] {
         for attempt in 1...4 {
-            if let data = call("requests", post: false, file: file, line: line), let list = try? JSONDecoder().decode([Request].self, from: data) { return list }
+            // A call that never got an answer has already failed the test, with its reason; asking again would only repeat the wait.
+            guard let data = call("requests", post: false, file: file, line: line) else { return [] }
+            if let list = try? JSONDecoder().decode([Request].self, from: data) { return list }
             if attempt < 4 { Thread.sleep(forTimeInterval: Double(attempt)) }
         }
         XCTFail("the fixture portal's request log could not be read", file: file, line: line)

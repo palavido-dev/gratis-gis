@@ -53,6 +53,10 @@ object EditDrafts {
    */
   private val writeLock = Mutex()
 
+  /** Tests hold a [keep] write here to order it against another action. Does nothing unless a test sets it. */
+  @androidx.annotation.VisibleForTesting
+  @Volatile internal var beforeWrite: suspend () -> Unit = {}
+
   /** Wait until every write asked for so far has been made, so a later change cannot be undone by an earlier one. */
   suspend fun settle() {
     kotlinx.coroutines.CompletableDeferred<Unit>().also { done -> scope.launch { writeLock.withLock { done.complete(Unit) } } }.await()
@@ -60,7 +64,7 @@ object EditDrafts {
 
   /** Write [draft], or remove the row when it is null. Writes go one after another, so the last one wins. */
   fun keep(db: FieldDatabase, key: String, draft: Draft?) {
-    scope.launch { writeLock.withLock { runCatching { write(db, key, draft) } } }
+    scope.launch { writeLock.withLock { runCatching { beforeWrite(); write(db, key, draft) } } }
   }
 
   private suspend fun write(db: FieldDatabase, key: String, draft: Draft?) {
