@@ -172,6 +172,9 @@ struct AttachmentQuestionView: View {
             // over that is refused when the record is sent. A saved clip that fills it is removed first.
             if videoRoom <= 0 {
                 Text("video_full_stored").font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("video.full")
+            } else if ids.count > videoRoom {
+                // Over the limit (a recovered or web-added clip made it so): nothing is deleted for the person, who removes one first.
+                Text("video_over_limit").font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("video.over")
             } else {
                 Button { if ids.count >= videoRoom { confirmRetake = true } else { startFilming() } } label: {
                     Label(String(localized: ids.isEmpty ? "form_record_video" : ids.count >= videoRoom ? "video_retake" : "form_record_video_again"), systemImage: "video")

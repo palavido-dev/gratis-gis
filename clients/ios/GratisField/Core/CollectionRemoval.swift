@@ -38,7 +38,9 @@ struct CollectionRemoval {
         out.drafts = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }.count
             + (await db.editDraftCount(prefix: EditDraft.prefix(scope: scope, collectionId: collectionId)))
         let files = ((try? await db.blobs(collectionId: collectionId)) ?? []).filter { Self.owns($0.ownerUserId, $0.portal, scope) }
-        out.photos = files.count
+        // A video recording not yet delivered is a file waiting here too.
+        let recordings = VideoPending.recordings(scope: scope, collectionId: collectionId)
+        out.photos = files.count + recordings.count
         // A map another collection still uses stays on the phone, so it is not part of what removing would free.
         var seen = Set<String>()
         var packageBytes: Int64 = 0
@@ -48,7 +50,7 @@ struct CollectionRemoval {
             let size = (try? FileManager.default.attributesOfItem(atPath: pkg.fileURL(in: supportDir).path)[.size]) as? Int64
             packageBytes += size ?? 0
         }
-        out.bytes = packageBytes + files.reduce(0) { $0 + $1.sizeBytes }
+        out.bytes = packageBytes + files.reduce(0) { $0 + $1.sizeBytes } + recordings.reduce(0, +)
         out.ids = (try? await db.unsentIds(scope: scope, collectionId: collectionId, editDraftPrefix: EditDraft.prefix(scope: scope, collectionId: collectionId))) ?? []
         return out
     }

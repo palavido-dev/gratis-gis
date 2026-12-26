@@ -127,6 +127,18 @@ enum VideoPending {
         }
     }
 
+    /// The recordings of one collection that are not delivered yet, with their sizes: unsent work that removing the
+    /// collection would lose, counted in the warning.
+    static func recordings(scope: AccountScope, collectionId: String) -> [Int64] {
+        guard let dir = try? folder() else { return [] }
+        var sizes: [Int64] = []
+        for original in ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []) where original.pathExtension == "mov" {
+            guard let note = readSidecar(for: original), note.collectionId == collectionId, note.userId == scope.userId, note.portal == scope.portal else { continue }
+            sizes.append((try? FileManager.default.attributesOfItem(atPath: original.path)[.size] as? NSNumber)?.int64Value ?? 0)
+        }
+        return sizes
+    }
+
     /// Account data cleared or a collection taken off the phone: that collection's recordings (unsent work) go with it.
     static func discardRecordings(scope: AccountScope, collectionId: String) {
         guard let dir = try? folder() else { return }
@@ -140,15 +152,14 @@ enum VideoPending {
     /// At launch: each recording left in the pending folder is finished and delivered the way a late audio clip is. Only a
     /// recording that cannot be played (cut off while it was written) is deleted, and a note whose recording is gone. A
     /// playable clip is never deleted for its age: it stays until it is delivered. A clip of an account that is not the
-    /// one signed in stays for a later launch. A recording made since the app started (`launchedAt`), or that this run is
-    /// working on, is not a leftover and is never touched; one being delivered is not delivered a second time.
-    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment, launchedAt: Date, in pending: URL? = nil) async {
+    /// one signed in stays for a later launch. A recording that this run is making or working on (it is busy) is not a
+    /// leftover and is never touched; one being delivered is not delivered a second time.
+    static func recover(store: BlobStore, db: FieldDatabase, environment: PhotoSupport.Environment, in pending: URL? = nil) async {
         let fm = FileManager.default
         guard let dir = pending ?? (try? folder()),
-              let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+              let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
         for original in files where original.pathExtension == "mov" {
-            let modified = (try? original.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
-            if modified >= launchedAt { continue }
+            // No check of the clock: a recording this run makes or works on is held (busy), which is the one guard needed.
             guard claim(original) else { continue }
             defer { release(original) }
             let playable = (try? await AVURLAsset(url: original).load(.isPlayable)) ?? false

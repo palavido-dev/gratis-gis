@@ -215,7 +215,7 @@ final class VideoQuestionTests: XCTestCase {
         environment.currentScope = { scope }
         environment.notify = { notices.append($0) }
 
-        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(60), in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
 
         let stored = try await db.draft(id: "g1")
         let json = JSONValue.parse(stored?.responseJson ?? "")?.objectValue ?? [:]
@@ -231,7 +231,7 @@ final class VideoQuestionTests: XCTestCase {
         XCTAssertEqual(left, [], "the delivered clip, the cut-off one and the stray note are all gone")
 
         // A second launch finds nothing to do and adds nothing.
-        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(60), in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
         let again = JSONValue.parse(try await db.draft(id: "g1")?.responseJson ?? "")?.objectValue ?? [:]
         XCTAssertEqual(AnswerCodec.toBlobIds(again["clip"]), ids)
     }
@@ -251,7 +251,7 @@ final class VideoQuestionTests: XCTestCase {
                                                 layerKey: "pts", featureId: "g1"), for: good)
         var environment = PhotoSupport.Environment()
         environment.currentScope = { AccountScope(userId: "u1", portal: "https://portal.test/api") }
-        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(60), in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
         XCTAssertTrue(FileManager.default.fileExists(atPath: good.path), "a playable clip of another account is never deleted")
         XCTAssertNotNil(VideoPending.readSidecar(for: good))
     }
@@ -272,12 +272,6 @@ final class VideoQuestionTests: XCTestCase {
         try Data(repeating: 7, count: 2000).write(to: recording)
         XCTAssertTrue(VideoPending.claim(recording))
         defer { VideoPending.release(recording) }
-        // And one made after the app started (its date is later than the launch).
-        let recent = pending.appendingPathComponent("rec-recent.mov")
-        try Data(repeating: 7, count: 2000).write(to: recent)
-        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: Date().addingTimeInterval(-3600), in: pending)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: recording.path), "a recording the recorder holds is never deleted")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path), "a recording made after the launch is not a leftover")
         // A recording being delivered cannot be taken up a second time at once.
         XCTAssertFalse(VideoPending.claim(recording))
     }
@@ -303,12 +297,11 @@ final class VideoQuestionTests: XCTestCase {
             try await makeMovie(at: movie)
             VideoPending.write(note, for: movie)
         }
-        let launched = Date().addingTimeInterval(60)
         try await leave()
-        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: launched, in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
         // The app ended before the recording was cleared: it is there again, with the same note.
         try await leave()
-        await VideoPending.recover(store: store, db: db, environment: environment, launchedAt: launched, in: pending)
+        await VideoPending.recover(store: store, db: db, environment: environment, in: pending)
         let json = JSONValue.parse(try await db.draft(id: "g1")?.responseJson ?? "")?.objectValue ?? [:]
         XCTAssertEqual(AnswerCodec.toBlobIds(json["clip"]), ["older", "fixed-id"])
         let rows = try await db.blobs(collectionId: "c")

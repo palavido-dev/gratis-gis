@@ -209,8 +209,7 @@ extension AppModel {
 }
 
 extension AppModel {
-    /// When this run of the app began, and whether its video recovery has run.
-    @MainActor private static let launchedAt = Date()
+    /// Whether this run's video recovery has run (once per launch).
     @MainActor private static var recoveredVideos = false
 
     /// Once at launch: files that belong to nothing are removed.
@@ -220,10 +219,10 @@ extension AppModel {
         guard let store = blobStore else { return }
         let environment = PhotoSupport.Environment(currentScope: { [weak self] in await self?.accountScope() },
                                                    notify: { [weak self] text in self?.lateNotice = text })
-        // Once per launch, and only recordings from before this launch.
+        // Once per launch.
         guard !Self.recoveredVideos else { return }
         Self.recoveredVideos = true
-        await VideoPending.recover(store: store, db: database, environment: environment, launchedAt: Self.launchedAt)
+        await VideoPending.recover(store: store, db: database, environment: environment)
     }
 
     /// How many records of this account are waiting to go (or refused), for the badge on the home's Outbox button.
