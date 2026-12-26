@@ -257,6 +257,7 @@ private fun QuestionBody(
     }
     QuestionKind.IMAGE_CHOICE -> ImageChoiceQuestion(q, path, label, value, enabled, cb.loadPicture) { cb.onAnswer(path, it, null) }
     QuestionKind.IMAGE_DISPLAY -> ImageDisplayQuestion(q, path, cb.loadPicture)
+    QuestionKind.IMAGE_HOTSPOT -> HotspotQuestion(q, path, label, value, enabled, cb.loadPicture) { cb.onAnswer(path, it, null) }
     QuestionKind.DATE, QuestionKind.TIME, QuestionKind.DATETIME ->
       DateTimeQuestion(q, path, label, AnswerCodec.toText(value), enabled) { cb.onAnswer(path, it, null) }
     QuestionKind.PHOTO -> {

@@ -316,6 +316,21 @@ class FormTypesTest {
   }
 
   @Test
+  fun aHotspotWithNoPictureSaysItNeedsOneAndTheFormStillSavesItsOtherAnswers() {
+    openForm(
+      schema(
+        """{"id":"spot","type":"image-hotspot","label":"Spot","imageUrl":"https://pictures.invalid/plan.png","maxPoints":2}""",
+        """{"id":"note","type":"text","label":"Note"}""",
+      ),
+    )
+    // No connection to the picture host: no placing, and a line says why.
+    flow.waitForTag("form.hotspot.missing.spot")
+    flow.waitForTag("form.input.note")
+    type("form.input.note", "kept")
+    flow.waitFor(what = "the other answer to be saved in the draft") { draftHas("kept") }
+  }
+
+  @Test
   fun aSmallIntegerRangeHasPlusAndMinusButtons() {
     openForm(schema("""{"id":"n","type":"integer","label":"Count","min":0,"max":5}"""))
     flow.waitForTag("form.stepper.inc.n")

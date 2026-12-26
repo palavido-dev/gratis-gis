@@ -119,4 +119,16 @@
     <string name="form_image_choice_removed">Keine Option mehr</string>
     <string name="form_image_choice_remove">Entfernen</string>
     <string name="form_rank_moved">%1$s, %2$d von %3$d</string>
+    <string name="form_hotspot_count_one">%1$d von %2$d Punkt gesetzt</string>
+    <string name="form_hotspot_count_other">%1$d von %2$d Punkte gesetzt</string>
+    <string name="form_hotspot_clear">Löschen</string>
+    <string name="form_hotspot_undo">Letzten Punkt rückgängig machen</string>
+    <string name="form_hotspot_needs_picture">Diese Frage braucht ihr Bild. Einmal verbinden oder die Sammlung herunterladen und erneut versuchen.</string>
+    <string name="form_hotspot_point">Punkt %1$d von %2$d, %3$d Prozent von links, %4$d Prozent von oben</string>
+    <string name="form_hotspot_add_center">Punkt in der Mitte setzen</string>
+    <string name="form_hotspot_move_left">Nach links</string>
+    <string name="form_hotspot_move_right">Nach rechts</string>
+    <string name="form_hotspot_move_up">Nach oben</string>
+    <string name="form_hotspot_move_down">Nach unten</string>
+    <string name="form_hotspot_remove">Punkt entfernen</string>
 </resources>

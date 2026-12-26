@@ -126,3 +126,127 @@ struct ImageChoiceView: View {
         .accessibilityIdentifier("form.image.tile.\(path).\(c.value)")
     }
 }
+
+/// An image hotspot, as on the web and Android: tap the picture to place a point, numbered in the order placed. A single
+/// point is replaced by the next tap; with more allowed a tap adds one and the oldest goes past the limit. Phone extras
+/// that change nothing about what is stored: a placed point can be dragged to fine-tune it (a finger hides its target), the
+/// last point can be undone, and VoiceOver gets move and remove actions on each point and an add-at-the-centre action on
+/// the picture. The question cannot be answered without its picture, so with none a line says how to get it; a draft still
+/// saves, and an optional hotspot is simply left blank.
+struct ImageHotspotView: View {
+    let question: FormQuestion
+    let path: String
+    let label: String
+    let stored: JSONValue?
+    let enabled: Bool
+    let onChange: (JSONValue?) -> Void
+
+    private enum Shown { case loading, missing, ready(UIImage) }
+    @State private var shown: Shown = .loading
+    /// While a finger drags a point it follows the finger; the answer changes once, when the finger lets go.
+    @State private var dragging: (index: Int, at: CGPoint)?
+
+    /// How far a VoiceOver move action nudges a point: a twentieth of the picture.
+    private let nudge = 0.05
+
+    var body: some View {
+        let points = HotspotPoints.read(stored)
+        let max = HotspotPoints.limit(question)
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            switch shown {
+            case .loading:
+                ProgressView().accessibilityLabel(Text("form_picture_loading"))
+            case .missing:
+                VStack(spacing: Spacing.s4) {
+                    Text("form_picture_unavailable").font(FieldFont.body).foregroundStyle(Contour.ink)
+                    Text("form_hotspot_needs_picture").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                }
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("form.hotspot.missing.\(path)")
+            case .ready(let image):
+                picture(image, points)
+            }
+            HStack {
+                Text(verbatim: String(format: String(localized: max == 1 ? "form_hotspot_count_one" : "form_hotspot_count_other"), points.count, max))
+                    .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    .accessibilityIdentifier("form.hotspot.count.\(path)")
+                Spacer()
+                if enabled && !points.isEmpty {
+                    Button("form_hotspot_undo") { set(HotspotPoints.undo(points)) }
+                        .accessibilityIdentifier("form.hotspot.undo.\(path)")
+                    Button("form_hotspot_clear") { set([]) }
+                        .accessibilityIdentifier("form.hotspot.clear.\(path)")
+                }
+            }
+        }
+        .accessibilityIdentifier("form.input.\(path)")
+        .task(id: question.imageUrl ?? "") {
+            shown = .loading
+            if let image = await FormPictures.shared.image(question.imageUrl, maxEdge: FormPictures.displayEdge) { shown = .ready(image) } else { shown = .missing }
+        }
+    }
+
+    private func set(_ points: [HotspotPoints.Point]) { onChange(HotspotPoints.toAnswer(points)) }
+
+    private func picture(_ image: UIImage, _ points: [HotspotPoints.Point]) -> some View {
+        let aspect = image.size.height > 0 ? image.size.width / image.size.height : 1
+        // The author's alternate text, else the question, as the web does.
+        let description = (question.alt?.isEmpty == false ? question.alt : nil) ?? label
+        return Image(uiImage: image).resizable().aspectRatio(aspect, contentMode: .fit)
+            .accessibilityHidden(true)
+            .overlay {
+                GeometryReader { geo in
+                    ZStack(alignment: .topLeading) {
+                        // The tap layer. A tap places a point; a drag on the picture still scrolls the form.
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { at in
+                                guard enabled, geo.size.width > 0, geo.size.height > 0 else { return }
+                                set(HotspotPoints.place(question, points, x: at.x / geo.size.width, y: at.y / geo.size.height))
+                            }
+                        ForEach(Array(points.enumerated()), id: \.offset) { i, p in
+                            marker(i, points, p, geo.size)
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(verbatim: description))
+            .accessibilityIdentifier("form.hotspot.picture.\(path)")
+            .accessibilityAction(named: Text("form_hotspot_add_center")) { if enabled { set(HotspotPoints.place(question, points, x: 0.5, y: 0.5)) } }
+    }
+
+    private func marker(_ i: Int, _ points: [HotspotPoints.Point], _ p: HotspotPoints.Point, _ size: CGSize) -> some View {
+        let shownAt = dragging?.index == i ? dragging!.at : CGPoint(x: p.x * size.width, y: p.y * size.height)
+        let described = String(format: String(localized: "form_hotspot_point"), i + 1, points.count, Int((p.x * 100).rounded()), Int((p.y * 100).rounded()))
+        return ZStack {
+            Circle().fill(Contour.accent)
+            Text(verbatim: "\(i + 1)").font(FieldFont.caption).foregroundStyle(.white).accessibilityHidden(true)
+        }
+        .frame(width: 28, height: 28)
+        .position(shownAt)
+        // The point takes the touch, so the form behind it does not scroll while it is dragged.
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { g in
+                    guard enabled else { return }
+                    if dragging?.index != i { dragging = (i, CGPoint(x: p.x * size.width, y: p.y * size.height)) }
+                    dragging = (i, CGPoint(x: g.location.x, y: g.location.y))
+                }
+                .onEnded { g in
+                    defer { dragging = nil }
+                    guard enabled, size.width > 0, size.height > 0 else { return }
+                    set(HotspotPoints.move(points, i, x: g.location.x / size.width, y: g.location.y / size.height))
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: described))
+        .accessibilityIdentifier("form.hotspot.point.\(path).\(i + 1)")
+        .accessibilityAction(named: Text("form_hotspot_move_left")) { if enabled { set(HotspotPoints.move(points, i, x: p.x - nudge, y: p.y)) } }
+        .accessibilityAction(named: Text("form_hotspot_move_right")) { if enabled { set(HotspotPoints.move(points, i, x: p.x + nudge, y: p.y)) } }
+        .accessibilityAction(named: Text("form_hotspot_move_up")) { if enabled { set(HotspotPoints.move(points, i, x: p.x, y: p.y - nudge)) } }
+        .accessibilityAction(named: Text("form_hotspot_move_down")) { if enabled { set(HotspotPoints.move(points, i, x: p.x, y: p.y + nudge)) } }
+        .accessibilityAction(named: Text("form_hotspot_remove")) { if enabled { set(HotspotPoints.remove(points, i)) } }
+    }
+}

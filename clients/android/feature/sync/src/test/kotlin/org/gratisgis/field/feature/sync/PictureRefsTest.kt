@@ -13,9 +13,10 @@ class PictureRefsTest {
       [{"type":"image-display","imageUrl":"https://x/1.png"},
        {"type":"group","children":[{"type":"image-choice","choices":[{"value":"a","imageUrl":"https://x/2.png"},{"value":"b","imageUrl":""},{"value":"c"}]}]},
        {"type":"text","imageUrl":"https://x/ignored.png"},
-       {"type":"image-display","imageUrl":"https://x/1.png"}]
+       {"type":"image-display","imageUrl":"https://x/1.png"},
+       {"type":"image-hotspot","imageUrl":"https://x/3.png","maxPoints":2}]
       """,
     )
-    assertEquals(listOf("https://x/1.png", "https://x/2.png"), PictureRefs.fromQuestions(schema))
+    assertEquals(listOf("https://x/1.png", "https://x/2.png", "https://x/3.png"), PictureRefs.fromQuestions(schema))
   }
 }
