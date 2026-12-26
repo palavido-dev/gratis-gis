@@ -48,13 +48,13 @@ final class FormController: ObservableObject {
     }
 
     /// Start from `initial` (a restored draft, an existing record's answers, or empty).
-    func open(_ initial: JSONObject, requiredEngineVersion: Int? = nil) async {
+    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], lineage: String? = nil, requiredEngineVersion: Int? = nil) async {
         if let message = await session.engineGate(requiredVersion: requiredEngineVersion) {
             blocked = message
             return
         }
         do {
-            snapshot = try await session.open(initial)
+            snapshot = try await session.open(initial, entryIds: entryIds, lineage: lineage)
             statesAtOpen = snapshot.states
             ready = true
         } catch {
@@ -93,6 +93,8 @@ final class FormController: ObservableObject {
     func addEntry(_ groupPath: String) {
         touched = true
         snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)
+        // The new entry's id is made at once, so a recording started before the engine answers already names it.
+        snapshot.entryIds = session.entryIds(for: snapshot.response, given: snapshot.entryIds)
         recalculate()
     }
 
@@ -105,6 +107,8 @@ final class FormController: ObservableObject {
         let gone = session.entryBlobIds(snapshot.response, groupPath: groupPath, index: index)
         if !gone.isEmpty { onFilesDropped?(gone) }
         snapshot.response = ResponsePath.removeEntry(snapshot.response, groupPath, index)
+        // The entry's id goes with it, and the ids of groups inside the entries after it move down with them.
+        snapshot.entryIds = EntryIds.afterRemove(snapshot.entryIds, groupPath: groupPath, index: index)
         snapshot.raw = snapshot.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         recalculate()
     }

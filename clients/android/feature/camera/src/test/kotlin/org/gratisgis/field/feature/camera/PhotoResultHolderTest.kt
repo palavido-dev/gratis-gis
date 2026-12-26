@@ -241,4 +241,88 @@ class PhotoResultHolderTest {
     val outcome = TearDownHandOver.decide(h, a.recordKey, opening, false, 50)
     assertEquals(listOf("during-wait"), (outcome as TearDownHandOver.Outcome.HandOver).files.map { it.blobId })
   }
+
+  // A clip that ends while its record's form is open goes where its entry is now, not where it was when the recording began.
+
+  private fun resolving(h: InMemoryPhotoResultHolder, a: PhotoTarget, answer: ClipPath) {
+    h.openRecord(a.recordKey, ClipResolver { answer })
+  }
+
+  @Test
+  fun aClipForAnEntryThatMovedGoesIntoTheOpenFormAtItsNewPlace() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a", "visits[1].voice")
+    resolving(h, a, ClipPath.At("visits[0].voice"))
+    val shot = h.shotStarted(a.recordKey)
+    assertEquals(true, AudioDelivery.deliver(h, shot, a, "clip-1", late = { _, _ -> false }))
+    assertEquals(listOf("clip-1"), h.photos.value["visits[0].voice"])
+    assertTrue("not at the place it began", h.photos.value["visits[1].voice"].isNullOrEmpty())
+  }
+
+  @Test
+  fun aClipForAnEntryRemovedFromTheOpenFormIsDiscardedAndNotAdded() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a", "visits[1].voice")
+    resolving(h, a, ClipPath.Gone)
+    val discarded = mutableListOf<String>()
+    val sink = object : AudioLateSink {
+      override suspend fun add(target: PhotoTarget, blobId: String) = false
+      override suspend fun discard(blobId: String) { discarded += blobId }
+    }
+    val shot = h.shotStarted(a.recordKey)
+    assertEquals(false, AudioDelivery.deliver(h, shot, a, "clip-1", late = sink))
+    assertEquals(listOf("clip-1"), discarded)
+    assertTrue(h.photos.value.isEmpty())
+  }
+
+  @Test
+  fun aClipForAnEntryThatCannotBeProvenKeepsTheFileAndIsNotAdded() = kotlinx.coroutines.runBlocking {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a", "visits[1].voice")
+    resolving(h, a, ClipPath.Unproven)
+    val discarded = mutableListOf<String>()
+    val sink = object : AudioLateSink {
+      override suspend fun add(target: PhotoTarget, blobId: String) = false
+      override suspend fun discard(blobId: String) { discarded += blobId }
+    }
+    val shot = h.shotStarted(a.recordKey)
+    assertEquals(false, AudioDelivery.deliver(h, shot, a, "clip-1", late = sink))
+    assertTrue("the file is kept", discarded.isEmpty())
+    assertTrue(h.photos.value.isEmpty())
+  }
+
+  @Test
+  fun aResolverOfAnEarlierOpeningIsNotUsedForALaterOne() {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a", "visits[1].voice")
+    resolving(h, a, ClipPath.Gone)
+    h.openRecord(a.recordKey) // reopened: the first opening's resolver no longer speaks for it
+    assertEquals(ClipPath.At("visits[1].voice"), h.resolve(a))
+  }
+
+  @Test
+  fun aFormIsNeverOpenWithoutItsResolver() {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a", "visits[1].voice")
+    // The resolver comes with the opening: the very first resolve already hears it.
+    h.openRecord(a.recordKey, ClipResolver { ClipPath.Unproven })
+    assertEquals(ClipPath.Unproven, h.resolve(a))
+    // A reopening without one drops the earlier opening's.
+    h.openRecord(a.recordKey)
+    assertEquals(ClipPath.At("visits[1].voice"), h.resolve(a))
+    // Closed: nothing resolves it either.
+    h.openRecord(a.recordKey, ClipResolver { ClipPath.Gone })
+    h.closeRecord(a.recordKey)
+    assertEquals(ClipPath.At("visits[1].voice"), h.resolve(a))
+  }
+
+  @Test
+  fun lockedRunsItsBlockAndIsReentrantForTheHoldersOwnCalls() {
+    val h = InMemoryPhotoResultHolder()
+    h.openRecord("rec-a")
+    val shot = h.shotStarted("rec-a")
+    val added = h.locked { h.addIfOpen(shot, "rec-a", "q1", "x") }
+    assertTrue(added)
+    assertEquals(listOf("x"), h.photos.value["q1"])
+  }
 }

@@ -56,6 +56,8 @@ import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.WebOnlyQuestions
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.camera.ClipResolver
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -386,7 +388,11 @@ class FormCaptureViewModel(
       val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
       // A new related record starts with its key filled in, so a form that still asks for the key column
       // shows the parent's and does not hold the record up as unanswered.
-      val start = ClassPreset.strip(RelatedParent.strip(SchemaDrift.strip(saved))).let { answers ->
+      // The ids of the entries ride beside the answers too (EntryIds); a draft from before they were kept has none, and
+      // gets them as it opens, in the order its entries are in.
+      val savedEntryIds = EntryIds.read(saved)
+      val savedLineage = EntryIds.readLineage(saved)
+      val start = EntryIds.strip(ClassPreset.strip(RelatedParent.strip(SchemaDrift.strip(saved)))).let { answers ->
         val p = parent
         val link = if (draft == null && p != null) {
           RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
@@ -403,7 +409,7 @@ class FormCaptureViewModel(
         val q = c?.let { s.model.find(it.field) }
         if (draft == null && c != null && q != null && answers[c.field] == null) JsonObject(answers + (c.field to c.typed(presetKind(q)))) else answers
       }
-      val snap = s.open(start)
+      val snap = s.open(start, savedEntryIds, savedLineage)
       _state.update {
         it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
       }
@@ -432,7 +438,9 @@ class FormCaptureViewModel(
       // From now this record's form is the one photos are added to.
       openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
         .also {
-          app.photoResults.openRecord(it)
+          // A recording that ends while this form is open finds its entry by id, wherever the entry is by then. The resolver
+          // is given with the opening, so the form is never open without it.
+          app.photoResults.openRecord(it, ClipResolver { t -> LateClips.resolveOpen(_state.value.snapshot, t) })
           // Which opening of the record this is, for a delayed save or close after the screen is gone.
           openedGeneration = app.photoResults.generation(it)
         }
@@ -606,6 +614,8 @@ class FormCaptureViewModel(
     questionKey = questionKey,
     maxPhotos = _state.value.model?.photoCap(questionKey),
     entryCounts = if (questionKey.contains('[')) LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
+    entryKeys = if (questionKey.contains('[')) LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
+    entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )
 
   /** Where a recording goes if it finishes after this form has closed (see [LateClips]). */
@@ -701,11 +711,16 @@ class FormCaptureViewModel(
           val response = _state.value.snapshot.response
           val gone = s.entryBlobIds(response, groupPath, index)
           val slotPaths = s.blobSlots(response).filter { it.path.contains('[') }.map { it.path }
-          _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
-          // The later entries move up: what is held for their answers moves with them.
-          val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
-          slotPaths.forEach { app.photoResults.clear(it) }
-          for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          val next = s.removeEntry(_state.value.snapshot, groupPath, index)
+          // The new entries and the files held for their answers change together: a recording that ends meanwhile is
+          // resolved against one or the other whole, never between them.
+          app.photoResults.locked {
+            _state.update { it.copy(snapshot = next, message = null) }
+            // The later entries move up: what is held for their answers moves with them.
+            val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
+            slotPaths.forEach { app.photoResults.clear(it) }
+            for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          }
           for (id in gone) runCatching { app.blobStore.delete(id) }
           persist()
         }
@@ -870,7 +885,7 @@ class FormCaptureViewModel(
           formId = formId ?: layer.layerKey,
           layerKey = layer.layerKey,
           dataLayerId = layer.dataLayerId,
-          responseJson = ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(response, capturedHash), parent), classPreset).toString(),
+          responseJson = EntryIds.stamp(ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(response, capturedHash), parent), classPreset), snap.entryIds, snap.entryLineage).toString(),
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,

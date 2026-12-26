@@ -10,6 +10,12 @@ struct FormSnapshot: Equatable {
     /// Validation messages by question path; shown once a submit was tried.
     var errors: [String: String] = [:]
     var submitAttempted = false
+    /// A stable id for each entry of each repeating group, by group path (see `EntryIds`). Never part of `response`:
+    /// nothing the engine, a check, a comparison or a send reads contains them.
+    var entryIds: [String: [String]] = [:]
+    /// The token of the family these `entryIds` belong to (see `EntryIds.newLineage`). A form that opens with no usable
+    /// stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
+    var entryLineage = ""
 }
 
 enum SubmitOutcome: Equatable {
@@ -101,8 +107,34 @@ final class FormSession {
 
     /// Start from `initial` (a restored draft, a record being edited, or empty). A file of an entry that a waiting write
     /// of the record names (a placeholder) opens as the plain id of the file on the phone, as a draft's does.
-    func open(_ initial: JSONObject) async throws -> FormSnapshot {
-        try await refresh(FormSnapshot(response: PendingFiles.toIds(initial)))
+    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], lineage: String? = nil) async throws -> FormSnapshot {
+        let response = PendingFiles.toIds(initial)
+        // Stored ids keep their token only if they are all still good: when opening has to replace a missing, empty or
+        // repeated id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
+        var family = EntryIds.newLineage()
+        if let lineage, !entryIds.isEmpty, self.entryIds(for: response, given: entryIds) == entryIds { family = lineage }
+        return try await refresh(FormSnapshot(response: response, entryIds: entryIds, entryLineage: family))
+    }
+
+    /// The ids of the entries of every repeating group in `response`, fitted to the entries there are: an id that is text
+    /// and not repeated in its group is kept, a missing, empty or repeated one is replaced, and no entry is moved.
+    func entryIds(for response: JSONObject, given: [String: [String]]) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        func walk(_ qs: [FormQuestion], _ node: JSONObject, _ prefix: String) {
+            for q in qs {
+                if q.kind == .group {
+                    walk(q.children, node, prefix)
+                } else if q.kind == .repeatGroup, case .array(let list)? = node[q.id] {
+                    let path = "\(prefix)\(q.id)"
+                    if !list.isEmpty { out[path] = EntryIds.fit(given[path], size: list.count) }
+                    for (i, el) in list.enumerated() {
+                        if case .object(let entry) = el { walk(q.children, entry, "\(path)[\(i)].") }
+                    }
+                }
+            }
+        }
+        walk(model.questions, response, "")
+        return out
     }
 
     /// One place a file answer can sit: the answer path and the question.
@@ -170,6 +202,8 @@ final class FormSession {
         next.response = ResponsePath.removeEntry(snap.response, groupPath, index)
         // Typed text is kept by path, and the paths after the removed entry now name other answers.
         next.raw = snap.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
+        // The removed entry's id goes with it, and the ids of groups inside the entries after it move down with them.
+        next.entryIds = EntryIds.afterRemove(snap.entryIds, groupPath: groupPath, index: index)
         return try await refresh(next)
     }
 
@@ -179,6 +213,7 @@ final class FormSession {
         let states = try await engine.state(form: engineSchema, response: calculated)
         var next = snap
         next.response = calculated
+        next.entryIds = entryIds(for: calculated, given: snap.entryIds)
         next.states = Dictionary(states.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         // Once the respondent has tried to submit, messages follow edits.
         if snap.submitAttempted {

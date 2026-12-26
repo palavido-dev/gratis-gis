@@ -223,10 +223,18 @@ private val FILE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd
  */
 fun interface AudioLateSink {
   suspend fun add(target: PhotoTarget, blobId: String): Boolean
+
+  /** The clip's entry was removed from the open form of its record: the file goes (it is not kept anywhere). */
+  suspend fun discard(blobId: String) {}
 }
 
 /** How long a clip waits for its record's closing form to finish its last write. */
 private const val CLOSE_WAIT_MS = 15_000L
+
+private const val STEP_NOT_OPEN = 0
+private const val STEP_GONE = 1
+private const val STEP_UNPROVEN = 2
+private const val STEP_ADDED = 3
 
 /** What happens to a clip once it is saved. Split out so it can be tested without a recorder. */
 object AudioDelivery {
@@ -240,7 +248,24 @@ object AudioDelivery {
   ): Boolean {
     val deadline = System.currentTimeMillis() + waitMs
     while (true) {
-      if (results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)) return true
+      // The open form says where the question is now (an entry before its own may have been removed since the recording
+      // began). Resolving and adding are one step, so the form cannot change its entries in between.
+      val step = results.locked {
+        when (val path = results.resolve(target)) {
+          ClipPath.Gone -> STEP_GONE
+          // Nothing is decided about an entry that cannot be told apart from another one: the file stays, the person is told.
+          ClipPath.Unproven -> STEP_UNPROVEN
+          is ClipPath.At -> if (results.addIfOpen(shot, target.recordKey, path.questionKey, blobId)) STEP_ADDED else STEP_NOT_OPEN
+        }
+      }
+      when (step) {
+        STEP_GONE -> {
+          late.discard(blobId)
+          return false
+        }
+        STEP_UNPROVEN -> return false
+        STEP_ADDED -> return true
+      }
       // Nobody has the record open: its stored draft or kept edit takes the clip.
       val opening = results.openGeneration(target.recordKey) ?: break
       // An open form gave up on this clip and is closing: it finishes its last write first, so that write cannot undo
@@ -251,7 +276,7 @@ object AudioDelivery {
     if (!late.add(target, blobId)) return false
     // The record's form may have been reopened (and read its stored state) while the clip was being written there:
     // it takes the clip too. The same id twice is a no-op.
-    results.addIfOpen(shot, target.recordKey, target.questionKey, blobId)
+    results.locked { (results.resolve(target) as? ClipPath.At)?.let { results.addIfOpen(shot, target.recordKey, it.questionKey, blobId) } }
     return true
   }
 }

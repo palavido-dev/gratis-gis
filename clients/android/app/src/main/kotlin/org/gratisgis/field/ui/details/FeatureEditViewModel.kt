@@ -36,6 +36,7 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.EntryPaths
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -239,7 +240,9 @@ class FeatureEditViewModel(
         existingPhotos = existingPhotos.mapValues { (q, old) -> (answers[q] as? JsonArray)?.filter { it is JsonObject } ?: old }
       }
       publishStored()
-      val snap = if (answers != null) s.open(answers) else first
+      // The ids of the entries the kept edit had, so a recording that ends later still finds its entry; an edit kept before
+      // they were stored gets them as it opens.
+      val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back?.get("entryIds")), EntryIds.lineageOf(back?.get("entryIdsLineage"))) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
@@ -261,7 +264,13 @@ class FeatureEditViewModel(
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, ids(back?.get("attachments")))
       // From now this record's form is the one photos are added to.
       openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
-        .also { app.photoResults.openRecord(it) }
+        .also {
+          // A recording that ends while this form is open finds its entry by id, wherever the entry is by then. The
+          // resolver is given with the opening, so the form is never open without it.
+          app.photoResults.openRecord(it, org.gratisgis.field.feature.camera.ClipResolver { t ->
+            org.gratisgis.field.ui.formcapture.LateClips.resolveOpen(_state.value.snapshot, t)
+          })
+        }
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
           if (closed) return@collect
@@ -436,6 +445,8 @@ class FeatureEditViewModel(
     val photos = app.photoResults.photos.value
     return buildJsonObject {
       put("answers", _state.value.snapshot.response)
+      put("entryIds", EntryIds.toJson(_state.value.snapshot.entryIds))
+      put("entryIdsLineage", JsonPrimitive(_state.value.snapshot.entryLineage))
       put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
       put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
     }.toString()
@@ -557,6 +568,8 @@ class FeatureEditViewModel(
     questionKey = questionKey,
     maxPhotos = photoRoom(questionKey),
     entryCounts = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
+    entryKeys = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
+    entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )
 
   /** Where a recording goes if it finishes after this form has closed (see [org.gratisgis.field.ui.formcapture.LateClips]). */
@@ -687,11 +700,16 @@ class FeatureEditViewModel(
           val response = _state.value.snapshot.response
           val gone = s.entryBlobIds(response, groupPath, index)
           val slotPaths = s.blobSlots(response).filter { it.path.contains('[') }.map { it.path }
-          _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
-          // The later entries move up: what is held for their answers moves with them.
-          val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
-          slotPaths.forEach { app.photoResults.clear(it) }
-          for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          val next = s.removeEntry(_state.value.snapshot, groupPath, index)
+          // The new entries and the files held for their answers change together: a recording that ends meanwhile is
+          // resolved against one or the other whole, never between them.
+          app.photoResults.locked {
+            _state.update { it.copy(snapshot = next, message = null) }
+            // The later entries move up: what is held for their answers moves with them.
+            val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
+            slotPaths.forEach { app.photoResults.clear(it) }
+            for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          }
           // A file taken off the phone with its entry; one a drain is sending is marked removed for the sweep.
           loaded?.account?.let { acct -> runCatching { app.blobStore.removeEntryFiles(acct, gone) } }
           publishStored()
