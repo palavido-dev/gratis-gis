@@ -34,6 +34,11 @@ struct AttachmentQuestionView: View {
     @State private var run: RecorderRun?
     @State private var showPad = false
     @State private var confirmClear = false
+    /// A video recording is open, and a stored clip is being played.
+    @State private var filming: RecorderRun?
+    @State private var playing: URL?
+    @State private var confirmRetake = false
+    @State private var confirmDelete: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
@@ -42,7 +47,7 @@ struct AttachmentQuestionView: View {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
                 if question.kind != .signature {
-                    Text(verbatim: String(format: question.kind == .audio ? String(localized: "form_audio_count") : String(localized: "form_file_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    Text(verbatim: String(format: countKey, ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
                 ForEach(ids, id: \.self) { id in row(id) }
             }
@@ -83,6 +88,33 @@ struct AttachmentQuestionView: View {
                 }
             }
         }
+        .sheet(item: $filming) { started in
+            let entryKeys = started.entryKeys
+            let lineage = started.lineage
+            let support = photos
+            VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, clip: { url, name in
+                // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
+                let key = support.recordKey
+                OpenRecords.shared.clipStarted(key)
+                Task {
+                    await addClip(url, name, entryKeys: entryKeys, lineage: lineage)
+                    OpenRecords.shared.clipEnded(key)
+                }
+            }, close: { filming = nil })
+        }
+        .sheet(item: Binding(get: { playing.map { PlayedClip(url: $0) } }, set: { if $0 == nil { playing = nil } })) { clip in
+            VideoPlayerSheet(source: clip.url)
+        }
+        .alert(Text("video_retake_title"), isPresented: $confirmRetake) {
+            Button(String(localized: "video_retake")) { startFilming() }
+            Button(String(localized: "video_keep"), role: .cancel) {}
+        } message: { Text("video_retake_body") }
+        .alert(Text("video_delete_title"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+            Button(String(localized: "form_remove_photo"), role: .destructive) {
+                if let id = confirmDelete { confirmDelete = nil; Task { await remove(id) } }
+            }
+            Button(String(localized: "video_keep"), role: .cancel) { confirmDelete = nil }
+        } message: { Text("video_delete_body") }
         .sheet(isPresented: $showPad) {
             SignaturePadSheet { png in
                 showPad = false
@@ -95,10 +127,26 @@ struct AttachmentQuestionView: View {
         } message: { Text("form_signature_clear_message") }
     }
 
+    /// How many more clips the question takes: its cap less the clips the record already holds.
+    private var videoRoom: Int { max(question.maxCount ?? 1, 1) - storedCount }
+
+    private func startFilming() {
+        filming = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path), lineage: entryLineage().isEmpty ? nil : entryLineage())
+    }
+
+    private var countKey: String {
+        switch question.kind {
+        case .audio: return String(localized: "form_audio_count")
+        case .video: return String(localized: "form_video_count")
+        default: return String(localized: "form_file_count")
+        }
+    }
+
     private var emptyKey: LocalizedStringKey {
         switch question.kind {
         case .signature: return "form_no_signature"
         case .audio: return "form_no_audio"
+        case .video: return "form_no_video"
         default: return "form_no_files"
         }
     }
@@ -113,6 +161,18 @@ struct AttachmentQuestionView: View {
         case .audio:
             Button { run = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path),
                                                 lineage: entryLineage().isEmpty ? nil : entryLineage()) } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }.buttonStyle(.bordered)
+        case .video:
+            // The question holds its author's maxCount (one when unset), counting a clip the record already has: a clip
+            // over that is refused when the record is sent. A saved clip that fills it is removed first.
+            if videoRoom <= 0 {
+                Text("video_full_stored").font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("video.full")
+            } else {
+                Button { if ids.count >= videoRoom { confirmRetake = true } else { startFilming() } } label: {
+                    Label(String(localized: ids.isEmpty ? "form_record_video" : ids.count >= videoRoom ? "video_retake" : "form_record_video_again"), systemImage: "video")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("form.blob.add.\(path)")
+            }
         default:
             Button { showPicker = true } label: { Label(String(localized: "form_add_file"), systemImage: "doc.badge.plus") }.buttonStyle(.bordered)
         }
@@ -124,12 +184,21 @@ struct AttachmentQuestionView: View {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 96, alignment: .leading)
                     .background(Color.white).clipShape(RoundedRectangle(cornerRadius: Radius.sm))
             } else {
-                Image(systemName: question.kind == .audio ? "waveform" : "doc")
+                if question.kind == .video {
+                    VideoTile(file: photos.store.url(id))
+                } else {
+                    Image(systemName: question.kind == .audio ? "waveform" : "doc")
+                }
                 Text(verbatim: facts[id]?.fileName ?? "").font(FieldFont.body).lineLimit(1)
             }
             Spacer()
+            if question.kind == .video {
+                Button { playing = photos.store.url(id) } label: { Image(systemName: "play.circle") }
+                    .accessibilityLabel(Text("video_play"))
+                    .accessibilityIdentifier("video.play.\(id)")
+            }
             if enabled && question.kind != .signature {
-                Button { Task { await remove(id) } } label: { Image(systemName: "xmark.circle.fill") }
+                Button { if question.kind == .video { confirmDelete = id } else { Task { await remove(id) } } } label: { Image(systemName: "xmark.circle.fill") }
                     .accessibilityLabel(Text("form_remove_photo"))
             }
         }
@@ -142,11 +211,33 @@ struct AttachmentQuestionView: View {
             let added = try await photos.addFile(questionKey: fileKey ?? question.id, data: data, fileName: name, mimeType: mime, limit: question.maxBytes)
             // The form was left while the clip was saving: it goes to the same record's open form, its stored draft or kept edit.
             let formOpen = await photos.formIsOpen()
-            if question.kind == .audio, !formOpen {
+            if (question.kind == .audio || question.kind == .video), !formOpen {
                 _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage)
                 return
             }
             onChange(ids + [added.record.id], [added.record.id: added.facts])
+        } catch { message = error.localizedDescription }
+    }
+
+    /// A recorded video, moved into the store. A question that holds a limited number of clips drops the oldest only
+    /// once the new one is saved (a retake never leaves the question empty).
+    private func addClip(_ url: URL, _ name: String, entryKeys: [String: String], lineage: String?) async {
+        message = nil
+        do {
+            let added = try await photos.addFile(questionKey: fileKey ?? question.id, movingFile: url, fileName: name, mimeType: "video/mp4", limit: question.maxBytes)
+            let formOpen = await photos.formIsOpen()
+            if !formOpen {
+                _ = await photos.addLateClip(added.record.id, facts: added.facts, path: path, entryKeys: entryKeys, lineage: lineage)
+                return
+            }
+            var all = ids + [added.record.id]
+            let room = videoRoom
+            if room > 0, all.count > room {
+                let surplus = all.count - room
+                for old in all.prefix(surplus) { await photos.remove(old) }
+                all = Array(all.dropFirst(surplus))
+            }
+            onChange(all, [added.record.id: added.facts])
         } catch { message = error.localizedDescription }
     }
 
@@ -304,6 +395,12 @@ struct SignaturePadSheet: View {
     }
 }
 
+/// A stored clip being played.
+struct PlayedClip: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
 /// One recording in progress: the id of the entry it began in on each group (so it finds that entry again wherever it is later).
 struct RecorderRun: Identifiable {
     let id = UUID()
@@ -433,5 +530,28 @@ struct StoredFilesView: View {
             Button(String(localized: "form_stored_remove"), role: .destructive) { asking = nil; onRemove(index) }
             Button(String(localized: "form_discard_keep"), role: .cancel) { asking = nil }
         } message: { _ in Text("form_stored_remove_message") }
+    }
+}
+
+/// A stored clip's first frame and length, read once from the file.
+struct VideoTile: View {
+    let file: URL
+    @State private var frame: UIImage?
+    @State private var length: Int?
+
+    var body: some View {
+        HStack(spacing: Spacing.s8) {
+            if let frame {
+                Image(uiImage: frame).resizable().scaledToFit().frame(height: 48).clipShape(RoundedRectangle(cornerRadius: Radius.sm))
+            } else {
+                Image(systemName: "video")
+            }
+            if let length { Text(verbatim: String(format: String(localized: "video_length"), length)).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+        }
+        .task(id: file) {
+            let facts = await VideoFacts.load(file)
+            frame = facts.frame
+            length = VideoFacts.wholeSeconds(facts.seconds)
+        }
     }
 }

@@ -126,6 +126,27 @@ final class PhotoSupport {
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 
+    /// Keep a file already on disk (a recorded video), moved into the store and never read into memory.
+    func addFile(questionKey: String, movingFile url: URL, fileName: String, mimeType: String, limit: Int64? = nil) async throws -> (record: BlobRecord, facts: BlobFacts) {
+        let cap = Self.fileLimit(limit)
+        let length = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        if length > cap {
+            try? FileManager.default.removeItem(at: url)
+            throw FileTooLargeError(limitBytes: cap)
+        }
+        let id = UUID().uuidString
+        let row = BlobRecord(id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId,
+                             fieldKey: questionKey, fileName: fileName, mimeType: mimeType, sizeBytes: length,
+                             capturedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
+        do {
+            let saved = try await store.save(row, movingFrom: url)
+            return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
     /// The key of this form's record in `OpenRecords`.
     var recordKey: String { OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId) }
 

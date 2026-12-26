@@ -7,10 +7,10 @@ final class WebOnlyQuestionsTests: XCTestCase {
         guard case .object(let schema)? = JSONValue.parse("""
         {"title":"T","questions":[
           {"id":"a","type":"text","label":"A"},
-          {"id":"v","type":"video","label":"Clip"},
+          {"id":"v","type":"route","label":"Clip"},
           {"id":"m","type":"matrix-single","label":"Grid"},
           {"id":"t","type":"geotrace","label":"Route walked"},
-          {"id":"h","type":"video","label":"Hidden clip"}
+          {"id":"h","type":"route","label":"Hidden clip"}
         ]}
         """) else { fatalError("bad schema") }
         return FormModelParser.parse(schema)
