@@ -1353,6 +1353,88 @@ export const DEFAULT_LAYER_ACCESS: MapLayerAccess = {
   entries: [],
 };
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * A map layer with the settings blocks the readers use without checking
+ * filled in.
+ *
+ * The item API stores a map's `data` as sent, so a layer written by a
+ * script, the QGIS plugin or an older release can arrive with only an id,
+ * a source and a few settings. The map editor tops these up when it opens
+ * one, but the custom app runtime and others read the layer directly and
+ * fell over on the first missing block (`interactions`, `labels`).
+ *
+ * Filled: `popup`, `interactions`, `labels`, `search`, `scale`, `access`,
+ * `filter`, and `visible` / `opacity`. A missing block takes the default;
+ * a present settings block keeps what it has and takes defaults for the
+ * keys it lacks. `popup` is only filled when absent: the editor infers its
+ * `mode` from a legacy popup's picked fields, which a merged-in default
+ * would hide.
+ *
+ * Deliberately NOT filled: `style`, `renderer` and `title`. A layer with no
+ * style means "use the plain palette" to the phones and to the QGIS plugin,
+ * and a missing title means "use the dataset's label"; filling either would
+ * change how those clients draw the map, and any page that read the map and
+ * saved it would make that permanent. The web readers that need a style or
+ * renderer default them in memory (`layerStyleOrDefault`), and show
+ * `title || id` where they display one. A `title` is only filled from the
+ * layer's `name` when that is all it has.
+ *
+ * Nothing present is dropped, and a value that is not an object is returned
+ * as it is. Safe to run twice.
+ */
+export function withMapLayerDefaults<T>(raw: T): T {
+  if (!isPlainObject(raw)) return raw;
+  const l: Record<string, unknown> = { ...raw };
+  if (
+    (typeof l.title !== 'string' || l.title.length === 0) &&
+    typeof l.name === 'string' &&
+    l.name.length > 0
+  ) {
+    l.title = l.name;
+  }
+  if (typeof l.visible !== 'boolean') l.visible = true;
+  if (typeof l.opacity !== 'number' || !Number.isFinite(l.opacity)) l.opacity = 1;
+  const fill = (key: string, fallback: unknown, merge: boolean): void => {
+    const have = l[key];
+    if (!isPlainObject(have)) l[key] = structuredClone(fallback);
+    else if (merge) l[key] = { ...structuredClone(fallback as object), ...have };
+  };
+  fill('popup', DEFAULT_LAYER_POPUP, false);
+  fill('interactions', DEFAULT_LAYER_INTERACTIONS, true);
+  fill('labels', DEFAULT_LAYER_LABELS, true);
+  fill('search', DEFAULT_LAYER_SEARCH, true);
+  fill('scale', DEFAULT_LAYER_SCALE, true);
+  fill('access', DEFAULT_LAYER_ACCESS, true);
+  if (l.filter === undefined) l.filter = null;
+  return l as T;
+}
+
+/** `data` of a map with every layer run through `withMapLayerDefaults`. */
+export function withMapDataDefaults<T>(data: T): T {
+  if (!isPlainObject(data) || !Array.isArray(data.layers)) return data;
+  return { ...data, layers: data.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
+}
+
+/**
+ * The style a layer paints with. A layer saved with no `style` (see
+ * `withMapLayerDefaults`: the API leaves it out on purpose) or with only
+ * some geometries in it takes the default for the rest, in memory only.
+ */
+function styleOfLayer(layer: { style?: Partial<MapLayerStyle> | null }): MapLayerStyle {
+  const s = layer.style;
+  if (!s || typeof s !== 'object') return DEFAULT_LAYER_STYLE;
+  return {
+    ...DEFAULT_LAYER_STYLE,
+    ...s,
+    point: { ...DEFAULT_LAYER_STYLE.point, ...(s.point ?? {}) },
+    line: { ...DEFAULT_LAYER_STYLE.line, ...(s.line ?? {}) },
+    polygon: { ...DEFAULT_LAYER_STYLE.polygon, ...(s.polygon ?? {}) },
+  };
+}
+
 /**
  * MapLibre's widest permissible zoom range. We use these when a
  * layer's scale bound is `null`: MapLibre's default min/maxzoom
@@ -1489,7 +1571,7 @@ export function effectiveStyleAtZoom(
     const max = c.maxZoom ?? Infinity;
     if (zoom >= min && zoom < max) return c.style;
   }
-  return layer.style;
+  return styleOfLayer(layer);
 }
 
 /**
@@ -1515,8 +1597,8 @@ export function scaledStyleExpression<T extends string | number>(
   pick: (style: MapLayerStyle) => T,
 ): T | unknown[] {
   const classes = layer.scaledSymbology ?? [];
-  if (classes.length === 0) return pick(layer.style);
-  const base = pick(layer.style);
+  if (classes.length === 0) return pick(styleOfLayer(layer));
+  const base = pick(styleOfLayer(layer));
   // Collect every boundary zoom at which the set of matching classes
   // can change: each class's start (minZoom, 0 when unbounded below)
   // and end (maxZoom, when bounded). Between two adjacent boundaries
