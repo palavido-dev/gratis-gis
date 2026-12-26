@@ -111,7 +111,8 @@ object VideoLimits {
   }
 
   /** "25 MB" style text for the refusal message. */
-  fun megabytes(bytes: Long): String = "${maxOf(1L, bytes / (1024 * 1024))} MB"
+  fun megabytes(bytes: Long): String =
+    if (bytes >= 1024 * 1024) "${bytes / (1024 * 1024)} MB" else "${maxOf(1L, (bytes + 1023) / 1024)} KB"
 
   /** A finished recording is kept when it has any content and it ended in one of the ways that leave a playable file. */
   fun keep(error: Int, length: Long): Boolean = length > 0 && when (error) {

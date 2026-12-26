@@ -329,13 +329,15 @@ internal class BlobDrain(
     val rows = ids.mapNotNull { db.blobs().get(it) }
     val entryRows = rows.filter { isEntryFile(it) && it.storageKey != null && it.storageUrl != null }
     if (entryRows.isNotEmpty()) {
+      // A clip's length is read from its file before the transaction, which only touches the database.
+      val descriptors = entryRows.associate { it.id to descriptorOf(it) }
       db.withTransaction {
         val others = db.queue().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter { it.id != row.id }
         for (other in others) {
           val text = other.propertiesJson ?: continue
           var props = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: continue
           val before = props
-          for (b in entryRows) props = PendingFiles.resolve(props, b.id, descriptorOf(b))
+          for (b in entryRows) props = PendingFiles.resolve(props, b.id, descriptors.getValue(b.id))
           if (props != before) db.queue().upsert(other.copy(propertiesJson = props.toString()))
         }
         for (b in entryRows) db.blobs().delete(b.id)

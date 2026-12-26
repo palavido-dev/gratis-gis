@@ -92,6 +92,8 @@ class VideoLimitsTest {
   @Test
   fun theRefusalNamesTheSizeInMegabytes() {
     assertEquals("10 MB", VideoLimits.megabytes(10 * mb))
-    assertEquals("1 MB", VideoLimits.megabytes(100))
+    assertEquals("1 KB", VideoLimits.megabytes(100))
+    assertEquals("512 KB", VideoLimits.megabytes(512 * 1024L))
+    assertEquals("1 MB", VideoLimits.megabytes(1024 * 1024L))
   }
 }
