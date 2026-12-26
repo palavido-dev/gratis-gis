@@ -195,7 +195,11 @@ class FeatureEditViewModel(
       // The row is always read, also when the screen comes back from saved state after the system closed the app: an
       // unreadable row is then still never taken over. A readable one is not used then, the restored text is newer.
       val read = EditDrafts.find(app.db, key)
-      val found = if (restored == null || read is EditDrafts.Found.Unreadable) read else EditDrafts.Found.None
+      // A long edit is not in saved state (only the marker is): the database copy is the edit, and it is the same session's,
+      // so the person is not told it came back.
+      val longRestore = restored == SavedEditText.IN_DATABASE
+      val restoredText = restored.takeIf { !longRestore }
+      val found = if (restoredText == null || read is EditDrafts.Found.Unreadable) read else EditDrafts.Found.None
       draftUnreadable = found is EditDrafts.Found.Unreadable
       if (draftUnreadable) {
         unreadableKey = key
@@ -219,9 +223,9 @@ class FeatureEditViewModel(
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
-      val back = (restored ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      val back = (restoredText ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       if (draftUnreadable) _state.update { it.copy(message = app.getString(R.string.edit_draft_unreadable)) }
-      if (kept != null && back != null) {
+      if (kept != null && back != null && !longRestore) {
         val changed = kept.schemaHash != null && kept.schemaHash != feature.layer.schemaHash
         _state.update { it.copy(message = app.getString(if (changed) R.string.edit_resumed_changed_form else R.string.edit_resumed)) }
       }
