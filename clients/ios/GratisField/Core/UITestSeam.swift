@@ -61,6 +61,8 @@ enum UITestSeam {
         // work saved for it, which is the state a removed collection leaves behind a draft saved after the removal.
         if env["GG_UITEST_FORGET_COLLECTIONS"] == "1" {
             let db = model.database
+            // Nothing waits for this drop: the sign-in takes seconds before any screen reads a collection, and the drop takes
+            // milliseconds, so it is done by the time the list is drawn. Only a Debug build with this variable ever runs it.
             Task { for c in (try? await db.allCollections()) ?? [] { try? await db.deleteCollection(id: c.id) } }
         }
         return model
