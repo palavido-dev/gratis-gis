@@ -1,7 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
+import { isLonLat, lineStringProblem, pointProblem, polygonProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
+export {
+  COORD_DECIMALS,
+  MAX_GEOMETRY_VERTICES,
+  MAX_RECORD_GEOMETRY_CHARS,
+  SERVER_OWNED_ANSWER_KEYS,
+  geometryChars,
+  isMapQuestionType,
+  lineStringProblem,
+  normalizeMapAnswer,
+  pointProblem,
+  polygonProblem,
+  roundCoord,
+  withoutServerOwnedKeys,
+  type MapQuestionType,
+} from './map-answers';
 /**
  * Form schema for the Data Collection workflow (#131).
  *
@@ -2363,20 +2379,26 @@ function validateType(q: Question, value: unknown): string | null {
         return `Expected a number from ${q.min} to ${q.max}.`;
       }
       return null;
-    case 'geotrace':
-    case 'geoshape':
     case 'calculated':
       return null;
+    case 'geotrace':
+      return lineStringProblem(value);
+    case 'geoshape':
+      return polygonProblem(value);
     case 'pick-feature': {
-      // Required pick: must be an object carrying a featureId.
+      // Required pick: must be an object carrying a featureId (the feature's stable global id), and only the
+      // reference is stored (itemId, layerKey, featureId): the label is looked up when the record is read.
       // Author-side validation (sourceItemId is required) lives in
       // the designer / save path; runtime only enforces shape.
+      const v = value as { featureId?: unknown; itemId?: unknown; layerKey?: unknown };
       if (
         typeof value !== 'object' ||
         value === null ||
         Array.isArray(value) ||
-        typeof (value as { featureId?: unknown }).featureId !== 'string' ||
-        (value as { featureId: string }).featureId.length === 0
+        typeof v.featureId !== 'string' ||
+        v.featureId.length === 0 ||
+        (v.itemId !== undefined && typeof v.itemId !== 'string') ||
+        (v.layerKey !== undefined && typeof v.layerKey !== 'string')
       ) {
         return 'Pick a feature on the map.';
       }
@@ -2397,14 +2419,7 @@ function validateType(q: Question, value: unknown): string | null {
       if (wps.length < min) return `Pick at least ${min} stops on the map.`;
       if (wps.length > max) return `At most ${max} stops allowed.`;
       for (const wp of wps) {
-        if (
-          !Array.isArray(wp) ||
-          wp.length < 2 ||
-          typeof wp[0] !== 'number' ||
-          typeof wp[1] !== 'number'
-        ) {
-          return 'Each stop must be a [lon, lat] pair.';
-        }
+        if (!isLonLat(wp)) return 'Each stop must be a [lon, lat] pair.';
       }
       return null;
     }
@@ -2419,6 +2434,13 @@ function validateType(q: Question, value: unknown): string | null {
         !(value as { input?: unknown }).input ||
         typeof (value as { input: unknown }).input !== 'object'
       ) {
+        return 'Capture a location and a buffer distance.';
+      }
+      // v1 buffers a point; a line as the input comes later.
+      if (pointProblem((value as { input: unknown }).input)) {
+        return 'Capture a location and a buffer distance.';
+      }
+      if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
         return 'Capture a location and a buffer distance.';
       }
       if (

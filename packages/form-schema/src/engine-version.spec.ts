@@ -201,3 +201,18 @@ describe('requiredEngineVersion', () => {
     expect(() => engineRequirement(undefined as unknown as FormSchema)).not.toThrow();
   });
 });
+
+describe('a required map question', () => {
+  // The rule is written but switched off: while a type is in UNCAPTURABLE_QUESTION_TYPES the engine never asks for it, so a
+  // required one stamps nothing. It goes live in the PR that lets the web capture the first of these types.
+  it('stamps nothing yet, at any depth', () => {
+    for (const type of ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const) {
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(1);
+      expect(
+        requiredEngineVersion(
+          form([q({ id: 'g', type: 'group', repeat: {}, children: [q({ id: 'm', type, required: true })] })]),
+        ),
+      ).toBe(1);
+    }
+  });
+});
