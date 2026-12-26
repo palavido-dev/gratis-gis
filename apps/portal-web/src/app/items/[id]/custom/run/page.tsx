@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sublayerLabel } from '@/lib/sublayer-label';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import type {
@@ -348,11 +349,11 @@ export default async function CustomAppRuntimePage(props: Props) {
       sourceId: src.id,
       dataLayerId: t.dataLayerId,
       layerKey: t.layerKey,
-      title: src.label?.trim() || `${layerItem.title} / ${sub.label}`,
+      title: src.label?.trim() || `${layerItem.title} / ${sublayerLabel(sub)}`,
       geometryType: sub.geometryType,
       mapLayer: existing ?? {
         id,
-        title: `${layerItem.title} / ${sub.label}`,
+        title: `${layerItem.title} / ${sublayerLabel(sub)}`,
         visible: true,
         opacity: 1,
         // The sublayer declares its geometry, so the legend never has

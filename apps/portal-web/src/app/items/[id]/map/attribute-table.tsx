@@ -1387,7 +1387,7 @@ export function AttributeTable({
               setServerPage(null);
               setServerError(null);
             }}
-            className="h-7 min-w-0 rounded border border-border bg-surface-1 px-2 text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+            className="h-7 min-w-0 rounded border border-border bg-surface-1 px-2 text-xs text-ink-1 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
           >
             {queryableLayers.map((l) => (
               <option key={l.id} value={l.id}>
@@ -1404,7 +1404,7 @@ export function AttributeTable({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('mapAttributeTable.queryPlaceholder')}
-              className="h-7 w-full rounded border border-border bg-surface-1 pl-7 pr-2 text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+              className="h-7 w-full rounded border border-border bg-surface-1 pl-7 pr-2 text-xs text-ink-1 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
             />
           </label>
           <span className="text-2xs text-muted">
