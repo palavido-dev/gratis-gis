@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { layerRendererOrDefault } from '@/lib/map-layer-paint';
+import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
@@ -3175,7 +3175,7 @@ function SessionSymbologyDialog({
   // Snapshot the original style on open so Reset can restore it.
   // structuredClone keeps the snapshot independent of any later
   // mutations; we never want Reset to roll back to a CURRENT value.
-  const originalRef = useRef<MapLayerStyle>(structuredClone(layer.style));
+  const originalRef = useRef<MapLayerStyle>(structuredClone(layerStyleOrDefault(layer)));
 
   // Geometry families: derive from inline FC when available so
   // StyleEditor only shows the relevant section(s); fall back to
@@ -3212,7 +3212,7 @@ function SessionSymbologyDialog({
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           <StyleEditor
-            value={layer.style}
+            value={layerStyleOrDefault(layer)}
             onChange={onPatchStyle}
             {...(geometryTypes ? { geometryTypes } : {})}
           />
