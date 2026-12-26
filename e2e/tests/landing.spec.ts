@@ -36,3 +36,19 @@ test('shows the What\'s new card with at least one entry', async ({ page }) => {
   // an empty card means the file went missing from the build trace.
   await expect(page.getByText(/what'?s new/i).first()).toBeVisible();
 });
+
+test('keyboard users can skip to the main content', async ({ page }) => {
+  test.skip(
+    !!process.env.E2E_BASE_URL && process.env.E2E_LOCAL_A11Y !== '1',
+    'Run on current local code until the deployed demo has the skip link',
+  );
+  await page.goto('/');
+
+  const skipLink = page.locator('a[href="#main-content"]');
+  const main = page.getByRole('main');
+  await page.keyboard.press('Tab');
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect(main).toBeFocused();
+});
