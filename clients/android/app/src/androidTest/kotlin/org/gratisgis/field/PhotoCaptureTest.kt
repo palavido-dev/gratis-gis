@@ -1069,7 +1069,14 @@ class PhotoCaptureTest {
     seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
     portal.failNext("features", 500, times = 5, method = "GET")
 
-    assertTrue(reapplyRefused(globalId))
+    // The named error, which the Outbox turns into its translated notice, not a plain failure.
+    val named = try {
+      reapply(globalId, parkedPlan(globalId, """{"name":"B"}"""))
+      false
+    } catch (_: org.gratisgis.field.feature.sync.LiveRecordUnreadable) {
+      true
+    }
+    assertTrue(named)
 
     assertTrue(patchBodies(globalId).isEmpty())
     assertEquals(1, rowsOf(globalId).size)

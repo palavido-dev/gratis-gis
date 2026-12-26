@@ -341,8 +341,6 @@ final class QueueDrain {
                 return await updateConflict(r, e, geometry: geometry, properties: properties)
             }
             return await refused(e, op: r.op)
-        } catch is LiveRecordUnreadable {
-            return .refused(Self.message("sync.liveRecordUnreadable", [:]), terminal: false)
         } catch is CancellationError {
             return .cancelled
         } catch let e as URLError {
@@ -1195,5 +1193,8 @@ extension QueueDrain {
 }
 
 /// The portal's current version of a record, and the parked one, could not be read, so a photo could not join the photos it
-/// already has. Nothing was sent. The Outbox says so in the person's language (code `sync.liveRecordUnreadable`).
-struct LiveRecordUnreadable: Error {}
+/// already has. The record was not changed (the new photos may already be on the portal). Shown by the Outbox after a
+/// re-apply, in the person's language, through `localizedDescription`.
+struct LiveRecordUnreadable: LocalizedError {
+    var errorDescription: String? { String(localized: "outbox_reason_live_unreadable") }
+}

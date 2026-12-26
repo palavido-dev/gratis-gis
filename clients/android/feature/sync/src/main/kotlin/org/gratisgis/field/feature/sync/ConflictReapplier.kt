@@ -31,16 +31,17 @@ sealed interface ReapplyOutcome {
 }
 
 /**
+ * The portal's current version of a record, and the parked one, could not be read, so a photo could not join the photos it
+ * already has. The record was not changed (the new photos may already be on the portal). The Outbox says so in the person's
+ * language.
+ */
+class LiveRecordUnreadable : IllegalStateException("The photos this record already has could not be read, so the record was not changed.")
+
+/**
  * Re-apply a parked conflict row: probe the live feature, plan the
  * write with [ConflictReapply], and (once a person confirmed) send it.
  * The same steps the collection screen runs, for the Outbox.
  */
-/**
- * The portal's current version of a record, and the parked one, could not be read, so a photo could not join the photos it
- * already has. Nothing was sent. The Outbox says so in the person's language (code `sync.liveRecordUnreadable`).
- */
-class LiveRecordUnreadable : IllegalStateException("The photos this record already has could not be read, so nothing was sent.")
-
 class ConflictReapplier(
   private val db: FieldDatabase,
   private val portal: PortalClient,

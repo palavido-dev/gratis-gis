@@ -30374,31 +30374,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The portal's current version of this record could not be read, so nothing was sent. Try again."
+            "value": "The portal's current version of this record could not be read, so the record was not changed. Try again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La version actuelle de cet enregistrement sur le portail n'a pas pu être lue, donc rien n'a été envoyé. Réessayez."
+            "value": "La version actuelle de cet enregistrement sur le portail n'a pas pu être lue, donc l'enregistrement n'a pas été modifié. Réessayez."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo leer la versión actual de este registro en el portal, así que no se envió nada. Inténtelo de nuevo."
+            "value": "No se pudo leer la versión actual de este registro en el portal, así que el registro no se modificó. Inténtelo de nuevo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die aktuelle Version dieses Datensatzes im Portal konnte nicht gelesen werden, daher wurde nichts gesendet. Versuchen Sie es erneut."
+            "value": "Die aktuelle Version dieses Datensatzes im Portal konnte nicht gelesen werden, daher wurde der Datensatz nicht geändert. Versuchen Sie es erneut."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível ler a versão atual deste registro no portal, então nada foi enviado. Tente novamente."
+            "value": "Não foi possível ler a versão atual deste registro no portal, então o registro não foi alterado. Tente novamente."
           }
         }
       }

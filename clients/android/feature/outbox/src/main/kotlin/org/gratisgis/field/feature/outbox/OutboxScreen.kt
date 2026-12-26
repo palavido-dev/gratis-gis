@@ -326,6 +326,7 @@ private fun Notice(notice: OutboxNotice, modifier: Modifier = Modifier) {
     is OutboxNotice.Synced -> stringResource(R.string.outbox_notice_synced, notice.sent, notice.waiting, notice.parked)
     OutboxNotice.Reapplied -> stringResource(R.string.outbox_notice_reapplied)
     OutboxNotice.StillInConflict -> stringResource(R.string.outbox_notice_still_conflict)
+    OutboxNotice.LiveRecordUnreadable -> stringResource(R.string.outbox_reason_live_unreadable)
     is OutboxNotice.Problem -> stringResource(R.string.outbox_notice_problem, notice.text)
   }
   Text(text, style = MaterialTheme.typography.bodySmall, modifier = modifier.testTag("outbox.notice"))
@@ -537,7 +538,6 @@ private fun reasonText(reason: OutboxReason): String {
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
     "sync.timedOut" -> stringResource(R.string.outbox_pass_timed_out)
-    "sync.liveRecordUnreadable" -> stringResource(R.string.outbox_reason_live_unreadable)
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")
     "legacy.text" -> reason.params["text"] ?: stringResource(R.string.outbox_reason_other, reason.code)
     else -> stringResource(R.string.outbox_reason_other, reason.code)
