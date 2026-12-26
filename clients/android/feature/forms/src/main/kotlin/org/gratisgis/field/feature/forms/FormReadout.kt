@@ -61,7 +61,7 @@ object FormReadout {
   ): List<ReadoutRow> {
     if (states[q.id]?.visible == false) return emptyList()
     return when (q.kind) {
-      QuestionKind.NOTE, QuestionKind.DIVIDER, QuestionKind.SKIPPED, QuestionKind.UNSUPPORTED -> emptyList()
+      QuestionKind.NOTE, QuestionKind.DIVIDER, QuestionKind.SKIPPED, QuestionKind.UNSUPPORTED, QuestionKind.IMAGE_DISPLAY -> emptyList()
       QuestionKind.GROUP -> q.children.flatMap { rowsFor(it, response, states, words, names) }
       QuestionKind.PHOTO -> {
         val n = photoCount(response[q.id])
@@ -124,6 +124,8 @@ object FormReadout {
       QuestionKind.NAME -> AnswerCodec.toParts(answer).let { parts -> NAME_ORDER.mapNotNull { parts[it] }.joinToString(" ") }
       QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
+      QuestionKind.IMAGE_CHOICE ->
+        if (q.multi) AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) } else label(q, AnswerCodec.toText(answer))
       QuestionKind.SELECT_MANY, QuestionKind.RANKING -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }
         .ifEmpty { AnswerCodec.toText(answer) }
       else -> if (answer is JsonPrimitive || answer is JsonArray) AnswerCodec.toText(answer) else answer.toString()

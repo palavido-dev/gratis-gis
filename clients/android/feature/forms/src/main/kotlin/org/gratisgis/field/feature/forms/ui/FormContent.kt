@@ -76,6 +76,8 @@ class FormCallbacks(
   val currentLocation: () -> Pair<Double, Double>? = { null },
   /** A location question's Pick on map: the host opens a map and answers through [onAnswer]. Null where it cannot. */
   val onPickOnMap: ((questionKey: String) -> Unit)? = null,
+  /** An image question's picture at an address, no wider than a size, or null when there is none to show. */
+  val loadPicture: PictureLoader = { _, _ -> null },
 )
 
 /**
@@ -253,6 +255,8 @@ private fun QuestionBody(
     QuestionKind.RANKING -> RankingQuestion(q, path, label, AnswerCodec.toChoices(value), enabled) {
       cb.onAnswer(path, AnswerCodec.fromChoices(it), null)
     }
+    QuestionKind.IMAGE_CHOICE -> ImageChoiceQuestion(q, path, label, value, enabled, cb.loadPicture) { cb.onAnswer(path, it, null) }
+    QuestionKind.IMAGE_DISPLAY -> ImageDisplayQuestion(q, path, cb.loadPicture)
     QuestionKind.DATE, QuestionKind.TIME, QuestionKind.DATETIME ->
       DateTimeQuestion(q, path, label, AnswerCodec.toText(value), enabled) { cb.onAnswer(path, it, null) }
     QuestionKind.PHOTO -> {

@@ -342,6 +342,7 @@ final class AppModel: ObservableObject {
     func connect(to info: PortalInfo) {
         client = PortalClient(apiBaseUrl: info.api.baseUrl, tokens: auth, session: session)
         PortalTileAuth.setApiBase(client?.apiBaseUrl)
+        FormPictures.shared.attach(client: client, scope: { [weak self] in await self?.accountScope() })
     }
 
     /// The signed-in user and the portal they signed in to, or nil when signed out.
@@ -1769,6 +1770,7 @@ final class AppModel: ObservableObject {
         PhotoImages.clearCache()
         PreviewFiles.clear()
         CollectionPreviews().clear()
+        FormPictures.shared.clearAll()
     }
 
     func signOut() async {

@@ -103,6 +103,8 @@ class FormModelParserTest {
       "likert" to QuestionKind.LIKERT,
       "nps" to QuestionKind.NPS,
       "ranking" to QuestionKind.UNSUPPORTED,
+      "image-choice" to QuestionKind.IMAGE_CHOICE,
+      "image-display" to QuestionKind.IMAGE_DISPLAY,
       "matrix-single" to QuestionKind.UNSUPPORTED,
       "video" to QuestionKind.UNSUPPORTED,
       "page" to QuestionKind.PAGE,
@@ -260,5 +262,30 @@ class FormModelParserTest {
     val model = FormModelParser.parse(schema)
     assertEquals(listOf("code128", "qr"), model.find("a")!!.formats)
     assertEquals(emptyList<String>(), model.find("b")!!.formats)
+  }
+
+  @Test
+  fun anImageChoiceKeepsEachChoicesPictureAndItsBoundsAndAnImageDisplayItsPictureAndCaption() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"c","type":"image-choice","label":"Pick","multi":true,"minSelected":1,"maxSelected":2,"choices":[
+          {"value":"a","label":"Oak","imageUrl":"https://x.example/oak.jpg","alt":"An oak"},{"value":"b","label":"Elm"}]},
+        {"id":"d","type":"image-display","label":"Look","imageUrl":"/uploads/map.png","alt":"A map","caption":"North is up"}
+      ]}""",
+    )
+    val c = m.questions[0]
+    assertEquals(QuestionKind.IMAGE_CHOICE, c.kind)
+    assertTrue(c.multi)
+    assertEquals(1, c.minSelected)
+    assertEquals(2, c.maxSelected)
+    assertEquals("https://x.example/oak.jpg", c.choices[0].imageUrl)
+    assertEquals("An oak", c.choices[0].alt)
+    assertEquals(null, c.choices[1].imageUrl)
+    val d = m.questions[1]
+    assertEquals(QuestionKind.IMAGE_DISPLAY, d.kind)
+    assertEquals("/uploads/map.png", d.imageUrl)
+    assertEquals("A map", d.alt)
+    assertEquals("North is up", d.caption)
+    assertEquals(false, parse("""{"title":"T","questions":[{"id":"c","type":"image-choice","label":"P","choices":[{"value":"a"}]}]}""").questions.single().multi)
   }
 }

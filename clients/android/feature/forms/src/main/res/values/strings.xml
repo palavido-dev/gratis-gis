@@ -114,5 +114,8 @@
     <string name="form_rank_down">Move down in the ranking</string>
     <string name="form_rank_remove">Remove from ranking</string>
     <string name="form_rank_removed">No longer an option</string>
+    <string name="form_picture_unavailable">Picture not available</string>
+    <string name="form_image_choice_removed">No longer an option</string>
+    <string name="form_image_choice_remove">Remove</string>
     <string name="form_rank_moved">%1$s, %2$d of %3$d</string>
 </resources>

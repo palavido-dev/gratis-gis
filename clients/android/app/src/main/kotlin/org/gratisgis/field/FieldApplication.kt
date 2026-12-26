@@ -593,8 +593,34 @@ class FieldApplication : Application() {
     return connect(info)
   }
 
+  /**
+   * The pictures of image questions: kept per account under `filesDir/form-pictures`, read with a client that carries no
+   * credentials unless the address is under the portal's own API (then the signed-in client reads it).
+   */
+  val pictures: org.gratisgis.field.pictures.FormPictures by lazy {
+    val fetcher = org.gratisgis.field.core.network.PictureFetcher()
+    org.gratisgis.field.pictures.FormPictures(
+      org.gratisgis.field.pictures.PictureCache(
+        root = File(filesDir, "form-pictures"),
+        account = { accountScope()?.let { "${it.userId}|${it.portal}" } },
+        apiBaseUrl = { portal?.apiBaseUrl },
+        signedIn = { url, max ->
+          try {
+            portal?.getBytes(url, max)
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            null
+          }
+        },
+        plain = { url, max -> fetcher.fetch(url, max) },
+      ),
+    )
+  }
+
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
+    pictures.clearAll()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
     org.gratisgis.field.ui.details.AttachedFiles.clear(this)
     File(cacheDir, "diagnostics/rescue").deleteRecursively()

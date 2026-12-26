@@ -114,5 +114,8 @@
     <string name="form_rank_down">In der Rangfolge nach unten</string>
     <string name="form_rank_remove">Aus der Rangfolge entfernen</string>
     <string name="form_rank_removed">Keine Option mehr</string>
+    <string name="form_picture_unavailable">Bild nicht verfügbar</string>
+    <string name="form_image_choice_removed">Keine Option mehr</string>
+    <string name="form_image_choice_remove">Entfernen</string>
     <string name="form_rank_moved">%1$s, %2$d von %3$d</string>
 </resources>

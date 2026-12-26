@@ -117,6 +117,7 @@ fun FormCaptureScreen(
   )
 
   // Leaving could not write the draft: the form stays open and asks what to do.
+  val context = androidx.compose.ui.platform.LocalContext.current
   if (s.leaveFailed) {
     org.gratisgis.field.ui.DraftNotSavedDialogs(
       onRetry = viewModel::retryLeave,
@@ -148,6 +149,7 @@ fun FormCaptureScreen(
         },
         currentLocation = viewModel::currentLocation,
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
+        loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
       ),
       busy = s.busy,
       message = s.message,
