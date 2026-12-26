@@ -214,7 +214,7 @@ jobs:
     name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 75
     continue-on-error: ${{ matrix.device == 'iPad' }}
     strategy:
       fail-fast: false
@@ -330,7 +330,11 @@ jobs:
           echo "::error::The fixture portal did not start"
           exit 1
 
+      # The suite took 24 to 40 minutes on macos-latest. The step has a limit of its own, shorter than the job's, so that a
+      # run that goes over still reaches the steps below (times, screenshots, results). A single test that hangs is cut off
+      # by name: xcodebuild fails it after the allowance below instead of letting it use up the job.
       - name: UI tests
+        timeout-minutes: 55
         working-directory: clients/ios
         env:
           UDID: ${{ steps.sim.outputs.udid }}
@@ -342,9 +346,34 @@ jobs:
             -scheme GratisFieldUI \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 480 \
+            -maximum-test-execution-time-allowance 600 \
             -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/ui-test.log" | tail -n 200
+
+      # How long each UI test took, slowest first, and which test started and never finished, written into the job
+      # summary (the run's logs and artifacts cannot be read from the cloud). Runs after a failure or a step timeout too.
+      - name: Say how long each UI test took
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/ui-test.log"
+          [ -f "$log" ] || exit 0
+          {
+            echo "### UI test times (seconds, slowest first)"
+            echo '```'
+            grep -E "Test [Cc]ase '[^']*' (passed|failed)" "$log" \
+              | sed -E "s/.*Test [Cc]ase '([^']*)' (passed|failed)( on '[^']*')? \(([0-9.]+) seconds\).*/\4 \2 \1/" | sort -rn | head -n 40 || true
+            grep -E "Executed [0-9]+ tests" "$log" | tail -n 1 || true
+            echo '```'
+            started="$(grep -E "Test [Cc]ase '[^']*' started" "$log" | sed -E "s/.*Test [Cc]ase '([^']*)' started.*/\1/" | sort -u || true)"
+            finished="$(grep -E "Test [Cc]ase '[^']*' (passed|failed)" "$log" | sed -E "s/.*Test [Cc]ase '([^']*)' (passed|failed).*/\1/" | sort -u || true)"
+            echo "### Started and never finished"
+            echo '```'
+            comm -23 <(echo "$started") <(echo "$finished") || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The tail above hides most of a failed build. Put every distinct compiler error line into the job summary, so a
       # failure can be read from the cloud (it cannot download the artifact) and not only from the full log.
