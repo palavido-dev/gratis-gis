@@ -70,6 +70,20 @@ enum LateClips {
         }
     }
 
+    /// Where a clip goes in the form that is open now. An entry may count as gone only when this opening's ids were read
+    /// from storage (the lineage the recording's ids came from). Ids made at this opening prove nothing about an entry an
+    /// earlier opening knew, so then the clip goes in by position only when no entry was added or removed since this
+    /// opening and each group has the number of entries it had when the recording began; otherwise it is `unproven` and
+    /// the file stays.
+    static func placeInOpen(_ snap: FormSnapshot, path: String, counts: [String: Int], entryKeys: [String: String], blobId: String) -> ClipResult {
+        if !path.contains("[") || entryKeys.isEmpty || snap.idsFromStorage {
+            return place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId)
+        }
+        if snap.entriesChanged || counts.isEmpty { return .unproven }
+        for (group, count) in counts where ResponsePath.entryCount(snap.response, group) != count { return .unproven }
+        return place(snap.response, storedIds: [:], path: path, counts: counts, entryKeys: [:], blobId: blobId)
+    }
+
     /// Where a question's path points now.
     enum Resolved: Equatable {
         case at(String)

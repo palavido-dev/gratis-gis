@@ -31,6 +31,14 @@ data class FormSnapshot(
    * nothing the engine, a check, a comparison or a send reads contains them.
    */
   val entryIds: Map<String, List<String>> = emptyMap(),
+  /**
+   * True when [entryIds] were read from the phone's storage at open (a draft's or a kept edit's), so a recording that
+   * began in an earlier opening can find its entry by them. False when they were made at this opening: they are no
+   * proof about an entry that an earlier opening knew.
+   */
+  val idsFromStorage: Boolean = false,
+  /** An entry was added or removed since this opening. */
+  val entriesChanged: Boolean = false,
 )
 
 sealed interface SubmitOutcome {
@@ -151,7 +159,7 @@ class FormSession(
    * names with a placeholder is the plain id of the file on the phone here, so it shows and can be removed.
    */
   suspend fun open(initial: JsonObject, entryIds: Map<String, List<String>> = emptyMap()): FormSnapshot =
-    refresh(FormSnapshot(response = PendingFiles.toIds(initial), entryIds = entryIds))
+    refresh(FormSnapshot(response = PendingFiles.toIds(initial), entryIds = entryIds, idsFromStorage = entryIds.isNotEmpty()))
 
   /**
    * The ids of the entries of every repeating group in [response], fitted to the entries there are: an id that is text and
@@ -193,7 +201,7 @@ class FormSession(
 
   /** Add an empty entry to the repeating group at [groupPath]. */
   suspend fun addEntry(snap: FormSnapshot, groupPath: String): FormSnapshot =
-    refresh(snap.copy(response = ResponsePath.addEntry(snap.response, groupPath)))
+    refresh(snap.copy(response = ResponsePath.addEntry(snap.response, groupPath), entriesChanged = true))
 
   /** The files held by entry [index] of the group at [groupPath] (and any group inside it), for deleting with the entry. */
   fun entryBlobIds(response: JsonObject, groupPath: String, index: Int): List<String> {
@@ -222,7 +230,7 @@ class FormSession(
     // Typed text is kept by path, and the paths after the removed entry now name other answers.
     val raw = snap.raw.filterKeys { !it.startsWith("$groupPath[") }
     // The removed entry's id goes with it, and the ids of groups inside the entries after it move down with them.
-    return refresh(snap.copy(response = next, raw = raw, entryIds = EntryIds.afterRemove(snap.entryIds, groupPath, index)))
+    return refresh(snap.copy(response = next, raw = raw, entryIds = EntryIds.afterRemove(snap.entryIds, groupPath, index), entriesChanged = true))
   }
 
   private suspend fun refresh(snap: FormSnapshot): FormSnapshot {

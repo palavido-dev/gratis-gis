@@ -437,14 +437,11 @@ class FormCaptureViewModel(
       // From now this record's form is the one photos are added to.
       openedRecord = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
         .also {
-          app.photoResults.openRecord(it)
+          // A recording that ends while this form is open finds its entry by id, wherever the entry is by then. The resolver
+          // is given with the opening, so the form is never open without it.
+          app.photoResults.openRecord(it, ClipResolver { t -> LateClips.resolveOpen(_state.value.snapshot, t) })
           // Which opening of the record this is, for a delayed save or close after the screen is gone.
           openedGeneration = app.photoResults.generation(it)
-          // A recording that ends while this form is open finds its entry by id, wherever the entry is by then.
-          app.photoResults.setResolver(it, openedGeneration, ClipResolver { t ->
-            val snap = _state.value.snapshot
-            LateClips.resolveKey(snap.response, snap.entryIds, t.questionKey, t.entryKeys)
-          })
         }
       _state.update { it.copy(attachments = heldAttachments) }
       photoWatch = viewModelScope.launch {
@@ -712,11 +709,16 @@ class FormCaptureViewModel(
           val response = _state.value.snapshot.response
           val gone = s.entryBlobIds(response, groupPath, index)
           val slotPaths = s.blobSlots(response).filter { it.path.contains('[') }.map { it.path }
-          _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
-          // The later entries move up: what is held for their answers moves with them.
-          val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
-          slotPaths.forEach { app.photoResults.clear(it) }
-          for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          val next = s.removeEntry(_state.value.snapshot, groupPath, index)
+          // The new entries and the files held for their answers change together: a recording that ends meanwhile is
+          // resolved against one or the other whole, never between them.
+          app.photoResults.locked {
+            _state.update { it.copy(snapshot = next, message = null) }
+            // The later entries move up: what is held for their answers moves with them.
+            val held = slotPaths.associateWith { app.photoResults.photos.value[it].orEmpty() }
+            slotPaths.forEach { app.photoResults.clear(it) }
+            for ((path, ids) in held) EntryPaths.afterRemoval(path, groupPath, index)?.let { app.photoResults.set(it, ids) }
+          }
           for (id in gone) runCatching { app.blobStore.delete(id) }
           persist()
         }

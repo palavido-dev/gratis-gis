@@ -114,4 +114,18 @@ class EntryIdsTest {
     // Nothing readable is read as no ids.
     assertEquals(emptyMap<String, List<String>>(), EntryIds.read(JsonObject(mapOf(EntryIds.KEY to JsonPrimitive("x")))))
   }
+
+  @Test
+  fun theSnapshotSaysWhereItsIdsCameFromAndWhetherEntriesChanged() = runTest {
+    val s = FormSession(schema, PassEngine())
+    val fresh = s.open(entries("one"))
+    assertFalse("made at this opening", fresh.idsFromStorage)
+    val stored = s.open(entries("one"), mapOf("visits" to listOf("a")))
+    assertTrue("read from storage", stored.idsFromStorage)
+    assertFalse(stored.entriesChanged)
+    assertTrue(s.addEntry(stored, "visits").entriesChanged)
+    assertTrue(s.removeEntry(stored, "visits", 0).entriesChanged)
+    // Typing is not a change of entries.
+    assertFalse(s.set(stored, "visits[0].note", JsonPrimitive("x")).entriesChanged)
+  }
 }

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.feature.camera.ClipPath
 import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.ResponsePath
 import org.junit.Assert.assertEquals
@@ -86,5 +87,46 @@ class LateClipPlaceTest {
     assertEquals(ClipPath.Gone, LateClips.resolveKey(now, ids, "visits[1].memo", mapOf("visits" to "zzz")))
     assertEquals(ClipPath.Unproven, LateClips.resolveKey(now, emptyMap(), "visits[1].memo", mapOf("visits" to "b")))
     assertEquals(ClipPath.At("memo"), LateClips.resolveKey(now, emptyMap(), "memo", emptyMap()))
+  }
+
+  // A form opened again makes its own ids unless they were stored: those prove nothing about an entry an earlier opening knew.
+
+  private fun snap(text: String, ids: Map<String, List<String>>, fromStorage: Boolean, changed: Boolean = false) =
+    FormSnapshot(response = answers(text), entryIds = ids, idsFromStorage = fromStorage, entriesChanged = changed)
+
+  @Test
+  fun aFormWithStoredIdsCallsAMissingEntryGone() {
+    val t = target("visits[1].memo", mapOf("visits" to "b")).copy(entryCounts = mapOf("visits" to 2))
+    val s = snap("""{"visits":[{"note":"a"},{"note":"new"}]}""", mapOf("visits" to listOf("a", "n")), fromStorage = true)
+    assertEquals(ClipPath.Gone, LateClips.resolveOpen(s, t))
+    val moved = snap("""{"visits":[{"note":"two"},{"note":"new"}]}""", mapOf("visits" to listOf("b", "n")), fromStorage = true)
+    assertEquals(ClipPath.At("visits[0].memo"), LateClips.resolveOpen(moved, t))
+  }
+
+  @Test
+  fun aFormWhoseIdsWereJustMadeNeverCallsAnEntryGone() {
+    // The edit was never changed, so nothing was stored: the reopened form's ids are new and "b" is not among them.
+    val t = target("visits[1].memo", mapOf("visits" to "b")).copy(entryCounts = mapOf("visits" to 2))
+    val s = snap("""{"visits":[{"note":"a"},{"note":"b"}]}""", mapOf("visits" to listOf("x", "y")), fromStorage = false)
+    assertEquals("the entry is still there, so it goes in by position", ClipPath.At("visits[1].memo"), LateClips.resolveOpen(s, t))
+  }
+
+  @Test
+  fun aFormWhoseIdsWereJustMadeKeepsTheFileWhenTheCountDiffersOrAnEntryWasAddedAndRemoved() {
+    val t = target("visits[1].memo", mapOf("visits" to "b")).copy(entryCounts = mapOf("visits" to 2))
+    val fewer = snap("""{"visits":[{"note":"a"}]}""", mapOf("visits" to listOf("x")), fromStorage = false)
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(fewer, t))
+    // One entry removed and another added in this opening: the count is the same again, and that proves nothing.
+    val swapped = snap("""{"visits":[{"note":"a"},{"note":"new"}]}""", mapOf("visits" to listOf("x", "z")), fromStorage = false, changed = true)
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(swapped, t))
+    // A target with ids but no counts cannot be checked by position.
+    val noCounts = target("visits[1].memo", mapOf("visits" to "b"))
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(snap(two, mapOf("visits" to listOf("x", "y")), fromStorage = false), noCounts))
+  }
+
+  @Test
+  fun aTargetMadeWithoutIdsKeepsItsKeyInTheOpenForm() {
+    val t = target("visits[1].memo", emptyMap())
+    assertEquals(ClipPath.At("visits[1].memo"), LateClips.resolveOpen(snap(two, emptyMap(), fromStorage = false), t))
   }
 }

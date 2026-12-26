@@ -237,4 +237,64 @@ final class EntryIdsTests: XCTestCase {
         let again = try await put(db, keys: ["visits": "b"])
         XCTAssertEqual(again, .keep)
     }
+
+    // MARK: a form opened again
+
+    func testTheSnapshotSaysWhereItsIdsCameFromAndWhetherEntriesChanged() async throws {
+        let s = try session()
+        let fresh = try await s.open(entries("one"))
+        XCTAssertFalse(fresh.idsFromStorage, "made at this opening")
+        let stored = try await s.open(entries("one"), entryIds: ["visits": ["a"]])
+        XCTAssertTrue(stored.idsFromStorage)
+        XCTAssertFalse(stored.entriesChanged)
+        let added = try await s.addEntry(stored, groupPath: "visits")
+        XCTAssertTrue(added.entriesChanged)
+        let removed = try await s.removeEntry(stored, groupPath: "visits", index: 0)
+        XCTAssertTrue(removed.entriesChanged)
+        let typed = try await s.set(stored, path: "visits[0].note", value: .string("x"))
+        XCTAssertFalse(typed.entriesChanged, "typing is not a change of entries")
+    }
+
+    private func snap(_ answers: JSONObject, ids: [String: [String]], fromStorage: Bool, changed: Bool = false) -> FormSnapshot {
+        var s = FormSnapshot()
+        s.response = answers
+        s.entryIds = ids
+        s.idsFromStorage = fromStorage
+        s.entriesChanged = changed
+        return s
+    }
+
+    func testAFormWithStoredIdsCallsAMissingEntryGoneAndFindsAMovedOne() {
+        let gone = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["a", "n"]], fromStorage: true)
+        XCTAssertEqual(LateClips.placeInOpen(gone, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .gone)
+        let moved = snap(obj(#"{"visits":[{"note":"two"},{"note":"new"}]}"#), ids: ["visits": ["b", "n"]], fromStorage: true)
+        guard case .put(let next) = LateClips.placeInOpen(moved, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip")
+        else { return XCTFail("expected put") }
+        XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[0].memo")), ["clip"])
+    }
+
+    func testAFormWhoseIdsWereJustMadeNeverCallsAnEntryGone() {
+        // The edit was never changed, so nothing was stored: the reopened form's ids are new and "b" is not among them.
+        let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["x", "y"]], fromStorage: false)
+        guard case .put(let next) = LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip")
+        else { return XCTFail("the entry is still there, so it goes in by position") }
+        XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(next, "visits[1].memo")), ["clip"])
+    }
+
+    func testAFormWhoseIdsWereJustMadeKeepsTheFileWhenTheCountDiffersOrAnEntryWasAddedAndRemoved() {
+        let fewer = snap(obj(#"{"visits":[{"note":"a"}]}"#), ids: ["visits": ["x"]], fromStorage: false)
+        XCTAssertEqual(LateClips.placeInOpen(fewer, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+        // One entry removed and another added in this opening: the count is the same again, and that proves nothing.
+        let swapped = snap(obj(#"{"visits":[{"note":"a"},{"note":"new"}]}"#), ids: ["visits": ["x", "z"]], fromStorage: false, changed: true)
+        XCTAssertEqual(LateClips.placeInOpen(swapped, path: "visits[1].memo", counts: ["visits": 2], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+        // A recording with ids but no counts cannot be checked by position.
+        let plain = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: ["visits": ["x", "y"]], fromStorage: false)
+        XCTAssertEqual(LateClips.placeInOpen(plain, path: "visits[1].memo", counts: [:], entryKeys: ["visits": "b"], blobId: "clip"), .unproven)
+    }
+
+    func testARecordingMadeWithoutIdsKeepsTheCountRuleInTheOpenForm() {
+        let s = snap(obj(#"{"visits":[{"note":"a"},{"note":"b"}]}"#), ids: [:], fromStorage: false)
+        guard case .put = LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 2], entryKeys: [:], blobId: "clip") else { return XCTFail("expected put") }
+        XCTAssertEqual(LateClips.placeInOpen(s, path: "visits[1].memo", counts: ["visits": 3], entryKeys: [:], blobId: "clip"), .gone)
+    }
 }

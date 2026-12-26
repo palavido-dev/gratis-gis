@@ -157,13 +157,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         guard isOpen, controller.ready else { return .refused }
         let snap = controller.snapshot
         // The open form knows its entries' ids, so the entry is found wherever it is now.
-        switch LateClips.place(snap.response, storedIds: snap.entryIds, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
+        switch LateClips.placeInOpen(snap, path: path, counts: counts, entryKeys: entryKeys, blobId: blobId) {
         case .gone: return .refused
         case .unproven: return .unproven
         case .put(let placed):
             // The question's path where the entry is NOW: the same as `path` unless an entry before it was removed.
             var target = path
-            if case .at(let now) = LateClips.resolve(snap.response, storedIds: snap.entryIds, path: path, entryKeys: entryKeys) { target = now }
+            // Only ids read from storage move the question: ids made at this opening leave it where it was.
+            if snap.idsFromStorage, case .at(let now) = LateClips.resolve(snap.response, storedIds: snap.entryIds, path: path, entryKeys: entryKeys) { target = now }
             let ids = AnswerCodec.toBlobIds(ResponsePath.get(placed, target))
             controller.setBlobs(target, ids: ids.contains(blobId) ? ids : ids + [blobId], facts: facts.map { [blobId: $0] } ?? [:])
             return .taken

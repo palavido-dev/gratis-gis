@@ -38,8 +38,13 @@ interface PhotoResultHolder {
   /** Forget a question once the form has been saved or abandoned. */
   fun clear(questionKey: String)
 
-  /** The form of this record is open: photos asked for by it, and only it, go into the list. */
-  fun openRecord(recordKey: String)
+  /**
+   * The form of this record is open: photos asked for by it, and only it, go into the list. The [resolver] is the open
+   * form's answer to [resolve] (where a finished clip's question is NOW: an entry before it may have been removed since
+   * the recording began, so the key it was made with can name another entry by then). It is set in the same step as the
+   * form being open, so no clip is ever resolved against an open form that has no resolver yet.
+   */
+  fun openRecord(recordKey: String, resolver: ClipResolver? = null)
 
   /**
    * That form closed. Nothing changes when another record's form is the open one by now. With [generation] it closes only
@@ -80,12 +85,11 @@ interface PhotoResultHolder {
   fun addIfOpen(shot: Long, recordKey: String, questionKey: String, blobId: String): Boolean
 
   /**
-   * The open form of this record says where a finished clip's question is NOW: an entry before it may have been removed
-   * since the recording began, so the question's key can name another entry by then. [generation] is the opening of the
-   * form that registers it; it is only used while that opening is the open one. A holder that never hears of one answers
-   * with the key the target was made with.
+   * Run [block] while no form of this record changes who is open, the resolver, or the entries (and the files held for
+   * their answers). Only short, non-suspending work belongs in it. A form's removal of an entry and [AudioDelivery]'s
+   * resolve-and-add both run in it, so a clip is never added between the form's new entries and its remapped files.
    */
-  fun setResolver(recordKey: String, generation: Long, resolver: ClipResolver) {}
+  fun <T> locked(block: () -> T): T = block()
 
   /** Where [target]'s question is now in the open form of its record: the key it was made with when there is no such form or resolver. */
   fun resolve(target: PhotoTarget): ClipPath = ClipPath.At(target.questionKey)
@@ -160,29 +164,38 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
   private val generations = java.util.concurrent.ConcurrentHashMap<String, Long>()
   private val arrivals = java.util.concurrent.ConcurrentHashMap<String, MutableList<PhotoResultHolder.Arrival>>()
 
-  override fun openRecord(recordKey: String) {
-    opened.value = Open(recordKey, generations.merge(recordKey, 1L) { a, b -> a + b }!!)
+  private val lock = Any()
+
+  override fun <T> locked(block: () -> T): T = synchronized(lock) { block() }
+
+  override fun openRecord(recordKey: String, resolver: ClipResolver?) {
+    synchronized(lock) {
+      val generation = generations.merge(recordKey, 1L) { a, b -> a + b }!!
+      if (resolver != null) resolvers[recordKey] = generation to resolver else resolvers.remove(recordKey)
+      opened.value = Open(recordKey, generation)
+    }
   }
 
   override fun closeRecord(recordKey: String, generation: Long?) {
-    val closed = opened.updateAndGet { if (it?.record == recordKey && (generation == null || it.generation == generation)) null else it }
-    if (closed == null) {
-      arrivals.remove(recordKey)
-      resolvers.remove(recordKey)
+    synchronized(lock) {
+      val closed = opened.updateAndGet { if (it?.record == recordKey && (generation == null || it.generation == generation)) null else it }
+      if (closed == null) {
+        arrivals.remove(recordKey)
+        resolvers.remove(recordKey)
+      }
     }
   }
 
   private val resolvers = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, ClipResolver>>()
 
-  override fun setResolver(recordKey: String, generation: Long, resolver: ClipResolver) {
-    resolvers[recordKey] = generation to resolver
-  }
-
   override fun resolve(target: PhotoTarget): ClipPath {
-    val open = opened.value
-    if (open == null || open.record != target.recordKey) return ClipPath.At(target.questionKey)
-    val mine = resolvers[target.recordKey]?.takeIf { it.first == open.generation } ?: return ClipPath.At(target.questionKey)
-    return mine.second.resolve(target)
+    synchronized(lock) {
+      val open = opened.value
+      if (open == null || open.record != target.recordKey) return ClipPath.At(target.questionKey)
+      val mine = resolvers[target.recordKey]?.takeIf { it.first == open.generation }
+      // An open form that registered no resolver (a photo screen, a test) leaves the key as it is.
+      return mine?.second?.resolve(target) ?: ClipPath.At(target.questionKey)
+    }
   }
 
   override fun generation(recordKey: String): Long = generations[recordKey] ?: 0L

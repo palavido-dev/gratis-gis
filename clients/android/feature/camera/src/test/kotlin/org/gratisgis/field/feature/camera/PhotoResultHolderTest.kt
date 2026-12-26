@@ -245,8 +245,7 @@ class PhotoResultHolderTest {
   // A clip that ends while its record's form is open goes where its entry is now, not where it was when the recording began.
 
   private fun resolving(h: InMemoryPhotoResultHolder, a: PhotoTarget, answer: ClipPath) {
-    h.openRecord(a.recordKey)
-    h.setResolver(a.recordKey, h.generation(a.recordKey), ClipResolver { answer })
+    h.openRecord(a.recordKey, ClipResolver { answer })
   }
 
   @Test
@@ -299,5 +298,31 @@ class PhotoResultHolderTest {
     resolving(h, a, ClipPath.Gone)
     h.openRecord(a.recordKey) // reopened: the first opening's resolver no longer speaks for it
     assertEquals(ClipPath.At("visits[1].voice"), h.resolve(a))
+  }
+
+  @Test
+  fun aFormIsNeverOpenWithoutItsResolver() {
+    val h = InMemoryPhotoResultHolder()
+    val a = target("record-a", "visits[1].voice")
+    // The resolver comes with the opening: the very first resolve already hears it.
+    h.openRecord(a.recordKey, ClipResolver { ClipPath.Unproven })
+    assertEquals(ClipPath.Unproven, h.resolve(a))
+    // A reopening without one drops the earlier opening's.
+    h.openRecord(a.recordKey)
+    assertEquals(ClipPath.At("visits[1].voice"), h.resolve(a))
+    // Closed: nothing resolves it either.
+    h.openRecord(a.recordKey, ClipResolver { ClipPath.Gone })
+    h.closeRecord(a.recordKey)
+    assertEquals(ClipPath.At("visits[1].voice"), h.resolve(a))
+  }
+
+  @Test
+  fun lockedRunsItsBlockAndIsReentrantForTheHoldersOwnCalls() {
+    val h = InMemoryPhotoResultHolder()
+    h.openRecord("rec-a")
+    val shot = h.shotStarted("rec-a")
+    val added = h.locked { h.addIfOpen(shot, "rec-a", "q1", "x") }
+    assertTrue(added)
+    assertEquals(listOf("x"), h.photos.value["q1"])
   }
 }

@@ -16,6 +16,7 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.feature.camera.AudioLateSink
 import org.gratisgis.field.feature.camera.ClipPath
 import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.EntryIds
 import org.gratisgis.field.feature.forms.model.ResponsePath
@@ -148,6 +149,21 @@ class LateClips(private val app: FieldApplication) : AudioLateSink {
           if (blobId in AnswerCodec.toBlobIds(ResponsePath.get(next, now))) ClipResult.Put(next) else ClipResult.Gone
         }
       }
+    }
+
+    /**
+     * Where [target]'s question is in the form that is open now. An entry may count as gone only when this opening's ids
+     * were read from storage (the lineage the recording's ids came from). Ids made at this opening prove nothing about
+     * an entry an earlier opening knew, so then the clip goes in by position only when no entry was added or removed
+     * since this opening and each group has the number of entries it had when the recording began; otherwise it is
+     * [ClipPath.Unproven] and the file stays. A target made without ids keeps its key.
+     */
+    internal fun resolveOpen(snap: FormSnapshot, target: PhotoTarget): ClipPath {
+      if (!target.questionKey.contains('[') || target.entryKeys.isEmpty()) return ClipPath.At(target.questionKey)
+      if (snap.idsFromStorage) return resolveKey(snap.response, snap.entryIds, target.questionKey, target.entryKeys)
+      if (snap.entriesChanged || target.entryCounts.isEmpty()) return ClipPath.Unproven
+      val same = target.entryCounts.all { (group, count) -> ResponsePath.entryCount(snap.response, group) == count }
+      return if (same) ClipPath.At(target.questionKey) else ClipPath.Unproven
     }
 
     /**
