@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
@@ -2639,7 +2640,7 @@ function LayerListWidgetRender({ widget }: { widget: CustomWidget }) {
  * upstream renderer overrides our local style.
  */
 function LegendSwatch({ layer }: { layer: MapLayer }) {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   // A declared geometry beats the heuristic below. The style-branch
   // guess reaches for `polygon` first and every layer carries a full
   // polygon block whether or not it will ever draw one, so a point
@@ -3181,7 +3182,7 @@ function SessionSymbologyDialog({
   // Snapshot the original style on open so Reset can restore it.
   // structuredClone keeps the snapshot independent of any later
   // mutations; we never want Reset to roll back to a CURRENT value.
-  const originalRef = useRef<MapLayerStyle>(structuredClone(layer.style));
+  const originalRef = useRef<MapLayerStyle>(structuredClone(layerStyleOrDefault(layer)));
 
   // Geometry families: derive from inline FC when available so
   // StyleEditor only shows the relevant section(s); fall back to
@@ -3218,7 +3219,7 @@ function SessionSymbologyDialog({
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           <StyleEditor
-            value={layer.style}
+            value={layerStyleOrDefault(layer)}
             onChange={onPatchStyle}
             {...(geometryTypes ? { geometryTypes } : {})}
           />

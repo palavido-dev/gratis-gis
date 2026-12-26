@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, popupNumberText, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -2494,7 +2495,7 @@ function layerIconsLoading(
   layerIconName: string | null | undefined,
 ): boolean {
   if (iconLoading(m, layerIconName)) return true;
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   if (r.kind !== 'unique-values') return false;
   return r.categories.some((c) => iconLoading(m, c.iconName));
 }
@@ -3683,7 +3684,8 @@ function syncOverlays(
     };
 
     const op = layer.opacity;
-    const s = layer.style;
+    const s = layerStyleOrDefault(layer);
+    const rend = layerRendererOrDefault(layer);
     const hover = layer.interactions.hoverHighlight;
     // Effective scale is the leaf's own MapLayerScale intersected
     // with every group ancestor's (#69). A group with minZoom 8 will
@@ -3765,7 +3767,7 @@ function syncOverlays(
       buildPerClass: (st: import('@gratis-gis/shared-types').MapLayerStyle) => unknown,
     ): unknown {
       const classes = layer.scaledSymbology ?? [];
-      if (classes.length === 0) return buildPerClass(layer.style);
+      if (classes.length === 0) return buildPerClass(s);
       // Same sort + transition logic as scaledStyleExpression, but
       // applied to the buildPerClass output instead of a single
       // picked value.
@@ -3782,12 +3784,12 @@ function syncOverlays(
           const nextEntry = sorted[i + 1];
           const nextStart = nextEntry?.c.minZoom ?? -1;
           if (nextStart !== c.maxZoom) {
-            transitions.push({ zoom: c.maxZoom, value: buildPerClass(layer.style) });
+            transitions.push({ zoom: c.maxZoom, value: buildPerClass(s) });
           }
         }
       }
-      if (transitions.length === 0) return buildPerClass(layer.style);
-      let defaultValue: unknown = buildPerClass(layer.style);
+      if (transitions.length === 0) return buildPerClass(s);
+      let defaultValue: unknown = buildPerClass(s);
       let stops = transitions;
       if (stops[0]!.zoom <= 0) {
         defaultValue = stops[0]!.value;
@@ -4049,8 +4051,8 @@ function syncOverlays(
     // whole layer.
     const rasterInLayer =
       isRasterIconRef(s.point.iconName) ||
-      (layer.renderer.kind === 'unique-values' &&
-        layer.renderer.categories.some((c) => isRasterIconRef(c.iconName)));
+      (rend.kind === 'unique-values' &&
+        rend.categories.some((c) => isRasterIconRef(c.iconName)));
     const tint = s.point.iconTint !== false && !rasterInLayer; // default true
     const sdfId = wantsIcon ? iconSdfImageId(s.point.iconName) : '';
     const plainId = wantsIcon ? iconImageId(s.point.iconName) : '';
@@ -4547,7 +4549,7 @@ function rendererColor(
   fallback: string | unknown[],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   if (r.kind === 'simple') return fallback;
 
   if (r.kind === 'unique-values') {
@@ -4628,7 +4630,7 @@ function markerIconImage(
     }
   };
   void layerIconName;
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   const base = make(layerPlainId, tintColor);
   if (!base) return null;
   if (r.kind === 'simple') return base;
@@ -4672,7 +4674,7 @@ function rendererIconImage(
   imageIdFor: (iconName: string) => string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   if (r.kind !== 'unique-values') return fallbackImageId;
   if (r.categories.length === 0 || !r.field) return fallbackImageId;
   const anyOverride = r.categories.some(
