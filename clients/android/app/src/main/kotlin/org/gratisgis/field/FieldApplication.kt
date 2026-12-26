@@ -240,7 +240,14 @@ class FieldApplication : Application() {
     }
     appScope.launch { Tracks.closeInterrupted(db.tracks()) }
     // Records from the web with a picture too big for the phone's row window are made readable again.
-    appScope.launch { org.gratisgis.field.feature.sync.OversizedRows.repair(db) }
+    // Once per install and version, and only marked done after it finished, so a kill partway picks up again next launch.
+    appScope.launch {
+      val settings = getSharedPreferences("gratisgis.field.repairs", MODE_PRIVATE)
+      if (!settings.getBoolean(OVERSIZED_ROWS_REPAIRED, false)) {
+        val done = runCatching { org.gratisgis.field.feature.sync.OversizedRows.repair(db).complete }.getOrDefault(false)
+        if (done) settings.edit().putBoolean(OVERSIZED_ROWS_REPAIRED, true).apply()
+      }
+    }
   }
 
   private val _fieldPolicy = kotlinx.coroutines.flow.MutableStateFlow(FieldPolicy.DEFAULT)
@@ -868,3 +875,6 @@ class PortalSettings(context: Context) {
       _sendMinutes.value = v
     }
 }
+
+/** Set once the launch repair of rows too big for the row window has finished (see OversizedRows); bump the number to run it again. */
+private const val OVERSIZED_ROWS_REPAIRED = "oversized_rows_repaired_v1"

@@ -327,6 +327,7 @@ private fun Notice(notice: OutboxNotice, modifier: Modifier = Modifier) {
     OutboxNotice.Reapplied -> stringResource(R.string.outbox_notice_reapplied)
     OutboxNotice.StillInConflict -> stringResource(R.string.outbox_notice_still_conflict)
     OutboxNotice.LiveRecordUnreadable -> stringResource(R.string.outbox_reason_live_unreadable)
+    OutboxNotice.StandInHeld -> stringResource(R.string.outbox_reason_sketch_too_large)
     is OutboxNotice.Problem -> stringResource(R.string.outbox_notice_problem, notice.text)
   }
   Text(text, style = MaterialTheme.typography.bodySmall, modifier = modifier.testTag("outbox.notice"))

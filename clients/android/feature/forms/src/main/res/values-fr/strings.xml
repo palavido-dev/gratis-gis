@@ -147,6 +147,8 @@
     <string name="form_sketch_canvas">Zone de dessin. Dessinez avec un doigt ou un stylet.</string>
     <string name="form_sketch_background_missing">L\'image derrière ce dessin n\'est pas disponible : vous dessinez sur une page blanche.</string>
     <string name="form_sketch_cannot_edit">Le dessin enregistré ne peut pas être modifié sur ce téléphone. Vous pouvez l\'effacer et dessiner à nouveau.</string>
+    <string name="form_sketch_clear_too_large_body">Cela supprime le dessin sur le portail. Ce téléphone ne peut pas l\'afficher, vous ne voyez donc pas ce que vous supprimez.</string>
+    <string name="form_value_too_large">Trop volumineux pour ce téléphone. Modifiez-le sur le web.</string>
     <string name="form_repeat_picture_too_large">Cette section contient un dessin trop volumineux pour ce téléphone. Elle reste telle quelle ; modifiez-la sur le web.</string>
     <string name="form_sketch_too_large_here">Croquis trop volumineux pour être affiché ici</string>
     <string name="form_sketch_lost">Votre dessin inachevé n\'a pas pu être conservé après la fermeture de l\'application. Veuillez le dessiner à nouveau.</string>

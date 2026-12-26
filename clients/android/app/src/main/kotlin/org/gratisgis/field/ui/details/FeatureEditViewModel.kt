@@ -229,7 +229,12 @@ class FeatureEditViewModel(
         val changed = kept.schemaHash != null && kept.schemaHash != feature.layer.schemaHash
         _state.update { it.copy(message = app.getString(if (changed) R.string.edit_resumed_changed_form else R.string.edit_resumed)) }
       }
-      if (back == null && !draftUnreadable) {
+      // An edit was under way (saved state says so) but its database copy is missing or unreadable: the photos held for it are
+      // kept, not swept as left over, and the person is told it could not be brought back.
+      if (longRestore && back == null) {
+        _state.update { it.copy(message = app.getString(R.string.edit_long_not_restored)) }
+      }
+      if (back == null && !draftUnreadable && !longRestore) {
         // A photo left over from an edit that was never saved is not this edit's.
         app.blobStore.deleteHeldFormPhotos(
           feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId,

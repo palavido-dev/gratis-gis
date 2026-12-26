@@ -63,11 +63,14 @@ interface FeatureDao {
       "AND layerKey = :layerKey AND globalId = :globalId",
   )
   suspend fun jsonSlice(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, from: Int, count: Int): String?
+  @Query("SELECT cachedAt FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
+  suspend fun cachedAtOf(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): String?
+  /** Writes [json] only if the row is still the one that was read (same time cached and same length), so a newer copy is never overwritten. */
   @Query(
     "UPDATE feature SET featureJson = :json WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
-      "AND layerKey = :layerKey AND globalId = :globalId AND length(featureJson) = :expectedLength",
+      "AND layerKey = :layerKey AND globalId = :globalId AND cachedAt = :expectedCachedAt AND length(featureJson) = :expectedLength",
   )
-  suspend fun replaceJson(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, json: String, expectedLength: Int): Int
+  suspend fun replaceJson(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?
@@ -149,6 +152,14 @@ interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
   @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
+  /** The kept edits (by id only) whose text is longer than [minChars]: such a row may be too big to read back whole. */
+  @Query("SELECT id FROM form WHERE substr(id, 1, 10) = 'editdraft/' AND length(schemaJson) > :minChars")
+  suspend fun keptEditIdsLongerThan(minChars: Int): List<String>
+  @Query("SELECT length(schemaJson) FROM form WHERE id = :id") suspend fun jsonLength(id: String): Int?
+  @Query("SELECT cachedAt FROM form WHERE id = :id") suspend fun cachedAtOf(id: String): String?
+  @Query("SELECT substr(schemaJson, :from, :count) FROM form WHERE id = :id") suspend fun jsonSlice(id: String, from: Int, count: Int): String?
+  @Query("UPDATE form SET schemaJson = :json WHERE id = :id AND cachedAt = :expectedCachedAt AND length(schemaJson) = :expectedLength")
+  suspend fun replaceJson(id: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
   /** Every kept edit's text (not the cached form definitions), for the leftover-files count, which only searches them for file ids. */
   @Query("SELECT schemaJson FROM form WHERE substr(id, 1, 10) = 'editdraft/'") suspend fun keptEditTexts(): List<String>
   @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)

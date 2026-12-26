@@ -316,7 +316,8 @@ fun SketchQuestion(
     AlertDialog(
       onDismissRequest = { askClear = false },
       title = { Text(stringResource(R.string.form_sketch_clear_title)) },
-      text = { Text(stringResource(R.string.form_sketch_clear_body)) },
+      // A drawing this phone cannot show is deleted on the portal without being seen: the question says so.
+      text = { Text(stringResource(if (tooLarge) R.string.form_sketch_clear_too_large_body else R.string.form_sketch_clear_body), modifier = Modifier.testTag("form.sketch.clear_body.$path")) },
       confirmButton = {
         TextButton(onClick = { askClear = false; onChange(null) }, modifier = Modifier.testTag("form.sketch.clear_confirm.$path")) {
           Text(stringResource(R.string.form_sketch_clear))

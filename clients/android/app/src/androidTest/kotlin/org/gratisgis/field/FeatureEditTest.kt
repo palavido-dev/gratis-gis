@@ -446,6 +446,28 @@ class FeatureEditTest {
   }
 
   @Test
+  fun anUpdateWithTheStandInAsAWholeAnswerSendsTheOtherAnswersAndLeavesThatOneOut() {
+    openMap()
+    app.connectivity.setOverride(null)
+    val marker = org.gratisgis.field.core.engine.OversizedInline.MARKER
+    runBlocking(Dispatchers.IO) {
+      app.db.queue().upsert(
+        QueueEntity(
+          id = "marker-top", collectionId = ids.COLLECTION, op = "update", dataLayerId = ids.DATA_LAYER, layerKey = "points",
+          globalId = "feat-point-1", geometryJson = null, propertiesJson = """{"name":"Pool B","sketch":"$marker"}""",
+          queuedAt = "2026-12-26T08:00:00Z", schemaHash = "fixture", syncStatus = "pending", failureJson = null,
+          lastAttemptAt = null, retryCount = null, ownerUserId = scope.userId, baseObservationId = "obs-feat-point-1", portal = scope.portal,
+        ),
+      )
+    }
+    drain()
+    val patch = portal.requests.last { it.method == "PATCH" }
+    assertTrue(patch.body!!.contains("Pool B"))
+    assertTrue("the stand-in never leaves the phone", !patch.body!!.contains(marker) && !patch.body!!.contains("sketch"))
+    assertTrue(queue().none { it.id == "marker-top" })
+  }
+
+  @Test
   fun aSentCaptureStaysOnTheMapAndIsNeverInNeitherTheQueueNorTheCache() {
     openMap()
     val before = MapTestHooks.controller!!.renderedFeatureCount(pointsSpec) ?: 0
