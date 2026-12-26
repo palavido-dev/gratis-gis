@@ -427,6 +427,7 @@ struct StoredFilesView: View {
                 .accessibilityIdentifier("form.stored.\(path).\(index)")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.stored.\(path)")
         .alert(Text("form_stored_remove_title"), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                presenting: asking) { index in
