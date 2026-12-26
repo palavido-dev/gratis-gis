@@ -279,12 +279,6 @@ data class PhotoTarget(
   /** The most photos this question may hold, or null for no cap. */
   val maxPhotos: Int? = null,
   /**
-   * For a question inside a repeating group's entry: how many entries each group on its path held when this target was
-   * made, by group path. A clip that arrives after the form closed is only put into an entry if the count is the same,
-   * because an index alone can point at the wrong entry once another has been removed.
-   */
-  val entryCounts: Map<String, Int> = emptyMap(),
-  /**
    * For the same question: the id of the entry on each group of its path, by group path as it was when this target was
    * made (see `EntryIds`). A late clip finds its entry again by id, wherever the entry is by then.
    */

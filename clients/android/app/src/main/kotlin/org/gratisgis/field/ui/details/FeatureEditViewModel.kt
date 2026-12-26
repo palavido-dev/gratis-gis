@@ -567,7 +567,6 @@ class FeatureEditViewModel(
     globalId = ref.globalId,
     questionKey = questionKey,
     maxPhotos = photoRoom(questionKey),
-    entryCounts = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryCountsOn(_state.value.snapshot.response, questionKey) else emptyMap(),
     entryKeys = if (questionKey.contains('[')) org.gratisgis.field.ui.formcapture.LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
     entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )

@@ -14,12 +14,12 @@ final class LateClipTests: XCTestCase {
                     updatedAt: "2026-12-25T10:00:00Z", ownerUserId: scope.userId, portal: scope.portal, geometryJson: nil, gpsFixJson: nil)
     }
 
-    private func place(_ db: FieldDatabase, path: String = "memo", counts: [String: Int] = [:], id: String = "clip") async throws -> FieldDatabase.ClipPlace {
-        try await db.addClipToStored(scope: scope, collectionId: "c", dataLayerId: "dl", layerKey: "pts", globalId: "g1", path: path, counts: counts, blobId: id)
+    private func place(_ db: FieldDatabase, path: String = "memo", id: String = "clip") async throws -> FieldDatabase.ClipPlace {
+        try await db.addClipToStored(scope: scope, collectionId: "c", dataLayerId: "dl", layerKey: "pts", globalId: "g1", path: path, blobId: id)
     }
 
-    private func add(_ db: FieldDatabase, path: String = "memo", counts: [String: Int] = [:], id: String = "clip") async throws -> Bool {
-        try await place(db, path: path, counts: counts, id: id) == .added
+    private func add(_ db: FieldDatabase, path: String = "memo", id: String = "clip") async throws -> Bool {
+        try await place(db, path: path, id: id) == .added
     }
 
     func testAClipGoesIntoTheStoredDraftOfItsRecord() async throws {
@@ -76,19 +76,11 @@ final class LateClipTests: XCTestCase {
     func testAnEntryClipWithoutIdsIsNeverPlacedByPositionAndTheDraftIsUnchanged() async throws {
         let db = try FieldDatabase()
         try await db.saveDraft(draft(#"{"visits":[{"note":"a"},{"note":"b"}]}"#))
-        // A recording made without ids cannot say which entry it began in, whatever the count: the file is kept.
-        for count in [3, 2] {
-            let placed = try await place(db, path: "visits[1].memo", counts: ["visits": count])
-            XCTAssertEqual(placed, .keep)
-        }
+        // A recording made without ids cannot say which entry it began in: the file is kept.
+        let placed = try await place(db, path: "visits[1].memo")
+        XCTAssertEqual(placed, .keep)
         let stored = try await db.draft(id: "g1")
         XCTAssertEqual(stored?.responseJson, JSONValue.parse(#"{"visits":[{"note":"a"},{"note":"b"}]}"#)?.jsonString ?? "", "the draft is unchanged")
-    }
-
-    func testEntryCountsNameEveryGroupOnThePath() {
-        let response = answers(#"{"visits":[{"a":1},{"a":2}],"top":"x"}"#)
-        XCTAssertEqual(LateClips.entryCounts(response, path: "visits[1].memo"), ["visits": 2])
-        XCTAssertEqual(LateClips.entryCounts(response, path: "top"), [:])
     }
 
     func testADraftThatCannotBeReadIsNotNowhereToPutIt() async throws {
@@ -111,7 +103,7 @@ final class LateClipTests: XCTestCase {
         let db = try FieldDatabase()
         try await db.saveDraft(draft(#"{"visits":[{"note":"a"}]}"#))
         // Without the entry's id nothing proves where the clip belongs, so it is kept, not called nowhere.
-        let placed = try await place(db, path: "visits[0].memo", counts: ["visits": 2])
+        let placed = try await place(db, path: "visits[0].memo")
         XCTAssertEqual(placed, .keep)
     }
 
@@ -153,7 +145,7 @@ final class LateClipTests: XCTestCase {
         let (m, support) = try await open(db)
         let (id, facts) = try await clip(support)
         // The recording was started in an earlier form of this record, which is gone: this one is open now.
-        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        let added = await support.addLateClip(id, facts: facts, path: "memo")
         XCTAssertTrue(added)
         XCTAssertEqual(AnswerCodec.toBlobIds(ResponsePath.get(m.controller.snapshot.response, "memo")), [id])
         let stored = try await db.draft(id: "g1")
@@ -166,7 +158,7 @@ final class LateClipTests: XCTestCase {
         let (id, facts) = try await clip(support)
         await m.leave()
         XCTAssertFalse(m.isOpen)
-        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        let added = await support.addLateClip(id, facts: facts, path: "memo")
         XCTAssertTrue(added)
         let stored = try await db.draft(id: "g1")
         XCTAssertTrue(stored?.responseJson.contains(id) ?? false)
@@ -189,7 +181,7 @@ final class LateClipTests: XCTestCase {
         await m.leave()
         // The record is gone (sent or discarded).
         try await db.deleteDraft(id: "g1")
-        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        let added = await support.addLateClip(id, facts: facts, path: "memo")
         XCTAssertFalse(added)
         let gone = try await db.blob(id: id)
         XCTAssertNil(gone)
@@ -199,7 +191,7 @@ final class LateClipTests: XCTestCase {
         var broken = draft("not json")
         broken.collectionId = "c1"
         try await db.saveDraft(broken)
-        let kept = await support.addLateClip(id2, facts: facts2, path: "memo", counts: [:])
+        let kept = await support.addLateClip(id2, facts: facts2, path: "memo")
         XCTAssertFalse(kept)
         let still = try await db.blob(id: id2)
         XCTAssertNotNil(still, "an unreadable draft is not proof the record is gone")
@@ -213,7 +205,7 @@ final class LateClipTests: XCTestCase {
         try await db.deleteDraft(id: "g1")
         let key = EditDraft.key(scope: scope, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1")
         try await db.upsert(FormRecord(id: key, schemaJson: "not json", requiredEngineVersion: nil, cachedAt: "t"))
-        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        let added = await support.addLateClip(id, facts: facts, path: "memo")
         XCTAssertFalse(added)
         let still = try await db.blob(id: id)
         XCTAssertNotNil(still, "an unreadable kept edit is not proof the record is gone")
@@ -241,7 +233,7 @@ final class LateClipTests: XCTestCase {
         // The form is waiting for a different clip when this one ends: it is still open, so it takes this one itself.
         let leaving = Task { await m.leave() }
         try await Task.sleep(nanoseconds: 100_000_000)
-        let added = await support.addLateClip(id, facts: facts, path: "memo", counts: [:])
+        let added = await support.addLateClip(id, facts: facts, path: "memo")
         XCTAssertTrue(added)
         OpenRecords.shared.clipEnded(m.openKey)
         await leaving.value
@@ -255,7 +247,7 @@ final class LateClipTests: XCTestCase {
         let (m, support) = try await open(db)
         let (id, facts) = try await clip(support)
         // The entry count differs: this is another entry now.
-        let result = await m.takeLateClipWhenReady(path: "memo", blobId: id, facts: facts, counts: ["visits": 9])
+        let result = await m.takeLateClipWhenReady(path: "memo", blobId: id, facts: facts)
         XCTAssertEqual(result, .refused, "a ready form that does not take it says so")
         let still = try await db.blob(id: id)
         XCTAssertNotNil(still, "the form never removes a file itself")
