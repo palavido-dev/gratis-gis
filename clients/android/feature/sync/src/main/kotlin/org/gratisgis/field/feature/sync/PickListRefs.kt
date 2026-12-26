@@ -29,7 +29,89 @@ object PickListRefs {
   const val KEY_PREFIX = "picklist:"
 
   /** The `form` table key a pick list is kept under: apart for each portal and each signed-in person. */
-  fun key(scope: AccountScope, pickListId: String): String = "plist/${scope.portal}/${scope.userId}/$pickListId"
+  fun key(scope: AccountScope, pickListId: String): String = prefix(scope) + pickListId
+
+  /** The start of every key one person on one portal keeps pick lists under. */
+  fun prefix(scope: AccountScope): String = "plist/${scope.portal}/${scope.userId}/"
+
+  /**
+   * The pick lists a downloaded collection's layers or bound form name, for the caller to read before it removes the
+   * collection. Empty when they cannot be read all the way through (so nothing is then dropped for it).
+   */
+  suspend fun namedBy(db: FieldDatabase, collectionId: String): Set<String> = try {
+    strictIdsOf(db, collectionId)
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Throwable) {
+    emptySet()
+  }
+
+  /**
+   * Delete the pick lists [scope] keeps that nothing the person holds still names: no collection they own, no
+   * collection that an unsent record or an open draft of theirs belongs to, and no form a draft of theirs is on (a draft
+   * started on the live map has no layers to read). With [only], just those among them (the ones a collection that was
+   * just removed named). Another person's lists are never read or deleted.
+   *
+   * The reads and the deletes are one transaction, so a download that saves a list lands either before it (and its
+   * collection, written first, is seen using it) or after it (and the list is saved again). Anything unreadable (a
+   * layer's fields, a bound form that is missing or does not parse) stops the sweep with nothing deleted. A cancelled
+   * caller is not swallowed. Returns false when the sweep was stopped.
+   */
+  suspend fun dropUnused(db: FieldDatabase, scope: AccountScope, only: Set<String>? = null): Boolean = try {
+    db.withTransaction {
+      val own = db.forms().withPrefix(prefix(scope))
+      if (own.isNotEmpty()) {
+        val holding = linkedSetOf<String>()
+        val draftForms = linkedSetOf<String>()
+        for (c in db.collections().all()) if (scope.ownsCollection(c)) holding += c.id
+        // Unsent work and open drafts keep the lists of the collection they belong to, even if its row is gone.
+        for (d in db.drafts().all()) if (scope.ownsDraft(d)) {
+          holding += d.collectionId
+          draftForms += d.formId
+        }
+        for (collectionId in db.queue().queuedCollectionIds()) {
+          if (db.queue().forCollection(collectionId).any { scope.ownsQueueRow(it) }) holding += collectionId
+        }
+        val used = linkedSetOf<String>()
+        for (collectionId in holding) {
+          // A collection that is gone has no layers to read; its work cannot be opened until it is downloaded again,
+          // and that fetches its lists.
+          if (db.layers().forCollection(collectionId).isEmpty()) continue
+          used += strictIdsOf(db, collectionId)
+        }
+        for (formId in draftForms) {
+          val form = db.forms().get(formId) ?: continue
+          val schema = Json.parseToJsonElement(form.schemaJson) as? JsonObject
+          checkNotNull(schema) { "schema" }
+          used += fromQuestions(schema["questions"])
+        }
+        for (row in own) {
+          val id = row.id.removePrefix(prefix(scope))
+          if (id !in used && (only == null || id in only)) db.forms().delete(row.id)
+        }
+      }
+    }
+    true
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Throwable) {
+    false
+  }
+
+  /** Like [idsOf], but a layer's fields or a bound form that cannot be read is an error and not an empty answer. */
+  private suspend fun strictIdsOf(db: FieldDatabase, collectionId: String): Set<String> {
+    val ids = linkedSetOf<String>()
+    for (layer in db.layers().forCollection(collectionId)) {
+      check(Json.parseToJsonElement(layer.fieldsJson) is JsonArray) { "fields" }
+      ids += fromFields(layer.fieldsJson)
+      val formId = layer.boundFormItemId ?: continue
+      val form = checkNotNull(db.forms().get(formId)) { "form" }
+      val schema = Json.parseToJsonElement(form.schemaJson) as? JsonObject
+      checkNotNull(schema) { "schema" }
+      ids += fromQuestions(schema["questions"])
+    }
+    return ids
+  }
 
   /** Every pick list a downloaded collection's layers or bound form name. */
   private suspend fun idsOf(db: FieldDatabase, collectionId: String): Set<String> {
@@ -62,7 +144,8 @@ object PickListRefs {
         for (id in idsOf(db, collection.id)) byId[id]?.let { copies += it.copy(id = key(scope, id)) }
       }
       db.withTransaction {
-        for (copy in copies) db.forms().upsert(copy)
+        // A list the person already has under their own key is newer than the shared copy: it is kept.
+        for (copy in copies) if (db.forms().get(copy.id) == null) db.forms().upsert(copy)
         db.forms().deleteWithPrefix(KEY_PREFIX)
       }
     }

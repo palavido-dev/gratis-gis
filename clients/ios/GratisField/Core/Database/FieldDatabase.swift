@@ -358,9 +358,12 @@ final class FieldDatabase {
     }
 
     /// Write `rows` and delete the forms named by `deleting` in one transaction: all of it or none of it.
-    func replaceForms(writing rows: [FormRecord], deleting ids: [String]) async throws {
+    func replaceForms(writing rows: [FormRecord], deleting ids: [String], keepingExisting: Bool = false) async throws {
         try await queue.write { db in
-            for row in rows { try row.save(db) }
+            for row in rows {
+                if keepingExisting, try FormRecord.fetchOne(db, key: row.id) != nil { continue }
+                try row.save(db)
+            }
             for id in ids { _ = try FormRecord.deleteOne(db, key: id) }
         }
     }
@@ -368,6 +371,48 @@ final class FieldDatabase {
     /// The move of pick lists from their old shared keys to each person's own (`PickListRefs.migrate`): every read of a
     /// pick list waits for it. nil when none is running (tests), which reads as done.
     var pickListsMigrated: Task<Bool, Never>?
+
+    /// One collection's pick lists, read strictly (see `PickListRefs.strictIds`).
+    func strictPickListIds(collectionId: String) async throws -> [String] {
+        try await queue.read { db in try PickListRefs.strictIds(db, collectionId: collectionId) }
+    }
+
+    /// The sweep behind `PickListRefs.dropUnused`, all in ONE write: the reads of what the person holds and the deletes.
+    func dropPickLists(scope: AccountScope, only: Set<String>?) async throws {
+        try await queue.write { db in
+            let start = PickListRefs.prefix(scope)
+            let own = try FormRecord.filter(sql: "substr(id, 1, ?) = ?", arguments: [start.count, start]).fetchAll(db)
+            if own.isEmpty { return }
+            var holding = Set<String>()
+            var draftForms = Set<String>()
+            for c in try CollectionRecord.fetchAll(db) where scope.ownsCollection(c) { holding.insert(c.id) }
+            // Unsent work and open drafts keep the lists of the collection they belong to, even when its row is gone.
+            for d in try DraftRecord.fetchAll(db) where scope.ownsDraft(d) {
+                holding.insert(d.collectionId)
+                draftForms.insert(d.formId)
+            }
+            for q in try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal).fetchAll(db) { holding.insert(q.collectionId) }
+            var used = Set<String>()
+            for collectionId in holding {
+                // A collection that is gone has no layers to read. Its work cannot be opened until it is downloaded again,
+                // and that fetches its lists.
+                if try LayerRecord.filter(Column("collectionId") == collectionId).fetchCount(db) == 0 { continue }
+                used.formUnion(try PickListRefs.strictIds(db, collectionId: collectionId))
+            }
+            // A draft's own form, for one started with no download (live map): its choices still come from these lists.
+            for formId in draftForms {
+                guard let row = try FormRecord.fetchOne(db, key: formId) else { continue }
+                guard case .object(let schema)? = JSONValue.parse(row.schemaJson) else { throw PickListRefs.Unreadable() }
+                used.formUnion(PickListRefs.fromQuestions(schema["questions"]))
+            }
+            for row in own {
+                let id = String(row.id.dropFirst(start.count))
+                if used.contains(id) { continue }
+                if let only, !only.contains(id) { continue }
+                _ = try FormRecord.deleteOne(db, key: row.id)
+            }
+        }
+    }
 
     func deleteForm(id: String) async throws {
         try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }

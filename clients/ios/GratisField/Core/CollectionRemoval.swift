@@ -93,7 +93,10 @@ struct CollectionRemoval {
             try await db.deletePackage(collectionId: collectionId, areaId: pkg.areaId)
             try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: pkg.filePath)
         }
+        let pickLists = await PickListRefs.namedBy(collectionId: collectionId, db: db)
         try await db.deleteCollection(id: collectionId)
+        // The person's own pick lists that only this collection named go with it. A failure leaves a list behind, which does no harm.
+        await PickListRefs.dropUnused(db: db, scope: scope, only: pickLists)
         return .removed
     }
 
