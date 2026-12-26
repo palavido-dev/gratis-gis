@@ -36,14 +36,6 @@ data class FormSnapshot(
    * stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
    */
   val entryLineage: String = "",
-  /**
-   * True when this opening was given stored ids (a draft's or a kept edit's), whether or not it could keep their family. An
-   * opening that loaded some means an earlier opening saved the record, and entries may have been swapped there: a recording
-   * of another family then cannot be placed by position.
-   */
-  val entryIdsLoaded: Boolean = false,
-  /** An entry was added or removed since this opening. */
-  val entriesChanged: Boolean = false,
 )
 
 sealed interface SubmitOutcome {
@@ -168,9 +160,7 @@ class FormSession(
     // Stored ids keep their token only if they are all still good: when opening has to replace a missing, empty or repeated
     // id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
     val kept = lineage?.takeIf { entryIds.isNotEmpty() && entryIdsFor(response, entryIds) == entryIds }
-    return refresh(FormSnapshot(
-        response = response, entryIds = entryIds, entryLineage = kept ?: EntryIds.newLineage(), entryIdsLoaded = entryIds.isNotEmpty(),
-      ))
+    return refresh(FormSnapshot(response = response, entryIds = entryIds, entryLineage = kept ?: EntryIds.newLineage()))
   }
 
   /**
@@ -213,7 +203,7 @@ class FormSession(
 
   /** Add an empty entry to the repeating group at [groupPath]. */
   suspend fun addEntry(snap: FormSnapshot, groupPath: String): FormSnapshot =
-    refresh(snap.copy(response = ResponsePath.addEntry(snap.response, groupPath), entriesChanged = true))
+    refresh(snap.copy(response = ResponsePath.addEntry(snap.response, groupPath)))
 
   /** The files held by entry [index] of the group at [groupPath] (and any group inside it), for deleting with the entry. */
   fun entryBlobIds(response: JsonObject, groupPath: String, index: Int): List<String> {
@@ -242,7 +232,7 @@ class FormSession(
     // Typed text is kept by path, and the paths after the removed entry now name other answers.
     val raw = snap.raw.filterKeys { !it.startsWith("$groupPath[") }
     // The removed entry's id goes with it, and the ids of groups inside the entries after it move down with them.
-    return refresh(snap.copy(response = next, raw = raw, entryIds = EntryIds.afterRemove(snap.entryIds, groupPath, index), entriesChanged = true))
+    return refresh(snap.copy(response = next, raw = raw, entryIds = EntryIds.afterRemove(snap.entryIds, groupPath, index)))
   }
 
   private suspend fun refresh(snap: FormSnapshot): FormSnapshot {

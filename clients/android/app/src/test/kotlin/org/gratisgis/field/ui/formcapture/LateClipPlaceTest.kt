@@ -103,8 +103,8 @@ class LateClipPlaceTest {
 
   // The open form. Its ids have a family token; a recording knows the one it began under.
 
-  private fun snap(text: String, ids: Map<String, List<String>>, lineage: String, changed: Boolean = false, loaded: Boolean = false) =
-    FormSnapshot(response = answers(text), entryIds = ids, entryLineage = lineage, entriesChanged = changed, entryIdsLoaded = loaded)
+  private fun snap(text: String, ids: Map<String, List<String>>, lineage: String) =
+    FormSnapshot(response = answers(text), entryIds = ids, entryLineage = lineage)
 
   private fun counted(key: String, entry: String = "b") =
     target(key, mapOf("visits" to entry)).copy(entryCounts = mapOf("visits" to 2))
@@ -122,52 +122,49 @@ class LateClipPlaceTest {
   fun theEverydayFlowAnEntryAddedInThisOpeningThenRecordedInIsPlaced() {
     // A new record: the form opened (family "L"), an entry was added, and the person recorded in it. Same opening, same family.
     val t = target("visits[0].memo", mapOf("visits" to "n1")).copy(entryCounts = mapOf("visits" to 1))
-    val s = snap("""{"visits":[{"note":"x"}]}""", mapOf("visits" to listOf("n1")), "L", changed = true)
+    val s = snap("""{"visits":[{"note":"x"}]}""", mapOf("visits" to listOf("n1")), "L")
     assertEquals(ClipPath.At("visits[0].memo"), LateClips.resolveOpen(s, t))
   }
 
   @Test
   fun removingAnEarlierEntryDuringTheRecordingMovesTheClipWithItsEntry() {
     val t = target("visits[1].memo", mapOf("visits" to "b")).copy(entryCounts = mapOf("visits" to 2))
-    val s = snap("""{"visits":[{"note":"two"}]}""", mapOf("visits" to listOf("b")), "L", changed = true)
+    val s = snap("""{"visits":[{"note":"two"}]}""", mapOf("visits" to listOf("b")), "L")
     assertEquals(ClipPath.At("visits[0].memo"), LateClips.resolveOpen(s, t))
   }
 
   @Test
-  fun anotherFamilyNeverCallsAnEntryGoneAndPlacesByPositionOnlyWhenNothingMoved() {
-    // The edit was never changed, so nothing was stored: the reopened form's ids are another family's.
+  fun anotherFamilyOrNoneNeverPlacesAndNeverDeletes() {
+    // The edit was never changed, so nothing was stored: the reopened form's ids are another family's. The entry may well be
+    // at the same position, but nothing proves it, so the file is kept and the person told.
     val t = counted("visits[1].memo")
     val same = snap("""{"visits":[{"note":"a"},{"note":"b"}]}""", mapOf("visits" to listOf("x", "y")), "M")
-    assertEquals(ClipPath.At("visits[1].memo"), LateClips.resolveOpen(same, t))
-    val fewer = snap("""{"visits":[{"note":"a"}]}""", mapOf("visits" to listOf("x")), "M")
-    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(fewer, t))
-    // One entry removed and another added in this opening: the count is the same again, and that proves nothing.
-    val swapped = snap("""{"visits":[{"note":"a"},{"note":"new"}]}""", mapOf("visits" to listOf("x", "z")), "M", changed = true)
-    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(swapped, t))
-    // A recording with ids but no counts cannot be checked by position; one with no family has nothing to compare.
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(same, t))
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(same, t.copy(entryLineage = null)))
     assertEquals(ClipPath.Unproven, LateClips.resolveOpen(same, target("visits[1].memo", mapOf("visits" to "b"))))
-    assertEquals(ClipPath.At("visits[1].memo"), LateClips.resolveOpen(same, counted("visits[1].memo").copy(entryLineage = null)))
+  }
+
+  @Test
+  fun aMiddleOpeningThatSwappedAnEntryAndSubmittedNeverLetsALaterOnePlaceByPosition() {
+    // A: the recording began in entry "b" under family "A". B removed "a", added a new entry (the count is still 2) and
+    // SUBMITTED, which clears the kept edit. C opens with no stored ids, so its family is its own and the count matches.
+    val t = counted("visits[1].memo").copy(entryLineage = "A")
+    val c = snap("""{"visits":[{"note":"b"},{"note":"new"}]}""", mapOf("visits" to listOf("c1", "c2")), "C")
+    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(c, t))
+    // The same with the form closed: nothing is stored, so there is nothing to place the clip in.
+    assertEquals(LateClips.ClipResult.Unproven, LateClips.place(answers("""{"visits":[{"note":"b"},{"note":"new"}]}"""), emptyMap(), null, t, "clip"))
   }
 
   @Test
   fun threeOpeningsNeverDeleteAClipWhoseEntryIsStillThere() {
     // A: the recording began under family "A" in entry "b". B changed the record and stored its own ids ("B"). C loaded them.
-    // Entry 2 is still there, but position proves nothing once an earlier opening saved: the file is kept, not deleted.
+    // Entry 2 is still there, but nothing proves it: the file is kept, not deleted.
     val t = counted("visits[1].memo").copy(entryLineage = "A")
-    val c = snap("""{"visits":[{"note":"a"},{"note":"b"}]}""", mapOf("visits" to listOf("y1", "y2")), "B", loaded = true)
+    val c = snap("""{"visits":[{"note":"a"},{"note":"b"}]}""", mapOf("visits" to listOf("y1", "y2")), "B")
     assertEquals(ClipPath.Unproven, LateClips.resolveOpen(c, t))
     // With the form closed, the draft holds B's ids: the file is kept too.
     val stored = answers("""{"visits":[{"note":"a"},{"note":"b"}]}""")
     assertEquals(LateClips.ClipResult.Unproven, LateClips.place(stored, mapOf("visits" to listOf("y1", "y2")), "B", t, "clip"))
-  }
-
-  @Test
-  fun aMiddleOpeningThatSwappedAnEntryAndSavedNeverLetsALaterOnePlaceByPosition() {
-    // B removed entry "a" and added a new one (the count is still 2) and saved. C loaded B's family: position would put the
-    // clip, which began in "b" of A, into whatever is second now.
-    val t = counted("visits[1].memo").copy(entryLineage = "A")
-    val c = snap("""{"visits":[{"note":"b"},{"note":"new"}]}""", mapOf("visits" to listOf("y1", "y2")), "B", loaded = true)
-    assertEquals(ClipPath.Unproven, LateClips.resolveOpen(c, t))
   }
 
   @Test

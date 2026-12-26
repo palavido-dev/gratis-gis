@@ -95,7 +95,6 @@ final class FormController: ObservableObject {
         snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)
         // The new entry's id is made at once, so a recording started before the engine answers already names it.
         snapshot.entryIds = session.entryIds(for: snapshot.response, given: snapshot.entryIds)
-        snapshot.entriesChanged = true
         recalculate()
     }
 
@@ -110,7 +109,6 @@ final class FormController: ObservableObject {
         snapshot.response = ResponsePath.removeEntry(snapshot.response, groupPath, index)
         // The entry's id goes with it, and the ids of groups inside the entries after it move down with them.
         snapshot.entryIds = EntryIds.afterRemove(snapshot.entryIds, groupPath: groupPath, index: index)
-        snapshot.entriesChanged = true
         snapshot.raw = snapshot.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         recalculate()
     }

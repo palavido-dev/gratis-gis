@@ -16,12 +16,6 @@ struct FormSnapshot: Equatable {
     /// The token of the family these `entryIds` belong to (see `EntryIds.newLineage`). A form that opens with no usable
     /// stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
     var entryLineage = ""
-    /// True when this opening was given stored ids (a draft's or a kept edit's), whether or not it could keep their family.
-    /// An opening that loaded some means an earlier opening saved the record, and entries may have been swapped there: a
-    /// recording of another family then cannot be placed by position.
-    var entryIdsLoaded = false
-    /// An entry was added or removed since this opening.
-    var entriesChanged = false
 }
 
 enum SubmitOutcome: Equatable {
@@ -119,7 +113,7 @@ final class FormSession {
         // repeated id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
         var family = EntryIds.newLineage()
         if let lineage, !entryIds.isEmpty, self.entryIds(for: response, given: entryIds) == entryIds { family = lineage }
-        return try await refresh(FormSnapshot(response: response, entryIds: entryIds, entryLineage: family, entryIdsLoaded: !entryIds.isEmpty))
+        return try await refresh(FormSnapshot(response: response, entryIds: entryIds, entryLineage: family))
     }
 
     /// The ids of the entries of every repeating group in `response`, fitted to the entries there are: an id that is text
@@ -199,7 +193,6 @@ final class FormSession {
     func addEntry(_ snap: FormSnapshot, groupPath: String) async throws -> FormSnapshot {
         var next = snap
         next.response = ResponsePath.addEntry(snap.response, groupPath)
-        next.entriesChanged = true
         return try await refresh(next)
     }
 
@@ -211,7 +204,6 @@ final class FormSession {
         next.raw = snap.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         // The removed entry's id goes with it, and the ids of groups inside the entries after it move down with them.
         next.entryIds = EntryIds.afterRemove(snap.entryIds, groupPath: groupPath, index: index)
-        next.entriesChanged = true
         return try await refresh(next)
     }
 
