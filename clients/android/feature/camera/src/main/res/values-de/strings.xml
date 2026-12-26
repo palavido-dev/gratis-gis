@@ -45,7 +45,7 @@
     <string name="video_unavailable">Die Kamera ist auf diesem Gerät für Video nicht verfügbar.</string>
     <string name="video_save_failed">Das Video konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
     <string name="video_not_added">Das Video konnte nicht hinzugefügt werden. Bitte nehmen Sie es erneut auf.</string>
-    <string name="video_not_added">Das Video konnte nicht hinzugefügt werden. Bitte nehmen Sie es erneut auf.</string>
+    <string name="video_over_limit">Diese Frage enthält bereits mehr Videos als erlaubt. Entfernen Sie eines, bevor Sie ein weiteres aufnehmen.</string>
     <string name="video_too_big">Das Video ist größer als erlaubt (%1$s) und wurde nicht behalten.</string>
     <string name="video_retake">Erneut aufnehmen</string>
     <string name="video_retake_title">Das frühere Video ersetzen?</string>
