@@ -756,6 +756,16 @@
 .recharts-default-tooltip .recharts-tooltip-label {
   color: hsl(var(--surface-1-ink)) !important;
 }
+/* Each row of the tooltip is painted in the series colour (an inline style),
+   so a bar in a mid-tone fill read about 3.4:1 on the dark card. The row text
+   takes the card's ink; the colour swatch of the series is the legend for it. */
+.recharts-default-tooltip .recharts-tooltip-item,
+.recharts-default-tooltip .recharts-tooltip-item-name,
+.recharts-default-tooltip .recharts-tooltip-item-separator,
+.recharts-default-tooltip .recharts-tooltip-item-value,
+.recharts-default-tooltip .recharts-tooltip-item-unit {
+  color: hsl(var(--surface-1-ink)) !important;
+}
 
 /* Chart axes: Recharts paints tick numbers and axis titles in a fixed grey
    (#666), about 3:1 on a dark card, and its grid in a fixed light grey
