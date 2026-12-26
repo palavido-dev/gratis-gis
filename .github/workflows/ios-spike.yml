@@ -91,7 +91,7 @@ jobs:
     # Apple requires the iOS 27 SDK for uploads from April 2027 (#1951). The release job below stays on macos-latest
     # until these jobs have run clean on this image, then moves too.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -129,30 +129,53 @@ jobs:
       # when project.yml (which pins exact versions) has not changed, otherwise fetched with a limit per try, a stuck
       # fetch killed and its partial download cleared, and up to 3 tries. The builds below use this folder and never go
       # back to the network (-disableAutomaticPackageResolution).
+      - name: Work out the Xcode version for the package cache key
+        id: xcodekey
+        run: echo "version=$(xcodebuild -version | tr -c 'A-Za-z0-9.\n' '-' | tr '\n' '_')" >> "$GITHUB_OUTPUT"
+
       - name: Keep the Swift packages between runs
         uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: ${{ runner.temp }}/SourcePackages
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/ios/project.yml') }}
+          key: swiftpm-${{ runner.os }}-${{ steps.xcodekey.outputs.version }}-${{ hashFiles('clients/ios/project.yml') }}
 
       - name: Fetch the Swift packages
         timeout-minutes: 22
         working-directory: clients/ios
         run: |
+          # Runs a command in its own process group with a time limit. After the limit the whole group gets TERM, then KILL 10 s later.
+          # Returns the command's own status; a stopped command returns non-zero. Neither kill can end the watchdog early.
+          set -m
+          run_limited() {
+            limit="$1"; shift
+            "$@" &
+            pid=$!
+            (
+              sleep "$limit"
+              echo "Over $limit s; stopping the process group of $pid."
+              kill -TERM -- "-$pid" 2>/dev/null || true
+              sleep 10
+              kill -KILL -- "-$pid" 2>/dev/null || true
+            ) &
+            watchdog=$!
+            status=0
+            wait "$pid" || status=$?
+            kill -TERM -- "-$watchdog" 2>/dev/null || true
+            wait "$watchdog" 2>/dev/null || true
+            # Anything the command left behind in its group (a git helper still writing) goes too.
+            kill -KILL -- "-$pid" 2>/dev/null || true
+            return "$status"
+          }
+
           packages="$RUNNER_TEMP/SourcePackages"
           for attempt in 1 2 3; do
-            xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
-              -clonedSourcePackagesDirPath "$packages" &
-            fetch=$!
-            ( sleep 420; echo "The fetch took over 7 minutes; stopping it."; pkill -TERM -P "$fetch" 2>/dev/null; kill -TERM "$fetch" 2>/dev/null ) &
-            watchdog=$!
-            if wait "$fetch"; then
-              kill "$watchdog" 2>/dev/null || true
+            if run_limited 420 xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
+                 -clonedSourcePackagesDirPath "$packages"; then
               echo "Packages ready on try $attempt"
               exit 0
             fi
-            kill "$watchdog" 2>/dev/null || true
             echo "Try $attempt of 3 failed or stalled; clearing the partial download"
+            sleep 5
             rm -rf "$packages" "$HOME/Library/Caches/org.swift.swiftpm"
           done
           echo "::error::The Swift packages could not be fetched in 3 tries."
@@ -302,30 +325,53 @@ jobs:
       # when project.yml (which pins exact versions) has not changed, otherwise fetched with a limit per try, a stuck
       # fetch killed and its partial download cleared, and up to 3 tries. The builds below use this folder and never go
       # back to the network (-disableAutomaticPackageResolution).
+      - name: Work out the Xcode version for the package cache key
+        id: xcodekey
+        run: echo "version=$(xcodebuild -version | tr -c 'A-Za-z0-9.\n' '-' | tr '\n' '_')" >> "$GITHUB_OUTPUT"
+
       - name: Keep the Swift packages between runs
         uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: ${{ runner.temp }}/SourcePackages
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/ios/project.yml') }}
+          key: swiftpm-${{ runner.os }}-${{ steps.xcodekey.outputs.version }}-${{ hashFiles('clients/ios/project.yml') }}
 
       - name: Fetch the Swift packages
         timeout-minutes: 22
         working-directory: clients/ios
         run: |
+          # Runs a command in its own process group with a time limit. After the limit the whole group gets TERM, then KILL 10 s later.
+          # Returns the command's own status; a stopped command returns non-zero. Neither kill can end the watchdog early.
+          set -m
+          run_limited() {
+            limit="$1"; shift
+            "$@" &
+            pid=$!
+            (
+              sleep "$limit"
+              echo "Over $limit s; stopping the process group of $pid."
+              kill -TERM -- "-$pid" 2>/dev/null || true
+              sleep 10
+              kill -KILL -- "-$pid" 2>/dev/null || true
+            ) &
+            watchdog=$!
+            status=0
+            wait "$pid" || status=$?
+            kill -TERM -- "-$watchdog" 2>/dev/null || true
+            wait "$watchdog" 2>/dev/null || true
+            # Anything the command left behind in its group (a git helper still writing) goes too.
+            kill -KILL -- "-$pid" 2>/dev/null || true
+            return "$status"
+          }
+
           packages="$RUNNER_TEMP/SourcePackages"
           for attempt in 1 2 3; do
-            xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
-              -clonedSourcePackagesDirPath "$packages" &
-            fetch=$!
-            ( sleep 420; echo "The fetch took over 7 minutes; stopping it."; pkill -TERM -P "$fetch" 2>/dev/null; kill -TERM "$fetch" 2>/dev/null ) &
-            watchdog=$!
-            if wait "$fetch"; then
-              kill "$watchdog" 2>/dev/null || true
+            if run_limited 420 xcodebuild -resolvePackageDependencies -project GratisField.xcodeproj -scheme GratisField \
+                 -clonedSourcePackagesDirPath "$packages"; then
               echo "Packages ready on try $attempt"
               exit 0
             fi
-            kill "$watchdog" 2>/dev/null || true
             echo "Try $attempt of 3 failed or stalled; clearing the partial download"
+            sleep 5
             rm -rf "$packages" "$HOME/Library/Caches/org.swift.swiftpm"
           done
           echo "::error::The Swift packages could not be fetched in 3 tries."
