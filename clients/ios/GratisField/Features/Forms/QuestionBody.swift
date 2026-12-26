@@ -68,6 +68,10 @@ struct QuestionBody: View {
             SelectManyView(question: q, label: label, selected: AnswerCodec.toChoices(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
+        case .ranking:
+            RankingQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toChoices(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromChoices($0))
+            }
         case .date, .time, .dateTime:
             DateTimeView(kind: q.kind, path: path, label: label, stored: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, $0)
@@ -130,7 +134,7 @@ struct QuestionBody: View {
             }
         default:
             // A choice question with no choices is missing its pick list (not downloaded, and not fetched when the form opened).
-            WebOnlyRow(label: label, required: required, listMissing: q.type == "select-one" || q.type == "select-many")
+            WebOnlyRow(label: label, required: required, listMissing: q.type == "select-one" || q.type == "select-many" || q.type == "ranking")
         }
     }
 }

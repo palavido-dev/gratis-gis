@@ -19,7 +19,6 @@
     "matrix-rating",
     "matrix-single",
     "pick-feature",
-    "ranking",
     "route",
     "sketch",
     "video"
@@ -36,17 +35,18 @@
     "matrix-rating",
     "matrix-single",
     "pick-feature",
-    "ranking",
     "route",
     "sketch",
     "video"
   ],
   "situations": {
     "android": [
+      "ranking@picklist-offline",
       "select-many@picklist-offline",
       "select-one@picklist-offline"
     ],
     "ios": [
+      "ranking@picklist-offline",
       "select-many@picklist-offline",
       "select-one@picklist-offline"
     ]

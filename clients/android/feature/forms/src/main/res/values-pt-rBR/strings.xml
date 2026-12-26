@@ -107,4 +107,12 @@
     <string name="form_address_region">Estado / região</string>
     <string name="form_address_postal">CEP</string>
     <string name="form_address_country">País</string>
+    <string name="form_ranked">Classificados</string>
+    <string name="form_ranking_available">Disponíveis</string>
+    <string name="form_ranking_empty">Nenhum item classificado ainda. Toque em um item abaixo para adicionar.</string>
+    <string name="form_rank_up">Subir na classificação</string>
+    <string name="form_rank_down">Descer na classificação</string>
+    <string name="form_rank_remove">Remover da classificação</string>
+    <string name="form_rank_removed">Não é mais uma opção</string>
+    <string name="form_rank_moved">%1$s, %2$d de %3$d</string>
 </resources>

@@ -107,4 +107,12 @@
     <string name="form_address_region">État / région</string>
     <string name="form_address_postal">Code postal</string>
     <string name="form_address_country">Pays</string>
+    <string name="form_ranked">Classés</string>
+    <string name="form_ranking_available">Disponibles</string>
+    <string name="form_ranking_empty">Aucun élément classé. Touchez un élément ci-dessous pour l\'ajouter.</string>
+    <string name="form_rank_up">Monter dans le classement</string>
+    <string name="form_rank_down">Descendre dans le classement</string>
+    <string name="form_rank_remove">Retirer du classement</string>
+    <string name="form_rank_removed">N\'est plus une option</string>
+    <string name="form_rank_moved">%1$s, %2$d sur %3$d</string>
 </resources>

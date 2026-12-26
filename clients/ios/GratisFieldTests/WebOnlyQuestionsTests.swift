@@ -44,4 +44,21 @@ final class WebOnlyQuestionsTests: XCTestCase {
         snap.states = states([("v", true, true)])
         XCTAssertTrue(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model(), snap)).isEmpty)
     }
+
+    func testARankingWhoseListIsNotOnThePhoneIsAWebRowThatWaitsForTheListAndKeepsItsSavedAnswer() {
+        guard case .object(let schema)? = JSONValue.parse("""
+        {"title":"T","questions":[{"id":"r","type":"ranking","label":"Priorities","pickListId":"p1","choices":[]}]}
+        """) else { return XCTFail("bad schema") }
+        let model = FormModelParser.parse(schema)
+        XCTAssertEqual(model.find("r")?.kind, .unsupported, "never drawn as a ranking with no choices, so no saved value can look removed")
+        var snap = FormSnapshot()
+        snap.states = states([("r", true, true)])
+        let entries = WebOnlyQuestions.of(model, snap)
+        XCTAssertEqual(WebOnlyQuestions.waitingForList(entries), ["Priorities"])
+        XCTAssertEqual(WebOnlyQuestions.listsWaitedFor(entries), ["p1"])
+        // A saved answer stays in the response, untouched.
+        snap.response = ["r": .array([.string("a"), .string("b")])]
+        XCTAssertTrue(WebOnlyQuestions.of(model, snap).isEmpty)
+        XCTAssertEqual(snap.response["r"], .array([.string("a"), .string("b")]))
+    }
 }

@@ -124,7 +124,7 @@ object FormReadout {
       QuestionKind.NAME -> AnswerCodec.toParts(answer).let { parts -> NAME_ORDER.mapNotNull { parts[it] }.joinToString(" ") }
       QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
-      QuestionKind.SELECT_MANY -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }
+      QuestionKind.SELECT_MANY, QuestionKind.RANKING -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }
         .ifEmpty { AnswerCodec.toText(answer) }
       else -> if (answer is JsonPrimitive || answer is JsonArray) AnswerCodec.toText(answer) else answer.toString()
     }
