@@ -136,6 +136,8 @@ struct SketchQuestionView: View {
                 }
             }
         }
+        // A container keeps its own id and lets the ids inside it through.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
         .task(id: answer ?? "") {
             settled = false

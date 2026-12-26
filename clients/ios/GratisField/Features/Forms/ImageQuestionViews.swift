@@ -56,6 +56,8 @@ struct ImageDisplayView: View {
                     .accessibilityIdentifier("form.image.caption.\(path)")
             }
         }
+        // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
     }
 }
@@ -97,6 +99,8 @@ struct ImageChoiceView: View {
                 .accessibilityIdentifier("form.image.removed.\(path).\(v)")
             }
         }
+        // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
     }
 
@@ -181,6 +185,8 @@ struct ImageHotspotView: View {
                 }
             }
         }
+        // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
         .task(id: question.imageUrl ?? "") {
             shown = .loading
