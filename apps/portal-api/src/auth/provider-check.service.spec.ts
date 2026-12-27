@@ -47,7 +47,6 @@ function makeGateway(refresh: () => Promise<RefreshResult>) {
     fetchStoredToken: jest.fn(async (): Promise<{ refreshToken: string } | null> => ({ refreshToken: 'RT-1' })),
     endpoint: jest.fn(async () => ({ clientId: 'app', tokenUrl: 'https://login.example.test/token' })),
     refresh: jest.fn(refresh),
-    dropStoredToken: jest.fn(async () => undefined),
   };
   return gw satisfies ProviderCheckGateway;
 }
@@ -64,7 +63,6 @@ async function setup(refresh: () => Promise<RefreshResult>) {
 describe('ProviderCheckService', () => {
   beforeEach(() => {
     process.env.GRATIS_PROVIDER_CHECK = 'on';
-    delete process.env.GRATIS_PROVIDER_CHECK_DROP_STORED;
   });
 
   it('does nothing while the feature is off', async () => {
@@ -162,15 +160,5 @@ describe('ProviderCheckService', () => {
     release();
     await Promise.all([a, b]);
     expect(gw.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it('removes Keycloak\'s copy only when the operator asked, and survives a failure', async () => {
-    const { svc, gw } = await setup(async () => ({ status: 200, body: {} }));
-    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
-    expect(gw.dropStoredToken).not.toHaveBeenCalled();
-    process.env.GRATIS_PROVIDER_CHECK_DROP_STORED = 'on';
-    gw.dropStoredToken.mockRejectedValueOnce(new Error('keycloak down'));
-    expect(await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' })).toBe(true);
-    expect(gw.dropStoredToken).toHaveBeenCalledWith(USER, ALIAS);
   });
 });

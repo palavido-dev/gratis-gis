@@ -63,8 +63,6 @@ export interface ProviderCheckGateway {
   endpoint(alias: string): Promise<ProviderEndpoint | null>;
   /** Redeem a refresh token at the provider. Never throws. */
   refresh(endpoint: ProviderEndpoint, clientSecret: string, refreshToken: string): Promise<RefreshResult>;
-  /** Drop Keycloak's own copy of the person's provider token (delete and re-create the identity link). */
-  dropStoredToken(keycloakUserId: string, alias: string): Promise<void>;
 }
 
 export const PROVIDER_CHECK_STORE = 'PROVIDER_CHECK_STORE';
@@ -79,11 +77,6 @@ const NO_GROUPS: ProviderGroups = { state: 'none' };
 
 export const tokenAad = (userId: string, alias: string): string => `provider-token:${userId}:${alias}`;
 export const secretAad = (orgId: string, alias: string): string => `provider-check-secret:${orgId}:${alias}`;
-
-/** Whether the operator asked for Keycloak's own copy to be removed once the portal has captured it. */
-export function dropStoredEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GRATIS_PROVIDER_CHECK_DROP_STORED?.trim().toLowerCase() === 'on';
-}
 
 @Injectable()
 export class ProviderCheckService {
@@ -125,14 +118,6 @@ export class ProviderCheckService {
     if (found === null || found.refreshToken === '') return false;
     const enc = encryptCredential(found.refreshToken, tokenAad(input.userId, input.alias));
     await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc });
-    if (dropStoredEnabled()) {
-      try {
-        await this.gateway.dropStoredToken(input.userId, input.alias);
-      } catch (err) {
-        // The capture stands; Keycloak keeps its copy until the next try.
-        this.log.warn(`Could not remove Keycloak's stored provider token: ${String(err)}`);
-      }
-    }
     return true;
   }
 

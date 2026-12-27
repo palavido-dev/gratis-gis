@@ -228,7 +228,7 @@ provider says the account is off. The core is merged but switched off
 (`GRATIS_PROVIDER_CHECK=on` turns on the pieces that exist; nothing in the
 request path calls it yet). It keeps each person's provider refresh token and
 the sign-in app's client secret encrypted with the credential key, in
-`provider_token` and `provider_check_secret`, both covered by key rotation.
+`provider_token` and `provider_check_secret`, both covered by key rotation. Turning the check on means Keycloak's own database holds the providers' tokens for the people who sign in (stored tokens must be on for the portal to capture them), so encrypt Keycloak's disk and its backups.
 
 ## Offline Auth (field app)
 

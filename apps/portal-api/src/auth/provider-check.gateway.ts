@@ -99,32 +99,4 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
       return { status: 0, body: null };
     }
   }
-
-  async dropStoredToken(keycloakUserId: string, alias: string): Promise<void> {
-    const token = await this.adminToken();
-    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    const url = `${this.base}/admin/realms/${this.realm}/users/${encodeURIComponent(keycloakUserId)}/federated-identity/${encodeURIComponent(alias)}`;
-    const list = await fetch(
-      `${this.base}/admin/realms/${this.realm}/users/${encodeURIComponent(keycloakUserId)}/federated-identity`,
-      { headers, signal: AbortSignal.timeout(TIMEOUT_MS) },
-    );
-    if (!list.ok) throw new Error(`federated identity list ${list.status}`);
-    const link = ((await list.json()) as Array<{ identityProvider: string; userId: string; userName: string }>).find(
-      (l) => l.identityProvider === alias,
-    );
-    if (!link) return;
-    // Delete then re-create the link: that is the only way to clear the stored token. If the second call fails
-    // the link is gone, so it is retried and the failure is loud.
-    const del = await fetch(url, { method: 'DELETE', headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!del.ok) throw new Error(`federated identity delete ${del.status}`);
-    const body = JSON.stringify({ identityProvider: alias, userId: link.userId, userName: link.userName });
-    let lastStatus = 0;
-    for (let i = 0; i < 3; i += 1) {
-      const add = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (add.ok) return;
-      lastStatus = add.status;
-    }
-    this.log.error(`The identity link for ${keycloakUserId} on ${alias} was deleted and could not be re-created (${lastStatus}).`);
-    throw new Error(`federated identity re-create ${lastStatus}`);
-  }
 }
