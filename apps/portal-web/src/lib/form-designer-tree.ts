@@ -522,3 +522,29 @@ export function visibilityCycleOf(
   seen.add(start);
   return visit(start) ? path : null;
 }
+
+/**
+ * The form after removing a question, with the ids of everything that
+ * went (the question and, for a group, its children) added to the
+ * form's retired ids. The server keeps this list; adding them here too
+ * means a question added next in the same session does not reuse an id
+ * that saved answers may still be filed under.
+ */
+export function removeFromTreeKeepingIds(f: FormSchema, id: QuestionId): FormSchema {
+  const gone = findById(f.questions, id);
+  const next = removeFromTree(f, id);
+  if (!gone) return next;
+  const removed: string[] = [];
+  const collect = (q: Question) => {
+    removed.push(q.id);
+    const kids = (q as { children?: Question[] }).children;
+    if (Array.isArray(kids)) kids.forEach(collect);
+  };
+  collect(gone);
+  const prior = (f as unknown as { retiredQuestionIds?: unknown }).retiredQuestionIds;
+  const ids = new Set<string>(
+    Array.isArray(prior) ? prior.filter((x): x is string => typeof x === 'string') : [],
+  );
+  for (const r of removed) ids.add(r);
+  return { ...next, retiredQuestionIds: [...ids] } as FormSchema;
+}

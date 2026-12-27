@@ -143,7 +143,7 @@ import {
   unboundRepeatGroups,
   moveInTree,
   mutateContainer,
-  removeFromTree,
+  removeFromTreeKeepingIds,
   renameQuestionInForm,
   shareRowInTree,
   uniquifyQuestionIds,
@@ -288,7 +288,7 @@ export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
   );
 
   const removeQuestion = useCallback((id: QuestionId) => {
-    setForm((f) => removeFromTree(f, id));
+    setForm((f) => removeFromTreeKeepingIds(f, id));
     setSelectedId(null);
   }, []);
 
