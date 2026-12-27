@@ -12,6 +12,8 @@ Field apps (Android and iPhone)
 - Added: a managed setting `allow_gallery_copy` (default true) that turns off copying photos to the phone's gallery and hides the switch for it, the same on both phones. See docs/mobile-device-management.md.
 - Changed: a link or QR code for a portal this phone has not signed in to before now asks the person to confirm the address once, in plain words, before the sign-in page opens. Typed addresses, portals already used and managed phones are unchanged.
 - Changed: a plain http address now gets the "needs a secure (https) address" message on Android, and on release builds of the iPhone app.
+- Changed: the first sign-in after signing out asks for the password again, so the next person is not let into the last account by the browser's cookie. A portal that signs in through an outside provider sends the same request; the provider's own cookie may still sign the person in without a password.
+- Note: when a phone signs out, Keycloak 26.0 ends all of that person's phone sessions, while 26.1 and later end only that phone's.
 - Fixed: on iPhone, saved network copies, collection preview pictures and form pictures are now kept out of iCloud and computer backups with the rest of the app's files. Copies already on the phone are moved, not lost.
 
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
