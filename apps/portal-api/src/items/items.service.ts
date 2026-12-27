@@ -248,6 +248,7 @@ import {
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
 import {
   layerDataHasRules,
@@ -2223,13 +2224,13 @@ export class ItemsService {
       // Record who set the collector access, so a later change of owner
       // cannot lend it out against the setter's own rights.
       if (input.type === 'data_collection') {
-        resolvedData = (await this.withCollectorMapLayers(user.orgId, resolvedData)) as Prisma.InputJsonValue;
         resolvedData = stampCollectorAccessProvenance({
           ownerId: user.id,
           editorId: user.id,
           prevData: null,
           nextData: resolvedData,
         }) as Prisma.InputJsonValue;
+        resolvedData = (await this.withCollectorMapLayers(user.orgId, resolvedData)) as Prisma.InputJsonValue;
       }
       // Rules are checked and credited on create as on update, so a layer
       // never starts life with rules nobody has run through the save check.
@@ -3963,14 +3964,25 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
-      // The map's layers are recorded first: a save by someone other than
-      // the owner that changes them counts as changing the settings.
-      nextData = (await this.withCollectorMapLayers(item.orgId, input.data)) as Prisma.InputJsonValue;
       nextData = stampCollectorAccessProvenance({
         ownerId: item.ownerId,
         editorId: user.id,
         prevData: item.data ?? {},
+        nextData: input.data,
+      }) as Prisma.InputJsonValue;
+      // Someone other than the owner who saves without changing the access, the targets or the map
+      // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
+      const mapId = (nextData as { mapId?: unknown } | null)?.mapId;
+      const mapRow =
+        typeof mapId === 'string' && mapId.length > 0
+          ? await this.prisma.item.findFirst({ where: { id: mapId, orgId: item.orgId }, select: { data: true } })
+          : null;
+      nextData = stampCollectorMapLayersOnSave({
+        ownerId: item.ownerId,
+        editorId: user.id,
+        prevData: item.data ?? {},
         nextData,
+        mapData: mapRow ? mapRow.data : null,
       }) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
