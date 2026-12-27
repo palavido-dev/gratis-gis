@@ -513,4 +513,8 @@
     <string name="draft_needs_download_action">Download</string>
     <string name="draft_layer_gone_title">This draft cannot be opened</string>
     <string name="draft_layer_gone_body">This draft is kept, with its answers, but its layer was removed from the collection. It can no longer be continued here; discard it when you are done with it.</string>
+    <string name="address_move_title">Send earlier work to this address?</string>
+    <string name="address_move_body">%1$d unsent items were made on %2$s. This address, %3$s, knows the same collections and lets you do the same things. Send them here only if it is the same portal.</string>
+    <string name="address_move_send">Send here</string>
+    <string name="address_move_keep">Keep it there</string>
 </resources>

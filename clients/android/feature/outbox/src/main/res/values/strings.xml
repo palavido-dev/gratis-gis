@@ -90,4 +90,6 @@
     <string name="outbox_send_without">Send without the missing file</string>
     <string name="outbox_send_without_note">These questions lose their file: %1$s. The rest of the record is sent.</string>
     <string name="outbox_send_without_go">Send</string>
+    <string name="outbox_filed_elsewhere">Unsent work (%1$d) is still filed under the earlier address %2$s.</string>
+    <string name="outbox_filed_elsewhere_review">Send it here</string>
 </resources>

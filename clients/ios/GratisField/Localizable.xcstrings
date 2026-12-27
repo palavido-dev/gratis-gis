@@ -2476,6 +2476,146 @@
         }
       }
     },
+    "address_move_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld unsent items were made on %2$@. This address, %3$@, knows the same collections and lets you do the same things. Send them here only if it is the same portal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld éléments non envoyés ont été créés sur %2$@. Cette adresse, %3$@, connaît les mêmes collections et vous permet les mêmes actions. Ne les envoyez ici que s'il s'agit du même portail."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld elementos sin enviar se hicieron en %2$@. Esta dirección, %3$@, conoce las mismas colecciones y le permite hacer lo mismo. Envíelos aquí solo si es el mismo portal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld nicht gesendete Einträge wurden auf %2$@ erstellt. Diese Adresse, %3$@, kennt dieselben Sammlungen und erlaubt Ihnen dasselbe. Senden Sie sie nur hierher, wenn es dasselbe Portal ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld itens não enviados foram feitos em %2$@. Este endereço, %3$@, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal."
+          }
+        }
+      }
+    },
+    "address_move_keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep it there"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les laisser là"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejarlo allí"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dort lassen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixar lá"
+          }
+        }
+      }
+    },
+    "address_move_send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send here"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer ici"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar aquí"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hierher senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar aqui"
+          }
+        }
+      }
+    },
+    "address_move_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send earlier work to this address?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer le travail précédent à cette adresse ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Enviar el trabajo anterior a esta dirección?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frühere Arbeit an diese Adresse senden?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar o trabalho anterior para este endereço?"
+          }
+        }
+      }
+    },
     "app_name": {
       "extractionState": "manual",
       "localizations": {
@@ -21704,216 +21844,6 @@
         }
       }
     },
-    "address_move_body": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d unsent items were made on %2$@. This address, %3$@, knows the same collections and lets you do the same things. Send them here only if it is the same portal."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d éléments non envoyés ont été créés sur %2$@. Cette adresse, %3$@, connaît les mêmes collections et vous permet les mêmes actions. Ne les envoyez ici que s'il s'agit du même portail."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d elementos sin enviar se hicieron en %2$@. Esta dirección, %3$@, conoce las mismas colecciones y le permite hacer lo mismo. Envíelos aquí solo si es el mismo portal."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d nicht gesendete Einträge wurden auf %2$@ erstellt. Diese Adresse, %3$@, kennt dieselben Sammlungen und erlaubt Ihnen dasselbe. Senden Sie sie nur hierher, wenn es dasselbe Portal ist."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d itens não enviados foram feitos em %2$@. Este endereço, %3$@, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal."
-          }
-        }
-      }
-    },
-    "address_move_keep": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep it there"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les laisser là"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dejarlo allí"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dort lassen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixar lá"
-          }
-        }
-      }
-    },
-    "address_move_send": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send here"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoyer ici"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar aquí"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hierher senden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar aqui"
-          }
-        }
-      }
-    },
-    "address_move_title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send earlier work to this address?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoyer le travail précédent à cette adresse ?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Enviar el trabajo anterior a esta dirección?"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frühere Arbeit an diese Adresse senden?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar o trabalho anterior para este endereço?"
-          }
-        }
-      }
-    },
-    "outbox_filed_elsewhere": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsent work (%1$d) is still filed under the earlier address %2$@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Du travail non envoyé (%1$d) reste classé sous l'ancienne adresse %2$@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El trabajo sin enviar (%1$d) sigue guardado bajo la dirección anterior %2$@."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht gesendete Arbeit (%1$d) liegt noch unter der früheren Adresse %2$@."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O trabalho não enviado (%1$d) continua guardado no endereço anterior %2$@."
-          }
-        }
-      }
-    },
-    "outbox_filed_elsewhere_review": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send it here"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L'envoyer ici"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviarlo aquí"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hierher senden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar aqui"
-          }
-        }
-      }
-    },
     "loc_track_need_signin": {
       "extractionState": "manual",
       "localizations": {
@@ -30104,6 +30034,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nada pendente"
+          }
+        }
+      }
+    },
+    "outbox_filed_elsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsent work (%1$lld) is still filed under the earlier address %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du travail non envoyé (%1$lld) reste classé sous l'ancienne adresse %2$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El trabajo sin enviar (%1$lld) sigue guardado bajo la dirección anterior %2$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gesendete Arbeit (%1$lld) liegt noch unter der früheren Adresse %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O trabalho não enviado (%1$lld) continua guardado no endereço anterior %2$@."
+          }
+        }
+      }
+    },
+    "outbox_filed_elsewhere_review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send it here"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'envoyer ici"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviarlo aquí"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hierher senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar aqui"
           }
         }
       }
