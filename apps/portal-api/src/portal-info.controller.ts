@@ -104,12 +104,17 @@ export class PortalInfoController {
     return hit?.name ?? null;
   }
 
+  private async listProviders() {
+    if (!this.keycloak) return [];
+    return await this.keycloak.listIdentityProviders();
+  }
+
   private async refreshName(alias: string): Promise<void> {
     const prev = this.nameCache.get(alias)?.name ?? null;
     let timer: NodeJS.Timeout | undefined;
     try {
       const rows = await Promise.race([
-        this.keycloak?.listIdentityProviders() ?? Promise.resolve([]),
+        this.listProviders(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('timeout')), 2000);
         }),
