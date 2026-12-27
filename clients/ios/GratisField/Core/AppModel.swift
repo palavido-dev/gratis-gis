@@ -1626,7 +1626,12 @@ final class AppModel: ObservableObject {
                     self.isSignedIn = signedIn && tokens != nil
                     self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
                     // A session found dead leaves no one's photos or opened files for whoever holds the phone next.
-                    if !self.isSignedIn { self.clearSessionCaches() }
+                    if !self.isSignedIn {
+                        self.clearSessionCaches()
+                        // A recording belongs to the person who started it: it ends and is saved under them.
+                        self.trackLog.stop()
+                        await self.trackLog.refresh()
+                    }
                 }
             }
         }
@@ -1782,6 +1787,9 @@ final class AppModel: ObservableObject {
     }
 
     func signOut() async {
+        // A recording belongs to the person who started it: it ends and is saved under them, so the next person's
+        // movements are never added to it.
+        trackLog.stop()
         await auth.signOut()
         // The next person must not see this person's download errors or shortfalls.
         downloadModels = [:]
@@ -1791,6 +1799,7 @@ final class AppModel: ObservableObject {
         clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
+        await trackLog.refresh()
     }
 
     /// What the person is told after a failed sign-in: plain words for the usual refusals and a lost connection.

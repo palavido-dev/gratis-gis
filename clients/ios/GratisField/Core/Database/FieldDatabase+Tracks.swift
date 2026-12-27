@@ -30,9 +30,29 @@ extension FieldDatabase {
         try await queue.read { db in try TrackRecord.fetchOne(db, key: id) }
     }
 
-    /// Newest first.
-    func tracks() async throws -> [TrackRecord] {
-        try await queue.read { db in try TrackRecord.order(Column("startedAt").desc).fetchAll(db) }
+    /// One person's tracks on one portal, newest first. A track with no recorded owner belongs to nobody here, so it is
+    /// listed for no one.
+    func tracks(userId: String, portal: String) async throws -> [TrackRecord] {
+        try await queue.read { db in
+            try TrackRecord.filter(Column("ownerUserId") == userId && Column("portal") == portal)
+                .order(Column("startedAt").desc).fetchAll(db)
+        }
+    }
+
+    /// How many tracks have no recorded owner (made before tracks were stamped). They are kept, and listed for no one.
+    func unownedTrackCount() async throws -> Int {
+        try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM track WHERE ownerUserId IS NULL OR portal IS NULL") ?? 0
+        }
+    }
+
+    /// Delete one person's tracks on one portal and their points. Used only when an organization clears a removed account.
+    func deleteTracks(userId: String, portal: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM track_point WHERE trackId IN (SELECT id FROM track WHERE ownerUserId = ? AND portal = ?)",
+                           arguments: [userId, portal])
+            try db.execute(sql: "DELETE FROM track WHERE ownerUserId = ? AND portal = ?", arguments: [userId, portal])
+        }
     }
 
     /// The newest track with no end: one the process died in the middle of.

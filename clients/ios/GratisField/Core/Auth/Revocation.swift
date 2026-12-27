@@ -195,6 +195,8 @@ struct RevokeClear {
         }
         // The account's pick lists that no collection it still holds names go too (a held collection keeps its own).
         await PickListRefs.dropUnused(db: db, scope: scope)
+        // Recorded tracks are never sent, so there is nothing to hold: they go with the rest of the account's data.
+        try await db.deleteTracks(userId: scope.userId, portal: scope.portal)
         let held = HeldWork(userId: scope.userId, portal: scope.portal, portalHost: portalHost, since: now,
                             edits: edits, drafts: drafts, photos: photos, clearUnsent: clearUnsent)
         return held.any ? held : nil
