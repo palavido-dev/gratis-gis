@@ -47,7 +47,7 @@ const USAGE = `Usage:
   operator org:list
   operator org:get <org id>
   operator photos:register [--apply] [--again] [--max-items <n>]
-  operator forms:repair-rows [--apply] [--form <form id>] [--days <n>] [--max <n>]
+  operator forms:repair-rows [--org <org id>] [--apply] [--form <form id>] [--days <n>] [--max <n>] [--after <position>]
   operator audit:export [--from <date>] [--to <date>] [--format csv|json] [--out <file>] [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
@@ -64,8 +64,12 @@ seven days by itself). A dry run counts them and writes nothing. With --apply
 it writes only entries that never existed in the layer: an entry someone
 deleted stays deleted, and nothing is written under a main row that was
 deleted. --days (default 365) limits how far back it looks, --max (default
-1000) how many submissions it checks in one run; run it again for more. Works
-on any install.
+1000) how many submissions it checks in one run. When a run stops at --max it
+prints a position; pass it as --after to continue from there. It works inside
+one organization: a hosted install needs --org, a single-org install uses its
+only organization. It prints the organization's name first. A submission with
+no main row in the layer at all is counted as parentNeverWritten; this command
+does not write those. Works on any install.
 
 audit:export writes the admin audit (the same events as Admin > Audit) for a
 date range, oldest first, as CSV or JSON lines. A date alone covers the whole
@@ -221,6 +225,8 @@ async function main(): Promise<number> {
           form: { type: 'string' },
           days: { type: 'string' },
           max: { type: 'string' },
+          org: { type: 'string' },
+          after: { type: 'string' },
         },
       });
       const whole = (v: string | undefined, name: string): number | undefined | 'bad' => {
@@ -239,16 +245,47 @@ async function main(): Promise<number> {
         console.error('--form needs a form item id');
         return 2;
       }
-      const summary = await runAsSystem('operator:forms-repair-rows', () =>
+      let orgId = values.org;
+      if (!orgId) {
+        if (isMultiTenant()) {
+          console.error('This install serves many organizations. Name one with --org <org id>.');
+          console.error(USAGE.split('\n').find((l) => l.includes('forms:repair-rows')) ?? '');
+          return 2;
+        }
+        const orgs = await app.get(PrismaService).organization.findMany({ select: { id: true }, take: 2 });
+        if (orgs.length !== 1) {
+          console.error('Could not tell which organization to repair. Name one with --org <org id>.');
+          return 2;
+        }
+        orgId = orgs[0]!.id;
+      } else if (!/^[0-9a-f-]{36}$/i.test(orgId)) {
+        console.error('--org needs an organization id');
+        return 2;
+      }
+      let summary;
+      try {
+        summary = await runAsSystem('operator:forms-repair-rows', () =>
         app.get(FormsService).repairRepeatRows({
           apply: values.apply === true,
+          orgId: orgId!,
+          ...(values.after !== undefined ? { after: values.after } : {}),
           ...(values.form !== undefined ? { formId: values.form } : {}),
           ...(days !== undefined ? { days } : {}),
           ...(max !== undefined ? { max } : {}),
           log: (m) => console.error(m),
         }),
-      );
+        );
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        return 2;
+      }
       console.log(JSON.stringify(summary, null, 2));
+      if (summary.next)
+        console.error(`Stopped at --max. Continue with: --after ${summary.next}`);
+      if (summary.parentNeverWritten > 0)
+        console.error(
+          `${summary.parentNeverWritten} submission(s) have no main row in the layer at all. This command does not write those; they need a full mirror.`,
+        );
       if (values.apply !== true)
         console.error('Dry run: nothing was written. Add --apply to write the missing entries.');
       return summary.failed > 0 ? 1 : 0;

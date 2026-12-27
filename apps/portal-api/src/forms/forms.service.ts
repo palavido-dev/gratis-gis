@@ -543,32 +543,66 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async repairRepeatRows(opts: {
     apply: boolean;
+    /** The organization to repair; nothing outside it is read or written. */
+    orgId: string;
     formId?: string;
     days?: number;
     max?: number;
+    /** Continue after this position (the `next` of an earlier run). */
+    after?: string;
     log?: (message: string) => void;
   }): Promise<{
+    organization: { id: string; name: string };
     submissionsChecked: number;
     submissionsMissingRows: number;
     rowsMissing: number;
-    rowsRestored: number;
+    rowsWritten: number;
     parentDeleted: number;
+    /** No main row in the layer at all. Needs a full mirror, not this command. */
+    parentNeverWritten: number;
     failed: number;
+    /** Pass as `after` to continue; null when this run reached the end. */
+    next: string | null;
   }> {
+    const organization = await this.prisma.organization.findFirst({
+      where: { id: opts.orgId },
+      select: { id: true, name: true },
+    });
+    if (!organization) throw new Error(`No organization ${opts.orgId}.`);
+    opts.log?.(`Organization: ${organization.name} (${organization.id})`);
+    if (opts.formId) {
+      const owned = await this.prisma.item.findFirst({
+        where: { id: opts.formId, orgId: opts.orgId, type: 'form', deletedAt: null },
+        select: { id: true },
+      });
+      if (!owned) throw new Error(`Form ${opts.formId} is not a form of ${organization.name}.`);
+    }
+    let afterAt: string | null = null;
+    let afterId: string | null = null;
+    if (opts.after !== undefined) {
+      const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)_([0-9a-f-]{36})$/i.exec(opts.after);
+      if (!m) throw new Error('--after is not a position printed by an earlier run.');
+      afterAt = m[1]!;
+      afterId = m[2]!;
+    }
     const days = opts.days ?? 365;
     const max = Math.max(1, Math.min(opts.max ?? 1000, 100_000));
     const out = {
+      organization: { id: organization.id, name: organization.name },
       submissionsChecked: 0,
       submissionsMissingRows: 0,
       rowsMissing: 0,
-      rowsRestored: 0,
+      rowsWritten: 0,
       parentDeleted: 0,
+      parentNeverWritten: 0,
       failed: 0,
+      next: null as string | null,
     };
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; parent_last_kind: string | null }>
+      Array<{ id: string; parent_last_kind: string | null; position: string }>
     >`
       SELECT s.id,
+        to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position,
         (
           SELECT o.kind
           FROM observation o
@@ -579,20 +613,26 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
           LIMIT 1
         ) AS parent_last_kind
       FROM form_submission s
-      JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL
+      JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL AND f.org_id = ${opts.orgId}::uuid
       JOIN item l ON l.id::text = f.data_json->>'linkedLayerId'
         AND l.org_id = f.org_id
         AND l.deleted_at IS NULL
       WHERE jsonb_typeof(f.data_json->'linkedLayerId') = 'string'
+        AND s.org_id = ${opts.orgId}::uuid
         AND s.created_at > now() - make_interval(days => ${days})
         AND s.mirrored_at IS NULL
         AND (${opts.formId ?? null}::uuid IS NULL OR s.form_id = ${opts.formId ?? null}::uuid)
-      ORDER BY s.created_at
+        AND (${afterAt}::timestamptz IS NULL OR (s.created_at, s.id) > (${afterAt}::timestamptz, ${afterId}::uuid))
+      ORDER BY s.created_at, s.id
       LIMIT ${max}
     `;
+    if (rows.length === max) out.next = `${rows[rows.length - 1]!.position}_${rows[rows.length - 1]!.id}`;
     for (const row of rows) {
       out.submissionsChecked += 1;
-      if (row.parent_last_kind === null) continue; // the repair pass owns these
+      if (row.parent_last_kind === null) {
+        out.parentNeverWritten += 1;
+        continue;
+      }
       const submission = await this.prisma.formSubmission.findFirst({ where: { id: row.id } });
       if (!submission) continue;
       if (row.parent_last_kind === 'delete') {
@@ -636,7 +676,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
               opts.log?.(`submission ${submission.id}: could not write the missing rows`);
               continue;
             }
-            out.rowsRestored += report.missing;
+            out.rowsWritten += report.missing;
           } else {
             await this.markMirrored(submission.id);
           }
