@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { orderChartRows } from './chart-order';
 import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
@@ -5360,12 +5361,11 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         // ascending: sorting it by height would destroy the shape that
         // is the entire point. Bars and pies otherwise read best
         // largest-first; a line chart is usually ordinal.
-        if (binField) {
-          /* server order is the axis order */
-        } else if (chartType !== 'line') {
-          rows.sort((a, b) => b.value - a.value);
-        } else {
-          rows.sort((a, b) => a.name.localeCompare(b.name));
+        // Groups that name points on a line (years, decades, months) read in
+        // that order with "no value" last; other categories go by size.
+        if (!binField) {
+          const ordered = orderChartRows(rows, chartType, noValueLabel);
+          rows.splice(0, rows.length, ...ordered);
         }
         setState({
           loading: false,
