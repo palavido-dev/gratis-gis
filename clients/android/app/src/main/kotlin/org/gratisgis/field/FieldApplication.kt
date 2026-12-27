@@ -472,6 +472,12 @@ class FieldApplication : Application() {
       // A file only that write named has no place left: set it aside now, with no network.
       accountScope()?.let { runCatching { org.gratisgis.field.feature.sync.EntryFileSweep.local(db, blobStore, row.collectionId, it) } }
     }
+    override suspend fun filedUnderAnotherAddress(): org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress? {
+      val scope = this@FieldApplication.accountScope() ?: return null
+      val waiting = org.gratisgis.field.feature.sync.AddressMove.waiting(db, scope) ?: return null
+      return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(waiting.from.substringAfter("://").substringBefore('/'), waiting.items)
+    }
+    override suspend fun reviewFiledUnderAnotherAddress() = lookForMovedWork(includeKept = true)
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
@@ -538,6 +544,16 @@ class FieldApplication : Application() {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
         runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
       }
+    }
+    // Look for work filed under another address each time someone is signed in and the phone is online (so a look that
+    // found no connection is made again).
+    appScope.launch {
+      kotlinx.coroutines.flow.combine(auth.tokens.map { it?.subject }.distinctUntilChanged(), connectivity.online) { subject, online -> subject != null && online }
+        .distinctUntilChanged()
+        .collect { ready ->
+          // Signing out takes any question about it away, so the next person never sees it.
+          if (ready) runCatching { lookForMovedWork() } else if (accountScope() == null) addressOffer.value = null
+        }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
@@ -633,6 +649,41 @@ class FieldApplication : Application() {
         plain = { url, max -> fetcher.fetch(url, max) },
       ),
     )
+  }
+
+  /**
+   * Work of this person filed under another address of what may be the same portal, offered once the new address has shown it
+   * knows the collection and lets this account do what the work needs. Nothing moves until the person says so.
+   */
+  val addressOffer = kotlinx.coroutines.flow.MutableStateFlow<org.gratisgis.field.feature.sync.AddressMove.Offer?>(null)
+  private val addressLook = kotlinx.coroutines.sync.Mutex()
+
+  /** Look for unsent work filed under another address. Changes nothing when offline or when nothing passes the new address's check. */
+  suspend fun lookForMovedWork(includeKept: Boolean = false) {
+    if (addressOffer.value != null) return
+    addressLook.withLock {
+      val scope = accountScope() ?: return
+      val client = connectFromCache() ?: return
+      val found = runCatching {
+        org.gratisgis.field.feature.sync.AddressMove.find(db, scope, includeKept) { client.checkFieldAccess(it) }
+      }.getOrNull()
+      // The person may have signed out or switched while the new address was being asked.
+      if (found is org.gratisgis.field.feature.sync.AddressMove.Found.Ask && accountScope() == scope) addressOffer.value = found.offer
+    }
+  }
+
+  suspend fun moveWorkHere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    val scope = accountScope()
+    addressOffer.value = null
+    if (scope == null || scope.portal != offer.to) return
+    org.gratisgis.field.feature.sync.AddressMove.apply(db, scope, offer)
+    // What moved can send now.
+    runCatching { drainContext()?.let { org.gratisgis.field.feature.sync.DrainAll.run(it, manual = true) } }
+  }
+
+  suspend fun keepWorkWhereItIs(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    addressOffer.value = null
+    accountScope()?.let { org.gratisgis.field.feature.sync.AddressMove.keep(db, it, offer.from) }
   }
 
   /** The person signed out themselves: a recording of theirs ends and is saved under them. */

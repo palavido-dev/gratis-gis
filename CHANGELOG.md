@@ -6,6 +6,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+Field apps, shared phones (Android and iPhone)
+
+- Fixed: track logs now belong to the person who recorded them, are listed only to them and are removed with their other data when an organization clears a removed account. Someone else signing in ends a running recording, in the sign-in itself, and the track is saved under the person who made it. With nobody signed in the Track log switch says why it does nothing.
+- Fixed: a record's details and the parent a new record is linked to are read from the phone's copy only when the signed-in person downloaded it, and a collection's permissions are kept per person, so what another person's account was allowed is never applied to the next one. A clear of a removed account also removes its saved utility network copies.
+- Changed: when a portal starts answering at a new address, unsent work made at the old one is no longer hidden. After sign-in the app asks the new address about each collection and, only for those it knows and lets this account use as the work needs, asks the person once whether to send the work there. Nothing moves without a yes, and every record keeps its identity so a resend cannot make a duplicate. If the person leaves it, the Outbox keeps a quiet line with a way to send it later.
+
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
 
 - Upgrading: one small database change runs on upgrade (three columns on the organization, for the new sign-in switch). New settings are listed in the lines below and are off by default. Defaults that change: `deploy.sh` now verifies the signed release manifest for every release tag and stops the upgrade if the check fails (it needs Docker and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev, and `GG_VERIFY_RELEASE=0` skips it); and request limits now count each signed-in person on their own (set `RATE_LIMIT_PER_PERSON=false` to count by address as before), Keycloak now records its own sign-in and admin events for 90 days (`KEYCLOAK_EVENTS_RETENTION_DAYS`). If you keep your own Caddyfile, copy the `servers` block and the `import` lines from `infra/Caddyfile`. The Keycloak, storage, Caddy and script-runner containers no longer hold the NET_RAW capability. `deploy.sh` and `restore-golden.sh` no longer reset the phone and plugin sign-in idle limit to 30 days on every run.

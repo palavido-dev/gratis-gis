@@ -512,4 +512,8 @@
     <string name="draft_needs_download_action">Herunterladen</string>
     <string name="draft_layer_gone_title">Dieser Entwurf kann nicht geöffnet werden</string>
     <string name="draft_layer_gone_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn, wenn Sie ihn nicht mehr brauchen.</string>
+    <string name="address_move_title">Frühere Arbeit an diese Adresse senden?</string>
+    <string name="address_move_body">%1$d nicht gesendete Einträge wurden auf %2$s erstellt. Diese Adresse, %3$s, kennt dieselben Sammlungen und erlaubt Ihnen dasselbe. Senden Sie sie nur hierher, wenn es dasselbe Portal ist.</string>
+    <string name="address_move_send">Hierher senden</string>
+    <string name="address_move_keep">Dort lassen</string>
 </resources>

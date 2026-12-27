@@ -516,4 +516,8 @@
     <string name="draft_needs_download_action">Baixar</string>
     <string name="draft_layer_gone_title">Este rascunho não pode ser aberto</string>
     <string name="draft_layer_gone_body">Este rascunho foi mantido, com suas respostas, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o quando não precisar mais dele.</string>
+    <string name="address_move_title">Enviar o trabalho anterior para este endereço?</string>
+    <string name="address_move_body">%1$d itens não enviados foram feitos em %2$s. Este endereço, %3$s, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal.</string>
+    <string name="address_move_send">Enviar aqui</string>
+    <string name="address_move_keep">Deixar lá</string>
 </resources>

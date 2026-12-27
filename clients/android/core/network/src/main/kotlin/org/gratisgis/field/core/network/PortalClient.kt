@@ -265,6 +265,22 @@ class PortalClient(
     null
   }
 
+  /**
+   * [getFieldAccess] for a decision: tells apart an answer, the portal saying this account may not see the collection (or
+   * that it does not exist there), and no answer at all (no connection, a server fault, an expired session).
+   */
+  suspend fun checkFieldAccess(collectionId: String): FieldAccessCheck = try {
+    FieldAccessCheck.Answered(http.get("items/${collectionId.encodeURLPathPart()}/field-access").body<JsonObject>().toString())
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (e: PortalError.NotFound) {
+    FieldAccessCheck.Refused
+  } catch (e: PortalError.Auth) {
+    if (e.status == 403) FieldAccessCheck.Refused else FieldAccessCheck.NoAnswer
+  } catch (t: Throwable) {
+    FieldAccessCheck.NoAnswer
+  }
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/${id.encodeURLPathPart()}").body()
 
@@ -893,3 +909,15 @@ class PortalClient(
 
 /** What `rule-lists` answers: layer key to (name to pick list item id or null), and the org's time zone when it sent one. */
 data class RuleListsAnswer(val lists: Map<String, Map<String, String?>>, val timeZone: String?)
+
+
+/** What [PortalClient.checkFieldAccess] found. */
+sealed interface FieldAccessCheck {
+  data class Answered(val json: String) : FieldAccessCheck
+
+  /** The portal answered that this account has no access to the collection, or that it is not there. */
+  data object Refused : FieldAccessCheck
+
+  /** Nothing usable came back, so nothing is known. */
+  data object NoAnswer : FieldAccessCheck
+}

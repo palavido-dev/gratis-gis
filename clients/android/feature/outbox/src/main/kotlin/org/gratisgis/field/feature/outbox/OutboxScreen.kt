@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -98,6 +99,28 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier, 
       modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.summary"),
     )
     SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
+    // Work the person left under an earlier address stays where it is; this says so, quietly, with a way to send it here.
+    val elsewhere by produceState<FiledUnderAnotherAddress?>(null, environment, rows) { value = environment.filedUnderAnotherAddress() }
+    elsewhere?.let { note ->
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.s16, vertical = Spacing.s4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+      ) {
+        Text(
+          stringResource(R.string.outbox_filed_elsewhere, note.items, note.host),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f).testTag("outbox.filed_elsewhere"),
+        )
+        Text(
+          stringResource(R.string.outbox_filed_elsewhere_review),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.clickable(role = Role.Button) { scope.launch { environment.reviewFiledUnderAnotherAddress() } }.testTag("outbox.filed_elsewhere_review"),
+        )
+      }
+    }
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
     // Opened from a collection's page: its records and photos come first, and the page says so.
     if (focusCollectionId != null && (rows.any { it.collectionId != focusCollectionId } || refused.any { it.collectionId != focusCollectionId })) {
