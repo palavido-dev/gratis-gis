@@ -1312,11 +1312,52 @@ function responseKeepsAttachmentBytes(node) {
 }
 
 /**
+ * MIRROR of sendableOffset (src/lib/form-offline.ts): the capture
+ * offset goes out only as a whole number of minutes within +/-14 hours.
+ */
+function sendableOffset(row) {
+  const n = row.utcOffsetMinutes;
+  return typeof n === 'number' && Number.isInteger(n) && Math.abs(n) <= 840
+    ? { utcOffsetMinutes: n }
+    : {};
+}
+
+/**
+ * MIRROR of failureWasNotARefusal (src/lib/form-offline.ts): a stored
+ * failure whose reason is a 401, 408, 429 or 5xx status, or exactly a
+ * browser's "no answer" message, was not a refusal and may be sent
+ * again. A real refusal (a 4xx with a reason) is never claimed here.
+ */
+function failureWasNotARefusal(lastError) {
+  const text = String(lastError == null ? '' : lastError).trim();
+  if (!text) return false;
+  if (/^\d{3}\b/.test(text)) return /^(401|408|429|5\d\d)\b/.test(text);
+  return /^(failed to fetch|networkerror when attempting to fetch resource\.?|load failed|network request failed|the network connection was lost\.?|the internet connection appears to be offline\.?|the request timed out\.?)$/i.test(text);
+}
+
+/** The server's message for a refused response, or the status text. */
+function refusalReason(status, bodyText, statusText) {
+  let message = '';
+  try {
+    const parsed = JSON.parse(bodyText);
+    const m = parsed && parsed.message;
+    message = Array.isArray(m) ? m.join('; ') : typeof m === 'string' ? m : '';
+  } catch {
+    message = '';
+  }
+  const text = (message || bodyText || statusText || '').replace(/\s+/g, ' ').trim();
+  return status + ' ' + (text.length > 300 ? text.slice(0, 297) + '...' : text);
+}
+
+/**
  * Drain the form-submission queue ('gratisgis-forms' / 'submissions').
  * Bookkeeping mirrors form-offline.ts markSent/markFailed: success
- * marks the row 'sent' (kept until the page's clearSent), an HTTP
- * failure marks 'failed' with lastError and attempts+1, a network
- * failure restores 'queued' and requests a browser retry.
+ * marks the row 'sent' with sentAt (the page prunes it a week later); a
+ * real refusal (a 4xx with a reason) marks 'failed' with lastError and
+ * attempts+1 and is never sent again from here; a 401, 408, 429, 5xx, an
+ * unexpected answer or a network failure keeps the row 'queued' (a 401
+ * sets needsSignIn) and requests a browser retry. Same rules as the
+ * page's drain in form-offline.ts.
  *
  * Rows whose response still contains pending offline attachments are
  * SKIPPED: uploading those needs the page's presign + PUT walk
@@ -1350,7 +1391,9 @@ async function drainFormsQueue() {
     const canClaim = (r) =>
       isQueueRowOwnedBy(r, identity) &&
       (r.status === 'queued' ||
-        r.status === 'failed' ||
+        // A real refusal stays put (the person corrects it from the
+        // outbox); only a failure that was not a refusal is sent again.
+        (r.status === 'failed' && failureWasNotARefusal(r.lastError)) ||
         // 'sending' is only ever written by this worker (the page's
         // drain sends without a claim flag), so a stale one means we
         // died mid-send and should try again. swAttemptAt is our
@@ -1388,35 +1431,56 @@ async function drainFormsQueue() {
               response: row.response,
               capturedAt: row.capturedAt,
               // The capture-time UTC offset, as the page's drain sends
-              // it. Without it the server evaluates today() and now()
-              // in UTC and can hide a field the collector filled in.
-              // Rows queued before the offset was recorded send none.
-              ...(typeof row.utcOffsetMinutes === 'number'
-                ? { utcOffsetMinutes: row.utcOffsetMinutes }
-                : {}),
+              // it (sendableOffset: whole minutes within +/-14 hours).
+              // Without it the server evaluates today() and now() in UTC
+              // and can hide a field the collector filled in.
+              ...sendableOffset(row),
             }),
           },
         );
         // The server upserts on (formId, clientId), so a duplicate
         // send (the page drain raced us) comes back 2xx. 409 is kept
-        // as a defensive alias for "already accepted".
-        if (res.ok || res.status === 409) {
-          await idbPut(
-            db,
-            FORMS_STORE,
-            Object.assign({}, claimed, { status: 'sent' }),
-          );
+        // as a defensive alias for "already accepted". Only the API's
+        // own answer (it carries the stored id) counts as accepted.
+        let accepted = res.status === 409;
+        if (res.ok) {
+          const answer = await res.json().catch(() => null);
+          accepted = !!answer && typeof answer.id === 'string';
+        }
+        if (accepted) {
+          const done = Object.assign({}, claimed, {
+            status: 'sent',
+            sentAt: new Date().toISOString(),
+          });
+          delete done.lastError;
+          delete done.needsSignIn;
+          delete done.swAttemptAt;
+          await idbPut(db, FORMS_STORE, done);
         } else {
-          const body = await res.text().catch(() => '');
-          await idbPut(
-            db,
-            FORMS_STORE,
-            Object.assign({}, claimed, {
-              status: 'failed',
-              lastError: res.status + ' ' + (body || res.statusText),
-              attempts: (row.attempts || 0) + 1,
-            }),
-          );
+          const body = res.ok ? '' : await res.text().catch(() => '');
+          const reason = res.ok
+            ? 'Unexpected answer'
+            : refusalReason(res.status, body, res.statusText);
+          // Same rules as the page (form-offline.ts drain): only a
+          // real refusal marks the row failed. A sign-in that has run
+          // out, a busy or failing server and a slow-down leave it
+          // waiting, to be sent again with the same id.
+          const waiting =
+            res.ok ||
+            res.status === 401 ||
+            res.status === 408 ||
+            res.status === 429 ||
+            res.status >= 500;
+          const next = Object.assign({}, claimed, {
+            status: waiting ? 'queued' : 'failed',
+            lastError: reason,
+            attempts: (row.attempts || 0) + 1,
+          });
+          delete next.swAttemptAt;
+          if (res.status === 401) next.needsSignIn = true;
+          else delete next.needsSignIn;
+          await idbPut(db, FORMS_STORE, next);
+          if (waiting && res.status !== 401) retry = true;
         }
       } catch {
         await idbPut(

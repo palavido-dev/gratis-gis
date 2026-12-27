@@ -319,12 +319,12 @@ describe('classifySendStatus', () => {
 
 describe('rows an older build or the background sender stored as failed', () => {
   it('treats 5xx, 401, 408, 429 and network errors as waiting, not refused', () => {
-    for (const e of ['502 Bad Gateway', '500 {"message":"x"}', '503', '401 Unauthorized', '408 Request Timeout', '429 Too Many Requests', 'Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed', 'The request timed out']) {
+    for (const e of ['502 Bad Gateway', '500 {"message":"x"}', '503', '401 Unauthorized', '408 Request Timeout', '429 Too Many Requests', 'Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed', 'The request timed out.', 'The network connection was lost.']) {
       expect(failureWasNotARefusal(e)).toBe(true);
       expect(effectiveStatus({ status: 'failed', lastError: e })).toBe('queued');
       expect(outcomeOfRow({ status: 'failed', lastError: e })).toEqual({ kind: 'saved' });
     }
-    for (const e of ['422 {"message":"color is not one of the choices"}', 'color: not one of the choices', '400 Bad Request', undefined, '']) {
+    for (const e of ['422 {"message":"color is not one of the choices"}', 'color: not one of the choices', '400 Bad Request', '422 timed out waiting for the choices', 'Choice list timed out', 'color: network error', undefined, '']) {
       expect(failureWasNotARefusal(e)).toBe(false);
       expect(effectiveStatus({ status: 'failed', ...(e !== undefined ? { lastError: e } : {}) })).toBe('failed');
     }

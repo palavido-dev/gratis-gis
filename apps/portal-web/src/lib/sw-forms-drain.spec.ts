@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 
-import { queueSubmission, resetFormOfflineDbForTests } from './form-offline';
+import { getQueuedRow, markFailed, queueSubmission, resetFormOfflineDbForTests } from './form-offline';
 import { setOfflineIdentity } from './offline-store';
 
 const SW_SOURCE = readFileSync(
@@ -125,5 +125,115 @@ describe('sw.js drainFormsQueue request body', () => {
     await loadWorker(fetchMock).sync();
     const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
     expect(body.utcOffsetMinutes).toBe(-480);
+  });
+});
+
+// A waiting row makes the worker ask the browser to retry, which rejects the sync.
+const runSync = () => loadWorker(fetchMock).sync().catch(() => undefined);
+
+const OK = () => new Response('{"id":"s1","created":true}', { status: 201 });
+const posts = () =>
+  fetchMock.mock.calls.filter(([url]) => String(url).includes('/forms/form-1/submissions'));
+
+async function queued(response: Record<string, unknown> = { a: 1 }) {
+  return queueSubmission({ formId: 'form-1', schemaVersion: 1, response, ownerUserId: USER });
+}
+
+describe('sw.js drainFormsQueue follows the page rules', () => {
+  it('marks sent with the time, only on the API answer carrying an id', async () => {
+    const good = await queued();
+    fetchMock.mockResolvedValue(OK());
+    await runSync();
+    const after = await getQueuedRow(good.clientId);
+    expect(after).toMatchObject({ status: 'sent' });
+    expect(Date.parse(after!.sentAt!)).not.toBeNaN();
+
+    const odd = await queued({ b: 2 });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response('<html>sign in</html>', { status: 200 }));
+    await runSync();
+    expect(await getQueuedRow(odd.clientId)).toMatchObject({ status: 'queued', lastError: 'Unexpected answer' });
+  });
+
+  it('keeps a row waiting on a 502, then sends it again with the same id', async () => {
+    const row = await queued();
+    fetchMock.mockResolvedValue(new Response('Bad gateway', { status: 502, statusText: 'Bad Gateway' }));
+    await runSync();
+    expect(await getQueuedRow(row.clientId)).toMatchObject({ status: 'queued', attempts: 1 });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(OK());
+    await runSync();
+    expect(JSON.parse(String(posts()[0]![1]?.body)).clientId).toBe(row.clientId);
+    expect((await getQueuedRow(row.clientId))!.status).toBe('sent');
+  });
+
+  it('keeps 408 and 429 waiting too, and a 401 says signing in again sends it', async () => {
+    for (const status of [408, 429]) {
+      const row = await queued({ s: status });
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue(new Response('slow', { status }));
+      await runSync();
+      expect((await getQueuedRow(row.clientId))!.status).toBe('queued');
+    }
+    const signIn = await queued({ s: 401 });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response('{"message":"Unauthorized"}', { status: 401 }));
+    await runSync();
+    expect(await getQueuedRow(signIn.clientId)).toMatchObject({ status: 'queued', needsSignIn: true });
+  });
+
+  it('marks a real refusal failed with the server reason, and never sends it again', async () => {
+    const row = await queued();
+    fetchMock.mockResolvedValue(
+      new Response('{"message":"color is not one of the choices"}', { status: 422 }),
+    );
+    await runSync();
+    expect(await getQueuedRow(row.clientId)).toMatchObject({
+      status: 'failed',
+      lastError: '422 color is not one of the choices',
+    });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(OK());
+    await runSync();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('sends again a failure that was not a refusal, but not one that only mentions a timeout', async () => {
+    const legacy = await queued({ k: 1 });
+    await markFailed(legacy.clientId, '502 Bad Gateway');
+    const refusal = await queued({ k: 2 });
+    await markFailed(refusal.clientId, '422 the choice list timed out');
+    fetchMock.mockResolvedValue(OK());
+    await runSync();
+    const ids = posts().map(([, init]) => JSON.parse(String(init?.body)).clientId);
+    expect(ids).toEqual([legacy.clientId]);
+  });
+
+  it('sends the offset only when it is a whole number within 14 hours', async () => {
+    const rows = [
+      await queued({ n: 'none' }),
+      await queued({ n: 'far' }),
+      await queued({ n: 'half' }),
+    ];
+    // Rewrite the stored offsets directly: none, out of range, fractional.
+    const raw = await new Promise<IDBDatabase>((resolve) => {
+      const r = indexedDB.open('gratisgis-forms');
+      r.onsuccess = () => resolve(r.result);
+    });
+    await new Promise<void>((resolve) => {
+      const t = raw.transaction('submissions', 'readwrite');
+      const store = t.objectStore('submissions');
+      store.put({ ...rows[0], utcOffsetMinutes: undefined });
+      store.put({ ...rows[1], utcOffsetMinutes: 900 });
+      store.put({ ...rows[2], utcOffsetMinutes: 5.5 });
+      t.oncomplete = () => resolve();
+    });
+    raw.close();
+    fetchMock.mockResolvedValue(OK());
+    await runSync();
+    expect(posts()).toHaveLength(3);
+    for (const [, init] of posts()) {
+      expect(Object.keys(JSON.parse(String(init?.body)))).not.toContain('utcOffsetMinutes');
+    }
   });
 });

@@ -292,17 +292,22 @@ async function listPending(): Promise<QueuedSubmission[]> {
 }
 
 /**
+
  * True for a stored failure that was not a refusal: the reason starts
  * with a 401, 408, 429 or 5xx status (the background sender writes
- * "502 ..."), or reads like a network error (older pages stored
- * "Failed to fetch" as a refusal). Such a row is treated as waiting:
+ * "502 ..."), or is exactly a browser's network error message (older
+ * pages stored "Failed to fetch" as a refusal). LOCKSTEP: public/sw.js
+ * claims the same rows. Such a row is treated as waiting:
  * it is sent again with its same id and offers no Edit button.
  */
 export function failureWasNotARefusal(lastError: string | undefined): boolean {
   const text = (lastError ?? '').trim();
   if (!text) return false;
-  if (/^(401|408|429|5\d\d)\b/.test(text)) return true;
-  return /failed to fetch|networkerror|network request failed|load failed|network error|timed? ?out|connection (?:reset|refused|closed)|ERR_(?:INTERNET|NETWORK|CONNECTION)/i.test(text);
+  // A reason that starts with a status code is decided by the code alone.
+  if (/^\d{3}\b/.test(text)) return /^(401|408|429|5\d\d)\b/.test(text);
+  // Otherwise only the browsers' own messages for "no answer", whole, so a
+  // refusal that happens to mention "timed out" is still a refusal.
+  return /^(failed to fetch|networkerror when attempting to fetch resource\.?|load failed|network request failed|the network connection was lost\.?|the internet connection appears to be offline\.?|the request timed out\.?)$/i.test(text);
 }
 
 /** 'failed' only for a real refusal; a stored failure that was not one counts as waiting. */

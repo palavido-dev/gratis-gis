@@ -22,7 +22,7 @@ import {
   updateQueuedResponse,
 } from '@/lib/form-offline';
 import { getOfflineIdentity } from '@/lib/offline-store';
-import { uploadQueuedAttachments } from '@/lib/form-attachment-upload';
+import { permanentUploadRefusal, uploadQueuedAttachments } from '@/lib/form-attachment-upload';
 import { requestBackgroundSync } from '@/lib/offline-store';
 import { useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
@@ -163,9 +163,20 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
           // POST succeeds (see uploadQueuedAttachments). A failure
           // throws; the drain keeps the row waiting for a network or
           // server problem and marks it failed only for a refusal.
-          const answers = await uploadQueuedAttachments(row.response, (stored) =>
-            updateQueuedResponse(row.clientId, stored),
-          );
+          let answers: Record<string, unknown>;
+          try {
+            answers = await uploadQueuedAttachments(row.response, (stored) =>
+              updateQueuedResponse(row.clientId, stored),
+            );
+          } catch (err) {
+            // A photo that storage refuses for good (too large, a type it
+            // will not take) would fail the same way on every drain. Mark
+            // the row as needing attention, with the reason; the person
+            // takes the photo out from Edit and resend. It is never dropped.
+            const refusal = permanentUploadRefusal(err);
+            if (refusal) throw new SendRefused(refusal);
+            throw err;
+          }
           let res: globalThis.Response;
           try {
             res = await fetch(`/api/portal/forms/${formId}/submissions`, {
