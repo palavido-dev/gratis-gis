@@ -2244,7 +2244,8 @@ export const de: Partial<CatalogShape> = {
       'Öffnet den Drucklayout-Designer, in dem diese Karte bereits mit den Elementen Karte, Legende, Maßstab und Nordpfeil verbunden ist.',
     pickSection: 'Vorhandenes Layout verwenden',
     pickEmpty:
-      'Noch keine Drucklayouts verfügbar. Verwenden Sie oben „Neues Layout erstellen", um eins zu erstellen.',
+      'Noch keine Drucklayouts verfügbar. Verwenden Sie unten „Neues Layout erstellen", um eins zu erstellen.',
+    pickEmptyNoCreate: 'Für Sie sind noch keine Drucklayouts verfügbar. Bitten Sie den Eigentümer der Karte oder einen Admin, eines freizugeben.',
     layoutPreview: 'Layout',
     layoutPreviewHint:
       'Fahren Sie mit der Maus über ein Layout, um die Seitenstruktur zu sehen.',
