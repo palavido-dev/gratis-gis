@@ -5081,6 +5081,7 @@ export const es: Partial<CatalogShape> = {
     gmSaved: 'Guardado. Se aplica desde el próximo inicio de sesión.',
     gmAdminsOutside: 'Estas personas administradoras no están en un grupo asignado a Administrador: {names}. Perderán el rol de administrador la próxima vez que inicien sesión con este proveedor, salvo que sean la última persona administradora operativa.',
     gmLoseSelf: 'Usted es una de ellas: al guardar perderá el rol de administrador en su próximo inicio de sesión con este proveedor. Agréguese primero al grupo de administradores o guarde de todos modos.',
+    gmLoseOthers: 'Guardar requiere su confirmación porque estas personas administradoras no están confirmadas por el grupo de administradores. Guarde de todos modos para aplicarlo.',
     gmSaveAnyway: 'Guardar de todos modos',
     gmOff: 'Desactivar',
     gmErrSave: 'No se pudo guardar la asignación de roles.',

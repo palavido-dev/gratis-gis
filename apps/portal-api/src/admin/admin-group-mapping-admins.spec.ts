@@ -62,7 +62,15 @@ describe('group mapping: admins outside the admin group', () => {
     expect(prisma.organization.update).toHaveBeenCalled();
   });
 
-  it('saves without a confirmation when the person saving stays admin', async () => {
+  it('asks for confirmation when someone else would lose admin, even if the person saving stays', async () => {
+    groupsOf['kc-me'] = ['gis-admins'];
+    groupsOf['kc-ann'] = [];
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toBeInstanceOf(ConflictException);
+    groupsOf['kc-ann'] = ['gis-admins'];
+    groupsOf['kc-me'] = [];
+  });
+
+  it('saves without a confirmation when every admin is in the admin group', async () => {
     groupsOf['kc-me'] = ['gis-admins'];
     const saved = await ctrl.putGroupMapping(me, 'entra', adminMap as never);
     expect(saved.adminImpact).toEqual([]);

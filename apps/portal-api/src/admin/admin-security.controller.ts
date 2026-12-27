@@ -84,7 +84,7 @@ class GroupMappingDto {
   mappings!: Array<{ group: string; role: string }>;
   /** Must be true to save a mapping that gives admin. */
   @IsOptional() @IsBoolean() confirmAdmin?: boolean;
-  /** Must be true when saving would take admin from the person saving. */
+  /** Must be true when saving would take admin from anyone, or when their groups are not known yet. */
   @IsOptional() @IsBoolean() confirmLoseAdmin?: boolean;
 }
 
@@ -412,14 +412,17 @@ export class AdminSecurityController {
       throw new BadRequestException('That sign-in method does not exist.');
     }
     // Admins the new mapping would not confirm through the admin group.
-    // Shown on every save; the person saving has to confirm only when
-    // they are one of them.
+    // Shown on every save. Saving needs a confirmation whenever anyone
+    // would lose admin, including people whose groups are not known yet.
     const adminImpact = await this.adminsOutsideAdminGroup(user.orgId, mapping);
-    if (adminImpact.some((a) => a.id === user.id) && dto.confirmLoseAdmin !== true) {
+    if (adminImpact.length > 0 && dto.confirmLoseAdmin !== true) {
+      const names = adminImpact.map((a) => a.fullName || a.username).slice(0, 10).join(', ');
       throw new ConflictException({
         message:
-          'You are an admin, but not in the group mapped to admin. Saving this takes admin from you the next time you sign in through this provider. Confirm to save, or add yourself to that group first.',
+          `${adminImpact.length} admin(s) are not confirmed through the group mapped to admin: ${names}. ` +
+          'They lose admin the next time they sign in through this provider, unless they are the last working admin. Confirm to save.',
         code: 'admin_loss_needs_confirm',
+        includesYou: adminImpact.some((a) => a.id === user.id),
         adminImpact: adminImpact.map(({ id: _id, ...rest }) => rest),
       });
     }

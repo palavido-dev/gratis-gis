@@ -5084,6 +5084,7 @@ export const ptBR: Partial<CatalogShape> = {
     gmSaved: 'Salvo. Vale a partir do próximo login.',
     gmAdminsOutside: 'Estes administradores não estão em um grupo mapeado para Administrador: {names}. Eles perdem o papel de administrador no próximo login por este provedor, a menos que sejam o último administrador em atividade.',
     gmLoseSelf: 'Você é um deles: ao salvar, perde o papel de administrador no próximo login por este provedor. Adicione-se primeiro ao grupo de administradores ou salve mesmo assim.',
+    gmLoseOthers: 'Salvar precisa da sua confirmação porque estes administradores não são confirmados pelo grupo de administradores. Salve mesmo assim para aplicar.',
     gmSaveAnyway: 'Salvar mesmo assim',
     gmOff: 'Desativar',
     gmErrSave: 'Não foi possível salvar o mapeamento de funções.',

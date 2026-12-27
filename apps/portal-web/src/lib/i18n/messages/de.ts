@@ -5107,6 +5107,7 @@ export const de: Partial<CatalogShape> = {
     gmSaved: 'Gespeichert. Gilt ab der nächsten Anmeldung.',
     gmAdminsOutside: 'Diese Administratoren sind in keiner Gruppe, die Administrator zugeordnet ist: {names}. Sie verlieren die Administratorrolle bei der nächsten Anmeldung über diesen Anbieter, außer sie sind der letzte funktionierende Administrator.',
     gmLoseSelf: 'Sie gehören dazu: Beim Speichern verlieren Sie die Administratorrolle bei Ihrer nächsten Anmeldung über diesen Anbieter. Nehmen Sie sich zuerst in die Administratorgruppe auf oder speichern Sie trotzdem.',
+    gmLoseOthers: 'Zum Speichern ist Ihre Bestätigung nötig, weil diese Administratoren nicht über die Administratorgruppe bestätigt sind. Speichern Sie trotzdem, um es anzuwenden.',
     gmSaveAnyway: 'Trotzdem speichern',
     gmOff: 'Ausschalten',
     gmErrSave: 'Die Rollenzuordnung konnte nicht gespeichert werden.',

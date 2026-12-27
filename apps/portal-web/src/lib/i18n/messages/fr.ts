@@ -5096,6 +5096,7 @@ export const fr: Partial<CatalogShape> = {
     gmSaved: "Enregistré. S'applique dès la prochaine connexion.",
     gmAdminsOutside: "Ces administrateurs ne sont dans aucun groupe associé à Administrateur : {names}. Ils perdront ce rôle à leur prochaine connexion via ce fournisseur, sauf s'ils sont le dernier administrateur en état de fonctionner.",
     gmLoseSelf: "Vous en faites partie : l'enregistrement vous retirera le rôle d'administrateur à votre prochaine connexion via ce fournisseur. Ajoutez-vous d'abord au groupe d'administrateurs, ou enregistrez quand même.",
+    gmLoseOthers: "L'enregistrement demande votre confirmation, car ces administrateurs ne sont pas confirmés par le groupe d'administrateurs. Enregistrez quand même pour l'appliquer.",
     gmSaveAnyway: 'Enregistrer quand même',
     gmOff: 'Désactiver',
     gmErrSave: "Impossible d'enregistrer l'association des rôles.",

@@ -52,6 +52,7 @@ export function GroupMappingEditor({
   const [saved, setSaved] = useState(false);
   const [outside, setOutside] = useState<string[]>([]);
   const [loseSelf, setLoseSelf] = useState(false);
+  const [includesYou, setIncludesYou] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
   const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
@@ -78,11 +79,13 @@ export function GroupMappingEditor({
         message?: string;
         groupMapping?: GroupMapping;
         code?: string;
+        includesYou?: boolean;
         adminImpact?: AdminImpact[];
       };
       if (res.status === 409 && body.code === 'admin_loss_needs_confirm') {
         setOutside(namesOf(body.adminImpact));
         setLoseSelf(true);
+        setIncludesYou(body.includesYou === true);
         return;
       }
       if (!res.ok || !body.groupMapping) {
@@ -223,7 +226,7 @@ export function GroupMappingEditor({
           ) : null}
           {loseSelf ? (
             <div className="space-y-2">
-              <p className="text-ink-0">{t('adminSecurity.gmLoseSelf')}</p>
+              <p className="text-ink-0">{includesYou ? t('adminSecurity.gmLoseSelf') : t('adminSecurity.gmLoseOthers')}</p>
               <button
                 type="button"
                 disabled={busy}
