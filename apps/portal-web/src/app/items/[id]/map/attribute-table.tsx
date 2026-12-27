@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { showLayerTotal } from './row-total';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -379,6 +380,9 @@ export function AttributeTable({
     count: number;
     truncated: boolean;
   } | null>(null);
+  // Rows in the whole layer (same filter, no map area) while the table is
+  // limited to the map area, so "155 of 188" can say what it is out of.
+  const [layerTotal, setLayerTotal] = useState<number | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -696,6 +700,63 @@ export function AttributeTable({
     debouncedQuery,
     sortBy,
     sortDir,
+    entityIdsForServer,
+    whereForServer,
+    viaForServer,
+    asOfTime,
+  ]);
+
+  // The count does not depend on where the map is, so panning does not ask
+  // again: only whether there is a map area at all, the filter and the data.
+  const hasMapBbox = mapBbox !== null && mapBbox !== undefined;
+  // The whole-layer count, asked only while the table is limited to the map
+  // area and nothing narrows it further that the count route cannot take.
+  useEffect(() => {
+    setLayerTotal(null);
+    if (
+      !open ||
+      !serverMode ||
+      !serverItemId ||
+      !serverLayerKey ||
+      !extentOnly ||
+      !hasMapBbox ||
+      debouncedQuery.trim().length > 0 ||
+      entityIdsForServer
+    ) {
+      return;
+    }
+    const ctrl = new AbortController();
+    const params = new URLSearchParams({ agg: 'count' });
+    if (whereForServer) params.set('where', whereForServer);
+    if (viaForServer) params.set('via', viaForServer);
+    if (asOfTime) params.set('at', asOfTime);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${encodeURIComponent(serverItemId)}/layers/${encodeURIComponent(serverLayerKey)}/aggregate?${params.toString()}`,
+          { signal: ctrl.signal, headers: { accept: 'application/json' } },
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          groups?: Array<{ values?: Record<string, number> }>;
+        };
+        const n = body.groups?.[0]?.values?.count;
+        if (typeof n === 'number') setLayerTotal(n);
+      } catch {
+        /* the plain count is shown instead */
+      }
+    })();
+    return () => ctrl.abort();
+  }, [
+    open,
+    serverMode,
+    serverItemId,
+    serverLayerKey,
+    reloadNonce,
+    reloadToken,
+    extentOnly,
+    hasMapBbox,
+    debouncedQuery,
     entityIdsForServer,
     whereForServer,
     viaForServer,
@@ -1410,9 +1471,20 @@ export function AttributeTable({
           <span className="whitespace-nowrap text-2xs text-muted">
             {serverLoading
               ? t('mapAttributeTable.loading')
-              : t('mapAttributeTable.rows', {
-                  count: visibleIndexes.length,
-                })}
+              : showLayerTotal({
+                    serverMode,
+                    extentOnly,
+                    layerTotal,
+                    truncated: serverPage?.truncated === true,
+                    shown: visibleIndexes.length,
+                  })
+                ? t('mapAttributeTable.rowsOfLayer', {
+                    count: visibleIndexes.length,
+                    total: layerTotal ?? 0,
+                  })
+                : t('mapAttributeTable.rows', {
+                    count: visibleIndexes.length,
+                  })}
             {serverMode && serverPage?.truncated ? '+' : ''}
             {activeSelection.size > 0
               ? t('mapAttributeTable.selectedSuffix', {
