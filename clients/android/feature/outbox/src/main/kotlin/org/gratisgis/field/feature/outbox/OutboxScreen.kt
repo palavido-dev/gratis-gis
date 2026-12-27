@@ -327,6 +327,7 @@ private fun Notice(notice: OutboxNotice, modifier: Modifier = Modifier) {
     OutboxNotice.Reapplied -> stringResource(R.string.outbox_notice_reapplied)
     OutboxNotice.StillInConflict -> stringResource(R.string.outbox_notice_still_conflict)
     OutboxNotice.LiveRecordUnreadable -> stringResource(R.string.outbox_reason_live_unreadable)
+    OutboxNotice.StandInHeld -> stringResource(R.string.outbox_reason_sketch_too_large)
     is OutboxNotice.Problem -> stringResource(R.string.outbox_notice_problem, notice.text)
   }
   Text(text, style = MaterialTheme.typography.bodySmall, modifier = modifier.testTag("outbox.notice"))
@@ -537,6 +538,7 @@ private fun reasonText(reason: OutboxReason): String {
     }
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
+    "sync.sketchTooLarge" -> stringResource(R.string.outbox_reason_sketch_too_large)
     "sync.timedOut" -> stringResource(R.string.outbox_pass_timed_out)
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")
     "legacy.text" -> reason.params["text"] ?: stringResource(R.string.outbox_reason_other, reason.code)

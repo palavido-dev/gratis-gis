@@ -280,6 +280,29 @@ describe('composite answer export columns', () => {
       expect(b.map((c) => c.header)).toEqual(a.map((c) => c.header));
     });
 
+    it('adds at most 50 removed-row columns, and keeps the rest of the removed rows together as one JSON column', async () => {
+      const removed = Array.from({ length: 70 }, (_, i) => `old_${String(i).padStart(2, '0')}`);
+      const props = { grid: Object.fromEntries(removed.map((r) => [r, 'a'])) };
+      const extra = await resolve([grid], [[{ properties: props }]]);
+      // The form's own row, 50 removed rows, then one column for the other 20.
+      expect(extra).toHaveLength(1 + 50 + 1);
+      expect(extra[51]!.header).toBe('Grid / 20 more removed rows');
+      const json = JSON.parse(String(extra[51]!.get(props)));
+      expect(Object.keys(json)).toEqual(removed.slice(50));
+      expect(extra[50]!.header).toBe('Grid / old_49');
+      expect(extra[51]!.get({ grid: { r1: 'a' } })).toBeNull();
+    });
+
+    it('counts the cap across every matrix of the form, in form order', () => {
+      const other = { ...grid, id: 'other', label: 'Other' };
+      const strays = new Map([['grid', Array.from({ length: 40 }, (_, i) => `a${i}`)], ['other', Array.from({ length: 40 }, (_, i) => `b${i}`)]]);
+      const out = withStrayRows([grid, other], strays) as Array<{ rows: unknown[]; strayJson?: string[] }>;
+      expect(out[0]!.rows).toHaveLength(1 + 40);
+      expect(out[0]!.strayJson).toBeUndefined();
+      expect(out[1]!.rows).toHaveLength(1 + 10);
+      expect(out[1]!.strayJson).toHaveLength(30);
+    });
+
     it('adds no column for a row the form still has, or for a matrix with no stored answer', async () => {
       const extra = await resolve([grid], [[{ properties: { grid: { r1: 'a' } } }, { properties: { note: 'x' } }]]);
       expect(extra.map((c) => c.header)).toEqual(['Grid / Row one']);

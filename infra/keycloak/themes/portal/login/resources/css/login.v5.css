@@ -71,38 +71,70 @@ body.login-pf,
   min-height: 100vh;
 }
 
-/* Centering the login card: both axes.
+/* Layout: brand (logo and organization name) above one centered card.
  *
- * PF5's login layout is a grid with a dedicated brand column plus
- * internal paddings that reliably push the card off-center when the
- * brand is hidden. Fighting it via flex-centering the wrapper chain
- * kept losing to PF5's own rules. The reliable approach is to pull
- * the card out of normal flow entirely: absolute-position it at the
- * viewport's center and ignore whatever layout PF5 applies to its
- * wrappers.
- *
- * Trade-off: the `.pf-v5-c-login__footer` (language selector, links)
- * would normally sit at the bottom of the page; we hide it since
- * we don't surface those controls in the portal login flow.
+ * The container is a flex column the height of the viewport, so the
+ * brand and the card centre together and a tall card (a long form, a
+ * phone in landscape) simply scrolls the page. The page-level footer
+ * (language selector, extra links) is hidden: the portal login flow
+ * does not use those controls.
  */
-.pf-v5-c-login__main {
-  position: fixed !important;
-  top: 50% !important;
-  left: 50% !important;
-  transform: translate(-50%, -50%) !important;
-  width: calc(100% - 2rem) !important;
-  max-width: 30rem !important;
-  /* A fixed card taller than the viewport is cut at the top with no
-   * way to scroll to it (a phone in landscape). Scroll inside it. */
-  max-height: calc(100dvh - 2rem) !important;
-  overflow-y: auto !important;
+.pf-v5-c-login__container {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 100dvh !important;
+  width: 100% !important;
+  max-width: none !important;
   margin: 0 !important;
-  /* Ensure the card paints above whatever PF5's wrappers laid down. */
-  z-index: 1 !important;
+  padding: 1.5rem 1rem !important;
+  grid-template-columns: none !important;
+  box-sizing: border-box;
 }
-/* Hide the PF5 page-level footer (language selector + extra links).
- * With the card absolutely positioned, the footer would otherwise
- * float at the top of the page in an awkward strip. */
+.pf-v5-c-login__header,
+.login-pf-page-header,
+#kc-header {
+  display: block !important;
+  width: auto !important;
+  padding: 0 !important;
+  margin: 0 0 1.25rem !important;
+  text-align: center;
+}
+#kc-header-wrapper {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0 !important;
+  color: var(--portal-ink-0);
+  font-size: 1.1rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+#kc-header-wrapper::before {
+  content: "";
+  flex: none;
+  width: 34px;
+  height: 34px;
+  /* Versioned name, like this stylesheet's: Keycloak serves theme
+     resources with a 30 day max-age and keeps a gzip copy on disk,
+     so a changed file under an old name keeps reaching visitors. */
+  background-color: var(--portal-accent);
+  -webkit-mask: url("../img/logo.v2.svg") center / contain no-repeat;
+  mask: url("../img/logo.v2.svg") center / contain no-repeat;
+}
+.pf-v5-c-login__main {
+  position: static !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 26rem !important;
+  margin: 0 auto !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  align-self: center !important;
+  grid-column: auto !important;
+}
 .pf-v5-c-login__footer,
 .login-pf-page-footer {
   display: none !important;
@@ -191,11 +223,19 @@ label {
 
 /* Page title in the card ("Sign in to Portal"). keycloak.v2 puts it
    inside .pf-v5-c-login__main-header with a nested h1. */
+.pf-v5-c-login__main-header {
+  display: block !important;
+  padding-bottom: 0.25rem;
+}
 .pf-v5-c-login__main-header-title,
 .pf-v5-c-login__main-header h1,
 #kc-page-title {
   color: var(--portal-ink-0);
-  font-weight: 600;
+  font-weight: 650;
+  font-size: 1.4rem;
+  line-height: 1.25;
+  margin: 0;
+  text-align: left;
 }
 
 /* Subtitle / descriptive text. */
@@ -203,31 +243,6 @@ label {
 .pf-v5-c-login__footer-band,
 .pf-v5-c-login__main-footer-links a {
   color: var(--portal-muted);
-}
-
-/* Inject the Contour mark above the card header. Scoped to the
-   header element (not ::before on the whole card) so it sits above
-   the "Sign in to Portal" title exactly like a brand mark. */
-.pf-v5-c-login__main-header::before,
-#kc-header-wrapper::before {
-  content: "";
-  display: block;
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 12px;
-  /* Versioned name, like this stylesheet's: Keycloak serves theme
-     resources with a 30 day max-age and keeps a gzip copy on disk,
-     so a changed file under an old name keeps reaching visitors. */
-  background-image: url("../img/logo.v2.svg");
-  background-size: contain;
-  background-repeat: no-repeat;
-}
-
-/* Hide keycloak.v2's own top-of-page brand block: we put the mark
-   inside the card instead. */
-.login-pf-page-header,
-#kc-header {
-  display: none;
 }
 
 /* Link buttons + footer links */
@@ -277,4 +292,101 @@ label {
   --pf-v5-c-button--m-control--after--BorderRightColor: var(--portal-border);
   --pf-v5-c-button--m-control--after--BorderBottomColor: var(--portal-border);
   --pf-v5-c-button--m-control--after--BorderLeftColor: var(--portal-border);
+}
+
+/* Message pages (error, expired, signed out, info): the one next step
+ * is a full-width button, the sentence above it is plain text. */
+#kc-error-message .instruction,
+#kc-info-message .instruction {
+  color: var(--portal-muted);
+  font-size: 1rem;
+  margin: 0 0 1.25rem;
+}
+#kc-error-message .portal-trace {
+  font-size: 0.75rem;
+  margin: 1rem 0 0;
+}
+a.portal-next,
+#kc-info-message p > a {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  background: var(--portal-accent);
+  color: var(--portal-accent-foreground);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+a.portal-next:hover,
+#kc-info-message p > a:hover {
+  background: var(--portal-accent-hover);
+  color: var(--portal-accent-foreground);
+  text-decoration: none;
+}
+
+/* Dark: follows the device. keycloak.v2 puts pf-v5-theme-dark on <html>
+ * when the device prefers dark, so only the tokens change. */
+.pf-v5-theme-dark {
+  --portal-accent: #3fb8b0;
+  --portal-accent-hover: #6fd0c9;
+  --portal-accent-foreground: #06201e;
+  --portal-ink-0: #eef2f6;
+  --portal-ink-1: #dfe5eb;
+  --portal-muted: #a6b0bc;
+  --portal-border: #2c3745;
+  --portal-surface-0: #0f141b;
+  --portal-surface-1: #18202a;
+  --portal-danger: #f0868f;
+  color-scheme: dark;
+}
+.pf-v5-theme-dark .pf-v5-c-login__main {
+  box-shadow: none !important;
+}
+.pf-v5-theme-dark .alert-error,
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-danger,
+.pf-v5-theme-dark .kc-feedback-text.error {
+  background: #3a1d22;
+  border-color: #6b2e36;
+}
+
+/* Phones: the card uses the full width and every control is easy to hit. */
+@media (max-width: 480px) {
+  .pf-v5-c-login__main-body,
+  .pf-v5-c-login__main-header {
+    padding-left: 1.25rem !important;
+    padding-right: 1.25rem !important;
+  }
+  #kc-page-title {
+    font-size: 1.25rem;
+  }
+}
+
+/* "Sign in with <provider>" buttons. The parent theme can still colour these links
+ * for the wrong page colours, which left near-white text on a white button. Pin readable colours on the button
+ * and on every element inside it, in both its normal and hover states. */
+#kc-social-providers a.pf-v5-c-button,
+#kc-social-providers a.pf-v5-c-button:visited,
+#kc-social-providers .kc-social-item,
+#kc-social-providers .kc-social-provider-name,
+#kc-social-providers a.pf-v5-c-button *,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button * {
+  color: var(--portal-ink-0) !important;
+  opacity: 1 !important;
+}
+#kc-social-providers a.pf-v5-c-button,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button {
+  background: var(--portal-surface-1) !important;
+  border: 1px solid var(--portal-border) !important;
+  font-weight: 500;
+}
+#kc-social-providers a.pf-v5-c-button:hover,
+#kc-social-providers a.pf-v5-c-button:focus-visible,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button:hover,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button:focus-visible {
+  background: var(--portal-surface-0) !important;
+  border-color: var(--portal-accent) !important;
 }

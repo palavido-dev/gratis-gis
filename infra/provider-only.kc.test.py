@@ -63,19 +63,23 @@ def judge(claims: dict, user_id: str, break_glass: str | None, ips: list[str], i
     return out.stdout.strip()
 
 
-def lock_linking(lock: bool) -> None:
-    """The REST calls behind setAccountLinking in keycloak-admin.service.ts."""
+def install_removes_account_page() -> None:
+    """What the install and upgrade step does once (reconcile-sign-in.py):
+    manage-account-links off manage-account, manage-account off the default role."""
     acc = api("GET", "/gratis-gis/clients?clientId=account")[1][0]["id"]
     links = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account-links")[1]
     manage = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account")[1]
-    api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
-    # The realm's default role, as keycloak-admin.service.ts reads it: the prod
-    # template names it "viewer", a bare realm "default-roles-<realm>".
+    api("DELETE", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
     default = api("GET", "/gratis-gis")[1]["defaultRole"]
-    api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{default['id']}/composites", [manage], expect=(200, 201, 204, 404, 409))
-    if lock:
-        left = api("GET", f"/gratis-gis/roles-by-id/{default['id']}/composites")[1]
-        check("3c manage-account is gone from the default role", all(r.get("id") != manage["id"] for r in left), str([r.get("name") for r in left]))
+    api("DELETE", f"/gratis-gis/roles-by-id/{default['id']}/composites", [manage], expect=(200, 201, 204, 404, 409))
+    left = api("GET", f"/gratis-gis/roles-by-id/{default['id']}/composites")[1]
+    check("3c manage-account is gone from the default role", all(r.get("id") != manage["id"] for r in left), str([r.get("name") for r in left]))
+
+
+def lock_linking(lock: bool) -> None:
+    """The REST calls behind setAccountLinking in keycloak-admin.service.ts.
+    The switch itself only changes the first-login flow; the account roles are
+    removed by the install step above."""
     flow = "gratis provider-only first login"
     if lock:
         api("POST", "/gratis-gis/authentication/flows", {
@@ -304,7 +308,7 @@ def main() -> int:
     check("3 emergency account may use its password", judge(password_claims, "u-rescue", "u-rescue", [], "203.0.113.7") == "break_glass")
     check(
         "3 emergency account is refused from an unlisted address",
-        judge(password_claims, "u-rescue", "u-rescue", ["198.51.100.0/24"], "203.0.113.7") == "refused",
+        judge(password_claims, "u-rescue", "u-rescue", ["198.51.100.0/24"], "203.0.113.7") == "emergency_address",
     )
     check("3 no emergency account named: password refused for everyone", judge(password_claims, "u-rescue", None, [], "203.0.113.7") == "refused")
 
@@ -336,6 +340,7 @@ def main() -> int:
     check("3c before: a password session holds the linking roles", "manage-account" in link_roles_held(), str(link_roles_held()))
     where = idp_link_reaches_provider()
     check("3c before: the idp_link action sends a password session to the provider", where == "provider", where)
+    install_removes_account_page()
     lock_linking(True)
     check("3c switch on: a password session holds no linking role", link_roles_held() == [], str(link_roles_held()))
     where = idp_link_reaches_provider()
@@ -374,9 +379,7 @@ def main() -> int:
     check("4 switch on: sign-in page offers no password reset", reset_marker not in login_page())
     api("PUT", "/gratis-gis", {"resetPasswordAllowed": True})
     lock_linking(False)
-    check("4 switch off: the linking roles are back", "manage-account" in link_roles_held(), str(link_roles_held()))
-    where = idp_link_reaches_provider()
-    check("4 switch off: the idp_link action reaches the provider again", where == "provider", where)
+    check("4 switch off: the account roles stay off (the install step owns them)", link_roles_held() == [], str(link_roles_held()))
     check("4 switch off: password reset is back", reset_marker in login_page())
 
     failed = [n for n, ok, _ in gc.results if not ok]

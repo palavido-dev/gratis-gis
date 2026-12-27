@@ -31,8 +31,8 @@ describe('judge', () => {
   it('limits the break-glass account to its addresses', () => {
     const p = policy({ allowedIps: ['203.0.113.0/24'] });
     expect(judge(p, { userId: 'bg', idpAlias: null, ip: '203.0.113.9' })).toBe('break_glass');
-    expect(judge(p, { userId: 'bg', idpAlias: null, ip: '198.51.100.1' })).toBe('refused');
-    expect(judge(p, { userId: 'bg', idpAlias: null, ip: undefined })).toBe('refused');
+    expect(judge(p, { userId: 'bg', idpAlias: null, ip: '198.51.100.1' })).toBe('emergency_address');
+    expect(judge(p, { userId: 'bg', idpAlias: null, ip: undefined })).toBe('emergency_address');
   });
 
   it('does not let the address list restrict the provider path', () => {

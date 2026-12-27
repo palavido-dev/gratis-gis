@@ -4,6 +4,8 @@ import { Module } from '@nestjs/common';
 import { DataLayerFeaturesService } from './features.service.js';
 import { DataLayerFeaturesController } from './features.controller.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
+import { CollectionGrantReportService } from './collection-grant-report.service.js';
+import { CollectionLayerSwitchReportService } from './collection-layer-switch-report.service.js';
 import { CollectorAccessBackfillService } from './collector-access-backfill.service.js';
 import { MoveExposureWarningService } from './move-exposure-warning.service.js';
 import { FormPhotoBackfillService } from './form-photo-backfill.service.js';
@@ -50,7 +52,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     AdminAuditModule,
     LeaderElectionModule,
   ],
-  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, MoveExposureWarningService, RestoreDiffService, RestoreSearchService, RestoreApplyService],
+  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, CollectionGrantReportService, CollectionLayerSwitchReportService, MoveExposureWarningService, RestoreDiffService, RestoreSearchService, RestoreApplyService],
   controllers: [
     DataLayerFeaturesController,
     DataLayerAttachmentsController,

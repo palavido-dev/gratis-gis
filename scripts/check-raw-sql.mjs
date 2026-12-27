@@ -7,6 +7,7 @@
 //   node scripts/check-raw-sql.mjs --self-test  # fixtures, then this checkout
 //   node scripts/check-raw-sql.mjs --list       # print every site, file:line
 //   node scripts/check-raw-sql.mjs --update     # rewrite the baseline
+//   node scripts/check-raw-sql.mjs --refresh-lines  # correct the line numbers in the inventory rows
 //   pnpm check:raw-sql
 //
 // Every site must have a row in docs/security/raw-sql-inventory.md.
@@ -150,7 +151,7 @@ function countTree(root) {
 }
 
 // One inventory row: `| <n> | \`<file>:<line>\` | <kind> |`. Bounded and anchored.
-const CITE_ROW = /^\| (\d{1,5}) \| `([A-Za-z0-9_./-]{1,200}):(\d{1,6})` \| (prisma|pg|raw) \|/;
+const CITE_ROW = /^\| (\d{1,5}[a-z]?) \| `([A-Za-z0-9_./-]{1,200}):(\d{1,6})` \| (prisma|pg|raw) \|/;
 
 /** Inventory rows that cite a site: [{ row, cite, kind }]. */
 export function citedSites(markdown) {
@@ -160,6 +161,141 @@ export function citedSites(markdown) {
     if (m) out.push({ row: m[1], cite: `${m[2]}:${m[3]}`, kind: m[4] });
   }
   return out;
+}
+
+/**
+ * The inventory text with each row's line number corrected. Rows of one file and kind are matched to that
+ * file's sites of the same kind in order of line, which holds while the baseline counts match. A file whose
+ * row count differs from its site count is left alone and named in `skipped`.
+ */
+export function refreshCitations(markdown, listing) {
+  const sites = new Map();
+  for (const entry of listing) {
+    const m = /^(.+):(\d+) (prisma|pg|raw)$/.exec(entry);
+    if (!m) continue;
+    const key = `${m[1].slice(SCAN_DIR.length + 1)}|${m[3]}`;
+    sites.set(key, [...(sites.get(key) ?? []), Number(m[2])]);
+  }
+  const lines = markdown.split('\n');
+  const rows = new Map();
+  lines.forEach((line, i) => {
+    const m = CITE_ROW.exec(line);
+    if (!m) return;
+    const key = `${m[2]}|${m[4]}`;
+    rows.set(key, [...(rows.get(key) ?? []), { i, row: m[1], line: Number(m[3]), file: m[2] }]);
+  });
+  let changed = 0;
+  const skipped = [];
+  for (const [key, list] of rows) {
+    const want = (sites.get(key) ?? []).slice().sort((x, y) => x - y);
+    const order = list.map((r, n) => ({ ...r, n })).sort((x, y) => x.line - y.line || x.n - y.n);
+    if (want.length !== list.length) {
+      // The inventory groups or leaves out some sites of this file, so a row cannot be matched by order.
+      skipped.push(key.split('|')[0]);
+      continue;
+    }
+    const target = want;
+    order.forEach((r, k) => {
+      const to = target[k];
+      if (to === undefined || r.line === to) return;
+      lines[r.i] = lines[r.i].replace(`\`${r.file}:${r.line}\``, `\`${r.file}:${to}\``);
+      changed++;
+    });
+  }
+  return { text: lines.join('\n'), changed, skipped: [...new Set(skipped)] };
+}
+
+/** A method or function declaration line: its name, or null. Class members sit at two spaces, top level code at none. */
+const DECLARATION = /^ {0,2}(?:export\s+)?(?:(?:private|public|protected|static|async|readonly|override)\s+)*(?:function\s*\*?\s*)?([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\(/;
+const NOT_A_NAME = new Set(['if', 'for', 'while', 'switch', 'return', 'catch', 'constructor', 'super', 'await', 'throw']);
+
+/**
+ * Rows whose cited line is 0, or lies outside the function the row names, as messages. A row names its
+ * function in the fourth column in backticks; a row that names something else (a class, "various") is skipped.
+ */
+export function functionProblems(markdown, readSource) {
+  const problems = [];
+  for (const c of citedSites(markdown)) {
+    const [file, lineText] = c.cite.split(/:(?=\d+$)/);
+    const line = Number(lineText);
+    if (line === 0) {
+      problems.push(`row ${c.row}: ${c.cite} cites line 0`);
+      continue;
+    }
+    const row = markdown.split('\n').find((l) => l.startsWith(`| ${c.row} | \`${c.cite}\``));
+    const name = /^\|[^|]*\|[^|]*\|[^|]*\| `([A-Za-z_$][\w$]*)` \|/.exec(row ?? '')?.[1];
+    if (!name) continue;
+    const src = readSource(file);
+    if (src === null) continue;
+    const text = src.split('\n');
+    let enclosing = null;
+    for (let i = Math.min(line, text.length) - 1; i >= 0; i--) {
+      const m = DECLARATION.exec(text[i]);
+      if (m && !NOT_A_NAME.has(m[1])) {
+        enclosing = m[1];
+        break;
+      }
+    }
+    if (enclosing !== null && enclosing !== name) {
+      problems.push(`row ${c.row}: ${c.cite} is inside ${enclosing}, the row names ${name}`);
+    }
+  }
+  return problems;
+}
+
+/** The name of the function or method that holds a line, or null. */
+function enclosingFunction(textLines, line) {
+  for (let i = Math.min(line, textLines.length) - 1; i >= 0; i--) {
+    const m = DECLARATION.exec(textLines[i]);
+    if (m && !NOT_A_NAME.has(m[1])) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Compares the inventory with the tree by file and function, in both directions. A site in a function that
+ * no row of its file and kind names has no row (a removed row and a new call in the same file would
+ * otherwise cancel out, since the counts stay equal). A function a row names that holds no site of the
+ * kind has a row for nothing. Rows name their functions in the fourth column, in backticks, separated by
+ * commas; a row that names something that is not a function declared in the file (a class, "various") is
+ * not compared. `sitesByFile` is { file: [{ kind, line }] }, `readSource(file)` the file's text or null.
+ */
+export function coverageProblems(markdown, sitesByFile, readSource) {
+  const named = new Map(); // `file|kind` -> Map(name -> first row id)
+  for (const line of markdown.split('\n')) {
+    const m = /^\| (\d{1,5}[a-z]?) \| `([A-Za-z0-9_./-]{1,200}):\d{1,6}` \| (prisma|pg|raw) \| ([^|]{1,400}) \|/.exec(line);
+    if (!m) continue;
+    const key = `${m[2]}|${m[3]}`;
+    const names = named.get(key) ?? new Map();
+    for (const n of m[4].matchAll(/`([A-Za-z_$][\w$]*)`/g)) if (!names.has(n[1])) names.set(n[1], m[1]);
+    named.set(key, names);
+  }
+  const problems = [];
+  const files = new Set([...sitesByFile.keys(), ...[...named.keys()].map((k) => k.split('|')[0])]);
+  for (const file of [...files].sort()) {
+    const src = readSource(file);
+    if (src === null) continue;
+    const text = src.split('\n');
+    const declared = new Set(text.map((l) => DECLARATION.exec(l)?.[1]).filter(Boolean));
+    for (const kind of ['prisma', 'pg', 'raw']) {
+      const names = named.get(`${file}|${kind}`) ?? new Map();
+      const here = (sitesByFile.get(file) ?? []).filter((x) => x.kind === kind);
+      const inFunction = new Set();
+      for (const x of here) {
+        const fn = enclosingFunction(text, x.line);
+        if (fn !== null) inFunction.add(fn);
+        if (fn !== null && !names.has(fn) && declared.has(fn)) {
+          problems.push(`${file}:${x.line} (${kind}) is in ${fn}, which no row of this file names`);
+        }
+      }
+      for (const [name, row] of names) {
+        if (declared.has(name) && !inFunction.has(name)) {
+          problems.push(`row ${row}: ${file} names ${name} for ${kind}, but ${name} holds no ${kind} site`);
+        }
+      }
+    }
+  }
+  return problems;
 }
 
 /** Rows whose cited line holds no site of their kind, as messages. */
@@ -274,6 +410,53 @@ function selfTest() {
     if (!ok) failed++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
   }
+  const refreshed = refreshCitations(
+    ['| 1 | `a/b.ts:10` | prisma | x |', '| 2 | `a/b.ts:12` | pg | x |'].join('\n'),
+    [`${SCAN_DIR}/a/b.ts:14 prisma`, `${SCAN_DIR}/a/b.ts:15 pg`],
+  );
+  for (const c of [
+    { name: 'refresh moves a row to its site', got: refreshed.text.includes('`a/b.ts:14` | prisma') && refreshed.text.includes('`a/b.ts:15` | pg'), want: true },
+  ]) {
+    const ok = c.got === c.want;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
+  }
+  const src = ['export class A {', '  async one() {', '    await x.$queryRaw`SELECT 1`;', '  }', '  async two() {', '    await x.$queryRaw`SELECT 2`;', '  }', '}'].join('\n');
+  const inv = (line, fn) => `| 1 | \`a/b.ts:${line}\` | prisma | \`${fn}\` | t |`;
+  for (const c of [
+    { name: 'a row inside its function passes', got: functionProblems(inv(3, 'one'), () => src).length, want: 0 },
+    { name: 'a row inside another function fails', got: functionProblems(inv(6, 'one'), () => src).length, want: 1 },
+    { name: 'line 0 fails', got: functionProblems(inv(0, 'one'), () => src).length, want: 1 },
+  ]) {
+    const ok = c.got === c.want;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
+  }
+  const lettered = [
+    '| 17 | `a/b.ts:3` | prisma | `one` | t |',
+    '| 17a | `a/b.ts:6` | prisma | `two` | t |',
+  ].join('\n');
+  const sitesIn = new Map([['a/b.ts', [{ kind: 'prisma', line: 3 }, { kind: 'prisma', line: 6 }]]]);
+  for (const c of [
+    { name: 'a row with a letter is read', got: citedSites(lettered).map((r) => r.row).join(','), want: '17,17a' },
+    { name: 'a row with a letter outside its function fails', got: functionProblems(lettered.replace('a/b.ts:6', 'a/b.ts:3'), () => src).length, want: 1 },
+    { name: 'a row with a letter inside its function passes', got: functionProblems(lettered, () => src).length, want: 0 },
+    { name: 'every function has a row', got: coverageProblems(lettered, sitesIn, () => src).length, want: 0 },
+    {
+      name: 'a removed row and a new call in another function do not cancel out',
+      got: coverageProblems(lettered.split('\n')[0], sitesIn, () => src).length,
+      want: 1,
+    },
+    {
+      name: 'a row for a function with no site fails',
+      got: coverageProblems(`${lettered}\n| 17b | \`a/b.ts:6\` | prisma | \`three\` | t |`, sitesIn, () => `${src}\n  async three() {}`).length,
+      want: 1,
+    },
+  ]) {
+    const ok = c.got === c.want;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
+  }
   const names = [
     { name: 'a stamp setting in a string is found', src: "sql`SELECT set_config('gratis.org_id', ${x}, false)`", want: 1 },
     { name: 'all three names are found', src: "'gratis.org_id' 'gratis.ctx' 'gratis.user_id'", want: 3 },
@@ -305,6 +488,15 @@ function main() {
   if (args.includes('--list')) {
     for (const l of listing) console.log(l);
     console.log(summary);
+    return;
+  }
+
+  if (args.includes('--refresh-lines')) {
+    const file = join(root, INVENTORY);
+    const out = refreshCitations(readFileSync(file, 'utf8'), listing);
+    writeFileSync(file, out.text);
+    console.log(`Corrected ${out.changed} line number(s) in ${INVENTORY}.`);
+    if (out.skipped.length) console.log(`Left alone, the row count differs from the site count, so correct these by hand: ${out.skipped.join(', ')}`);
     return;
   }
 
@@ -348,6 +540,33 @@ function main() {
     if (args.includes('--strict-lines')) process.exit(1);
     console.log(`Raw SQL sites match the baseline: ${summary}. ${stale.length} inventory line(s) need a refresh.`);
     return;
+  }
+  if (args.includes('--strict-lines')) {
+    const wrong = functionProblems(readFileSync(join(root, INVENTORY), 'utf8'), (file) => {
+      const path = join(root, SCAN_DIR, file);
+      return existsSync(path) ? readFileSync(path, 'utf8') : null;
+    });
+    if (wrong.length) {
+      console.error(`${INVENTORY} cites lines outside the function a row names:`);
+      for (const p of wrong) console.error(`  ${p}`);
+      process.exit(1);
+    }
+    const sitesByFile = new Map();
+    for (const entry of listing) {
+      const m = /^(.+):(\d+) (prisma|pg|raw)$/.exec(entry);
+      if (!m) continue;
+      const file = m[1].slice(SCAN_DIR.length + 1);
+      sitesByFile.set(file, [...(sitesByFile.get(file) ?? []), { kind: m[3], line: Number(m[2]) }]);
+    }
+    const uncovered = coverageProblems(readFileSync(join(root, INVENTORY), 'utf8'), sitesByFile, (file) => {
+      const path = join(root, SCAN_DIR, file);
+      return existsSync(path) ? readFileSync(path, 'utf8') : null;
+    });
+    if (uncovered.length) {
+      console.error(`${INVENTORY} and the code differ by function:`);
+      for (const p of uncovered) console.error(`  ${p}`);
+      process.exit(1);
+    }
   }
   console.log(`Raw SQL sites match the baseline and the inventory lines: ${summary}.`);
 }

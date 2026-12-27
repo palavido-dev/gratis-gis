@@ -2180,7 +2180,7 @@ export function MapEditor({
       {canvasTogglePill}
       {/* #189: Create app from this map — next to Save. Hidden in
           scratch mode (no durable map id to bind). */}
-      {!scratch ? (
+      {!scratch && canCreate ? (
         <a
           href={`/items/new?type=custom&map=${itemId}`}
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"

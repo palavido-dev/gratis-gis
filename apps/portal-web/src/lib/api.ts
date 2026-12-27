@@ -7,6 +7,7 @@ import { apiErrorMessage } from './api-error';
 import { isSessionStale } from './session-state';
 import { assertSafeApiUrl } from './api-path-guard';
 import { forwardAddressHeaders } from './tenant-host';
+import { refusalPath } from './session-refusal';
 import {
   customSessionCookieHeader,
   isCustomHostRequest,
@@ -143,6 +144,13 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (res.status === 401 && (await isInvalidRoleAnswer(res))) {
     // Signed in, but the account's role is not one the portal knows.
     redirect('/account-role');
+  }
+  if (res.status === 401) {
+    // The whole session is turned away: the provider is now required, the
+    // account was turned off or deleted, or the organization is not
+    // available. Say it in words instead of the generic error page.
+    const refused = refusalPath(await res.clone().json().catch(() => null));
+    if (refused !== null) redirect(refused);
   }
   if (res.status === 401 && (await isNotAMemberAnswer(res))) {
     // Signed in, but not a member of the organization at this address:

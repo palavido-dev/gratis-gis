@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.HotspotPoints
@@ -36,6 +37,10 @@ data class ReadoutWords(
   val unnamedFile: String = "File",
   /** An image hotspot's answer: how many points are placed, and how many the question allows. */
   val points: (Int, Int) -> String = { n, max -> "$n / $max" },
+  /** A sketch's answer is a picture, so the readout says only that there is one. */
+  val drawing: String = "Drawing",
+  /** What stands for an answer that is a picture too big for this phone. */
+  val tooLarge: String = "Too large for this phone",
   val photos: (Int) -> String,
 )
 
@@ -120,6 +125,7 @@ object FormReadout {
 
   private fun text(q: FormQuestion, answer: JsonElement?, words: ReadoutWords): String {
     if (answer == null || answer is JsonNull) return words.notSet
+    if (org.gratisgis.field.core.engine.OversizedInline.isMarker(answer)) return words.tooLarge
     val shown = when (q.kind) {
       QuestionKind.BOOLEAN -> AnswerCodec.toBoolean(answer)?.let { if (it) words.yes else words.no }
         ?: AnswerCodec.toText(answer)
@@ -128,6 +134,7 @@ object FormReadout {
       QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
       QuestionKind.IMAGE_HOTSPOT -> HotspotPoints.read(answer).let { if (it.isEmpty()) "" else words.points(it.size, HotspotPoints.limit(q)) }
+      QuestionKind.SKETCH -> if ((answer as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) "" else words.drawing
       QuestionKind.IMAGE_CHOICE ->
         if (q.multi) AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) } else label(q, AnswerCodec.toText(answer))
       QuestionKind.SELECT_MANY, QuestionKind.RANKING -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }

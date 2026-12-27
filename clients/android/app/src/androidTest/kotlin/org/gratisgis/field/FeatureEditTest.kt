@@ -222,6 +222,35 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aLongUnfinishedEditIsStillThereAfterTheAppClosesBecauseTheDatabaseKeepsItNotSavedState() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    // Longer than an edit may be in saved state (30,000 characters): only the database copy can bring it back.
+    val long = "Pool A " + "long ".repeat(10_000) + "end of the edit"
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement(long)
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("end of the edit", substring = true)
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    assertTrue(queue().single { it.op == "update" }.propertiesJson!!.contains("end of the edit"))
+  }
+
+  @Test
   fun aPhotoTakenInAnUnfinishedEditIsStillThereAfterTheAppClosesAndGoesWhenSaved() {
     openMap(FieldFlow.NO_PHOTO_FORM)
     tapFirstPoint()
@@ -390,6 +419,52 @@ class FeatureEditTest {
     assertTrue(patch.body!!.contains("obs-feat-point-1"))
     assertTrue(patch.body!!.contains("Pool A renamed"))
     assertTrue(queue().isEmpty())
+  }
+
+  @Test
+  fun anUpdateHoldingTheStandInForATooLargePictureIsNeverSentAndStaysInTheOutboxWithAReason() {
+    openMap()
+    app.connectivity.setOverride(null)
+    val marker = org.gratisgis.field.core.engine.OversizedInline.MARKER
+    // The stand-in sits inside an entry of a repeat, where a diff of top-level keys would carry it along.
+    val props = """{"name":"Pool A","rows":[{"s":"$marker"},{"s":"data:image/png;base64,AAAA"}]}"""
+    runBlocking(Dispatchers.IO) {
+      app.db.queue().upsert(
+        QueueEntity(
+          id = "marker-row", collectionId = ids.COLLECTION, op = "update", dataLayerId = ids.DATA_LAYER, layerKey = "points",
+          globalId = "feat-point-1", geometryJson = null, propertiesJson = props, queuedAt = "2026-12-26T08:00:00Z",
+          schemaHash = "fixture", syncStatus = "pending", failureJson = null, lastAttemptAt = null, retryCount = null,
+          ownerUserId = scope.userId, baseObservationId = "obs-feat-point-1", portal = scope.portal,
+        ),
+      )
+    }
+    drain()
+    assertTrue("nothing was sent", portal.requests.none { it.method == "PATCH" })
+    val row = queue().single { it.id == "marker-row" }
+    assertTrue(row.failureJson!!.contains("sync.sketchTooLarge"))
+    assertEquals("rejected", row.syncStatus)
+  }
+
+  @Test
+  fun anUpdateWithTheStandInAsAWholeAnswerSendsTheOtherAnswersAndLeavesThatOneOut() {
+    openMap()
+    app.connectivity.setOverride(null)
+    val marker = org.gratisgis.field.core.engine.OversizedInline.MARKER
+    runBlocking(Dispatchers.IO) {
+      app.db.queue().upsert(
+        QueueEntity(
+          id = "marker-top", collectionId = ids.COLLECTION, op = "update", dataLayerId = ids.DATA_LAYER, layerKey = "points",
+          globalId = "feat-point-1", geometryJson = null, propertiesJson = """{"name":"Pool B","sketch":"$marker"}""",
+          queuedAt = "2026-12-26T08:00:00Z", schemaHash = "fixture", syncStatus = "pending", failureJson = null,
+          lastAttemptAt = null, retryCount = null, ownerUserId = scope.userId, baseObservationId = "obs-feat-point-1", portal = scope.portal,
+        ),
+      )
+    }
+    drain()
+    val patch = portal.requests.last { it.method == "PATCH" }
+    assertTrue(patch.body!!.contains("Pool B"))
+    assertTrue("the stand-in never leaves the phone", !patch.body!!.contains(marker) && !patch.body!!.contains("sketch"))
+    assertTrue(queue().none { it.id == "marker-top" })
   }
 
   @Test
