@@ -1768,6 +1768,21 @@ export function MapEditor({
       // Only a zoom that really happened uses up the one chance: an
       // empty layer or a failed lookup leaves it for the next layer.
       if (!bbox || userMovedCamera.current || autoZoomDone.current) return;
+      // A search or zoom-to made while the lookup ran moved the view
+      // without a pan: read the live camera again and leave it alone.
+      if (
+        !shouldZoomToFirstLayer({
+          alreadyDone: false,
+          userMoved: false,
+          openedWithLayers: openedWithLayers.current,
+          map: {
+            ...mapRefForProfile.current,
+            ...(canvasRef.current?.getCamera() ?? {}),
+          },
+        })
+      ) {
+        return;
+      }
       autoZoomDone.current = true;
       canvasRef.current?.zoomTo(bbox);
       toast(t('mapEditor.zoomedToFirstLayer', { title: target.title }), {
