@@ -27,6 +27,7 @@ import {
   type PostgisTablePreview,
 } from './postgis-table-preview.js';
 import {
+  assertNotPortalDatabase,
   assertPostgisHost,
   isValidSrid,
   normalizePostgisHost,
@@ -411,6 +412,7 @@ export class PostgisLiveService_ {
     args = { ...args, host: normalizePostgisHost(args.host) };
     try {
       await assertPostgisHost(args.host);
+      await assertNotPortalDatabase({ host: args.host, port: args.port, database: args.database });
     } catch (err) {
       return {
         ok: false,
@@ -570,6 +572,8 @@ export class PostgisLiveService_ {
       data.sslMode ?? null,
       stamp ? new Date(stamp.updatedAt).getTime() : null,
     ]);
+    // Checked on every use, so a connection saved earlier cannot reach the portal's own database either.
+    await assertNotPortalDatabase({ host: data.host, port: data.port, database: data.database });
     const existing = this.pools.get(itemId);
     if (existing && existing.key === key) return existing.pool;
     if (existing) await this.tearDownPool(itemId);

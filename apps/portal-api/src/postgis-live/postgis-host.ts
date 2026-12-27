@@ -10,7 +10,10 @@
  * network interfaces (its container address on the Compose network,
  * which reaches the stack's other services by IP). Whole private
  * ranges are not blocked: on a host-network install they are the LAN.
- * An operator can refuse more with POSTGIS_LIVE_DENY_HOSTS, a comma
+ * The portal's own database (the host, port and database name in
+ * DATABASE_URL and its system, migrate and owner variants) is refused by
+ * `assertNotPortalDatabase`; other databases on the same server stay
+ * allowed. An operator can refuse more with POSTGIS_LIVE_DENY_HOSTS, a comma
  * list of host names, IP addresses and IPv4 ranges such as
  * 172.18.0.0/16. On a host-network install the API's own addresses
  * include the machine's LAN address, so a database on the same
@@ -631,6 +634,13 @@ export async function assertPostgisHostOnSave(
     if (readProtocol(next) !== 'postgis_live') return;
   }
   if (readProtocol(next) !== 'postgis_live') return;
+  const nextData = next as { port?: unknown; database?: unknown };
+  if (typeof nextData.database === 'string') {
+    await assertNotPortalDatabase(
+      { host: nextHost, ...(typeof nextData.port === 'number' ? { port: nextData.port } : {}), database: nextData.database },
+      lookup,
+    );
+  }
   const prevHost = readProtocol(previous) === 'postgis_live' ? readHost(previous) : null;
   if (prevHost !== null && prevHost.toLowerCase() === nextHost.toLowerCase()) return;
   await assertPostgisHost(nextHost, lookup);
@@ -738,5 +748,66 @@ export function assertPostgisLayersOnSave(next: unknown): void {
     if (!isValidSrid(srid)) {
       throw new BadRequestException('Each layer srid must be a positive whole number.');
     }
+  }
+}
+
+const DATABASE_URL_KEYS = ['DATABASE_URL', 'SYSTEM_DATABASE_URL', 'MIGRATE_DATABASE_URL', 'OWNER_DATABASE_URL'] as const;
+
+export const PORTAL_DATABASE_REFUSAL = "This is the portal's own database. Choose a different database.";
+
+interface PortalDatabaseTarget {
+  host: string;
+  port: number;
+  database: string;
+}
+
+/** The host, port and database name of each of the portal's own connection strings. */
+export function portalDatabaseTargets(env: Record<string, string | undefined> = process.env): PortalDatabaseTarget[] {
+  const out: PortalDatabaseTarget[] = [];
+  for (const key of DATABASE_URL_KEYS) {
+    const value = env[key];
+    if (!value) continue;
+    try {
+      const u = new URL(value);
+      const host = normalizePostgisHost(u.hostname.toLowerCase().replace(/^\[|\]$/g, ''));
+      const database = decodeURIComponent(u.pathname.replace(/^\//, ''));
+      if (host && database) out.push({ host, port: u.port ? Number(u.port) : 5432, database });
+    } catch {
+      // A value that is not a URL names nothing.
+    }
+  }
+  return out;
+}
+
+async function addressesOf(host: string, lookup: HostLookup): Promise<Set<string>> {
+  const name = normalizePostgisHost(host).toLowerCase().replace(/^\[|\]$/g, '');
+  const literal = unwrapIp(name);
+  if (literal !== null) return new Set([literal]);
+  try {
+    return new Set((await lookup(name)).map((a) => unwrapIp(a.address.toLowerCase()) ?? a.address.toLowerCase()));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Refuse a target that is the portal's own database: the same server (by name or by any address it
+ * resolves to), the same port and the same database name. Other databases on that server are fine.
+ */
+export async function assertNotPortalDatabase(
+  target: { host: string; port?: number; database: string },
+  lookup: HostLookup = defaultLookup,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  const own = portalDatabaseTargets(env).filter(
+    (o) => o.database === target.database && o.port === (target.port && target.port > 0 ? target.port : 5432),
+  );
+  if (own.length === 0) return;
+  const host = normalizePostgisHost(target.host).toLowerCase().replace(/^\[|\]$/g, '');
+  const mine = await addressesOf(host, lookup);
+  for (const o of own) {
+    if (o.host === host) throw new BadRequestException(PORTAL_DATABASE_REFUSAL);
+    const theirs = await addressesOf(o.host, lookup);
+    for (const a of mine) if (theirs.has(a)) throw new BadRequestException(PORTAL_DATABASE_REFUSAL);
   }
 }
