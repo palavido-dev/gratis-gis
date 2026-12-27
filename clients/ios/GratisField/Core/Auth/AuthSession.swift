@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import os
 
 /// The sign-in state machine, with no UI in it so it runs under XCTest against a
 /// stubbed token endpoint. Same flow and same rules as the Android `AuthSession`:
@@ -180,14 +181,29 @@ actor AuthSession {
 
     /// Revoke the refresh token at the sign-in server. Never throws; gives up after `endSessionLimit`.
     func endServerSession(_ held: TokenSet) async {
-        guard let refresh = held.refreshToken, let issuer = held.issuer else { return }
-        guard let config = try? await discover(issuer: issuer) else { return }
+        let log = Logger(subsystem: "org.gratisgis.field", category: "sign-out")
+        guard let refresh = held.refreshToken, let issuer = held.issuer else {
+            log.notice("sign-in server session not ended: no refresh token or issuer")
+            return
+        }
+        guard let config = try? await discover(issuer: issuer) else {
+            log.notice("sign-in server session not ended: discovery failed")
+            return
+        }
         let useRevocation = config.revocationEndpoint != nil
-        guard let endpoint = config.revocationEndpoint ?? config.endSessionEndpoint else { return }
+        guard let endpoint = config.revocationEndpoint ?? config.endSessionEndpoint else {
+            log.notice("sign-in server session not ended: no end-of-session address")
+            return
+        }
         let fields: [(String, String)] = useRevocation
             ? [("client_id", clientId), ("token", refresh), ("token_type_hint", "refresh_token")]
             : [("client_id", clientId), ("refresh_token", refresh)]
-        _ = try? await postForm(endpoint, fields, timeout: Self.endSessionLimit)
+        do {
+            _ = try await postForm(endpoint, fields, timeout: Self.endSessionLimit)
+        } catch {
+            // Only the kind of failure is logged, never an address or a token.
+            log.notice("sign-in server session not ended: request failed (\((error as NSError).code))")
+        }
     }
 
     /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
