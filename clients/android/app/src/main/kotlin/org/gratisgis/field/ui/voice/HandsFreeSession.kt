@@ -290,6 +290,8 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     val handler: (org.gratisgis.field.feature.forms.voice.Heard) -> Unit = { heard ->
       val split = heard.alternatives.map { parser.parseSplit(it, stopAtPoint = true) }
         .firstOrNull { sp -> sp.commands.any { it !is VoiceCommand.Unrecognized } }
+      // Not a command: shown for a moment so the person sees what the phone heard (a misheard "point"), never kept.
+      if (split == null) state.mic.showNotCommand(heard.alternatives.firstOrNull())
       for (c in split?.commands.orEmpty()) {
         when {
           c == VoiceCommand.Resume -> {
@@ -438,6 +440,10 @@ fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag("voice.points.status"),
           )
+        }
+        // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
+        (state.mic.partial ?: state.mic.notCommand)?.let {
+          Text("\u201C$it\u201D", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("voice.points.heard"))
         }
         state.mic.lines.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
       }
