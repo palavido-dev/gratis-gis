@@ -2246,6 +2246,8 @@ export const es: Partial<CatalogShape> = {
     backToLayouts: 'Volver a diseños',
     downloadPdf: 'Descargar PDF',
     incompleteNotice: 'Mapa incompleto. No se pudo cargar {layers}, así que al PDF le faltan datos.',
+    incompleteMore: 'Mapa incompleto. No se pudo cargar {layers} ni {count} más, así que al PDF le faltan datos.',
+    incompleteGeneric: 'Este PDF puede estar incompleto. Parte del contenido del mapa no terminó de cargarse.',
     retry: 'Reintentar',
     downloadIncompletePdf: 'Descargar PDF incompleto',
   },

@@ -2413,6 +2413,8 @@ export const en = {
     backToLayouts: 'Back to layouts',
     downloadPdf: 'Download PDF',
     incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
+    incompleteMore: 'Incomplete map. {layers} and {count} more failed to load, so this PDF is missing data.',
+    incompleteGeneric: 'This PDF may be incomplete. Some map content did not finish loading.',
     retry: 'Retry',
     downloadIncompletePdf: 'Download incomplete PDF',
   },

@@ -2251,6 +2251,8 @@ export const fr: Partial<CatalogShape> = {
     backToLayouts: 'Retour aux mises en page',
     downloadPdf: 'Télécharger le PDF',
     incompleteNotice: 'Carte incomplète. {layers} n\'a pas pu être chargé, le PDF est donc incomplet.',
+    incompleteMore: 'Carte incomplète. {layers} et {count} autres n\'ont pas pu être chargés, le PDF est donc incomplet.',
+    incompleteGeneric: 'Ce PDF est peut-être incomplet. Une partie du contenu de la carte n\'a pas fini de se charger.',
     retry: 'Réessayer',
     downloadIncompletePdf: 'Télécharger le PDF incomplet',
   },

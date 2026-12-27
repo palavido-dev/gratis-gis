@@ -2,6 +2,33 @@
 'use client';
 
 /**
+ * Every map on a sheet reports into this registry, and the body
+ * carries the union. Each snapshot used to overwrite one shared
+ * attribute, so a clean map finishing last wiped the failures of
+ * another.
+ */
+const snapshotReports = new Map<string, { layers: string[]; unfinished: boolean }>();
+
+function publishSnapshotReports(): void {
+  const layers = new Set<string>();
+  let unfinished = false;
+  for (const r of snapshotReports.values()) {
+    r.layers.forEach((l) => layers.add(l));
+    if (r.unfinished) unfinished = true;
+  }
+  if (layers.size > 0) {
+    document.body.dataset['incompleteLayers'] = JSON.stringify([...layers]);
+  } else {
+    delete document.body.dataset['incompleteLayers'];
+  }
+  if (unfinished) {
+    document.body.dataset['mapUnfinished'] = '1';
+  } else {
+    delete document.body.dataset['mapUnfinished'];
+  }
+}
+
+/**
  * #159 Phase 2.2 / 2.4 / 3 inline MapLibre snapshot for the print
  * Map element. Replaces the Phase 2.1 iframe so the captured PDF
  * gets a vector(-ish) map render instead of an embedded raster.
@@ -25,7 +52,7 @@
  * Basemap raster tiles still rasterize (PDF can't carry slippy tile
  * vector data), but vector data layers paint as path primitives.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapData, MapLayer } from '@gratis-gis/shared-types';
@@ -75,15 +102,21 @@ export function MapSnapshot({
   // instead of silently omitting data.
   const [failedLayers, setFailedLayers] = useState<string[]>([]);
 
-  // Mirror the failed layers on the body so the print service can
-  // report them next to the download button, not only inside the PDF.
+  // Mirror this map's report on the body so the print service can
+  // pass it on next to the download button, not only inside the PDF.
+  const [unfinished, setUnfinished] = useState(false);
+  const snapshotId = useId();
   useEffect(() => {
-    if (failedLayers.length > 0) {
-      document.body.dataset['incompleteLayers'] = JSON.stringify(failedLayers);
-    } else {
-      delete document.body.dataset['incompleteLayers'];
-    }
-  }, [failedLayers]);
+    snapshotReports.set(snapshotId, { layers: failedLayers, unfinished });
+    publishSnapshotReports();
+  }, [snapshotId, failedLayers, unfinished]);
+  useEffect(
+    () => () => {
+      snapshotReports.delete(snapshotId);
+      publishSnapshotReports();
+    },
+    [snapshotId],
+  );
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -91,6 +124,7 @@ export function MapSnapshot({
     // (unmount, or a prop change re-running this effect).
     let disposed = false;
     setFailedLayers([]);
+    setUnfinished(false);
 
     // Resolve the map style from the basemap blob. When unset we
     // keep the OSM raster fallback so a brand-new map's preview
@@ -151,7 +185,14 @@ export function MapSnapshot({
       reported = true;
       reportPrintMapReady();
     };
-    const ceiling = window.setTimeout(done, 12_000);
+    // Reaching the ceiling before the map went idle means layers may
+    // still have been loading: say the print may be incomplete, and
+    // let the notice paint before the sheet is reported ready.
+    const ceiling = window.setTimeout(() => {
+      if (reported || disposed) return;
+      setUnfinished(true);
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }, 12_000);
 
     map.on('load', async () => {
       // A throw in here used to vanish inside the event handler: the
@@ -289,7 +330,7 @@ export function MapSnapshot({
           background: '#f8fafc',
         }}
       />
-      {failedLayers.length > 0 ? (
+      {failedLayers.length > 0 || unfinished ? (
         <div
           style={{
             position: 'absolute',
@@ -305,11 +346,17 @@ export function MapSnapshot({
             lineHeight: 1.4,
           }}
         >
-          {failedLayers.length === 1
-            ? '1 map layer failed to load'
-            : `${failedLayers.length} map layers failed to load`}
-          {': '}
-          {failedLayers.join(', ')}. This map is incomplete.
+          {failedLayers.length > 0 ? (
+            <>
+              {failedLayers.length === 1
+                ? '1 map layer failed to load'
+                : `${failedLayers.length} map layers failed to load`}
+              {': '}
+              {failedLayers.join(', ')}. This map is incomplete.
+            </>
+          ) : (
+            'This map did not finish loading, so it may be incomplete.'
+          )}
         </div>
       ) : null}
     </div>
