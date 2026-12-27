@@ -103,6 +103,18 @@ struct AttachmentQuestionView: View {
         }
     }
 
+    /// How many more recordings or files the question takes: its author's `maxCount` less what the record already holds, or
+    /// nil for any (the portal refuses a record over an explicit `maxCount` and sets none otherwise). A record already over
+    /// it still opens and its files can still be removed.
+    private var room: Int? { Self.room(kind: question.kind, maxCount: question.maxCount, stored: storedCount) }
+
+    static func room(kind: QuestionKind, maxCount: Int?, stored: Int) -> Int? {
+        guard kind == .audio || kind == .file, let cap = maxCount else { return nil }
+        return max(max(cap, 1) - stored, 0)
+    }
+
+    private var full: Bool { room.map { ids.count >= $0 } ?? false }
+
     @ViewBuilder private var controls: some View {
         switch question.kind {
         case .signature:
@@ -112,9 +124,13 @@ struct AttachmentQuestionView: View {
             .buttonStyle(.bordered)
         case .audio:
             Button { run = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path),
-                                                lineage: entryLineage().isEmpty ? nil : entryLineage()) } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }.buttonStyle(.bordered)
+                                                lineage: entryLineage().isEmpty ? nil : entryLineage()) } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }
+                .buttonStyle(.bordered).disabled(full)
+            if full { Text("audio_limit_reached").font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("audio.full") }
         default:
-            Button { showPicker = true } label: { Label(String(localized: "form_add_file"), systemImage: "doc.badge.plus") }.buttonStyle(.bordered)
+            Button { showPicker = true } label: { Label(String(localized: "form_add_file"), systemImage: "doc.badge.plus") }
+                .buttonStyle(.bordered).disabled(full)
+            if full { Text("form_file_limit").font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("form.file.full") }
         }
     }
 
@@ -180,6 +196,12 @@ struct AttachmentQuestionView: View {
         // One answer from the ids before the loop: `ids` here is the value at the time the sheet opened.
         var added: [String] = []
         var facts: [String: BlobFacts] = [:]
+        // Only as many as the question still takes; the rest are left out, and the person is told.
+        var picked = picked
+        if let room, picked.count > max(room - ids.count, 0) {
+            picked = Array(picked.prefix(max(room - ids.count, 0)))
+            message = String(localized: "form_file_limit")
+        }
         for file in picked {
             guard let data = file.data else { message = file.problem; continue }
             do {

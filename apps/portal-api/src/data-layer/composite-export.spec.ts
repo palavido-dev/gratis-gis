@@ -8,7 +8,10 @@ import {
   extraProperties,
   orphanAnswerQuestions,
   resolveExtraColumns,
+  scanAnswers,
   scanOrphanQuestions,
+  matrixRowsOf,
+  withStrayRows,
 } from './composite-export.js';
 import { featuresToCsv } from './csv-export.js';
 
@@ -230,5 +233,81 @@ describe('composite answer export columns', () => {
       batches: rows,
     });
     expect(extra.map((c) => c.questionId)).toContain('gone_grid');
+  });
+
+  describe('matrix rows the form no longer has', () => {
+    const grid = {
+      id: 'grid',
+      type: 'matrix-single',
+      label: 'Grid',
+      rows: [{ id: 'r1', label: 'Row one' }],
+      columns: [{ value: 'a', label: 'Alpha' }],
+    };
+    const formPrisma = (qs: unknown[]) => ({
+      item: {
+        findMany: async (a: unknown) =>
+          (a as { where: { type: string } }).where.type === 'form' ? [{ id: 'f1', data: { linkedLayerId: 'i', questions: qs } }] : [],
+        findFirst: async () => null,
+      },
+    });
+    const resolve = (qs: unknown[], pages: Array<Array<{ properties: unknown }>>, declared: string[] = [], reserved: string[] = []) => {
+      async function* rows() {
+        for (const p of pages) yield p;
+      }
+      return resolveExtraColumns({
+        prisma: formPrisma(qs),
+        orgId: 'o',
+        itemId: 'i',
+        layerKey: 'l',
+        declared,
+        reservedHeaders: reserved,
+        mapItemIds: () => [],
+        batches: rows,
+      });
+    };
+
+    it('exports a row an answer holds but the form removed, under its row id', async () => {
+      const extra = await resolve([grid], [[{ properties: { grid: { r1: 'a', old_row: 'a' } } }]]);
+      expect(extra.map((c) => c.header)).toEqual(['Grid / Row one', 'Grid / old_row']);
+      const props = { grid: { r1: 'a', old_row: 'a' } };
+      expect(extra.map((c) => c.get(props))).toEqual(['Alpha', 'Alpha']);
+    });
+
+    it('orders the stray rows by their id, whatever order the records came in', async () => {
+      const a = await resolve([grid], [[{ properties: { grid: { zz: 'a' } } }], [{ properties: { grid: { aa: 'a', zz: 'a' } } }]]);
+      const b = await resolve([grid], [[{ properties: { grid: { aa: 'a' } } }, { properties: { grid: { zz: 'a' } } }]]);
+      expect(a.map((c) => c.header)).toEqual(['Grid / Row one', 'Grid / aa', 'Grid / zz']);
+      expect(b.map((c) => c.header)).toEqual(a.map((c) => c.header));
+    });
+
+    it('adds no column for a row the form still has, or for a matrix with no stored answer', async () => {
+      const extra = await resolve([grid], [[{ properties: { grid: { r1: 'a' } } }, { properties: { note: 'x' } }]]);
+      expect(extra.map((c) => c.header)).toEqual(['Grid / Row one']);
+    });
+
+    it('keeps a generated header apart from a real field with the same name', async () => {
+      const extra = await resolve([grid], [[{ properties: { grid: { old_row: 'a' } } }]], ['note'], ['Grid / old_row', 'grid / ROW ONE']);
+      expect(extra.map((c) => c.header)).toEqual(['Grid / Row one [grid]', 'Grid / old_row [grid]']);
+    });
+
+    it('does not look inside a repeating group, and finds a matrix inside a plain one', () => {
+      const rows = matrixRowsOf([
+        { id: 'g', type: 'group', children: [grid] },
+        { id: 'reps', type: 'group', repeat: { min: 0 }, children: [{ ...grid, id: 'inner' }] },
+      ]);
+      expect([...rows.keys()]).toEqual(['grid']);
+      const out = withStrayRows([{ id: 'g', type: 'group', children: [grid] }], new Map([['grid', ['gone']]])) as Array<{ children: Array<{ rows: unknown[] }> }>;
+      expect(out[0]!.children[0]!.rows).toHaveLength(2);
+    });
+
+    it('finds the stray rows of a grid read page by page', async () => {
+      async function* pages() {
+        yield [{ properties: { grid: { r1: 'a' } } }];
+        yield [{ properties: { grid: { late: 'a' } } }];
+      }
+      const found = await scanAnswers(pages(), ['grid'], [], matrixRowsOf([grid]));
+      expect(found.strays.get('grid')).toEqual(['late']);
+      expect(found.orphans).toEqual([]);
+    });
   });
 });
