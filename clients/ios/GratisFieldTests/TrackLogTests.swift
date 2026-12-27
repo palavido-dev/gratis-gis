@@ -220,4 +220,12 @@ final class TrackLogTests: XCTestCase {
         let stillUnowned = try await db.unownedTrackCount()
         XCTAssertEqual(stillUnowned, 1, "a track with no recorded owner is never deleted by a clear")
     }
+
+    func testWhoEndsARecording() {
+        XCTAssertFalse(TrackOwnership.endsFor(owner: "u1", signedIn: "u1"), "the same person signing in again keeps it")
+        XCTAssertTrue(TrackOwnership.endsFor(owner: "u1", signedIn: "u2"))
+        XCTAssertFalse(TrackOwnership.endsFor(owner: nil, signedIn: "u2"))
+        XCTAssertTrue(TrackOwnership.endsForClear(owner: "u1", clearedUser: "u1"))
+        XCTAssertFalse(TrackOwnership.endsForClear(owner: "u2", clearedUser: "u1"))
+    }
 }
