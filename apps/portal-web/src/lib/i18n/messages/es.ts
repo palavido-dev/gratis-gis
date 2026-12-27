@@ -352,6 +352,8 @@ export const es: Partial<CatalogShape> = {
   },
 
   newItem: {
+    optionalDetails: 'Detalles opcionales',
+    createAndOpenBuilder: 'Crear y abrir el constructor',
     templateOmitted:
       'Aplicación creada. No se encontraron estos elementos de la plantilla, así que la aplicación no los incluye: {ids}',
     pageTitle: 'Crear un nuevo elemento',

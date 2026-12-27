@@ -503,6 +503,13 @@ export function NewItemWizard({
           setCustomMapOptions(
             rows.map((r) => ({ id: r.id, title: r.title })),
           );
+          // Arriving from a map's Create app: suggest a name from it.
+          const hinted = customMapHint
+            ? rows.find((r) => r.id === customMapHint)
+            : undefined;
+          if (hinted && !userEditedTitleRef.current) {
+            setTitle((cur) => cur.trim() ? cur : `${hinted.title} app`);
+          }
         }
       } catch {
         if (!cancelled) setCustomMapOptions([]);
@@ -1717,7 +1724,7 @@ export function NewItemWizard({
       // From inside a folder, land back on the parent so the new
       // item is visible in its contents.
       const targetUrl =
-        parentFolderId && !parentError
+        parentFolderId && !parentError && type !== 'custom'
           ? `/items/${parentFolderId}`
           : `/items/${saved.id}${query}${anchor}`;
 
@@ -1874,10 +1881,57 @@ export function NewItemWizard({
   const typeIconTileClass =
     typeGroup?.iconTileClass ?? 'bg-accent/10 text-accent';
 
-  // Custom apps: pick the starting template and map right after the name,
-  // ahead of the optional details, so the screen reads in the order the
-  // person decides things.
-  const customStart = (
+  const importerEl = (
+    <>
+      {/* #190: identity fields first. Naming is what people reach for
+          on create; thumbnail / template / type-specific builders
+          come after so the form reads "I'm creating a <thing> called
+          <name>" before the decorative or type-specific detail. */}
+      <MetadataXmlImporter
+        onApply={({ title: t, description: d, tags: ts }) => {
+          if (t) {
+            setTitle(t);
+            userEditedTitleRef.current = true;
+          }
+          if (d) {
+            setDescription(d);
+            userEditedDescRef.current = true;
+          }
+          if (ts && ts.length > 0) setTagsText(ts.join(', '));
+        }}
+      />
+    </>
+  );
+
+  const titleEl = (
+    <>
+      <section className="space-y-4">
+        <div>
+          <label
+            htmlFor="title"
+            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {t('newItem.titleLabel')}
+          </label>
+          <input
+            id="title"
+            type="text"
+            value={title}
+            onChange={(e) => {
+              userEditedTitleRef.current = true;
+              setTitle(e.target.value);
+            }}
+            placeholder={t('newItem.titlePlaceholder')}
+            maxLength={200}
+            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+          />
+        </div>
+
+      </section>
+    </>
+  );
+
+  const templateEl = (
     <>
       {/* Custom Web App template gallery. After identity so the author
           names the app before picking a starting template. Templates
@@ -1957,7 +2011,11 @@ export function NewItemWizard({
           </p>
         </section>
       ) : null}
+    </>
+  );
 
+  const mapEl = (
+    <>
       {/* #34: the map offer. The map is the thing every dashboard
           widget scopes to, so choosing one belongs on the create
           form rather than being discovered later in the designer.
@@ -2040,78 +2098,8 @@ export function NewItemWizard({
     </>
   );
 
-  return (
-    <div className="space-y-8">
-      {/* Selected-type header with back link. Keeps the user oriented
-          without forcing a full page nav. */}
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <span
-            className={`flex h-9 w-9 items-center justify-center rounded-md ${typeIconTileClass}`}
-          >
-            <TypeIcon className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-2xs font-medium uppercase tracking-wide text-muted">
-              {t('newItem.detailsEyebrow', { type: pickedTypeLabel })}
-            </p>
-            <p className="text-sm text-ink-0">{pickedTypeDesc}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={backToPicker}
-          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('newItem.changeType')}
-        </button>
-      </div>
-
-      {/* #190: identity fields first. Naming is what people reach for
-          on create; thumbnail / template / type-specific builders
-          come after so the form reads "I'm creating a <thing> called
-          <name>" before the decorative or type-specific detail. */}
-      <MetadataXmlImporter
-        onApply={({ title: t, description: d, tags: ts }) => {
-          if (t) {
-            setTitle(t);
-            userEditedTitleRef.current = true;
-          }
-          if (d) {
-            setDescription(d);
-            userEditedDescRef.current = true;
-          }
-          if (ts && ts.length > 0) setTagsText(ts.join(', '));
-        }}
-      />
-
-      <section className="space-y-4">
-        <div>
-          <label
-            htmlFor="title"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
-          >
-            {t('newItem.titleLabel')}
-          </label>
-          <input
-            id="title"
-            type="text"
-            value={title}
-            onChange={(e) => {
-              userEditedTitleRef.current = true;
-              setTitle(e.target.value);
-            }}
-            placeholder={t('newItem.titlePlaceholder')}
-            maxLength={200}
-            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-          />
-        </div>
-
-      </section>
-
-      {customStart}
-
+  const detailsEl = (
+    <>
       <section className="space-y-4">
         <div>
           <label
@@ -2154,7 +2142,11 @@ export function NewItemWizard({
           </p>
         </div>
       </section>
+    </>
+  );
 
+  const visibilityEl = (
+    <>
       <section>
         <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
           {t('newItem.visibilityLabel')}
@@ -2195,7 +2187,11 @@ export function NewItemWizard({
           detail page.
         </p>
       </section>
+    </>
+  );
 
+  const thumbnailEl = (
+    <>
       <section>
         <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
           Thumbnail
@@ -2207,6 +2203,70 @@ export function NewItemWizard({
           onChange={setThumbnailDesign}
         />
       </section>
+    </>
+  );
+
+  // The order people decide things in. A custom app: the map it is built
+  // on, the starting template, its name, who sees it. Everything optional
+  // (metadata import, description, tags, thumbnail) waits behind one
+  // closed line. The other types keep the plain form.
+  const identityLayout =
+    type === 'custom' ? (
+      <>
+        {mapEl}
+        {templateEl}
+        {titleEl}
+        {visibilityEl}
+        <details className="group rounded-md border border-border bg-surface-1">
+          <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink-1">
+            {t('newItem.optionalDetails')}
+          </summary>
+          <div className="space-y-6 px-3 pb-4 pt-2">
+            {importerEl}
+            {detailsEl}
+            {thumbnailEl}
+          </div>
+        </details>
+      </>
+    ) : (
+      <>
+        {importerEl}
+        {titleEl}
+        {detailsEl}
+        {visibilityEl}
+        {thumbnailEl}
+      </>
+    );
+
+  return (
+    <div className="space-y-8">
+      {/* Selected-type header with back link. Keeps the user oriented
+          without forcing a full page nav. */}
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span
+            className={`flex h-9 w-9 items-center justify-center rounded-md ${typeIconTileClass}`}
+          >
+            <TypeIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-2xs font-medium uppercase tracking-wide text-muted">
+              {t('newItem.detailsEyebrow', { type: pickedTypeLabel })}
+            </p>
+            <p className="text-sm text-ink-0">{pickedTypeDesc}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={backToPicker}
+          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('newItem.changeType')}
+        </button>
+      </div>
+
+      {identityLayout}
 
       {/* Type-specific builder / probe / etc. goes at the end of the
           form, closest to the Create button, so the user's last
@@ -2420,7 +2480,7 @@ export function NewItemWizard({
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            Create item
+            {type === 'custom' ? t('newItem.createAndOpenBuilder') : 'Create item'}
           </button>
         ) : null}
       </div>

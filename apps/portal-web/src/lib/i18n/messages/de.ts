@@ -350,6 +350,8 @@ export const de: Partial<CatalogShape> = {
   },
 
   newItem: {
+    optionalDetails: 'Weitere Angaben (optional)',
+    createAndOpenBuilder: 'Erstellen und Builder öffnen',
     templateOmitted:
       'App erstellt. Diese Elemente aus der Vorlage wurden nicht gefunden, daher fehlen sie in der App: {ids}',
     pageTitle: 'Neues Element erstellen',
@@ -581,7 +583,7 @@ export const de: Partial<CatalogShape> = {
   },
   custom: {
     label: 'Web app',
-    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element. Wählen Sie gleich nach dem Namen eine Vorlage oder beginnen Sie leer.',
+    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element. Wählen Sie unten eine Vorlage oder beginnen Sie leer.',
   },
   theme: {
     label: 'Theme',
