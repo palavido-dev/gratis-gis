@@ -7593,6 +7593,10 @@ export const en = {
     pageIntro:
       'Your identity in {org}. Edit your name, email, or profile photo here. Your username and role are managed by an admin.',
     thisOrganization: 'this organization',
+    passwordSection: 'Password and sign-in security',
+    passwordHelp: 'Change your portal password, or set up an authenticator app for a second sign-in step. You are asked to sign in again to confirm.',
+    changePassword: 'Change password',
+    setUpAuthenticator: 'Set up an authenticator app',
     profilePhoto: 'Profile photo',
     adminManaged: 'Admin-managed',
     fieldUsername: 'Username',

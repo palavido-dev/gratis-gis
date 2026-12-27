@@ -7367,6 +7367,10 @@ export const fr: Partial<CatalogShape> = {
     pageIntro:
       'Votre identité dans {org}. Modifiez ici votre nom, votre e-mail ou votre photo de profil. Votre identifiant et votre rôle sont gérés par un administrateur.',
     thisOrganization: 'cette organisation',
+    passwordSection: 'Mot de passe et sécurité de connexion',
+    passwordHelp: "Changez votre mot de passe du portail ou configurez une application d'authentification comme seconde étape de connexion. Il vous sera demandé de vous reconnecter pour confirmer.",
+    changePassword: 'Changer le mot de passe',
+    setUpAuthenticator: "Configurer une application d'authentification",
     profilePhoto: 'Photo de profil',
     adminManaged: 'Géré par l’administrateur',
     fieldUsername: 'Identifiant',

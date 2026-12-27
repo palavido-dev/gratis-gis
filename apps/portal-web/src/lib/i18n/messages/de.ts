@@ -7378,6 +7378,10 @@ export const de: Partial<CatalogShape> = {
     pageIntro:
       'Ihre Identität in {org}. Bearbeiten Sie hier Name, E-Mail oder Profilfoto. Benutzername und Rolle werden von einem Administrator verwaltet.',
     thisOrganization: 'dieser Organisation',
+    passwordSection: 'Passwort und Anmeldesicherheit',
+    passwordHelp: 'Ändern Sie Ihr Portal-Passwort oder richten Sie eine Authenticator-App als zweiten Anmeldeschritt ein. Zur Bestätigung melden Sie sich erneut an.',
+    changePassword: 'Passwort ändern',
+    setUpAuthenticator: 'Authenticator-App einrichten',
     profilePhoto: 'Profilfoto',
     adminManaged: 'Vom Administrator verwaltet',
     fieldUsername: 'Benutzername',

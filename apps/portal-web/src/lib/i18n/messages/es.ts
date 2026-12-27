@@ -7436,6 +7436,10 @@ export const es: Partial<CatalogShape> = {
     pageIntro:
       'Tu identidad en {org}. Edita tu nombre, correo o foto de perfil aquí. Tu nombre de usuario y rol los gestiona un administrador.',
     thisOrganization: 'esta organización',
+    passwordSection: 'Contraseña y seguridad del inicio de sesión',
+    passwordHelp: 'Cambie su contraseña del portal o configure una aplicación de autenticación como segundo paso de inicio de sesión. Se le pedirá iniciar sesión de nuevo para confirmar.',
+    changePassword: 'Cambiar contraseña',
+    setUpAuthenticator: 'Configurar una aplicación de autenticación',
     profilePhoto: 'Foto de perfil',
     adminManaged: 'Gestionado por el administrador',
     fieldUsername: 'Nombre de usuario',
