@@ -26,6 +26,27 @@ class NasInitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = load()
 
+    def test_sign_in_claims_are_the_same_in_every_copy(self):
+        """nas-init, reconcile-sign-in.py and the portal's own ensureClientClaim must agree."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        mine = {m["name"]: m for m in self.mod.sign_in_claim_mappers()}
+        self.assertEqual(mine, rec.CLAIMS)
+        ts = (
+            Path(__file__).resolve().parent.parent
+            / "apps/portal-api/src/admin/keycloak-admin.service.ts"
+        ).read_text()
+        for body in rec.CLAIMS.values():
+            self.assertIn(body["protocolMapper"], ts)
+            for key, value in body["config"].items():
+                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] == "idp_groups":
+                    continue  # the TS fills these in from the attribute name
+                self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
+
+
     def test_password_is_printed_only_on_first_boot(self):
         values = {
             "PUBLIC_URL": "http://192.168.1.20:8080",

@@ -98,6 +98,8 @@ class Rest:
                 return resp.status, (json.loads(raw) if raw else None)
         except urllib.error.HTTPError as exc:
             return exc.code, None
+        except OSError:
+            return 599, None  # Keycloak could not be reached
 
 
 class Kcadm:
@@ -115,9 +117,15 @@ class Kcadm:
             cmd += ["-q", pair]
         if body is not None:
             cmd += ["-f", "-"]
-        run = subprocess.run(cmd, input=None if body is None else json.dumps(body), capture_output=True, text=True)
+        try:
+            run = subprocess.run(cmd, input=None if body is None else json.dumps(body), capture_output=True, text=True)
+        except OSError:
+            return 599, None  # the command could not be started
         if run.returncode != 0:
-            return 500, None
+            # Only "not found" is an answer; anything else (Keycloak down,
+            # no such container, bad login) is a failure, never "nothing to do".
+            missing = "404" in run.stderr or "resource not found" in run.stderr.lower()
+            return (404 if missing else 500), None
         out = run.stdout.strip()
         try:
             return 200, (json.loads(out) if out.startswith(("[", "{")) else None)
@@ -125,24 +133,45 @@ class Kcadm:
             return 200, None
 
 
-def claims_on(api, say, fix: bool) -> int:
-    """Add a missing claim (or replace a wrong kind). Returns how many were wrong."""
-    wrong = 0
+class Report:
+    """What was wrong (`wrong`) and what could not be read or changed (`failed`)."""
+
+    def __init__(self) -> None:
+        self.wrong = 0
+        self.failed = 0
+
+    def fail(self, message: str) -> None:
+        self.failed += 1
+        print(f"  WARN: {message}", flush=True)
+
+
+def same_claim(mapper: dict, body: dict) -> bool:
+    """The mapper has the right type and the settings the portal reads."""
+    if mapper.get("protocolMapper") != body["protocolMapper"]:
+        return False
+    have = mapper.get("config") or {}
+    return all(str(have.get(k, "")).lower() == str(v).lower() for k, v in body["config"].items())
+
+
+def claims_on(api, say, fix: bool, rep: Report) -> None:
+    """Add a missing claim (or replace a wrong one)."""
     for client_id in CLIENTS:
         st, found = api("GET", f"/clients?clientId={urllib.parse.quote(client_id)}")
-        if st != 200 or not found:
+        if st != 200:
+            rep.fail(f"could not look up the client {client_id} (status {st}).")
+            continue
+        if not found:
             continue  # this realm does not have the client
         cid = found[0]["id"]
         st, have = api("GET", f"/clients/{cid}/protocol-mappers/models")
         if st != 200:
-            say(f"WARN: could not read the mappers of {client_id}.")
-            wrong += 1
+            rep.fail(f"could not read the mappers of {client_id} (status {st}).")
             continue
         for name, body in CLAIMS.items():
             mine = next((m for m in have or [] if m.get("name") == name), None)
-            if mine and mine.get("protocolMapper") == body["protocolMapper"]:
+            if mine and same_claim(mine, body):
                 continue
-            wrong += 1
+            rep.wrong += 1
             if not fix:
                 say(f"MISSING: the {name} claim on {client_id}.")
                 continue
@@ -150,53 +179,66 @@ def claims_on(api, say, fix: bool) -> int:
                 st, _ = api("PUT", f"/clients/{cid}/protocol-mappers/models/{mine['id']}", {**body, "id": mine["id"]})
             else:
                 st, _ = api("POST", f"/clients/{cid}/protocol-mappers/models", body)
-            say(f"{'added' if st < 300 else 'WARN: could not add'} the {name} claim on {client_id}.")
-    return wrong
+            if st < 300:
+                say(f"added the {name} claim on {client_id}.")
+            else:
+                rep.fail(f"could not add the {name} claim on {client_id} (status {st}).")
 
 
-def account_page_off(api, say, fix: bool) -> int:
+def account_page_off(api, say, fix: bool, rep: Report) -> None:
     """Take manage-account-links off manage-account, and manage-account off the default role."""
     st, found = api("GET", "/clients?clientId=account")
-    if st != 200 or not found:
-        return 0
+    if st != 200:
+        rep.fail(f"could not look up the account client (status {st}).")
+        return
+    if not found:
+        return  # a realm without an account client has nothing to take away
     acc = found[0]["id"]
     roles = {}
     for name in ("manage-account", "manage-account-links"):
         st, role = api("GET", f"/clients/{acc}/roles/{name}")
+        if st == 404:
+            return  # an account client without these roles has nothing to take away
         if st != 200 or not role:
-            return 0  # an account client without these roles has nothing to take away
+            rep.fail(f"could not read the role {name} (status {st}).")
+            return
         roles[name] = role
     st, realm = api("GET", "")
     default_id = ((realm or {}).get("defaultRole") or {}).get("id")
-    wrong = 0
+    if st != 200 or not default_id:
+        rep.fail(f"could not read the realm's default role (status {st}).")
     pairs = [(roles["manage-account"]["id"], roles["manage-account-links"], "manage-account-links on manage-account")]
     if default_id:
         pairs.append((default_id, roles["manage-account"], "manage-account on the default role"))
     for parent, child, label in pairs:
         st, rows = api("GET", f"/roles-by-id/{parent}/composites")
         if st != 200:
-            say(f"WARN: could not read the composites for {label}.")
-            wrong += 1
+            rep.fail(f"could not read the composites for {label} (status {st}).")
             continue
         if not any(r.get("id") == child["id"] for r in rows or []):
             continue
-        wrong += 1
+        rep.wrong += 1
         if not fix:
             say(f"STILL ON: {label}.")
             continue
         st, _ = api("DELETE", f"/roles-by-id/{parent}/composites", [child])
-        say(f"{'removed' if st < 300 else 'WARN: could not remove'} {label}.")
+        if st < 300:
+            say(f"removed {label}.")
+        else:
+            rep.fail(f"could not remove {label} (status {st}).")
     # Anyone who holds either role directly, or through a group, keeps the
     # way round. Report them: taking a role off a person is the operator's call.
     for name in roles:
         for kind, label in (("users", "user"), ("groups", "group")):
             st, rows = api("GET", f"/clients/{acc}/roles/{name}/{kind}?first=0&max=50")
-            for row in (rows or []) if st == 200 else []:
+            if st != 200:
+                rep.fail(f"could not list the {kind} holding {name} (status {st}).")
+                continue
+            for row in rows or []:
                 who = row.get("username") or row.get("name")
                 if who:
-                    wrong += 1
+                    rep.wrong += 1
                     say(f"REPORT: {label} {who} holds {name} directly. Remove it in Keycloak's admin console.")
-    return wrong
 
 
 def main() -> int:
@@ -208,18 +250,26 @@ def main() -> int:
     ap.add_argument("--realm", default="gratis-gis")
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 when something is missing")
     args = ap.parse_args()
-    if args.kcadm:
-        api = Kcadm(args.kcadm, args.realm)
-    elif args.url:
-        api = Rest(args.url, args.user, os.environ[args.password_env], args.realm)
-    else:
-        ap.error("give --kcadm or --url")
+    try:
+        if args.kcadm:
+            api = Kcadm(args.kcadm, args.realm)
+        elif args.url:
+            api = Rest(args.url, args.user, os.environ[args.password_env], args.realm)
+        else:
+            ap.error("give --kcadm or --url")
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"  WARN: could not sign in to Keycloak ({exc.__class__.__name__}).", flush=True)
+        return 1
     say = lambda m: print(f"  {m}", flush=True)  # noqa: E731
     fix = not args.check
-    wrong = claims_on(api, say, fix) + account_page_off(api, say, fix)
-    if args.check:
-        return 1 if wrong else 0
-    return 0
+    rep = Report()
+    claims_on(api, say, fix, rep)
+    account_page_off(api, say, fix, rep)
+    # A read or write that failed is never "all in order": exit 1 in both
+    # modes. --check also exits 1 when something is still to do.
+    if rep.failed:
+        return 1
+    return 1 if args.check and rep.wrong else 0
 
 
 if __name__ == "__main__":

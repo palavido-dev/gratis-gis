@@ -172,10 +172,14 @@ the realm's default role and `manage-account-links` off that role, once,
 using the Keycloak master admin. This lets the portal's Keycloak account
 stay narrow (it is not given `manage-clients`) and closes the one way a
 password session could link a provider identity to its own account.
-People no longer open Keycloak's account console. They change their
-password and set up an authenticator app from the portal's sign-in
-and profile pages, which still work, and "Forgot password" still works.
-The same step adds the `idp_alias` and `idp_groups` claims to the portal,
+People no longer open Keycloak's account console. Anyone who signs in
+with a portal password now changes their password and sets up an
+authenticator app from the portal's own Profile page ("Change password"
+and "Set up an authenticator app", shown only to password sign-ins; the
+change-password page also offers to sign out other devices). "Forgot
+password" still works where the install can send mail; without mail, an
+admin sends the update-password action from Admin > Users. The account
+console's list of a person's own sessions is not replaced. The same step adds the `idp_alias` and `idp_groups` claims to the portal,
 field-app, Esri and QGIS clients, so Admin > Sign-in can save a group to
 role mapping and turn on "Require your identity provider" without a 403.
 Nothing to do by hand. If `deploy.sh` could not run it, `infra/doctor.sh`

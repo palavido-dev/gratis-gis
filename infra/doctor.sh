@@ -718,7 +718,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
         | grep -E 'keycloak' | head -1 || true)"
       if [ -n "$KC_CTR" ] && command -v python3 >/dev/null 2>&1 \
          && [ -f "${SCRIPT_DIR}/keycloak/reconcile-sign-in.py" ]; then
-        if docker exec -e KC_CLI_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}" "$KC_CTR" \
+        # Exported, with no value on the command line, so `ps` never shows it.
+        export KC_CLI_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}"
+        if docker exec -e KC_CLI_PASSWORD "$KC_CTR" \
             /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 \
             --realm master --user "${KEYCLOAK_ADMIN}" >/dev/null 2>&1; then
           KCADM_CMD="docker exec -i ${KC_CTR} /opt/keycloak/bin/kcadm.sh"

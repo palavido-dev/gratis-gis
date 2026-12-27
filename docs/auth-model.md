@@ -271,7 +271,7 @@ every client at once:
   `resetPasswordAllowed` to false, and checks the account page is already
   off: if not, it refuses with a message naming `./infra/deploy.sh`.
   Turning on is also refused while anyone holds the account role directly
-  or through a group. Turning it off puts back only the flows.
+  or through a group, and the same holders are logged when the requirement is forced by the environment. Turning it off puts back only the flows. Password users keep Change password and Set up an authenticator app on their Profile page (Keycloak's built-in actions, which need neither role).
 - The portal's sign-in page sends `kc_idp_hint=<alias>` (from
   `portal-info` `auth.providerOnly`). It never changes the realm's browser
   flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>`,

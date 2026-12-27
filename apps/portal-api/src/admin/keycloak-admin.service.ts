@@ -259,6 +259,18 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       try {
         await this.setResetPasswordAllowed(false);
         await this.setAccountLinking(forced);
+        // Whoever holds the account role directly still has the way round.
+        // The admin page refuses to turn the switch on in that case; here
+        // the switch is already forced, so say it loudly and keep checking.
+        const holders = await this.accountRoleHolders();
+        if (holders.users.length > 0 || holders.groups.length > 0) {
+          this.logger.error(
+            'Provider-only sign-in is forced, but these hold the Keycloak account role directly and can still link a provider identity: ' +
+              [...holders.users.map((n) => `user ${n}`), ...holders.groups.map((n) => `group ${n}`)].slice(0, 20).join(', ') +
+              '. Remove the role from them in Keycloak.',
+          );
+          refused = true;
+        }
       } catch (err) {
         this.logger.error(`Could not close account linking for provider-only sign-in: ${String(err)}. Retrying.`);
         // Retry on the next attempt: a half-closed switch must not stay quiet.
@@ -1619,7 +1631,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
     const clients = (await found.json()) as Array<{
       id?: string;
-      protocolMappers?: Array<{ id?: string; name?: string; protocolMapper?: string }>;
+      protocolMappers?: Array<{
+        id?: string;
+        name?: string;
+        protocolMapper?: string;
+        config?: Record<string, string>;
+      }>;
     }>;
     const client = clients[0];
     // A realm without this client has nothing to add the claim to.
@@ -1657,7 +1674,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     // A mapper of this name that is a different kind (made by hand, or by an older build) would put the wrong
     // thing in the token, so it is replaced, not trusted by its name.
     const have = client.protocolMappers?.find((m) => m.name === attribute);
-    if (have && have.protocolMapper === body.protocolMapper) return;
+    // It must also carry the settings the portal reads (claim name, source, token flags).
+    if (
+      have &&
+      have.protocolMapper === body.protocolMapper &&
+      Object.entries(body.config).every(([k, v]) => String(have.config?.[k] ?? '').toLowerCase() === v.toLowerCase())
+    ) {
+      return;
+    }
     const replace = have?.id !== undefined;
     if (replace) {
       this.logger.warn(

@@ -205,7 +205,30 @@ def main() -> int:
     check("1 the upgrade check reports an install without the step", before.returncode == 1 and "MISSING" in before.stdout and "STILL ON" in before.stdout, before.stdout[:300])
     jest("before")
 
-    fix = subprocess.run([sys.executable, script, "--url", BASE], env=env, capture_output=True, text=True)
+    # A step that cannot reach Keycloak must fail, never read as "nothing to do".
+    for flag in ([], ["--check"]):
+        bad = subprocess.run(
+            [sys.executable, script, "--kcadm", "docker exec -i no-such-container-gg kcadm.sh", *flag],
+            env=env, capture_output=True, text=True,
+        )
+        check(f"1 a bad kcadm prefix fails{' (check)' if flag else ''}", bad.returncode != 0, bad.stdout[-200:] + bad.stderr[-200:])
+    down = subprocess.run([sys.executable, script, "--url", "http://127.0.0.1:9"], env=env, capture_output=True, text=True)
+    check("1 an unreachable Keycloak fails", down.returncode != 0, down.stdout[-200:] + down.stderr[-200:])
+
+    # deploy.sh runs the step through kcadm inside the container: use that
+    # transport when the test owns the container, the REST one otherwise.
+    ctr = os.environ.get("KC_TEST_CONTAINER")
+    if ctr:
+        login = subprocess.run(
+            ["docker", "exec", "-e", "KC_CLI_PASSWORD", ctr, "/opt/keycloak/bin/kcadm.sh", "config", "credentials",
+             "--server", "http://localhost:8080", "--realm", "master", "--user", "admin"],
+            env={**env, "KC_CLI_PASSWORD": os.environ["KC_ADMIN_PASSWORD"]}, capture_output=True, text=True,
+        )
+        check("2 kcadm logs in to the test container", login.returncode == 0, login.stderr[-200:])
+        transport = ["--kcadm", f"docker exec -i {ctr} /opt/keycloak/bin/kcadm.sh"]
+    else:
+        transport = ["--url", BASE]
+    fix = subprocess.run([sys.executable, script, *transport], env=env, capture_output=True, text=True)
     check("2 the upgrade step runs", fix.returncode == 0, fix.stdout[-300:] + fix.stderr[-300:])
     again = subprocess.run([sys.executable, script, "--url", BASE, "--check"], env=env, capture_output=True, text=True)
     check("2 and a second check is clean", again.returncode == 0, again.stdout[:300])

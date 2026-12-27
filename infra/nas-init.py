@@ -1825,71 +1825,105 @@ def grant_service_account_roles(internal: str, auth: dict[str, str]) -> None:
     print("Keycloak admin service account can list and manage users.", flush=True)
 
 
-def reconcile_sign_in(internal: str, auth: dict[str, str]) -> None:
-    """Claims and the account page.
+def reconcile_sign_in(internal: str, auth: dict[str, str]) -> int:
+    """Claims and the account page. Returns how many reads or writes failed.
 
     The same steps as infra/keycloak/reconcile-sign-in.py, which deploy.sh
     runs. The portal's own Keycloak account cannot do either (no
     manage-clients on purpose), so the master admin does them here on every
-    start. Safe to repeat.
+    start. Safe to repeat. A failure warns loudly and lets the start go on:
+    stopping would lock everyone out of a portal that works, and Admin >
+    Sign-in refuses with a message naming the fix until this has run.
     """
     base = f"{internal}/admin/realms/gratis-gis"
     jhdr = {**auth, "Content-Type": "application/json"}
+    failed = 0
 
-    def get(path: str):
-        status, raw = _request(f"{base}{path}", "GET", None, auth)
-        return status, (json.loads(raw) if status == 200 and raw else None)
+    def call(path: str, method: str = "GET", body=None, headers=None):
+        try:
+            status, raw = _request(
+                f"{base}{path}", method, None if body is None else json.dumps(body).encode(), headers or auth
+            )
+        except OSError:
+            return 599, None
+        try:
+            return status, (json.loads(raw) if status == 200 and raw else None)
+        except ValueError:
+            return status, None
+
+    def fail(message: str) -> None:
+        nonlocal failed
+        failed += 1
+        print(f"WARN: sign-in setup: {message}", flush=True)
+
+    def same(mapper: dict, body: dict) -> bool:
+        if mapper.get("protocolMapper") != body["protocolMapper"]:
+            return False
+        have = mapper.get("config") or {}
+        return all(str(have.get(k, "")).lower() == str(v).lower() for k, v in body["config"].items())
 
     for client_id in ("portal-web", "field-app", "esri-desktop", "qgis-plugin", "arcgis-pro-addin"):
-        status, found = get(f"/clients?{urllib.parse.urlencode({'clientId': client_id})}")
-        if status != 200 or not found:
+        status, found = call(f"/clients?{urllib.parse.urlencode({'clientId': client_id})}")
+        if status != 200:
+            fail(f"could not look up the client {client_id} (HTTP {status}).")
+            continue
+        if not found:
             continue
         cid = found[0]["id"]
-        status, have = get(f"/clients/{cid}/protocol-mappers/models")
+        status, have = call(f"/clients/{cid}/protocol-mappers/models")
         if status != 200:
-            print(f"WARN: could not read the mappers of {client_id}.")
+            fail(f"could not read the mappers of {client_id} (HTTP {status}).")
             continue
         for body in sign_in_claim_mappers():
             mine = next((m for m in have or [] if m.get("name") == body["name"]), None)
-            if mine and mine.get("protocolMapper") == body["protocolMapper"]:
+            if mine and same(mine, body):
                 continue
             if mine:
-                status, _ = _request(
-                    f"{base}/clients/{cid}/protocol-mappers/models/{mine['id']}",
-                    "PUT",
-                    json.dumps({**body, "id": mine["id"]}).encode(),
-                    jhdr,
-                )
+                status, _ = call(f"/clients/{cid}/protocol-mappers/models/{mine['id']}", "PUT", {**body, "id": mine["id"]}, jhdr)
             else:
-                status, _ = _request(
-                    f"{base}/clients/{cid}/protocol-mappers/models", "POST", json.dumps(body).encode(), jhdr
-                )
+                status, _ = call(f"/clients/{cid}/protocol-mappers/models", "POST", body, jhdr)
             if status not in (200, 201, 204):
-                print(f"WARN: could not add the {body['name']} claim to {client_id} (HTTP {status}).", flush=True)
-    status, found = get("/clients?clientId=account")
-    if status != 200 or not found:
-        return
+                fail(f"could not add the {body['name']} claim to {client_id} (HTTP {status}).")
+    status, found = call("/clients?clientId=account")
+    if status != 200:
+        fail(f"could not look up the account client (HTTP {status}).")
+        return failed
+    if not found:
+        return failed
     acc = found[0]["id"]
     roles = {}
     for name in ("manage-account", "manage-account-links"):
-        status, role = get(f"/clients/{acc}/roles/{name}")
+        status, role = call(f"/clients/{acc}/roles/{name}")
+        if status == 404:
+            return failed
         if status != 200 or not role:
-            return
+            fail(f"could not read the role {name} (HTTP {status}).")
+            return failed
         roles[name] = role
-    _, realm = get("")
+    status, realm = call("")
     default_id = ((realm or {}).get("defaultRole") or {}).get("id")
+    if status != 200 or not default_id:
+        fail(f"could not read the realm's default role (HTTP {status}).")
     pairs = [(roles["manage-account"]["id"], roles["manage-account-links"])]
     if default_id:
         pairs.append((default_id, roles["manage-account"]))
     for parent, child in pairs:
-        status, rows = get(f"/roles-by-id/{parent}/composites")
-        if status != 200 or not any(r.get("id") == child["id"] for r in rows or []):
+        status, rows = call(f"/roles-by-id/{parent}/composites")
+        if status != 200:
+            fail(f"could not read the composites of a role (HTTP {status}).")
             continue
-        status, _ = _request(
-            f"{base}/roles-by-id/{parent}/composites", "DELETE", json.dumps([child]).encode(), jhdr
-        )
+        if not any(r.get("id") == child["id"] for r in rows or []):
+            continue
+        status, _ = call(f"/roles-by-id/{parent}/composites", "DELETE", [child], jhdr)
         if status not in (200, 204):
-            print(f"WARN: could not take {child['name']} away from everyone (HTTP {status}).", flush=True)
+            fail(f"could not take {child['name']} away from everyone (HTTP {status}).")
+    if failed:
+        print(
+            f"WARN: sign-in setup is NOT in order ({failed} problem(s) above). The portal keeps running; "
+            "Admin > Sign-in will say what to do. It is tried again on the next start.",
+            flush=True,
+        )
+    return failed
 
 
 def ensure_clients(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
