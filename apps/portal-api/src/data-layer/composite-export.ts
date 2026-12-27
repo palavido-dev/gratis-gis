@@ -257,8 +257,17 @@ function orphanKind(value: unknown): string | null {
 export class OrphanScanner {
   private readonly skip: Set<string>;
   private readonly found = new Map<string, string>();
+  private readonly strays = new Map<string, Set<string>>();
 
-  constructor(knownIds: Iterable<string>, declared: Iterable<string>) {
+  /**
+   * `matrixRows` names the rows each matrix question has today (by question id). An answer that holds a row the form
+   * no longer has (the row was removed or renamed by id) is found here and exported under its row id.
+   */
+  constructor(
+    knownIds: Iterable<string>,
+    declared: Iterable<string>,
+    private readonly matrixRows: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  ) {
     this.skip = new Set<string>([...knownIds, ...declared]);
   }
 
@@ -267,6 +276,16 @@ export class OrphanScanner {
       const props = row.properties;
       if (!isObject(props)) continue;
       for (const [key, value] of Object.entries(props)) {
+        const current = this.matrixRows.get(key);
+        if (current && isObject(value)) {
+          for (const rowId of Object.keys(value)) {
+            if (current.has(rowId)) continue;
+            let set = this.strays.get(key);
+            if (!set) this.strays.set(key, (set = new Set<string>()));
+            set.add(rowId);
+          }
+          continue;
+        }
         if (this.skip.has(key) || key.startsWith('_') || this.found.has(key)) continue;
         const kind = orphanKind(value);
         if (kind) this.found.set(key, kind);
@@ -277,6 +296,43 @@ export class OrphanScanner {
   questions(): Array<Record<string, unknown>> {
     return [...this.found.keys()].sort().map((id) => ({ id, type: this.found.get(id), label: id }));
   }
+
+  /** Row ids stored under each matrix question that the form no longer has, sorted so the column order never depends on the data order. */
+  strayRows(): Map<string, string[]> {
+    return new Map([...this.strays.entries()].map(([id, set]) => [id, [...set].sort()]));
+  }
+}
+
+/** The rows each matrix question has today, by question id (repeating groups are not exported, so are not looked into). */
+export function matrixRowsOf(questions: unknown): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const walk = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const raw of list) {
+      if (!isObject(raw)) continue;
+      if (raw.type === 'group') {
+        if (!raw.repeat) walk(raw.children);
+        continue;
+      }
+      if (typeof raw.id === 'string' && typeof raw.type === 'string' && raw.type.startsWith('matrix-')) {
+        out.set(raw.id, new Set(rowsOf(raw as QuestionLike).map((r) => r.id)));
+      }
+    }
+  };
+  walk(questions);
+  return out;
+}
+
+/** The questions with the stray rows of each matrix added after its own rows, labelled by their row id. */
+export function withStrayRows(questions: unknown, strays: ReadonlyMap<string, string[]>): unknown {
+  if (strays.size === 0 || !Array.isArray(questions)) return questions;
+  return questions.map((raw) => {
+    if (!isObject(raw)) return raw;
+    if (raw.type === 'group') return raw.repeat ? raw : { ...raw, children: withStrayRows(raw.children, strays) };
+    const extra = typeof raw.id === 'string' ? strays.get(raw.id) : undefined;
+    if (!extra || !Array.isArray(raw.rows)) return raw;
+    return { ...raw, rows: [...(raw.rows as unknown[]), ...extra.map((id) => ({ id, label: id }))] };
+  });
 }
 
 /** Every page of `batches` scanned for orphaned answers (see {@link OrphanScanner}). */
@@ -285,9 +341,19 @@ export async function scanOrphanQuestions(
   knownIds: Iterable<string>,
   declared: Iterable<string>,
 ): Promise<Array<Record<string, unknown>>> {
-  const scanner = new OrphanScanner(knownIds, declared);
+  return (await scanAnswers(batches, knownIds, declared)).orphans;
+}
+
+/** The same read, also finding the rows a matrix answer holds that its question no longer has. */
+export async function scanAnswers(
+  batches: AsyncIterable<Array<{ properties?: unknown }>>,
+  knownIds: Iterable<string>,
+  declared: Iterable<string>,
+  matrixRows: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): Promise<{ orphans: Array<Record<string, unknown>>; strays: Map<string, string[]> }> {
+  const scanner = new OrphanScanner(knownIds, declared, matrixRows);
   for await (const batch of batches) scanner.add(batch);
-  return scanner.questions();
+  return { orphans: scanner.questions(), strays: scanner.strayRows() };
 }
 
 /** The orphaned answers in one set of rows (see {@link OrphanScanner}). */
@@ -451,10 +517,10 @@ export async function resolveExtraColumns(args: {
   // Name, address and consent shapes are specific. A grid or hotspot is only a guess from the shape, so it is
   // taken only on a layer that has (or had) a form: any other layer's nested properties (imported data, a barcode
   // object) must export exactly as they did before.
-  const orphans = (await scanOrphanQuestions(args.batches(), known, args.declared)).filter(
-    (o) => o['type'] !== 'orphan-json' || questions.length > 0,
-  );
-  return compositeExportColumns([...questions, ...orphans], args.declared, args.reservedHeaders);
+  const scanned = await scanAnswers(args.batches(), known, args.declared, matrixRowsOf(questions));
+  const orphans = scanned.orphans.filter((o) => o['type'] !== 'orphan-json' || questions.length > 0);
+  // A matrix answer that holds a row the form no longer has keeps its column, named by the row id.
+  return compositeExportColumns([...(withStrayRows(questions, scanned.strays) as unknown[]), ...orphans], args.declared, args.reservedHeaders);
 }
 
 /** The properties a row gets for the extra columns, keyed by header. */
