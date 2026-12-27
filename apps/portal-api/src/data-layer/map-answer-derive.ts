@@ -35,7 +35,8 @@ export function bufferRing(lon: number, lat: number, meters: number): Array<[num
     const lonDeg = ((((lon2 / rad + 180) % 360) + 360) % 360) - 180;
     ring.push([roundCoord(lonDeg), roundCoord(lat2 / rad)]);
   }
-  ring.push([ring[0][0], ring[0][1]]);
+  const first = ring[0];
+  if (first) ring.push([first[0], first[1]]);
   return ring;
 }
 
