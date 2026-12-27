@@ -8408,7 +8408,7 @@ export const fr: Partial<CatalogShape> = {
     stateRetick: "Cochez de nouveau cette couche sur la carte pour que les équipes puissent la modifier ici.",
     stateWaiting: "En attente. Les équipes pourront l'utiliser dès que le propriétaire enregistrera les réglages ci-dessous.",
     stateOwn: "Rien n'est prêté. Seules les personnes ayant leur propre accès en modification peuvent collecter ici.",
-    ownEditors: "{count} personnes ou groupes peuvent aussi modifier cette couche avec leur propre accès.",
+    ownEditors: "Personnes ou groupes avec leur propre accès en modification : {count}.",
     summaryHidden: "{count} autre(s) couche(s) que vous ne pouvez pas ouvrir ne sont pas affichées.",
     summaryColumnLayer: "Couche",
     summaryColumnCrews: "Équipes",

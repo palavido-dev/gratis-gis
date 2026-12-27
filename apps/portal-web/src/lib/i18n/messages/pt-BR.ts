@@ -8396,7 +8396,7 @@ export const ptBR: Partial<CatalogShape> = {
     stateRetick: "Marque esta camada novamente no mapa para que as equipes possam editá-la aqui.",
     stateWaiting: "Em espera. As equipes poderão usá-la quando o proprietário salvar as configurações abaixo.",
     stateOwn: "Nada é emprestado. Somente pessoas com acesso de edição próprio podem coletar aqui.",
-    ownEditors: "{count} pessoas ou grupos também podem editar esta camada com o próprio acesso.",
+    ownEditors: "Pessoas ou grupos com acesso de edição próprio: {count}.",
     summaryHidden: "{count} camada(s) a mais que você não pode abrir não aparecem.",
     summaryColumnLayer: "Camada",
     summaryColumnCrews: "Equipes",
