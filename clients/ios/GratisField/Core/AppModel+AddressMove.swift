@@ -5,7 +5,10 @@ import Foundation
 extension AppModel {
     /// Look for unsent work filed under another address. Changes nothing when offline or when nothing passes the new address's check.
     func lookForMovedWork(includeKept: Bool = false) async {
-        guard addressOffer == nil, !addressLooking, let scope = await accountScope(), let client else { return }
+        // An offer made for someone else is gone, and this person is looked at on their own.
+        let scope = await accountScope()
+        if let offer = addressOffer, !AddressMove.isFor(offer, scope) { addressOffer = nil }
+        guard addressOffer == nil, !addressLooking, let scope, let client else { return }
         addressLooking = true
         defer { addressLooking = false }
         let found = await AddressMove.find(db: database, scope: scope, includeKept: includeKept) { await client.checkFieldAccess(collectionId: $0) }
@@ -15,14 +18,15 @@ extension AppModel {
 
     func moveWorkHere(_ offer: AddressMove.Offer) async {
         addressOffer = nil
-        guard let scope = await accountScope(), scope.portal == offer.to else { return }
+        // The question belongs to the person it was asked of: checked again here, not only when it was made.
+        guard let scope = await accountScope(), AddressMove.isFor(offer, scope) else { return }
         await AddressMove.apply(db: database, scope: scope, offer: offer)
         await refreshAddressWaiting()
     }
 
     func keepWorkWhereItIs(_ offer: AddressMove.Offer) async {
         addressOffer = nil
-        guard let scope = await accountScope() else { return }
+        guard let scope = await accountScope(), AddressMove.isFor(offer, scope) else { return }
         await AddressMove.keep(db: database, scope: scope, from: offer.from)
         await refreshAddressWaiting()
     }

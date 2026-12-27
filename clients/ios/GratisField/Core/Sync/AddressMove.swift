@@ -47,6 +47,7 @@ enum AddressMove {
 
     /// Collections that passed, to move from `from` to `to`. `access` is what the new address answered for each.
     struct Offer: Equatable {
+        let userId: String
         let from: String
         let to: String
         let collectionIds: [String]
@@ -59,6 +60,12 @@ enum AddressMove {
         /// Something may be filed elsewhere but the new address could not be asked (no connection, a fault). Look again later.
         case unverified
         case ask(Offer)
+    }
+
+    /// Whether this offer was made for `scope`: the person it is for, on the address it would send to.
+    static func isFor(_ offer: Offer, _ scope: AccountScope?) -> Bool {
+        guard let scope else { return false }
+        return scope.userId == offer.userId && scope.portal == offer.to
     }
 
     /// Work left filed under `from` because the person chose to keep it there.
@@ -145,7 +152,7 @@ enum AddressMove {
     /// Only collections it answers for, and that let this account do what the work needs, can be offered. A refusal hides the
     /// collection as before; no answer changes nothing. `includeKept` looks again at work the person chose to leave.
     static func find(db: FieldDatabase, scope: AccountScope, includeKept: Bool = false,
-                     check: (String) async -> FieldAccessCheck) async -> Found {
+                     now: () -> Date = Date.init, check: (String) async -> FieldAccessCheck) async -> Found {
         let kept = includeKept ? Set<String>() : await keptOld(db: db, scope: scope)
         let all = await filed(db: db, scope: scope).filter { !kept.contains($0.portal) }
         var order: [String] = []
@@ -161,7 +168,7 @@ enum AddressMove {
             var count = 0
             for pair in groups[from] ?? [] {
                 // A write being sent now may already have reached the old address: leave this collection for the next look.
-                if ((try? await db.sendingCount(userId: scope.userId, from: from, collectionId: pair.collectionId)) ?? 0) > 0 {
+                if (try? await db.isSending(userId: scope.userId, from: from, collectionId: pair.collectionId, nowMs: now().timeIntervalSince1970 * 1000)) ?? true {
                     unverified = true
                     continue
                 }
@@ -176,16 +183,20 @@ enum AddressMove {
                 case .noAnswer: unverified = true
                 }
             }
-            if !passed.isEmpty { return .ask(Offer(from: from, to: scope.portal, collectionIds: passed, items: count, access: access)) }
+            if !passed.isEmpty { return .ask(Offer(userId: scope.userId, from: from, to: scope.portal, collectionIds: passed, items: count, access: access)) }
         }
         return unverified ? .unverified : .noWork
     }
 
-    /// Files the offered collections' work under the new address, keeping every id. Safe to repeat.
-    static func apply(db: FieldDatabase, scope: AccountScope, offer: Offer) async {
+    /// Files the offered collections' work under the new address, keeping every id. Safe to repeat. Does nothing unless `scope` is
+    /// the person and address the offer was made for, so one person's answers never land in another's cache.
+    static func apply(db: FieldDatabase, scope: AccountScope, offer: Offer, now: () -> Date = Date.init) async {
+        guard isFor(offer, scope) else { return }
         let old = AccountScope(userId: scope.userId, portal: offer.from)
         for id in offer.collectionIds {
-            do { try await db.moveWork(userId: scope.userId, from: offer.from, to: offer.to, collectionId: id) } catch { continue }
+            // A write that started sending since the question was asked keeps its collection where it is until the next look.
+            guard (try? await db.moveWork(userId: scope.userId, from: offer.from, to: offer.to, collectionId: id,
+                                          nowMs: now().timeIntervalSince1970 * 1000)) == true else { continue }
             if let access = offer.access[id] {
                 try? await db.upsert(FormRecord(id: CollectionFieldAccess.key(id, scope: scope), schemaJson: access.encoded,
                                                 requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
