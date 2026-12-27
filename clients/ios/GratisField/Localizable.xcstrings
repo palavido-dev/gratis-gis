@@ -24407,6 +24407,76 @@
         }
       }
     },
+    "managed_gallery_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, photos are not copied to the phone's gallery and the switch for it is hidden. Copies already in the gallery stay there."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si désactivé, les photos ne sont pas copiées dans la galerie du téléphone et le réglage correspondant est masqué. Les copies déjà présentes dans la galerie restent."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está desactivado, las fotos no se copian a la galería del teléfono y se oculta el interruptor. Las copias que ya están en la galería se conservan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn aus, werden Fotos nicht in die Galerie des Telefons kopiert, und der zugehörige Schalter wird ausgeblendet. Bereits vorhandene Kopien bleiben in der Galerie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando desativado, as fotos não são copiadas para a galeria do telefone e a opção correspondente fica oculta. As cópias que já estão na galeria permanecem."
+          }
+        }
+      }
+    },
+    "managed_gallery_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow copies in the gallery"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser les copies dans la galerie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir copias en la galería"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopien in der Galerie erlauben"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir cópias na galeria"
+          }
+        }
+      }
+    },
     "managed_lock_description": {
       "extractionState": "manual",
       "localizations": {
@@ -36524,6 +36594,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Continuar"
+          }
+        }
+      }
+    },
+    "signin_confirm_new_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This address came from a link or QR code, and this phone has not signed in to it before. Only continue if you know and trust %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette adresse vient d'un lien ou d'un code QR, et ce téléphone ne s'y est jamais connecté. Continuez seulement si vous connaissez %1$@ et lui faites confiance."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta dirección viene de un enlace o un código QR, y este teléfono no ha iniciado sesión en ella antes. Continúe solo si conoce y confía en %1$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Adresse stammt aus einem Link oder QR-Code, und dieses Telefon hat sich dort noch nie angemeldet. Fahren Sie nur fort, wenn Sie %1$@ kennen und ihm vertrauen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este endereço veio de um link ou de um código QR, e este telefone nunca entrou nele antes. Continue só se você conhece e confia em %1$@."
           }
         }
       }
