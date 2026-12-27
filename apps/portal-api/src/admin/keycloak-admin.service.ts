@@ -1438,6 +1438,18 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const row = (await got.json()) as { displayName?: string; config?: Record<string, string> } & Record<string, unknown>;
     const config = { ...(row.config ?? {}) };
+    // Keycloak refuses to keep the stored secret when the client ID or the token
+    // address changes (checked against 26.8.2): the secret is for that
+    // client at that address. Say so before it answers with a raw 400.
+    const newSecret = patch.clientSecret !== undefined && patch.clientSecret !== '';
+    const movesSecret =
+      (patch.clientId !== undefined && patch.clientId !== config.clientId) ||
+      (patch.tokenUrl !== undefined && patch.tokenUrl !== config.tokenUrl);
+    if (movesSecret && !newSecret) {
+      throw new BadRequestException(
+        'Enter the client secret again to change the client ID or the token address. The stored secret only works for the old ones.',
+      );
+    }
     if (patch.clientId !== undefined) config.clientId = patch.clientId;
     if (patch.clientSecret !== undefined && patch.clientSecret !== '') config.clientSecret = patch.clientSecret;
     if (patch.authorizationUrl !== undefined) config.authorizationUrl = patch.authorizationUrl;

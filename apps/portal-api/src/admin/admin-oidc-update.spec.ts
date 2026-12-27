@@ -31,7 +31,7 @@ describe('AdminSecurityController provider edit', () => {
     const providerOnly = {
       policyFor: jest.fn(async () => (policyAlias ? { alias: policyAlias, source: 'org' } : null)),
     };
-    const audit = { record: jest.fn(async () => undefined) };
+    const audit = { record: jest.fn(async (_e: unknown) => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, providerOnly as never, audit as never);
     return { kc, audit, ctrl };
   }
@@ -61,8 +61,8 @@ describe('AdminSecurityController provider edit', () => {
 
   it('changes the client ID when another method is the required one', async () => {
     const { kc, ctrl } = build('okta');
-    await ctrl.update(user, 'microsoft', { clientId: 'client-2' } as never);
-    expect(kc.updateOidcProvider).toHaveBeenCalledWith('microsoft', { clientId: 'client-2' });
+    await ctrl.update(user, 'microsoft', { clientId: 'client-2', clientSecret: 'new' } as never);
+    expect(kc.updateOidcProvider).toHaveBeenCalledWith('microsoft', { clientId: 'client-2', clientSecret: 'new' });
   });
 
   it('never writes the secret to the audit log, only which fields changed', async () => {
