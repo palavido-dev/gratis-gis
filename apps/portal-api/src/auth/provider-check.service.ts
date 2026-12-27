@@ -223,14 +223,14 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
 
   async getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null> {
     return this.prisma.providerCheckSecret.findFirst({
-      where: { orgId_alias: { orgId, alias } },
+      where: { orgId, alias },
       select: { ciphertext: true, iv: true },
     });
   }
 
   async putSecret(orgId: string, alias: string, ciphertext: string, iv: string): Promise<void> {
     await this.prisma.providerCheckSecret.upsert({
-      where: { orgId_alias: { orgId, alias } },
+      where: { orgId, alias },
       create: { orgId, alias, ciphertext, iv },
       update: { ciphertext, iv },
     });
