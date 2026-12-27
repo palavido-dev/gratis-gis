@@ -533,6 +533,124 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     return repaired;
   }
 
+  /**
+   * Operator command (`forms:repair-rows`). Finds submissions whose
+   * repeat entry rows are missing from the paired layer, however old,
+   * and with `apply` writes them. Same rule as the repair pass: nothing
+   * is written under a main row that was deleted, and only entry rows
+   * with no history in the layer are written, so a row deleted on
+   * purpose stays deleted. Without `apply` it writes nothing and counts.
+   */
+  async repairRepeatRows(opts: {
+    apply: boolean;
+    formId?: string;
+    days?: number;
+    max?: number;
+    log?: (message: string) => void;
+  }): Promise<{
+    submissionsChecked: number;
+    submissionsMissingRows: number;
+    rowsMissing: number;
+    rowsRestored: number;
+    parentDeleted: number;
+    failed: number;
+  }> {
+    const days = opts.days ?? 365;
+    const max = Math.max(1, Math.min(opts.max ?? 1000, 100_000));
+    const out = {
+      submissionsChecked: 0,
+      submissionsMissingRows: 0,
+      rowsMissing: 0,
+      rowsRestored: 0,
+      parentDeleted: 0,
+      failed: 0,
+    };
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; parent_last_kind: string | null }>
+    >`
+      SELECT s.id,
+        (
+          SELECT o.kind
+          FROM observation o
+          WHERE o.entity = s.id
+            AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
+              || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
+          ORDER BY o.tx_time DESC
+          LIMIT 1
+        ) AS parent_last_kind
+      FROM form_submission s
+      JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL
+      JOIN item l ON l.id::text = f.data_json->>'linkedLayerId'
+        AND l.org_id = f.org_id
+        AND l.deleted_at IS NULL
+      WHERE jsonb_typeof(f.data_json->'linkedLayerId') = 'string'
+        AND s.created_at > now() - make_interval(days => ${days})
+        AND s.mirrored_at IS NULL
+        AND (${opts.formId ?? null}::uuid IS NULL OR s.form_id = ${opts.formId ?? null}::uuid)
+      ORDER BY s.created_at
+      LIMIT ${max}
+    `;
+    for (const row of rows) {
+      out.submissionsChecked += 1;
+      if (row.parent_last_kind === null) continue; // the repair pass owns these
+      const submission = await this.prisma.formSubmission.findFirst({ where: { id: row.id } });
+      if (!submission) continue;
+      if (row.parent_last_kind === 'delete') {
+        out.parentDeleted += 1;
+        if (opts.apply) await this.markMirrored(submission.id);
+        continue;
+      }
+      const form = await this.prisma.item.findFirst({ where: { id: submission.formId } });
+      if (!form) continue;
+      const user = {
+        id: submission.submittedBy ?? 'system',
+        orgId: submission.orgId,
+        orgSlug: '',
+        username: 'mirror-repair',
+        email: '',
+        orgRole: 'admin' as const,
+        groupIds: [],
+        capabilities: new Set<string>(),
+      } as AuthUser;
+      const args = {
+        form,
+        clientId: submission.clientId,
+        submissionId: submission.id,
+        schemaVersion: submission.schemaVersion,
+        response: submission.response as Record<string, unknown>,
+        submittedBy: user.id,
+        capturedAt: submission.capturedAt,
+        user,
+        fromStoredSubmission: true,
+        verifiedAttachmentKeys: submission.verifiedAttachmentKeys ?? [],
+      };
+      try {
+        const report = { missing: 0 };
+        await this.mirrorChildrenOnly(args, report);
+        if (report.missing > 0) out.submissionsMissingRows += 1;
+        out.rowsMissing += report.missing;
+        if (opts.apply) {
+          if (report.missing > 0) {
+            if (!(await this.mirrorWithRetry({ ...args, childrenOnly: true }))) {
+              out.failed += 1;
+              opts.log?.(`submission ${submission.id}: could not write the missing rows`);
+              continue;
+            }
+            out.rowsRestored += report.missing;
+          } else {
+            await this.markMirrored(submission.id);
+          }
+        }
+      } catch (err) {
+        out.failed += 1;
+        opts.log?.(
+          `submission ${submission.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return out;
+  }
+
   private async mirrorToPairedLayer(args: {
     form: Pick<Item, 'id' | 'orgId' | 'ownerId' | 'data'>;
     clientId: string;
@@ -787,6 +905,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   private async mirrorChildrenOnly(
     args: Parameters<FormsService['mirrorToPairedLayer']>[0],
+    report?: { missing: number },
   ): Promise<void> {
     const data = args.form.data as
       | { linkedLayerId?: unknown; linkedLayerKey?: unknown }
@@ -811,6 +930,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       submittedBy: args.submittedBy,
       user: args.user,
       onlyNeverExisted: true,
+      ...(report ? { report } : {}),
     });
   }
 
@@ -929,6 +1049,8 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     /** Repair: write only rows with no history in the layer, so a row
      *  deleted on purpose stays deleted. */
     onlyNeverExisted?: boolean;
+    /** With onlyNeverExisted: count the rows that would be written and write none. */
+    report?: { missing: number };
   }): Promise<void> {
     const formData = args.formData;
     if (!formData || typeof formData !== 'object') return;
@@ -1089,6 +1211,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         }
       }
       if (toWrite.length === 0) continue;
+      if (args.report) {
+        args.report.missing += toWrite.length;
+        continue;
+      }
 
       try {
         await this.dataLayerFeatures.insertFeatures(

@@ -285,4 +285,50 @@ d('repeat entry rows repair against Postgres', () => {
     // Settled: it is not picked up again.
     expect(await markerOf(id)).not.toBeNull();
   });
+
+  describe('operator command (repairRepeatRows)', () => {
+    it('counts without writing, then restores only rows that never existed, however old', async () => {
+      const old = await addSubmission({ ageDays: 40, withParent: true });
+      const [first, second] = childIds(old);
+      // The first entry was deleted on purpose; the second never existed.
+      held.set('checks', new Set([first!]));
+      await admin.query(
+        `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'create')`,
+        [`data_layer:${layer}:checks`, first],
+      );
+      await deleteRow('checks', first!);
+      const gone = await addSubmission({ ageDays: 40, withParent: true });
+      await deleteRow('submissions', gone);
+
+      const dry = await service().repairRepeatRows({ apply: false });
+      expect(dry).toMatchObject({ submissionsMissingRows: 1, rowsMissing: 1, rowsRestored: 0, parentDeleted: 1 });
+      expect(childCount()).toBe(0);
+      expect(await markerOf(old)).toBeNull();
+
+      const done = await service().repairRepeatRows({ apply: true });
+      expect(done).toMatchObject({ rowsMissing: 1, rowsRestored: 1, failed: 0 });
+      expect([...(held.get('checks') ?? [])]).toEqual([second]);
+      expect(await markerOf(old)).not.toBeNull();
+      expect(await markerOf(gone)).not.toBeNull();
+
+      // Nothing is left to do.
+      await expect(service().repairRepeatRows({ apply: true })).resolves.toMatchObject({
+        submissionsChecked: 0,
+      });
+    });
+
+    it('limits itself to one form when asked and to the days given', async () => {
+      await addSubmission({ ageDays: 40, withParent: true });
+      await expect(service().repairRepeatRows({ apply: false, days: 10 })).resolves.toMatchObject({
+        submissionsChecked: 0,
+      });
+      await expect(
+        service().repairRepeatRows({ apply: false, formId: randomUUID() }),
+      ).resolves.toMatchObject({ submissionsChecked: 0 });
+      await expect(service().repairRepeatRows({ apply: false, formId: form })).resolves.toMatchObject({
+        submissionsChecked: 1,
+        rowsMissing: 2,
+      });
+    });
+  });
 });

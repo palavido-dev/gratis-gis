@@ -20,8 +20,9 @@ import { AppModule } from '../app.module.js';
 import { ArchiveError } from '../org-archive/archive-format.js';
 import { ImportedInviteService } from '../admin/imported-invite.service.js';
 import { ArchiveImportService } from '../org-archive/archive-importer.js';
-import { runAsOrg } from '../common/tenant-context.js';
+import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { FormsService } from '../forms/forms.service.js';
 import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
@@ -46,6 +47,7 @@ const USAGE = `Usage:
   operator org:list
   operator org:get <org id>
   operator photos:register [--apply] [--again] [--max-items <n>]
+  operator forms:repair-rows [--apply] [--form <form id>] [--days <n>] [--max <n>]
   operator audit:export [--from <date>] [--to <date>] [--format csv|json] [--out <file>] [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
@@ -55,6 +57,15 @@ their attachment rows. The server does this once by itself after an upgrade;
 use this to check it (a dry run counts what is missing and writes nothing),
 to re-run it, or to do it in steps with --max-items. Add --again to walk
 every layer from the start instead of resuming. Works on any install.
+
+forms:repair-rows finds form submissions whose repeating group entries are
+missing from the form's linked layer, however old (the server repairs the last
+seven days by itself). A dry run counts them and writes nothing. With --apply
+it writes only entries that never existed in the layer: an entry someone
+deleted stays deleted, and nothing is written under a main row that was
+deleted. --days (default 365) limits how far back it looks, --max (default
+1000) how many submissions it checks in one run; run it again for more. Works
+on any install.
 
 audit:export writes the admin audit (the same events as Admin > Audit) for a
 date range, oldest first, as CSV or JSON lines. A date alone covers the whole
@@ -113,7 +124,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'forms:repair-rows') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -201,6 +212,46 @@ async function main(): Promise<number> {
       if (values.apply !== true)
         console.error('Dry run: nothing was written. Add --apply to register the photos.');
       return 0;
+    }
+    if (command === 'forms:repair-rows') {
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          apply: { type: 'boolean' },
+          form: { type: 'string' },
+          days: { type: 'string' },
+          max: { type: 'string' },
+        },
+      });
+      const whole = (v: string | undefined, name: string): number | undefined | 'bad' => {
+        if (v === undefined) return undefined;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1) {
+          console.error(`--${name} needs a positive whole number`);
+          return 'bad';
+        }
+        return n;
+      };
+      const days = whole(values.days, 'days');
+      const max = whole(values.max, 'max');
+      if (days === 'bad' || max === 'bad') return 2;
+      if (values.form !== undefined && !/^[0-9a-f-]{36}$/i.test(values.form)) {
+        console.error('--form needs a form item id');
+        return 2;
+      }
+      const summary = await runAsSystem('operator:forms-repair-rows', () =>
+        app.get(FormsService).repairRepeatRows({
+          apply: values.apply === true,
+          ...(values.form !== undefined ? { formId: values.form } : {}),
+          ...(days !== undefined ? { days } : {}),
+          ...(max !== undefined ? { max } : {}),
+          log: (m) => console.error(m),
+        }),
+      );
+      console.log(JSON.stringify(summary, null, 2));
+      if (values.apply !== true)
+        console.error('Dry run: nothing was written. Add --apply to write the missing entries.');
+      return summary.failed > 0 ? 1 : 0;
     }
     if (command === 'audit:export') {
       const { values } = parseArgs({
