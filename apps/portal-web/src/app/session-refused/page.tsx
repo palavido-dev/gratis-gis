@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { headers } from 'next/headers';
+import type { PortalInfo } from '@gratis-gis/shared-types';
+import { publicApiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { REFUSAL_CODES, type RefusalCode } from '@/lib/session-refusal';
@@ -33,7 +35,7 @@ export default async function SessionRefusedPage({
     org_unavailable: 'Unavailable',
     not_attached: 'NotAttached',
   }[code];
-  const name = provider ?? t('orgAddress.refusedProviderFallback', undefined, locale);
+  const name = (provider ? await providerName(provider) : null) ?? provider ?? t('orgAddress.refusedProviderFallback', undefined, locale);
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface-0 p-4">
       <div className="w-full max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
@@ -49,4 +51,15 @@ export default async function SessionRefusedPage({
       </div>
     </div>
   );
+}
+
+/** The name people know the provider by, from the public portal info; null when unknown. */
+async function providerName(alias: string): Promise<string | null> {
+  try {
+    const info = await publicApiFetch<PortalInfo>('/api/portal-info');
+    const name = info.auth.providerOnly === alias ? info.auth.providerOnlyName : null;
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+  } catch {
+    return null;
+  }
 }

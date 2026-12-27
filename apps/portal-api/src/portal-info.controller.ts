@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Controller, Get, Req } from '@nestjs/common';
+import { Controller, Get, Optional, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
@@ -13,6 +13,7 @@ import { isMultiTenant, tenancyMode } from './common/tenancy.js';
 import { isFeedbackEnabled } from './feedback/feedback-config.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { ProviderOnlyService } from './auth/provider-only.service.js';
+import { KeycloakAdminService } from './admin/keycloak-admin.service.js';
 import { fieldPolicy } from './field-apps/field-policy.js';
 import { isMapBooksEnabled } from './map-books/map-books-config.js';
 import { isScriptsEnabled } from './scripts/scripts-config.js';
@@ -43,12 +44,16 @@ export class PortalInfoController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly providerOnly: ProviderOnlyService,
+    @Optional() private readonly keycloak?: KeycloakAdminService,
   ) {}
+
+  private nameCache = new Map<string, { at: number; name: string | null }>();
 
   @Public()
   @Get()
   async info(@Req() req: Request): Promise<PortalInfo> {
     const callerOrgId = callerOrgIdOf(req);
+    const providerOnly = await this.providerOnlyAlias();
     return {
       name: await this.resolveName(callerOrgId),
       // GG_VERSION is stamped by deploy.sh/install.sh from
@@ -68,7 +73,8 @@ export class PortalInfoController {
       auth: {
         type: 'oidc',
         issuer: this.resolveIssuer(),
-        providerOnly: await this.providerOnlyAlias(),
+        providerOnly,
+        providerOnlyName: providerOnly ? await this.providerName(providerOnly) : null,
       },
       timeZone: await expressionTimeZone(this.prisma, callerOrgId),
       tenancy: tenancyMode(),
@@ -80,6 +86,22 @@ export class PortalInfoController {
         mapBooks: isMapBooksEnabled(),
       },
     };
+  }
+
+  /** The provider's display name, kept for five minutes; null when it can't be read. */
+  private async providerName(alias: string): Promise<string | null> {
+    const hit = this.nameCache.get(alias);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.name;
+    let name: string | null = null;
+    try {
+      const rows = (await this.keycloak?.listIdentityProviders()) ?? [];
+      const found = rows.find((r) => r.alias === alias)?.displayName ?? null;
+      name = found && found !== alias ? found : null;
+    } catch {
+      name = null;
+    }
+    this.nameCache.set(alias, { at: Date.now(), name });
+    return name;
   }
 
   /**
