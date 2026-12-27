@@ -32,7 +32,7 @@ function make(opts: { mapShares?: Array<{ principalType: 'user' | 'group'; princ
         args.where.itemId === 'm' ? (opts.mapShares ?? []) : (opts.shares ?? [{ principalType: 'user', principalId: 'mgr' }]),
       ),
     },
-    adminAuditEvent: { findMany: jest.fn(async () => (opts.events ?? []).map((detail) => ({ detail }))), findFirst: jest.fn(async () => ({ at: new Date('2026-01-01T00:00:00Z') })) },
+    adminAuditEvent: { findMany: jest.fn(async () => (opts.events ?? []).map((detail) => ({ action: (detail as { action?: string }).action ?? 'item.share', detail }))), findFirst: jest.fn(async () => ({ at: new Date('2026-01-01T00:00:00Z') })) },
     groupMember: { findMany: jest.fn(async () => [{ userId: 'mgr2' }]) },
   };
   const items = {
@@ -103,5 +103,19 @@ describe('collection grant report', () => {
       editors: { [L_OLD]: ['owner', 'mapper'], [L_NEW]: ['owner', 'mapper'] },
     });
     expect(await svc.report(ORG)).toEqual([]);
+  });
+
+  it('counts removed shares and previous owners that have no share event', async () => {
+    const { svc } = make({
+      shares: [],
+      events: [
+        { action: 'item.unshare', principalType: 'user', principalId: 'gone' },
+        { action: 'item.owner', previousOwnerId: 'prevowner', ownerId: 'mapper' },
+      ],
+      mapOwner: 'mapper',
+      editors: { [L_OLD]: ['owner', 'mapper', 'gone', 'prevowner'], [L_NEW]: ['owner', 'mapper', 'prevowner'] },
+    });
+    const rows = await svc.report(ORG);
+    expect(rows[0]).toMatchObject({ editorIds: expect.arrayContaining(['gone', 'prevowner']), layers: [`${L_NEW}|`] });
   });
 });

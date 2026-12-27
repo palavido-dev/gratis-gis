@@ -232,8 +232,8 @@ async function main(): Promise<number> {
       console.error(`${rows.length} collection(s) to look at. Nothing was changed.`);
       console.error(
         window.oldest
-          ? `Sharing changes can be seen back to ${window.oldest.toISOString().slice(0, 10)}. The audit keeps ${window.retentionDays} days, so shares removed before that are not seen.`
-          : `No sharing history is recorded. The audit keeps ${window.retentionDays} days.`,
+          ? `Sharing changes can be seen back to ${window.oldest.toISOString().slice(0, 10)}. The audit keeps ${window.retentionDays} days, so shares removed before that are not seen. This can miss access given in ways the log does not record.`
+          : `No sharing history is recorded. The audit keeps ${window.retentionDays} days. This can miss access given in ways the log does not record.`,
       );
       return 0;
     }

@@ -110,7 +110,7 @@ export class CollectionGrantReportService {
   /** How far back the share history goes, for the command's output. */
   async historyWindow(orgId: string): Promise<{ oldest: Date | null; retentionDays: number }> {
     const first = await this.prisma.adminAuditEvent.findFirst({
-      where: { orgId },
+      where: { orgId, action: { in: ['item.share', 'item.unshare', 'item.owner'] } },
       orderBy: { at: 'asc' },
       select: { at: true },
     });
@@ -143,13 +143,29 @@ export class CollectionGrantReportService {
     }
     // Shares that were given and later removed. The collection counts at edit and above, as the map does.
     const events = await this.prisma.adminAuditEvent.findMany({
-      where: { orgId, action: 'item.share', outcome: 'succeeded', targetId: { in: [collectionId, mapId] } },
-      select: { detail: true },
+      where: {
+        orgId,
+        action: { in: ['item.share', 'item.unshare', 'item.owner'] },
+        outcome: 'succeeded',
+        targetId: { in: [collectionId, mapId] },
+      },
+      select: { action: true, detail: true },
     });
     for (const ev of events) {
-      const d = ev.detail as { principalType?: unknown; principalId?: unknown; permission?: unknown } | null;
-      if (d?.permission !== 'edit' && d?.permission !== 'admin') continue;
-      if (typeof d.principalId !== 'string' || typeof d.principalType !== 'string') continue;
+      const d = ev.detail as {
+        principalType?: unknown;
+        principalId?: unknown;
+        permission?: unknown;
+        previousOwnerId?: unknown;
+      } | null;
+      if (ev.action === 'item.owner') {
+        // A previous owner may have kept access, and could change the map before.
+        if (typeof d?.previousOwnerId === 'string') ids.add(d.previousOwnerId);
+        continue;
+      }
+      if (typeof d?.principalId !== 'string' || typeof d.principalType !== 'string') continue;
+      // A removal does not say what the share allowed, so it counts.
+      if (ev.action === 'item.share' && d.permission !== 'edit' && d.permission !== 'admin') continue;
       add(d.principalType, d.principalId);
     }
     if (groups.size > 0) {
