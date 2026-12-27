@@ -602,6 +602,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun signOut() {
+    app.endTrackRecording()
     app.auth.signOut()
     app.clearSessionCaches()
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
