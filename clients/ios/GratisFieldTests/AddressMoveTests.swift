@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+final class AddressMoveTests: XCTestCase {
+    private let old = "https://old.example.org/api"
+    private let new = "https://new.example.org/api"
+
+    private func access(add: Bool = false, edit: Bool = false, delete: Bool = false) -> CollectionFieldAccess {
+        CollectionFieldAccess(layers: [LayerFieldAccess(dataLayerId: "dl", layerKey: "pts", canAdd: add, canEdit: edit, canDelete: delete, editRows: "own")])
+    }
+
+    private func need(_ op: String) -> AddressMove.Needs {
+        AddressMove.Needs(writes: [QueuedNeed(dataLayerId: "dl", layerKey: "pts", op: op)], anyWrite: false)
+    }
+
+    private func queued(_ id: String, _ collection: String, user: String, portal: String, status: String = "pending") -> QueueRecord {
+        QueueRecord(id: id, collectionId: collection, op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "g-" + id,
+                    geometryJson: nil, propertiesJson: "{}", queuedAt: "2026-12-25T10:00:00.000Z", schemaHash: "h", syncStatus: status,
+                    failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: user, baseObservationId: nil,
+                    conflictCurrentJson: nil, portal: portal, mayHaveReachedServer: false)
+    }
+
+    func testEachKindOfWriteNeedsItsOwnRight() {
+        XCTAssertTrue(AddressMove.permits(access(add: true), need("insert")))
+        XCTAssertFalse(AddressMove.permits(access(edit: true), need("insert")))
+        XCTAssertTrue(AddressMove.permits(access(edit: true), need("update")))
+        XCTAssertFalse(AddressMove.permits(access(add: true), need("update")))
+        XCTAssertTrue(AddressMove.permits(access(delete: true), need("delete")))
+        XCTAssertFalse(AddressMove.permits(access(add: true, edit: true), need("delete")))
+        XCTAssertFalse(AddressMove.permits(access(add: true, edit: true, delete: true), need("merge")), "an unknown kind of write is never allowed")
+    }
+
+    func testALayerTheNewAddressDoesNotListFailsAndEveryWriteMustPass() {
+        XCTAssertFalse(AddressMove.permits(CollectionFieldAccess(layers: []), need("insert")))
+        let both = AddressMove.Needs(writes: [QueuedNeed(dataLayerId: "dl", layerKey: "pts", op: "insert"),
+                                              QueuedNeed(dataLayerId: "dl", layerKey: "pts", op: "delete")], anyWrite: false)
+        XCTAssertFalse(AddressMove.permits(access(add: true), both))
+        XCTAssertTrue(AddressMove.permits(access(add: true, delete: true), both))
+        XCTAssertFalse(AddressMove.permits(access(), AddressMove.Needs(writes: [], anyWrite: true)))
+        XCTAssertTrue(AddressMove.permits(access(edit: true), AddressMove.Needs(writes: [], anyWrite: true)))
+    }
+
+    func testKeptEditsAreFoundByTheirPersonEvenWhenTheAddressHoldsSlashes() {
+        let keys = ["editdraft/https://old.example.org/api/u1/c1/dl/pts/g1",
+                    "editdraft/https://new.example.org/api/u1/c2/dl/pts/g2",
+                    "editdraft/https://old.example.org/api/u2/c3/dl/pts/g3",
+                    "editdraft/https://old.example.org/api/u1/c1/dl/pts/g4"]
+        XCTAssertEqual(AddressMove.keptEditPairs(keys, userId: "u1", portal: new), [FiledElsewhere(collectionId: "c1", portal: old)])
+    }
+
+    func testAMoveRefilesOnlyThatPersonsWorkInThatCollectionAndKeepsEveryId() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(queued("q1", "c1", user: "u1", portal: old))
+        try await db.saveQueueRow(queued("q2", "c2", user: "u1", portal: old))
+        try await db.saveQueueRow(queued("q3", "c1", user: "u2", portal: old))
+        try await db.saveQueueRow(queued("q4", "c1", user: "u1", portal: "https://elsewhere.example.org/api"))
+        let kept = EditDraft.prefix(scope: AccountScope(userId: "u1", portal: old), collectionId: "c1") + "dl/pts/g1"
+        try await db.upsert(FormRecord(id: kept, schemaJson: "{}", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+
+        let filed = Set(try await db.filedElsewhere(userId: "u1", portal: new))
+        XCTAssertEqual(filed, [FiledElsewhere(collectionId: "c1", portal: old), FiledElsewhere(collectionId: "c2", portal: old),
+                               FiledElsewhere(collectionId: "c1", portal: "https://elsewhere.example.org/api")])
+
+        try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1")
+
+        let after = try await db.queuedRows(collectionId: "c1") + (try await db.queuedRows(collectionId: "c2"))
+        func row(_ id: String) -> QueueRecord? { after.first { $0.id == id } }
+        XCTAssertEqual(row("q1")?.portal, new)
+        XCTAssertEqual(row("q2")?.portal, old, "another collection stays")
+        XCTAssertEqual(row("q3")?.portal, old, "another person's work stays")
+        XCTAssertEqual(row("q4")?.portal, "https://elsewhere.example.org/api", "work under a third address stays")
+        XCTAssertEqual(row("q1")?.globalId, "g-q1", "the ids a resend is recognized by are as they were")
+        let nobody = try await db.form(id: kept)
+        XCTAssertNil(nobody)
+        let moved = try await db.form(id: EditDraft.prefix(scope: AccountScope(userId: "u1", portal: new), collectionId: "c1") + "dl/pts/g1")
+        XCTAssertNotNil(moved)
+    }
+
+    func testAWriteBeingSentIsCountedSoItsCollectionWaits() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(queued("q1", "c1", user: "u1", portal: old, status: "syncing"))
+        let sending = try await db.sendingCount(userId: "u1", from: old, collectionId: "c1")
+        XCTAssertEqual(sending, 1)
+    }
+}

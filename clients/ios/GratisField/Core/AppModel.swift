@@ -17,6 +17,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var heldWorks: [HeldWork] = []
     /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
     @Published private(set) var pendingSwitch: PendingSwitch?
+    /// Unsent work filed under another address that the current one accepts, waiting for the person's answer.
+    @Published var addressOffer: AddressMove.Offer?
+    /// Work the person left under an earlier address, for the quiet line in the Outbox.
+    @Published var addressWaiting: AddressMove.Waiting?
+    var addressLooking = false
     struct PendingSwitch: Equatable {
         let newHost: String
         let oldHost: String
@@ -1621,6 +1626,7 @@ final class AppModel: ObservableObject {
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
         if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if let held = linkHold.release() { acceptLink(held) }
+        if tokens != nil { Task { await self.lookForMovedWork() } }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
@@ -1636,6 +1642,8 @@ final class AppModel: ObservableObject {
                     // else signing in does, and the track is saved under the person who made it.
                     if self.isSignedIn { self.trackLog.stopIfNotFor(tokens?.subject) }
                     await self.trackLog.refresh()
+                    // Work made on another address of this portal is asked about once the person is signed in.
+                    if self.isSignedIn { await self.lookForMovedWork() } else { self.clearAddressQuestion() }
                 }
             }
         }

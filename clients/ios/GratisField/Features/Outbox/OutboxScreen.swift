@@ -121,7 +121,21 @@ struct OutboxScreen: View {
             Text(verbatim: summarySentence).font(FieldFont.body).foregroundStyle(Contour.ink)
                 .accessibilityIdentifier("outbox.summary")
             counts
+            // Work the person left under an earlier address stays where it is; this says so, quietly, with a way to send it here.
+            if let waiting = app.addressWaiting {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: String(format: String(localized: "outbox_filed_elsewhere"), waiting.items,
+                                          URL(string: waiting.from)?.host ?? waiting.from))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("outbox.filed_elsewhere")
+                    Spacer()
+                    Button("outbox_filed_elsewhere_review") { Task { await app.lookForMovedWork(includeKept: true) } }
+                        .font(FieldFont.secondary).foregroundStyle(Contour.accent)
+                        .accessibilityIdentifier("outbox.filed_elsewhere_review")
+                }
+            }
         }
+        .task { await app.refreshAddressWaiting() }
         .padding(.horizontal, Spacing.s12).padding(.top, Spacing.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

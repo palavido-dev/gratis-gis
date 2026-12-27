@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+import GRDB
+
+/// One collection with this person's unsent work filed under a portal address other than the current one.
+struct FiledElsewhere: Hashable {
+    let collectionId: String
+    let portal: String
+}
+
+/// A queued write, by what it needs permission for: where it goes and what it does ("insert", "update" or "delete").
+struct QueuedNeed: Equatable {
+    let dataLayerId: String
+    let layerKey: String
+    let op: String
+}
+
+/// Work (unsent edits, drafts, photos, photo deletes, kept edits) is filed under the portal address it was made on. When the
+/// same portal answers at a new address, that work would stay hidden. These queries find it and, once the person has agreed
+/// and the new address has been checked, re-file it. Every id stays as it was, so a record sent twice is still one record.
+/// Same rules as Android's `AddressMoveDao`.
+extension FieldDatabase {
+    func filedElsewhere(userId: String, portal: String) async throws -> [FiledElsewhere] {
+        try await queue.read { db in
+            let sql = ["queue", "draft", "blob", "attachment_delete"].map {
+                "SELECT collectionId, portal FROM \($0) WHERE ownerUserId = ?1 AND portal IS NOT NULL AND portal != ?2"
+            }.joined(separator: " UNION ")
+            return try Row.fetchAll(db, sql: sql, arguments: [userId, portal]).map {
+                FiledElsewhere(collectionId: $0["collectionId"], portal: $0["portal"])
+            }
+        }
+    }
+
+    func queuedNeeds(userId: String, from: String, collectionId: String) async throws -> [QueuedNeed] {
+        try await queue.read { db in
+            let writes = try Row.fetchAll(db, sql: """
+                SELECT dataLayerId, layerKey, op FROM queue WHERE ownerUserId = ? AND portal = ? AND collectionId = ?
+                """, arguments: [userId, from, collectionId])
+            let deletes = try Row.fetchAll(db, sql: """
+                SELECT dataLayerId, layerKey, 'update' AS op FROM attachment_delete WHERE ownerUserId = ? AND portal = ? AND collectionId = ?
+                """, arguments: [userId, from, collectionId])
+            return (writes + deletes).map { QueuedNeed(dataLayerId: $0["dataLayerId"], layerKey: $0["layerKey"], op: $0["op"]) }
+        }
+    }
+
+    /// Drafts and photos waiting under `from` for this collection.
+    func draftsAndPhotos(userId: String, from: String, collectionId: String) async throws -> Int {
+        try await queue.read { db in
+            let drafts = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM draft WHERE ownerUserId = ? AND portal = ? AND collectionId = ?",
+                                          arguments: [userId, from, collectionId]) ?? 0
+            let blobs = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM blob WHERE ownerUserId = ? AND portal = ? AND collectionId = ?",
+                                         arguments: [userId, from, collectionId]) ?? 0
+            return drafts + blobs
+        }
+    }
+
+    /// A write being sent right now may already have reached the old address: that collection waits for the next look.
+    func sendingCount(userId: String, from: String, collectionId: String) async throws -> Int {
+        try await queue.read { db in
+            try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM queue WHERE ownerUserId = ? AND portal = ? AND collectionId = ? AND syncStatus = 'syncing'
+                """, arguments: [userId, from, collectionId]) ?? 0
+        }
+    }
+
+    /// Kept edits, as their keys; the portal in a key can hold slashes, so the caller reads it with the user id.
+    func keptEditKeys() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: "SELECT id FROM form WHERE substr(id, 1, 10) = 'editdraft/'")
+        }
+    }
+
+    func forms(withPrefix prefix: String) async throws -> [FormRecord] {
+        try await queue.read { db in
+            try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [prefix])
+        }
+    }
+
+    func deleteForm(id: String) async throws {
+        try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
+    }
+
+    /// Re-file one collection's work for `userId` from `from` to `to`, all or nothing. The ids of rows are not touched.
+    func moveWork(userId: String, from: String, to: String, collectionId: String) async throws {
+        try await queue.write { db in
+            let args: StatementArguments = [to, userId, from, collectionId]
+            for table in ["queue", "draft", "blob", "attachment_delete", "submission"] {
+                try db.execute(sql: "UPDATE \(table) SET portal = ?1 WHERE ownerUserId = ?2 AND portal = ?3 AND collectionId = ?4", arguments: args)
+            }
+            try db.execute(sql: "UPDATE collection SET portal = ?1 WHERE id = ?4 AND ownerUserId = ?2 AND portal = ?3", arguments: args)
+            let oldPrefix = EditDraft.prefix(scope: AccountScope(userId: userId, portal: from), collectionId: collectionId)
+            let newPrefix = EditDraft.prefix(scope: AccountScope(userId: userId, portal: to), collectionId: collectionId)
+            // A row already under the new name stays as it is.
+            try db.execute(sql: """
+                UPDATE OR IGNORE form SET id = ?1 || substr(id, length(?2) + 1) WHERE substr(id, 1, length(?2)) = ?2
+                """, arguments: [newPrefix, oldPrefix])
+        }
+    }
+}
