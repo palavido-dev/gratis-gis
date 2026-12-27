@@ -222,6 +222,35 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aLongUnfinishedEditIsStillThereAfterTheAppClosesBecauseTheDatabaseKeepsItNotSavedState() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    // Longer than an edit may be in saved state (30,000 characters): only the database copy can bring it back.
+    val long = "Pool A " + "long ".repeat(10_000) + "end of the edit"
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement(long)
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("end of the edit", substring = true)
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    assertTrue(queue().single { it.op == "update" }.propertiesJson!!.contains("end of the edit"))
+  }
+
+  @Test
   fun aPhotoTakenInAnUnfinishedEditIsStillThereAfterTheAppClosesAndGoesWhenSaved() {
     openMap(FieldFlow.NO_PHOTO_FORM)
     tapFirstPoint()

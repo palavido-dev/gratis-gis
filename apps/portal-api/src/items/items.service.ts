@@ -247,6 +247,7 @@ import {
 } from '../scripts/script-provenance.js';
 import {
   CollectorSettingsConfirmRequired,
+  confirmedCollectorLayers,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
@@ -3973,6 +3974,7 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
+      const confirmedLayers = confirmedCollectorLayers(input.data);
       try {
         nextData = stampCollectorAccessProvenance({
           ownerId: item.ownerId,
@@ -3999,6 +4001,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData,
         mapData: mapRow ? mapRow.data : null,
+        confirmedLayers,
       }) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Users } from 'lucide-react';
 import type {
   CollectorActions,
@@ -62,6 +63,8 @@ export function CollectorAccessPanel({
   switchedOff = false,
   inherited = false,
   layersWaiting = 0,
+  waitingLayers = [],
+  hiddenLayers = 0,
   viewerIsOwner = false,
 }: {
   itemId: string;
@@ -73,9 +76,16 @@ export function CollectorAccessPanel({
   inherited?: boolean;
   /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
   layersWaiting?: number;
+  /** The waiting layers by name, with the references a confirm sends back. */
+  waitingLayers?: { ref: string; title: string }[];
+  /** Waiting layers the viewer cannot open: counted, not named, and not offered for approval. */
+  hiddenLayers?: number;
   viewerIsOwner?: boolean;
 }) {
   const t = useT();
+  const router = useRouter();
+  const shownRefs = waitingLayers.map((l) => l.ref);
+  const shownKey = shownRefs.join(',');
   const resolved = resolveCollectorAccess(data);
   const [actions, setActions] = useState<CollectorActions>(
     !resolved.canAdd ? 'none' : resolved.canDelete ? 'add-edit-delete' : resolved.canEdit ? 'add-edit' : 'add',
@@ -87,7 +97,12 @@ export function CollectorAccessPanel({
   );
   const [saving, setSaving] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [approved, setApproved] = useState(false);
   const needsCheck = inherited && !checked;
+  // A new set of waiting layers (one added since the page was opened) asks for a fresh approval.
+  useEffect(() => {
+    setApproved(false);
+  }, [shownKey, inherited]);
   const isPreset = PRESETS.some((p) => p.value === windowValue);
   // The two lower settings only matter when collectors can edit.
   const editOff = actions === 'add' || actions === 'none';
@@ -95,13 +110,32 @@ export function CollectorAccessPanel({
   async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void) {
     setSaving(true);
     try {
-      const res = await patchCollectionData(itemId, patch, { confirmed: inherited && checked });
+      const res = await patchCollectionData(itemId, patch, { confirmed: inherited && checked, layers: shownRefs });
       if (!res.ok) {
         revert();
         toast.error(t('collectorAccess.saveFailed'));
         return;
       }
       toast.success(t('collectorAccess.saved'));
+      if (inherited && checked) router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // The owner looked the settings over and keeps them: saving them as they are takes the waiting layers in.
+  async function approveAsIs() {
+    setSaving(true);
+    try {
+      const res = await patchCollectionData(itemId, {}, { confirmed: true, layers: shownRefs });
+      if (!res.ok) {
+        toast.error(t('collectorAccess.saveFailed'));
+        return;
+      }
+      setApproved(true);
+      toast.success(t('collectorAccess.saved'));
+      // Read the item again so a layer added since the page was opened shows as waiting at once.
+      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -134,7 +168,7 @@ export function CollectorAccessPanel({
   }
 
   return (
-    <section aria-busy={saving} className="rounded-md border border-border bg-surface-1 p-4">
+    <section id="collector-access" aria-busy={saving} className="rounded-md border border-border bg-surface-1 p-4">
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
         <Users className="h-3.5 w-3.5" />
         {t('collectorAccess.title')}
@@ -144,12 +178,12 @@ export function CollectorAccessPanel({
           {t('collectorAccess.switchedOff')}
         </p>
       )}
-      {layersWaiting > 0 && canEdit && (
+      {layersWaiting > 0 && canEdit && !approved && (
         <p role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
           {t(viewerIsOwner ? 'collectorAccess.layersWaitingOwner' : 'collectorAccess.layersWaiting', { count: layersWaiting })}
         </p>
       )}
-      {inherited && canEdit && (
+      {inherited && canEdit && !approved && (
         <div role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
           <p>{t('collectorAccess.inheritedNote')}</p>
           {needsCheck && (
@@ -162,6 +196,24 @@ export function CollectorAccessPanel({
             </button>
           )}
         </div>
+      )}
+      {viewerIsOwner && canEdit && !approved && waitingLayers.length > 0 && (
+        <p className="mb-2 text-xs">
+          {t('collectorAccess.willOpen', { names: waitingLayers.map((l) => l.title).join(', ') })}
+        </p>
+      )}
+      {viewerIsOwner && canEdit && !approved && hiddenLayers > 0 && (
+        <p className="mb-2 text-xs">{t('collectorAccess.hiddenLayers', { count: hiddenLayers })}</p>
+      )}
+      {viewerIsOwner && canEdit && !needsCheck && !approved && (inherited || layersWaiting > 0) && (
+        <button
+          type="button"
+          onClick={() => void approveAsIs()}
+          disabled={saving}
+          className="mb-3 rounded-md border border-border bg-surface-1 px-2 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
+        >
+          {t('collectorAccess.approveAsIs')}
+        </button>
       )}
       <p className="mb-3 text-xs text-muted">{t('collectorAccess.intro')}</p>
       <div className="space-y-3">

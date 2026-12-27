@@ -132,4 +132,24 @@
     <string name="form_hotspot_move_down">Mover hacia abajo</string>
     <string name="form_hotspot_remove">Quitar el punto</string>
     <string name="form_file_limit">Algunos archivos no se agregaron: esta pregunta alcanzó su límite.</string>
+    <string name="form_sketch_draw">Dibujar</string>
+    <string name="form_sketch_edit">Editar el dibujo</string>
+    <string name="form_sketch_clear">Borrar</string>
+    <string name="form_sketch_done">Listo</string>
+    <string name="form_sketch_undo">Deshacer el último trazo</string>
+    <string name="form_sketch_discard_title">¿Descartar este dibujo?</string>
+    <string name="form_sketch_discard_body">Un dibujo sin terminar no se guarda.</string>
+    <string name="form_sketch_discard">Descartar</string>
+    <string name="form_sketch_keep">Seguir dibujando</string>
+    <string name="form_sketch_empty">Aún no hay dibujo</string>
+    <string name="form_sketch_too_detailed">Este dibujo es demasiado detallado para guardarlo en el teléfono. Bórrelo y dibuje algo más simple, o quite la imagen de fondo.</string>
+    <string name="form_sketch_record_full">Este formulario ya tiene todos los dibujos que caben en el teléfono. Borre primero otro dibujo.</string>
+    <string name="form_sketch_desc">Dibujo</string>
+    <string name="form_sketch_canvas">Área de dibujo. Dibuje con un dedo o un lápiz óptico.</string>
+    <string name="form_sketch_background_missing">La imagen de fondo de este dibujo no está disponible, así que dibuja sobre una página en blanco.</string>
+    <string name="form_sketch_cannot_edit">El dibujo guardado no se puede editar en este teléfono. Puede borrarlo y dibujar de nuevo.</string>
+    <string name="form_sketch_lost">No se pudo conservar su dibujo sin terminar después de cerrar la aplicación. Dibújelo de nuevo.</string>
+    <string name="form_sketch_clear_title">¿Borrar este dibujo?</string>
+    <string name="form_sketch_clear_body">El dibujo guardado se quita de esta respuesta.</string>
+    <string name="form_sketch_keep_it">Conservarlo</string>
 </resources>
