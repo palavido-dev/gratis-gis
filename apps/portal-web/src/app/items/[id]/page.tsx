@@ -1308,6 +1308,7 @@ export default async function ItemDetailPage(props: Props) {
             waitingLayers={(item as { collectorLayersWaitingList?: { ref: string; title: string }[] }).collectorLayersWaitingList ?? []}
             hiddenLayers={(item as { collectorLayersWaitingHidden?: number }).collectorLayersWaitingHidden ?? 0}
             viewerIsOwner={item.ownerId === me.id}
+            title={item.title}
             layerSummary={(item as { collectorLayerSummary?: LayerAccessSummaryData }).collectorLayerSummary ?? null}
             initial={
               // The wizard always writes a complete DataCollectionData,
