@@ -71,6 +71,8 @@ final class TrackLog: ObservableObject {
         let owner = await scope()
         // Switched off while the scope was being read.
         guard recording != nil, session == nil else { return }
+        // A track needs a person to belong to, so nothing is recorded with nobody signed in.
+        guard owner != nil else { recording = nil; return }
         let track = TrackSession(id: UUID().uuidString.lowercased(),
                                  store: DatabaseTrackStore(database: database, ownerUserId: owner?.userId, portal: owner?.portal),
                                  namePrefix: String(localized: "track_default_name"))
