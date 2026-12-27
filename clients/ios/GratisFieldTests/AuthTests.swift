@@ -86,6 +86,14 @@ final class AuthTests: XCTestCase {
         XCTAssertTrue(exchange.body.contains("code=the-code"))
         XCTAssertTrue(exchange.body.contains("code_verifier=\(pending.verifier)"))
         XCTAssertTrue(exchange.body.contains("redirect_uri=gratisgis%3A%2F%2Fauth-callback"))
+        // A first sign-in asks for no new password; one after a sign-out does, once.
+        XCTAssertNil(q["prompt"])
+        await auth.signOut(endAtServer: false)
+        let again = try await auth.beginSignIn(config: config)
+        XCTAssertEqual(AuthSession.queryParameters(of: again)["prompt"], "login")
+        _ = try await auth.completeSignIn(redirect: redirect(state: stateOf(again)))
+        let later = try await auth.beginSignIn(config: config)
+        XCTAssertNil(AuthSession.queryParameters(of: later)["prompt"])
     }
 
     func testAPortalThatRequiresItsProviderSendsTheHintAndAnOlderOneDoesNot() async throws {

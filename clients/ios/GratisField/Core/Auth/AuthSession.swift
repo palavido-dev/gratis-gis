@@ -65,13 +65,13 @@ actor AuthSession {
     func setBeforeSignIn(_ hook: (@Sendable (String?) async -> Void)?) { beforeSignIn = hook }
 
     /// Fetch and cache the issuer's discovery document. Only a successful read is cached.
-    func discover(issuer: String) async throws -> OidcConfig {
+    func discover(issuer: String, timeout: TimeInterval = 20) async throws -> OidcConfig {
         let key = issuer.trimmingTrailingSlashes()
         if let hit = discovered[key] { return hit }
         guard let url = URL(string: key + "/.well-known/openid-configuration") else {
             throw SignInError.failed(String(format: String(localized: "msg_not_web_address"), key))
         }
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -110,6 +110,8 @@ actor AuthSession {
             URLQueryItem(name: "code_challenge", value: Pkce.challenge(for: verifier)),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
         ]
+        // After a sign-out the browser may still hold the last person's sign-in cookie: ask for the password again once.
+        if store.loadFreshLogin() { items.append(URLQueryItem(name: "prompt", value: "login")) }
         // The organization requires its identity provider: go straight there instead of showing a password form.
         if let hint = providerHint?.trimmingCharacters(in: .whitespaces), !hint.isEmpty {
             items.append(URLQueryItem(name: "kc_idp_hint", value: hint))
@@ -150,6 +152,7 @@ actor AuthSession {
         revocation?.clear()
         // Whatever the previous person had running (a track) ends before the new tokens are stored, not after.
         await beforeSignIn?(set.subject)
+        store.saveFreshLogin(false)
         store.save(set)
         tokens = set
         changeContinuation.yield(true)
@@ -172,6 +175,7 @@ actor AuthSession {
         revocation?.clear()
         store.clear()
         store.savePending(nil)
+        store.saveFreshLogin(true)
         tokens = nil
         changeContinuation.yield(false)
         if endAtServer, let held {
@@ -186,7 +190,9 @@ actor AuthSession {
             log.notice("sign-in server session not ended: no refresh token or issuer")
             return
         }
-        guard let config = try? await discover(issuer: issuer) else {
+        // One budget for the whole ask: discovery and the request share the limit, as on Android.
+        let started = Date()
+        guard let config = try? await discover(issuer: issuer, timeout: Self.endSessionLimit) else {
             log.notice("sign-in server session not ended: discovery failed")
             return
         }
@@ -199,7 +205,12 @@ actor AuthSession {
             ? [("client_id", clientId), ("token", refresh), ("token_type_hint", "refresh_token")]
             : [("client_id", clientId), ("refresh_token", refresh)]
         do {
-            _ = try await postForm(endpoint, fields, timeout: Self.endSessionLimit)
+            let left = Self.endSessionLimit - Date().timeIntervalSince(started)
+            guard left > 0.1 else {
+                log.notice("sign-in server session not ended: out of time")
+                return
+            }
+            _ = try await postForm(endpoint, fields, timeout: left)
         } catch {
             // Only the kind of failure is logged, never an address or a token.
             log.notice("sign-in server session not ended: request failed (\((error as NSError).code))")
