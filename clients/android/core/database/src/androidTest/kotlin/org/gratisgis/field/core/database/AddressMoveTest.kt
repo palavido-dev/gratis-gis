@@ -7,7 +7,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -20,6 +23,7 @@ class AddressMoveTest {
   private lateinit var db: FieldDatabase
   private val old = "https://old.example.org/api"
   private val new = "https://new.example.org/api"
+  private val NOW = 1_800_000_000_000L
 
   @Before
   fun open() {
@@ -51,7 +55,7 @@ class AddressMoveTest {
       db.addressMoves().filedElsewhere("u1", new).toSet(),
     )
 
-    db.addressMoves().move("u1", old, new, "c1")
+    assertTrue(db.addressMoves().move("u1", old, new, "c1", NOW))
 
     assertEquals(new, db.queue().get("c1", "q1")?.portal)
     assertEquals("another collection stays", old, db.queue().get("c2", "q2")?.portal)
@@ -66,10 +70,33 @@ class AddressMoveTest {
   }
 
   @Test
-  fun aWriteBeingSentIsCountedSoItsCollectionWaits() = runBlocking {
-    db.queue().upsert(queued("q1", "c1", "u1", old, status = "syncing"))
-    assertEquals(1, db.addressMoves().sendingCount("u1", old, "c1"))
-    assertEquals(0, db.addressMoves().sendingCount("u1", old, "c2"))
+  fun aWriteBeingSentNowKeepsItsCollectionButAnAbandonedClaimCanMove() = runBlocking {
+    val fresh = queued("q1", "c1", "u1", old, status = "syncing").copy(lastAttemptAt = Instant.ofEpochMilli(NOW - 10_000).toString())
+    db.queue().upsert(fresh)
+    assertTrue(db.addressMoves().isSending("u1", old, "c1", NOW))
+    assertFalse("a write that started sending is not moved", db.addressMoves().move("u1", old, new, "c1", NOW))
+    assertEquals(old, db.queue().get("c1", "q1")?.portal)
+
+    // The same row after a kill: its claim is old, so it moves and the drain at the new address decides whether it landed.
+    db.queue().upsert(fresh.copy(lastAttemptAt = Instant.ofEpochMilli(NOW - 10 * 60_000).toString(), mayHaveReachedServer = true))
+    assertFalse(db.addressMoves().isSending("u1", old, "c1", NOW))
+    assertTrue(db.addressMoves().move("u1", old, new, "c1", NOW))
+    val moved = db.queue().get("c1", "q1")!!
+    assertEquals(new, moved.portal)
+    assertEquals("still marked as possibly sent, so it is checked before it is sent again", true, moved.mayHaveReachedServer)
+    assertEquals("syncing", moved.syncStatus)
+  }
+
+  @Test
+  fun aKeptEditAlreadyUnderTheNewNameWinsAndTheOldCopyIsDropped() = runBlocking {
+    val oldKey = EditDraftKeys.record(AccountScope("u1", old), "c1", "dl", "pts", "g1")
+    val newKey = EditDraftKeys.record(AccountScope("u1", new), "c1", "dl", "pts", "g1")
+    db.forms().upsert(FormEntity(oldKey, "old", null, "2026-12-25T10:00:00Z"))
+    db.forms().upsert(FormEntity(newKey, "new", null, "2026-12-25T10:00:00Z"))
+    db.queue().upsert(queued("q1", "c1", "u1", old))
+    assertTrue(db.addressMoves().move("u1", old, new, "c1", NOW))
+    assertEquals("new", db.forms().get(newKey)?.schemaJson)
+    assertNull("not offered again at every sign-in", db.forms().get(oldKey))
   }
 
   @Test

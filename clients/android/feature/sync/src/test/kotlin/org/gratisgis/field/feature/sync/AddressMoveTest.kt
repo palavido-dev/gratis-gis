@@ -58,4 +58,22 @@ class AddressMoveTest {
       AddressMove.keptEditPairs(keys, "u1", "https://new.example.org/api"),
     )
   }
+
+  @Test
+  fun anOfferIsOnlyForThePersonAndAddressItWasMadeFor() {
+    val offer = AddressMove.Offer("u1", "https://old/api", "https://new/api", listOf("c1"), 1, emptyMap())
+    assertTrue(AddressMove.isFor(offer, org.gratisgis.field.core.database.AccountScope("u1", "https://new/api")))
+    assertFalse("another person on the same address", AddressMove.isFor(offer, org.gratisgis.field.core.database.AccountScope("u2", "https://new/api")))
+    assertFalse("the same person on another address", AddressMove.isFor(offer, org.gratisgis.field.core.database.AccountScope("u1", "https://other/api")))
+    assertFalse("nobody signed in", AddressMove.isFor(offer, null))
+  }
+
+  @Test
+  fun aClaimOlderThanTwoMinutesOrWithNoReadableTimeIsAbandoned() {
+    val now = 1_800_000_000_000L
+    assertTrue(org.gratisgis.field.core.database.QueueClaim.isFresh(java.time.Instant.ofEpochMilli(now - 119_000).toString(), now))
+    assertFalse(org.gratisgis.field.core.database.QueueClaim.isFresh(java.time.Instant.ofEpochMilli(now - 120_000).toString(), now))
+    assertFalse(org.gratisgis.field.core.database.QueueClaim.isFresh(null, now))
+    assertFalse(org.gratisgis.field.core.database.QueueClaim.isFresh("not a time", now))
+  }
 }
