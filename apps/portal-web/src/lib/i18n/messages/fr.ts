@@ -350,6 +350,7 @@ export const fr: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Application {title}',
     optionalDetails: 'Détails facultatifs',
     createAndOpenBuilder: 'Créer et ouvrir le concepteur',
     templateOmitted:

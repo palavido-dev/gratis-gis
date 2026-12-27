@@ -352,6 +352,7 @@ export const es: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Aplicación de {title}',
     optionalDetails: 'Detalles opcionales',
     createAndOpenBuilder: 'Crear y abrir el constructor',
     templateOmitted:

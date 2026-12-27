@@ -489,6 +489,7 @@ export const en = {
   },
 
   newItem: {
+    suggestedAppName: '{title} app',
     optionalDetails: 'Optional details',
     createAndOpenBuilder: 'Create and open builder',
     templateOmitted:

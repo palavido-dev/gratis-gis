@@ -508,7 +508,9 @@ export function NewItemWizard({
             ? rows.find((r) => r.id === customMapHint)
             : undefined;
           if (hinted && !userEditedTitleRef.current) {
-            setTitle((cur) => cur.trim() ? cur : `${hinted.title} app`);
+            setTitle((cur) =>
+              cur.trim() ? cur : t('newItem.suggestedAppName', { title: hinted.title }),
+            );
           }
         }
       } catch {
